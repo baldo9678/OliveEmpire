@@ -124,6 +124,8 @@ export interface EnsureWorldInput {
   scheduleRecurring?: boolean;
   /** Sottoinsieme di regioni abilitate (default: tutte quelle della fase corrente). */
   regionCodes?: string[];
+  /** Dotazione iniziale (uliveto + magazzino) ai nuovi giocatori. Default: sì. */
+  starterKit?: boolean;
 }
 
 /**
@@ -138,10 +140,10 @@ export async function ensureWorld(pool: pg.Pool, input: EnsureWorldInput): Promi
     if (existing) return existing.id;
     const { id: worldId } = await one<{ id: string }>(
       tx,
-      `INSERT INTO worlds(name, epoch_at, tax_rate, balance_version_id, seed, clock_mode, initial_capital)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      `INSERT INTO worlds(name, epoch_at, tax_rate, balance_version_id, seed, clock_mode, initial_capital, starter_kit)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
       [input.name, input.epochAt, B.worldRules.taxRate, bv, input.seed, input.clockMode ?? 'real',
-       roundCent(B.worldRules.initialCapital).toFixed(2)],
+       roundCent(B.worldRules.initialCapital).toFixed(2), input.starterKit ?? true],
     );
     // Perimetro del mondo: le regioni della fase corrente, oppure un sottoinsieme esplicito
     // (mondi di prova o apertura graduale). Volumi NPC e domanda si ripartiscono sulle regioni abilitate.

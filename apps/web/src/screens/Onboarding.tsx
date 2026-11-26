@@ -39,8 +39,9 @@ export function Onboarding({ user, world, onCreated }: { user: UserDto; world: W
       <header>
         <h1>Fonda la tua azienda, {user.displayName}</h1>
         <p>
-          Parti con il solo capitale: nessun terreno, albero, impianto o contratto. Cosa coltivare, trasformare o vendere lo decidi tu,
-          a partire dal catalogo comune a tutti i giocatori.
+          Parti con € 250.000 in cassa e una dotazione di famiglia: 10 ettari di uliveto tradizionale di 30 anni, con la cultivar tipica
+          della regione e già in produzione quest'anno, e un magazzino di stoccaggio da 200 m² già operativo. Con il capitale scegli tu
+          se aprire lo stabilimento di trasformazione o dedicarti alla terra e allargare i tuoi uliveti.
         </p>
       </header>
       <form onSubmit={submit} style={{ display: 'grid', gap: '1.5rem' }}>

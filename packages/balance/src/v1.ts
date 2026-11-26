@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.4.0';
+export const BALANCE_VERSION = '2.5.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -28,6 +28,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
   { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
+  { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
 ] as const;
 
 export const worldRules = {
@@ -574,6 +575,19 @@ export const slopeOrder = ['flat', 'moderate', 'steep'] as const;
 export const monitoring = { forecastSpreadWithout: '0.30', forecastSpreadWith: '0.10', validityHours: 48 } as const;
 
 /** I §4/§11 — buffer di campo (cassoni a bordo campo): capacità finita per ettaro. */
+/**
+ * Decisione del proprietario (26/11/2026) — dotazione iniziale di ogni giocatore, oltre al capitale
+ * in denaro: un uliveto produttivo e un magazzino, così la prima annata ha già un raccolto da
+ * gestire. Con il capitale il giocatore sceglie poi se trasformare o espandere i terreni.
+ * Valori ai prezzi di catalogo, registrati come conferimento in natura (attività / A3000).
+ */
+export const starterKit = {
+  orchard: { hectares: 10, age: 30, system: 'traditional', fertility: 'medium', water: 'medium', slope: 'flat', name: 'Uliveto di famiglia' },
+  /** Cultivar tipica della regione (una del disciplinare DOP simulato). */
+  cultivarByRegion: { sicilia: 'nocellara', puglia: 'coratina', andalusia: 'manzanilla', alentejo: 'arbequina', peloponneso: 'kalamon', tunisia: 'chemlali' } as Record<string, string>,
+  warehouse: { buildingCode: 'warehouse', coveredM2: 200, storageM2: 180, name: 'Magazzino aziendale' },
+} as const;
+
 /** Decisione del proprietario (26/11/2026): 2.000 kg/ha (prima 1.500) per reggere le squadre di raccolta grandi. */
 export const fieldBufferKgPerHa = 2000;
 

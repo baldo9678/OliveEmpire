@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.4.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.5.0`
 
 ## Milestone
 
@@ -223,6 +223,19 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Le olive in conferimento non sono ancora del giocatore: non si vendono, non si moliscono, non si scartano. Si possono solo crivellare oppure **restituire** al produttore senza pagare nulla.
 - Interfaccia: pannello «Olive dai produttori della zona» in Industria con quote e prezzi per calibro, quantità, stabilimento, spesa stimata e lotti in conferimento con «Crivella» e «Restituisci»; il Magazzino li indica come «in conferimento».
 - Proposte mie da confermare: finestra uguale alla raccolta da mensa, qualità 85 dei conferimenti, stock condiviso con il mercato ufficiale, nessun trasporto a carico, olive restituite non tornate nello stock dei produttori.
+
+## Decisione del proprietario applicata (26/11/2026, catalogo 2.5.0, migrazione `0012`): dotazione iniziale
+
+- Ogni nuova azienda nasce con **€ 250.000 in cassa più una dotazione**: 10 ha di uliveto tradizionale di 30 anni (terreno medio, acqua media, pianura), con la cultivar tipica della regione, e un **magazzino di stoccaggio** da 200 m² coperti già operativo.
+- Cultivar per regione: Sicilia Nocellara, Puglia Coratina, Andalusia Manzanilla, Alentejo Arbequina, Peloponneso Kalamon, Tunisia Chemlali.
+- L'uliveto è in produzione dall'annata in corso, con le lavorazioni standard di stagione già eseguite, come gli uliveti di catalogo.
+- Il magazzino ha 180 m² di area di stoccaggio, cioè 54.000 kg. Gli altri 20 m² sono l'area tecnica obbligatoria; per questo non può essere 200 m².
+- **Contabilità**: la dotazione è acquistata ai prezzi di catalogo e coperta da un conferimento in natura di pari importo (D attività / A 3000 Capitale). La cassa resta 250.000; il capitale sociale cresce del valore della dotazione.
+  - Sicilia: circa € 459.600 di dotazione (uliveto ~392.000, magazzino 67.500).
+  - Puglia: circa € 419.400.
+- Il flag `worlds.starter_kit` (default attivo) consente mondi senza dotazione; i test storici lo disattivano.
+- Le aziende già esistenti non ricevono la dotazione retroattivamente.
+- Proposte mie da confermare: età 30 anni, sesto tradizionale, terreno medio, dimensione del magazzino, contabilizzazione come capitale in natura.
 
 ## Decisioni del proprietario applicate (26/11/2026, catalogo 2.3.0): raccolta manuale a squadra variabile
 
@@ -495,7 +508,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **19 file, 204 test, 204 superati** (catalogo 2.4.0, di cui 4 sul conferimento dai produttori). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **20 file, 206 test, 206 superati** (catalogo 2.5.0, di cui 2 sulla dotazione iniziale). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);

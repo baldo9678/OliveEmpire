@@ -10,7 +10,7 @@ export const ALPHA_REGIONS = ['sicilia', 'andalusia'];
 /** Schema pulito + mondo di test. Ogni file di test parte da zero (i file girano in serie). */
 export async function freshDatabase(
   epochIso = '2026-11-23T00:00:00.000Z',
-  opts: { recurring?: boolean; now?: Date; regions?: string[] | 'all' } = {},
+  opts: { recurring?: boolean; now?: Date; regions?: string[] | 'all'; starterKit?: boolean } = {},
 ): Promise<{ pool: Pool; worldId: string; epoch: Date }> {
   const pool = createPool(TEST_DB, 10);
   await resetSchema(pool);
@@ -20,6 +20,8 @@ export async function freshDatabase(
     name: WORLD_NAME, epochAt: epoch, seed: 'test-seed', now: opts.now ?? epoch, clockMode: 'virtual', scheduleRecurring: opts.recurring ?? true,
     // I test storici girano sul perimetro Alpha (più veloce); i test Beta chiedono tutte le regioni.
     regionCodes: opts.regions === 'all' ? undefined : opts.regions ?? ALPHA_REGIONS,
+    // I test storici partono dal solo capitale; la dotazione iniziale ha un test dedicato.
+    starterKit: opts.starterKit ?? false,
   });
   return { pool, worldId, epoch };
 }

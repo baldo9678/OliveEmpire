@@ -2,6 +2,10 @@ import { DomainError, type CompanyDto } from '@olive/shared';
 import { maybeOne, one, type Queryable, type Tx } from '../db';
 import { cashPosition, ensureChartOfAccounts, postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
+import { starterKit } from '@olive/balance';
+import { D } from '@olive/simulation';
+import { purchaseRootedOrchard } from './land';
+import { buildFacility, completeFacility } from './industry';
 
 interface CompanyRow {
   id: string;
@@ -39,9 +43,9 @@ export async function createInitialCompany(
   tx: Tx,
   input: { worldId: string; userId: string; name: string; regionCode: string; now: Date },
 ): Promise<CompanyDto> {
-  const world = await maybeOne<{ status: string; initial_capital: string; balance_version_id: string }>(
+  const world = await maybeOne<{ status: string; initial_capital: string; balance_version_id: string; starter_kit: boolean }>(
     tx,
-    'SELECT status, initial_capital, balance_version_id FROM worlds WHERE id = $1',
+    'SELECT status, initial_capital, balance_version_id, starter_kit FROM worlds WHERE id = $1',
     [input.worldId],
   );
   if (!world) throw new DomainError('NOT_FOUND', 'Mondo inesistente');
@@ -95,6 +99,7 @@ export async function createInitialCompany(
       { accountCode: '3000', credit: world.initial_capital },
     ],
   });
+  if (world.starter_kit) await grantStarterKit(tx, { worldId: input.worldId, companyId: company.id, regionCode: input.regionCode, at: input.now });
   await writeOutbox(tx, {
     worldId: input.worldId,
     companyId: company.id,
@@ -135,4 +140,40 @@ export async function getCompany(q: Queryable, companyId: string): Promise<Compa
   const row = await maybeOne<CompanyRow>(q, `${COMPANY_SELECT} WHERE c.id = $1`, [companyId]);
   if (!row) throw new DomainError('NOT_FOUND', 'Azienda inesistente');
   return toDto(q, row);
+}
+
+/**
+ * Dotazione iniziale (decisione del proprietario 26/11/2026): uliveto produttivo di 10 ha e magazzino
+ * di stoccaggio già operativo, acquistati ai prezzi di catalogo e coperti da un conferimento in natura
+ * di pari importo (D attività / A 3000), così la cassa resta il capitale iniziale.
+ */
+export async function grantStarterKit(tx: Tx, i: { worldId: string; companyId: string; regionCode: string; at: Date }) {
+  const k = starterKit;
+  const cash = async () => D((await one<{ balance: string }>(tx, `SELECT balance FROM accounts WHERE company_id = $1 AND code = '1000'`, [i.companyId])).balance);
+  // Il conferimento in natura deve precedere gli acquisti (che verificano la cassa): si apporta un importo
+  // ponte, poi si storna la parte non impiegata così che il conferimento netto eguagli il valore della dotazione.
+  const bridge = D(5_000_000);
+  await postEntry(tx, { companyId: i.companyId, eventId: `starter-kit:${i.companyId}`, postingKey: 'in_kind_capital', effectiveAt: i.at,
+    description: `Dotazione iniziale conferita in natura: ${k.orchard.hectares} ha di uliveto e ${k.warehouse.name.toLowerCase()}`,
+    lines: [{ accountCode: '1000', debit: bridge.toFixed(2) }, { accountCode: '3000', credit: bridge.toFixed(2) }] });
+  const before = await cash();
+  const tpl = await one<{ id: string }>(tx,
+    `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id JOIN worlds w ON w.id = $1 AND w.balance_version_id = p.balance_version_id
+      WHERE r.code = $2 AND p.land_type = 'empty' AND p.fertility = $3 AND p.water_access = $4 AND p.slope = $5 LIMIT 1`,
+    [i.worldId, i.regionCode, k.orchard.fertility, k.orchard.water, k.orchard.slope]);
+  const cultivar = k.cultivarByRegion[i.regionCode] ?? 'arbequina';
+  const orchard = await purchaseRootedOrchard(tx, { worldId: i.worldId, companyId: i.companyId, templateId: tpl.id, hectares: k.orchard.hectares,
+    cultivarCode: cultivar, systemCode: k.orchard.system, age: k.orchard.age, name: k.orchard.name, at: i.at });
+  const wh = await buildFacility(tx, { worldId: i.worldId, companyId: i.companyId, regionCode: i.regionCode, buildingCode: k.warehouse.buildingCode,
+    coveredM2: k.warehouse.coveredM2, storageM2: k.warehouse.storageM2, name: k.warehouse.name, at: i.at });
+  // Consegnato già costruito: nessun cantiere da attendere.
+  await completeFacility(tx, wh.facilityId);
+  await tx.query(`UPDATE scheduled_events SET status = 'cancelled', completed_at = $3 WHERE world_id = $1 AND idempotency_key = $2 AND status = 'pending'`,
+    [i.worldId, `facility-ready:${wh.facilityId}`, i.at]);
+  const spent = before.minus(await cash());
+  const unused = bridge.minus(spent);
+  await postEntry(tx, { companyId: i.companyId, eventId: `starter-kit-adjust:${i.companyId}`, postingKey: 'in_kind_capital', effectiveAt: i.at,
+    description: 'Rettifica conferimento in natura al valore effettivo della dotazione',
+    lines: [{ accountCode: '3000', debit: unused.toFixed(2) }, { accountCode: '1000', credit: unused.toFixed(2) }] });
+  return { orchardId: orchard.orchardId, facilityId: wh.facilityId, value: spent.toFixed(2), cultivar };
 }
