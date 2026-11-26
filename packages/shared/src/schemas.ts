@@ -218,12 +218,12 @@ export const FacilityRequest = z.object({
 export const InstallMachineRequest = z.object({ machineCode: z.string().min(2).max(40), size: z.enum(['S', 'M', 'L', 'XL']).default('M') });
 
 /** v3.1 §2.2: acquisto di fusti alimentari riutilizzabili in quantità. */
-export const DrumPurchaseRequest = z.object({ nominal: z.coerce.number().int().refine((n) => [50, 100, 150, 200, 250].includes(n), 'Taglia nominale 50, 100, 150, 200 o 250 kg'),
+export const DrumPurchaseRequest = z.object({ nominal: z.coerce.number().int().refine((n) => [50, 100, 150, 200, 220, 250].includes(n), 'Taglia nominale 50, 100, 150, 200 o 250 kg, oppure fusto rosso da 220 L'),
   count: z.coerce.number().int().min(1).max(2000) });
 
 export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000) });
 
-export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
+export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'treatment_do', 'treatment_sv', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
   'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
 
 export const ProcessRequestSchema = z.object({

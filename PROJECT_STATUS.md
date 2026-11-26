@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.9.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.11.0`
 
 ## Milestone
 
@@ -210,6 +210,16 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - `upgradeWorldsToCurrentBalance`: all'avvio di API, worker e demo ogni mondo su una versione di catalogo precedente passa alla versione del codice in una transazione. I riferimenti ai cataloghi versionati (regioni, cultivar, sistemi d'impianto, vivaio, terreni, categorie, tariffe) vengono riportati alle righe equivalenti per chiave naturale; le voci senza equivalente restano sulla riga storica. Cassa, ledger, scorte, contenitori e lavorazioni non cambiano. Registro immutabile `world_balance_upgrades`; operazione idempotente.
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
+
+## M1b.1 — basi DO/SV in un solo avvio, contenitore obbligatorio e whitelist dei calibri (26/11/2026, catalogo 2.11.0, migrazione `0016`)
+
+- **Due basi alternative (§8.1–8.2, B)**: `treatment_do` dolcificata nei fusti rossi da 220 L (150 kg utili, €35), 21 h, resa 0,90, €0,070/kg; `treatment_sv` sivigliana nei silos in vetroresina, 49 h, resa 0,85, €0,115/kg. Un solo avvio dal carico alla base matura; tariffe comprensive di soda, sale, acqua, aromi e lavoro (nessuno stock separato; la ripartizione mostra solo quantità equivalenti). Fattore operativo del contenitore sulla sola quota lavoro/energia. Nessun segmento mensa sulla base: la qualità resta quella in ingresso. Durata DO provvisoria segnalata nel preventivo.
+- **Contenitore obbligatorio (T07)**: DO solo fusti rossi 220 L, SV solo silos PRFV; rifiuto esplicito altrimenti. **Whitelist (§7)**: DO Super Mammouth…Giants, SV Extra Jumbo…Large. Il contenitore resta occupato fino al prelievo; nessuna uscita prima della fine (verificato a metà ciclo).
+- **Lavorazioni finali (§8.2)**: schiacciatura solo della dolcificata (0,98, €0,040); denocciolatura con selezione inclusa solo della sivigliana (0,82, €0,080); condite e patè solo dalle denocciolate SV. Nuovo prodotto e famiglia `olive_dolcificata` (formati, secondario, riferimenti stock €3,80 / Ho.Re.Ca. €5,00, domanda provvisoria 1.900 t/1.000 attivi fino ai listini per classe).
+- **Legacy**: la deamarizzazione separata non si avvia più; i contenitori già deamarizzati possono completare la maturazione storica; i prodotti esistenti restano leggibili e vendibili. Mondo demo aggiornato 2.10.0 → 2.11.0 senza reset (8.940 riferimenti).
+- Interfaccia: ricettario DO/SV, azione «Avvia dolcificata/sivigliana» secondo il contenitore, barra della filiera e calendario allineati.
+- Test v3.1 riscritti sulla nuova catena (silo M SV 10 t → 8.500 kg a €1.150; fusti rossi DO → schiacciatura; SV → denocciolatura 697 kg; riuso e vendita del fusto rosso; programmazione Premium; due worker a fine ciclo). 247 test verdi.
+- **Restano in M1b**: ordine commerciale integrato (DAG di sottofasi con confezionamento integrato o successivo, T09–T11, T19–T20); rimozione dei segmenti mensa, listini §9.1, classi Grandi/Medie/Piccole, commesse per classe (T13–T17).
 
 ## UX v3.5.1 — design system e prime schermate (26/11/2026, M9 anticipata + M10 parziale)
 

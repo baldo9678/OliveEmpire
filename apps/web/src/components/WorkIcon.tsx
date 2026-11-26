@@ -17,6 +17,8 @@ const PATHS: Record<string, string> = {
   table_load: 'M7 3h10v4H7zM9 7l-3 4h12l-3-4M6 11h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM9 15h6',
   container_cleaning: 'M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM6 7h12M10 3h4v4M10 12c1 1 3 1 4 0M10 16c1 1 3 1 4 0',
   debittering: 'M4 8h16v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM4 12c3 1.5 5-1.5 8 0s5-1.5 8 0M9 4l1 2M14 4l1 2',
+  treatment_do: 'M7 4h10a1 1 0 0 1 1 1v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM6 9h12M6 15h12',
+  treatment_sv: 'M8 2h8v3l2 2v13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7l2-2zM6 12h12M10 15h0.01M14 17h0.01',
   fermentation: 'M6 4h12M7 4v14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V4M10 14h0.01M13 11h0.01M12 17h0.01M14 15h0.01',
   crushing: 'M4 6h16M8 6v4M16 6v4M6 10h12v3H6zM8 19a2.5 2.5 0 1 0 0.01 0M16 19a2.5 2.5 0 1 0 0.01 0',
   pitting: 'M12 4c4 0 6 4 6 8s-2 8-6 8-6-4-6-8 2-8 6-8zM12 10a2 2 0 1 0 0.01 0M12 2v4',

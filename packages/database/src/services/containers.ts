@@ -1,4 +1,4 @@
-import { drumSpec, machineSpec, processes, processingSegments, tableOliveContainers, type ProcessingSegment } from '@olive/balance';
+import { drumSpec, machineSpec, processes, processingSegments, tableOliveContainers, tableTreatments, type ProcessingSegment } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   cleaningCost, containerCapacity, containerOperatingFactor, containerPhaseCost, D, loadCostPerKg, roundCent, roundQty, segmentQuality, toMoneyString,
@@ -20,8 +20,10 @@ import { notify } from './outbox';
  * loco (nessuna copia nel magazzino generico). Svuotato, il contenitore torna sporco (trigger) e va pulito.
  */
 
-export const CONTAINER_PHASES = ['table_load', 'debittering', 'fermentation', 'container_cleaning'] as const;
-export const CONTAINER_BATCH = ['debittering', 'fermentation', 'container_cleaning'] as const;
+export const CONTAINER_PHASES = ['table_load', 'debittering', 'fermentation', 'container_cleaning', 'treatment_do', 'treatment_sv'] as const;
+export const CONTAINER_BATCH = ['debittering', 'fermentation', 'container_cleaning', 'treatment_do', 'treatment_sv'] as const;
+const TREATMENT_METHOD = { treatment_do: 'do', treatment_sv: 'sv' } as const;
+export const isTreatment = (t: string): t is 'treatment_do' | 'treatment_sv' => t === 'treatment_do' || t === 'treatment_sv';
 export type ContainerBatchPhase = (typeof CONTAINER_BATCH)[number];
 export const isContainerBatch = (t: string): t is ContainerBatchPhase => (CONTAINER_BATCH as readonly string[]).includes(t);
 
@@ -156,7 +158,12 @@ export const freshPerKgOf = (l: LotRow) => Number(l.attributes.freshPerKg ?? 1);
 export async function planContainerBatch(q: Queryable, companyId: string, i: { process: ContainerBatchPhase; containerIds: string[]; segment?: ProcessingSegment },
   at: Date, lock: boolean): Promise<ContainerPlan> {
   const cs = await loadContainers(q, companyId, i.containerIds, lock);
-  const required: Record<ContainerBatchPhase, ContainerState[]> = { debittering: ['RAW_STORED'], fermentation: ['DEBITTERED'], container_cleaning: ['EMPTY_DIRTY'] };
+  // v3.5.1 §8: la deamarizzazione separata non si avvia più (resta solo per completare i lavori storici).
+  if (i.process === 'debittering') {
+    throw new DomainError('VALIDATION_ERROR', 'La deamarizzazione separata non è più prevista: scegli la base Dolcificata (fusti rossi, calibri grandi) o Sivigliana (silos in vetroresina, calibri medi)');
+  }
+  const required: Record<ContainerBatchPhase, ContainerState[]> = { debittering: ['RAW_STORED'], fermentation: ['DEBITTERED'], container_cleaning: ['EMPTY_DIRTY'],
+    treatment_do: ['RAW_STORED'], treatment_sv: ['RAW_STORED'] };
   const c0 = await assertGroup(q, cs, at, required[i.process]);
   const f = await facilityRow(q, companyId, c0.facility_id);
   if (f.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Stabilimento ancora in costruzione');
@@ -181,22 +188,36 @@ export async function planContainerBatch(q: Queryable, companyId: string, i: { p
       extra: { containerJobs: jobs, containerKind: c0.kind, containerVariant: c0.variant, containerAssetIds: cs.map((c) => c.asset_id).filter(Boolean) } };
   }
   const p = processes[i.process];
+  const method = isTreatment(i.process) ? tableTreatments[TREATMENT_METHOD[i.process]] : null;
+  if (method) {
+    // v3.5.1 §8.1: contenitore obbligatorio per metodo (DO solo fusti rossi 220 L, SV solo silos PRFV).
+    const wrong = cs.find((c) => c.kind !== method.container || (method.drumNominal !== null && c.variant !== String(method.drumNominal)));
+    if (wrong) {
+      throw new DomainError('VALIDATION_ERROR', method.container === 'drum'
+        ? `La dolcificata si tratta solo in fusti rossi da ${method.drumNominal} L: ${nameOf(wrong)} non è ammesso`
+        : `La sivigliana si tratta solo in silos in vetroresina: ${nameOf(wrong)} non è ammesso`);
+    }
+  }
   // Segmento di lavorazione (v2.9 §8.2): qualità minima in ingresso e perdita di qualità; i costi restano quelli del budget di fase.
   const contents: Array<LotRow | null> = [];
   for (const c of cs) contents.push(await contentOf(q, c.location_id));
   const minQ = Math.min(...contents.map((l) => (l ? currentQuality(l, at) : 100)));
+  // v3.5.1 §9: nessun segmento commerciale per le basi da mensa (qualità continua).
   const segment: ProcessingSegment = i.segment ?? (minQ >= processingSegments.standard.minQuality ? 'standard' : 'economy');
-  if (Math.round(minQ) < processingSegments[segment].minQuality) {
+  if (!method && Math.round(minQ) < processingSegments[segment].minQuality) {
     throw new DomainError('CONTRACT_INELIGIBLE', `Il segmento ${processingSegments[segment].name} richiede qualità ≥ ${processingSegments[segment].minQuality} in ingresso (contenitori: ${Math.round(minQ)})`);
   }
   for (const c of cs) {
     const lot = await contentOf(q, c.location_id, lock);
     if (!lot) throw new DomainError('NO_STOCK', `${nameOf(c)} è vuoto`);
     if (Number(lot.reserved_quantity) > 1e-9) throw new DomainError('RESOURCE_BUSY', `Il contenuto di ${nameOf(c)} è impegnato (vendita o lavorazione in corso)`);
-    if (i.process === 'debittering' && (lot.product_code !== 'olive_fresh' || !lot.category_code || lot.category_code === 'oil')) {
-      throw new DomainError('VALIDATION_ERROR', 'La deamarizzazione tratta olive da mensa fresche e calibrate già caricate nel contenitore');
-    }
     if (i.process === 'fermentation' && lot.product_code !== 'olive_debittered') throw new DomainError('VALIDATION_ERROR', 'La maturazione segue la deamarizzazione nello stesso contenitore');
+    if (method) {
+      if (lot.product_code !== 'olive_fresh' || !lot.category_code) throw new DomainError('VALIDATION_ERROR', `${nameOf(c)}: si trattano olive da mensa fresche e crivellate caricate nel contenitore`);
+      if (!(method.calibres as readonly string[]).includes(lot.category_code)) {
+        throw new DomainError('VALIDATION_ERROR', `${nameOf(c)}: il calibro non è ammesso per la base ${method.name} (${method.container === 'drum' ? 'dolcificata: da Super Mammouth a Giants' : 'sivigliana: da Extra Jumbo a Large'})`);
+      }
+    }
     if (lot.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', `${nameOf(c)}: lotto non conforme`);
     const q0 = currentQuality(lot, at);
     if (q0 < p.minQuality) throw new DomainError('CONTRACT_INELIGIBLE', `${nameOf(c)}: qualità ${q0.toFixed(0)}, sotto ${p.minQuality} le olive non sono più idonee alla mensa`);
@@ -212,10 +233,11 @@ export async function planContainerBatch(q: Queryable, companyId: string, i: { p
       breakdown: { consumables: cost.consumables.toFixed(2), labor: cost.labor.toFixed(2), energy: cost.energy.toFixed(2), laborHours: cost.laborHours, items: cost.items } });
   }
   // La base di calcolo comune: € per tonnellata di olive fresche iniziali, sulla variante M a indice 100.
+  if (i.process === 'treatment_do') warnings.push('Durata della dolcificata provvisoria (da confermare dal titolare).');
   warnings.push(`${p.name}: ${p.batchHours} h di permanenza nello stesso contenitore; il lavoro attivo dell’operatore non copre le ore passive. Il contenitore resta occupato fino al prelievo.`);
   return { facilityId: f.id, regionId: f.region_id, wageIndex: f.wage_index, outputLocationId: c0.location_id, unit: 'kg', quantity, maxQuantity: quantity,
     batchHours: p.batchHours, capacityPerHour: 1, estimate, unitCost: quantity > 0 ? estimate.div(quantity) : D(0), warnings, allocations,
-    extra: { containerJobs: jobs, segment, containerKind: c0.kind, containerVariant: c0.variant, containerAssetIds: cs.map((c) => c.asset_id).filter(Boolean) } };
+    extra: { containerJobs: jobs, ...(method ? { method: TREATMENT_METHOD[i.process as 'treatment_do'] } : { segment }), containerKind: c0.kind, containerVariant: c0.variant, containerAssetIds: cs.map((c) => c.asset_id).filter(Boolean) } };
 }
 
 /**
@@ -255,7 +277,7 @@ export async function planTableLoad(q: Queryable, companyId: string, i: { lot: L
 
 /** Riserva i contenitori e apre i lavori per contenitore all'avvio (carico o fase). */
 export async function startContainerJobs(tx: Tx, op: { id: string; type: string; payload: Record<string, unknown> }, at: Date, endsAt: Date) {
-  const STATE: Record<string, ContainerState> = { debittering: 'DEBITTERING', fermentation: 'CURING', container_cleaning: 'CLEANING' };
+  const STATE: Record<string, ContainerState> = { debittering: 'DEBITTERING', fermentation: 'CURING', container_cleaning: 'CLEANING', treatment_do: 'CURING', treatment_sv: 'CURING' };
   if (op.type === 'table_load') {
     for (const id of op.payload.containerIds as string[]) {
       await tx.query(`UPDATE container_instances SET operation_id = $2 WHERE id = $1`, [id, op.id]);
@@ -342,11 +364,13 @@ export async function completeContainerJobs(tx: Tx, op: { id: string; world_id: 
     }
     return costTotal;
   }
-  const phase = op.type as 'debittering' | 'fermentation';
+  const phase = op.type as 'debittering' | 'fermentation' | 'treatment_do' | 'treatment_sv';
   const p = processes[phase];
   const y = Number(p.yield);
-  const productCode = phase === 'debittering' ? 'olive_debittered' : 'olive_sivigliana';
-  const segment = (op.payload.segment as ProcessingSegment | undefined) ?? 'standard';
+  const method = isTreatment(phase) ? tableTreatments[TREATMENT_METHOD[phase]] : null;
+  const productCode = method ? method.product : phase === 'debittering' ? 'olive_debittered' : 'olive_sivigliana';
+  // Fasi storiche con segmento; le basi v3.5.1 conservano la qualità (nessun segmento mensa).
+  const segment = method ? null : (op.payload.segment as ProcessingSegment | undefined) ?? 'standard';
   let nonConforming = 0;
   for (const j of jobs) {
     const parent = await one<LotRow>(tx, 'SELECT * FROM inventory_lots WHERE id = $1 FOR UPDATE', [j.input_lot_id]);
@@ -354,7 +378,7 @@ export async function completeContainerJobs(tx: Tx, op: { id: string; world_id: 
     const c = await consumeReserved(tx, parent, qtyIn, at, `${eventId}:in:${j.container_id}`);
     await tx.query('UPDATE operation_inputs SET consumed_quantity = authorized_quantity WHERE operation_id = $1 AND lot_id = $2', [op.id, parent.id]);
     const qtyOut = roundQty(qtyIn * y);
-    const quality = segmentQuality(Number(j.input_quality ?? c.quality), segment);
+    const quality = segment ? segmentQuality(Number(j.input_quality ?? c.quality), segment) : Number(j.input_quality ?? c.quality);
     const conforming = quality >= p.minQuality;
     if (!conforming) nonConforming++;
     const cost = D(j.cost);
@@ -362,7 +386,8 @@ export async function completeContainerJobs(tx: Tx, op: { id: string; world_id: 
     const certs = await outputCertifications(tx, [parent], op.facility_id);
     const outId = await addOutput(tx, { worldId: op.world_id, companyId: op.company_id, locationId: j.location_id, operationId: op.id, key: `ctr:${j.container_id}`, eventId,
       productCode, categoryCode: parent.category_code, quantity: qtyOut, value: c.value.plus(cost), quality, at,
-      attributes: { ...parent.attributes, ...certs, segment, conforming, process: phase, freshPerKg: Number((freshPerKgOf(parent) / y).toFixed(6)),
+      attributes: { ...parent.attributes, ...certs, ...(segment ? { segment } : { method: method!.process === 'treatment_do' ? 'do' : 'sv', recipeVersion: '3.5.1', sourceCaliber: parent.category_code }),
+        conforming, process: phase, freshPerKg: Number((freshPerKgOf(parent) / y).toFixed(6)),
         ...(productCode === 'olive_sivigliana' ? { style: 'sivigliana' } : {}) },
       parents: [{ lotId: parent.id, quantity: qtyIn, unit: 'kg' }],
       origin: { regionId: parent.origin_region_id, cultivarCode: parent.cultivar_code, season: parent.harvest_season } });

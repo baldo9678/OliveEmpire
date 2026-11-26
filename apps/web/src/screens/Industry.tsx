@@ -18,22 +18,23 @@ const areaOf = (cat: IndustryCatalog, refs: Array<{ code: string; size: string }
   Math.ceil(refs.reduce((s, r) => s + (variantOf(cat, r.code, r.size)?.footprintM2 ?? 0), 0) * FOOTPRINT + TECH_M2 + storageM2);
 
 export const PROCESS_LABELS: Record<ProcessCode, string> = {
-  calibration: 'Crivellatura', milling: 'Molitura', table_load: 'Carico nei contenitori', debittering: 'Deamarizzazione', fermentation: 'Salamoia e maturazione',
+  calibration: 'Crivellatura', milling: 'Molitura', table_load: 'Carico nei contenitori', debittering: 'Deamarizzazione (storica)', fermentation: 'Salamoia e maturazione (storica)',
+  treatment_do: 'Dolcificata: trattamento e maturazione', treatment_sv: 'Sivigliana: trattamento e maturazione',
   container_cleaning: 'Pulizia contenitori', crushing: 'Schiacciatura',
   pitting: 'Denocciolatura', pate: 'Patè', seasoning: 'Condimento', bottling: 'Imbottigliamento', jarring: 'Invasettamento', transfer: 'Trasporto',
   traying: 'Vaschette', bucketing: 'Secchielli', olive_drumming: 'Fusti di olive', oil_drumming: 'Fusti e taniche d’olio', ibc_filling: 'IBC d’olio',
 };
 /** Processi di confezionamento: formato, packaging e (per bottiglie, vasetti e vaschette) cartoni. */
 export const PACKING: ProcessCode[] = ['bottling', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'];
-const OLIVE_PACKABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'];
+const OLIVE_PACKABLE = ['olive_dolcificata', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'];
 
 const TABLE_CAL = (l: LotDto) => !!l.categoryCode && l.categoryCode !== 'oil';
 /** v3.1: fasi nei fusti e nei silos in vetroresina (lavorano i contenitori, non i lotti sfusi). */
-export const CONTAINER_PHASES: ProcessCode[] = ['table_load', 'debittering', 'fermentation', 'container_cleaning'];
-const PHASE_STATE: Record<string, string> = { table_load: 'EMPTY_CLEAN', debittering: 'RAW_STORED', fermentation: 'DEBITTERED', container_cleaning: 'EMPTY_DIRTY' };
+export const CONTAINER_PHASES: ProcessCode[] = ['table_load', 'treatment_do', 'treatment_sv', 'debittering', 'fermentation', 'container_cleaning'];
+const PHASE_STATE: Record<string, string> = { table_load: 'EMPTY_CLEAN', treatment_do: 'RAW_STORED', treatment_sv: 'RAW_STORED', debittering: 'RAW_STORED', fermentation: 'DEBITTERED', container_cleaning: 'EMPTY_DIRTY' };
 /** Magazzino o contenitore di uno stabilimento: da qui si preleva a fine ciclo. */
 const IN_PLANT = (l: LotDto) => l.locationType === 'facility_warehouse' || l.locationType === 'container';
-const JARRABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite', 'pate_base'];
+const JARRABLE = ['olive_dolcificata', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite', 'pate_base'];
 /** Processi con olio EVO come ingrediente (v2.9 §3). */
 const WITH_OIL: ProcessCode[] = ['pate', 'seasoning'];
 const PACK_LABEL: Record<string, string> = { bottling: 'bottiglie', jarring: 'vasetti', traying: 'vaschette', bucketing: 'secchielli', olive_drumming: 'fusti',
@@ -91,11 +92,13 @@ export function eligibleFor(process: ProcessCode, l: LotDto): boolean {
     case 'milling': return l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse';
     // v3.1: si caricano nei contenitori le fresche calibrate (o deamarizzate acquistate); le fasi lavorano i contenitori.
     case 'table_load': return ((l.productCode === 'olive_fresh' && TABLE_CAL(l)) || l.productCode === 'olive_debittered') && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
-    case 'debittering': case 'fermentation': case 'container_cleaning': return false;
+    case 'debittering': case 'fermentation': case 'container_cleaning': case 'treatment_do': case 'treatment_sv': return false;
     // Schiacciatura e denocciolatura solo a fine ciclo, sulle intere trattate (nel contenitore o in magazzino).
-    case 'crushing': case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && IN_PLANT(l);
+    // v3.5.1 §8.2: schiacciatura solo della dolcificata, denocciolatura solo della sivigliana.
+    case 'crushing': return l.productCode === 'olive_dolcificata' && l.attributes.conforming !== false && IN_PLANT(l);
+    case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && IN_PLANT(l);
     case 'pate': return l.productCode === 'olive_pitted' && IN_PLANT(l);
-    case 'seasoning': return ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'].includes(l.productCode) && l.attributes.conforming !== false && IN_PLANT(l);
+    case 'seasoning': return l.productCode === 'olive_pitted' && l.attributes.conforming !== false && IN_PLANT(l);
     case 'bottling': case 'oil_drumming': case 'ibc_filling': return l.productCode === 'oil_bulk' && ['evo', 'virgin'].includes(String(l.attributes.oilClass));
     case 'jarring': return JARRABLE.includes(l.productCode) && l.attributes.conforming !== false && IN_PLANT(l);
     case 'traying': case 'bucketing': case 'olive_drumming':
@@ -186,16 +189,19 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
 const PRODUCT_RECIPES: Array<{ key: string; product: string; start: string; steps: ProcessCode[]; extra?: string; yieldText: string; packs: ProcessCode[]; note?: string }> = [
   { key: 'oil', product: 'Olio extravergine o vergine', start: 'Olive da olio (o da mensa) dei tuoi uliveti, del mercato agricolo o dei produttori', steps: ['transfer', 'milling'],
     yieldText: '131–240 l ogni 1.000 kg, secondo la cultivar; EVO da qualità 65', packs: ['bottling', 'oil_drumming', 'ibc_filling'], note: 'serve un silos inox vuoto per ogni lotto d’olio (filiera olearia invariata)' },
-  { key: 'sivigliana', product: 'Olive intere alla sivigliana', start: 'Olive da mensa raccolte per mensa o dai produttori della zona', steps: ['calibration', 'table_load', 'debittering', 'fermentation'],
-    yieldText: '850 kg ogni 1.000 kg di fresche', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'],
-    note: 'trattamento e maturazione nello stesso fusto o silo in vetroresina: si vendono anche i fusti interi; secchielli e fusti a mano sul banco' },
-  { key: 'schiacciate', product: 'Olive schiacciate', start: 'Olive intere già trattate e maturate', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'crushing'],
-    yieldText: '833 kg ogni 1.000 kg di fresche (850 × 98%)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'], note: 'la schiacciatura è l’ultima lavorazione meccanica: nessuna seconda fermentazione' },
-  { key: 'denocciolate', product: 'Olive denocciolate', start: 'Olive intere già trattate e maturate', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'pitting'],
-    yieldText: 'circa 697 kg ogni 1.000 kg di fresche (850 × 82%)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'], note: 'selezione ottica finale facoltativa (€ 0,020/kg)' },
-  { key: 'condite', product: 'Olive condite', start: 'Intere, schiacciate o denocciolate già trattate', steps: ['seasoning'], extra: '+ 20 l di olio EVO ogni 1.000 kg',
+  { key: 'dolcificata', product: 'Olive dolcificate intere (DO)', start: 'Calibri grandi: Super Mammouth, Mammouth, Super Colossal, Colossal, Giants', steps: ['calibration', 'table_load', 'treatment_do'],
+    yieldText: '900 kg ogni 1.000 kg di fresche (resa 0,90)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'],
+    note: 'un solo avvio di trattamento e maturazione nei fusti rossi da 220 L; durata provvisoria da confermare' },
+  { key: 'schiacciate', product: 'Olive dolcificate schiacciate', start: 'Base dolcificata matura', steps: ['calibration', 'table_load', 'treatment_do', 'crushing'],
+    yieldText: '882 kg ogni 1.000 kg di fresche (900 × 98%)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'], note: 'la schiacciatura è solo per la dolcificata' },
+  { key: 'sivigliana', product: 'Olive intere alla sivigliana (SV)', start: 'Calibri medi: Extra Jumbo, Jumbo, Extra Large, Large', steps: ['calibration', 'table_load', 'treatment_sv'],
+    yieldText: '850 kg ogni 1.000 kg di fresche (resa 0,85)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'],
+    note: 'un solo avvio nei silos in vetroresina; la sivigliana matura si può trasferire in fusti per la vendita' },
+  { key: 'denocciolate', product: 'Sivigliana denocciolata', start: 'Base sivigliana matura', steps: ['calibration', 'table_load', 'treatment_sv', 'pitting'],
+    yieldText: 'circa 697 kg ogni 1.000 kg di fresche (850 × 82%, selezione inclusa)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'] },
+  { key: 'condite', product: 'Sivigliana denocciolata condita', start: 'Sivigliana denocciolata', steps: ['seasoning'], extra: '+ 20 l di olio EVO ogni 1.000 kg',
     yieldText: 'stessa massa sgocciolata in ingresso', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'] },
-  { key: 'pate', product: 'Patè di olive', start: 'Olive da mensa', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'pitting', 'pate'], extra: '+ 100 l di olio EVO ogni 1.000 kg di denocciolate',
+  { key: 'pate', product: 'Patè di sivigliana', start: 'Sivigliana denocciolata', steps: ['calibration', 'table_load', 'treatment_sv', 'pitting', 'pate'], extra: '+ 100 l di olio EVO ogni 1.000 kg di denocciolate',
     yieldText: 'circa 669 kg di olive nella base ogni 1.000 kg di fresche, più l’olio', packs: ['jarring'], note: 'i vasetti di patè passano dal pastorizzatore' },
 ];
 
@@ -207,7 +213,9 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
     if (code === 'transfer') return 'trasporto contoterzi';
     if (code === 'calibration') return `${machineName('calibrator')} o contoterzista`;
     if (code === 'table_load') return 'fusti alimentari o silo in vetroresina, operatori a 600 kg/h';
-    if (code === 'debittering' || code === 'fermentation') return 'nello stesso fusto o silo in vetroresina';
+    if (code === 'treatment_do') return 'fusti rossi da 220 L (150 kg utili), un solo avvio';
+    if (code === 'treatment_sv') return 'silos in vetroresina, un solo avvio';
+    if (code === 'debittering' || code === 'fermentation') return 'lavori storici nello stesso contenitore';
     if (code === 'bucketing' || code === 'olive_drumming') return `${machineName('manual_bulk_station')} (a ore) oppure ${[p.machine, ...p.requires].filter(Boolean).map((m) => machineName(m!)).join(' + ')}`;
     if (code === 'traying') return `${machineName('retail_tray_sealer')} o contoterzista`;
     if (p.machines.length > 1) return p.machines.map((m) => [machineName(m), ...(p.lineRequires?.[m] ?? []).map(machineName)].join(' + ')).join(', oppure ');
@@ -513,7 +521,7 @@ export interface LaunchInit { facilityId?: string; process?: ProcessCode; lotIds
 
 const NEXT_FROM_CURED: ProcessCode[] = ['bucketing', 'olive_drumming', 'crushing', 'pitting', 'seasoning', 'traying', 'jarring'];
 const PHASE_ACTION: Record<string, { process: ProcessCode; label: string } | undefined> = {
-  EMPTY_CLEAN: { process: 'table_load', label: 'Carica olive' }, RAW_STORED: { process: 'debittering', label: 'Deamarizza' },
+  EMPTY_CLEAN: { process: 'table_load', label: 'Carica olive' }, RAW_STORED: { process: 'treatment_sv', label: 'Avvia sivigliana' },
   DEBITTERED: { process: 'fermentation', label: 'Salamoia e maturazione' }, EMPTY_DIRTY: { process: 'container_cleaning', label: 'Pulisci' },
 };
 
@@ -538,7 +546,8 @@ function ContainersPanel({ f, catalog, serverNow, timezone, onLaunch, onDone, on
   const timer = (endsAt: string | null | undefined) => endsAt ? `fine ${formatDateTime(endsAt, timezone)} (tra ${formatCountdown(new Date(endsAt).getTime() - serverNow)})` : '';
   const actions = (key: string, state: string, ids: string[], lotIds: string[], busyBy: boolean) => {
     if (busyBy) return <span className="small muted">in lavorazione</span>;
-    const a = PHASE_ACTION[state];
+    // v3.5.1: il metodo segue il contenitore (fusti rossi → dolcificata, silos → sivigliana).
+    const a = state === 'RAW_STORED' && key.startsWith('drum') ? { process: 'treatment_do' as ProcessCode, label: 'Avvia dolcificata' } : PHASE_ACTION[state];
     if (a) return <button className="btn btn-small" onClick={() => onLaunch(a.process, { containerIds: ids })}>{a.label}</button>;
     if (state === 'CURED_STORED' && lotIds.length) {
       const p = next[key] ?? 'bucketing';
@@ -878,7 +887,7 @@ const FLOW: Array<{ line: 'Olive da mensa' | 'Olio'; steps: Array<{ key: string;
   { line: 'Olive da mensa', steps: [
     { key: 'in', label: 'Ricezione', icon: 'M3 8h18v12H3z M3 8l3-4h12l3 4 M8 12h8', processes: ['transfer'], stock: (l) => l.productCode === 'olive_fresh' && l.categoryCode === null },
     { key: 'cal', label: 'Crivellatura', icon: 'M4 6h16 M6 10h12 M8 14h8 M10 18h4', processes: ['calibration'], launch: 'calibration', stock: (l) => l.productCode === 'olive_fresh' && !!l.categoryCode && l.categoryCode !== 'oil' },
-    { key: 'trt', label: 'Trattamento e maturazione', icon: 'M7 3h10v4l2 3v11H5V10l2-3z M5 13h14', processes: ['table_load', 'debittering', 'fermentation'], launch: 'table_load', stock: (l) => l.productCode === 'olive_sivigliana' || l.productCode === 'olive_debittered' },
+    { key: 'trt', label: 'Trattamento e maturazione', icon: 'M7 3h10v4l2 3v11H5V10l2-3z M5 13h14', processes: ['table_load', 'treatment_do', 'treatment_sv', 'debittering', 'fermentation'], launch: 'table_load', stock: (l) => ['olive_dolcificata', 'olive_sivigliana', 'olive_debittered'].includes(l.productCode) },
     { key: 'fin', label: 'Lavorazioni finali', icon: 'M12 3v4 M5 9l3 2 M19 9l-3 2 M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', processes: ['crushing', 'pitting', 'pate', 'seasoning'], stock: (l) => ['olive_schiacciate', 'olive_pitted', 'pate_base', 'olive_condite'].includes(l.productCode) },
     { key: 'pack', label: 'Confezionamento', icon: 'M7 4h10v3H7z M6 7h12v13H6z M9 12h6', processes: ['jarring', 'traying', 'bucketing', 'olive_drumming'], stock: (l) => l.unit === 'unit' && !l.productCode.startsWith('pkg_') && !l.productCode.startsWith('oil') },
   ] },

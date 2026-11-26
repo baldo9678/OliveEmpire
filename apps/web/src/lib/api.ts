@@ -246,7 +246,7 @@ export interface GrowerOffer {
   calibres: Array<{ code: string; name: string; share: number; availableKg: number; quotation: string; price: string }>;
 }
 
-export type ProcessCode = 'calibration' | 'milling' | 'table_load' | 'debittering' | 'fermentation' | 'container_cleaning' | 'bottling' | 'transfer' | 'crushing' | 'pitting'
+export type ProcessCode = 'calibration' | 'milling' | 'table_load' | 'debittering' | 'fermentation' | 'treatment_do' | 'treatment_sv' | 'container_cleaning' | 'bottling' | 'transfer' | 'crushing' | 'pitting'
   | 'pate' | 'seasoning' | 'jarring' | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
 export interface ProcessRequest {
   process: ProcessCode; lotIds: string[]; quantity?: number; machineId?: string; outputLocationId?: string; destinationLocationId?: string; skuId?: string;

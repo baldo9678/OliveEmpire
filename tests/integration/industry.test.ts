@@ -154,9 +154,10 @@ describe('M3 — filiera industriale', () => {
     expect(lineage.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('the largest calibre goes to table processing in one fiberglass tank: load, debittering (2 h) and maturation (24 h) in place → 85% sivigliana', async () => {
-    // Il resto va a mensa: si lavora il calibro grande più consistente.
-    const big = calibreLots.slice(0, -2).sort((a, b) => Number(b.quantityKg) - Number(a.quantityKg))[0]!;
+  it('the largest medium calibre goes to the sivigliana base in one fiberglass tank: load, then one treatment and maturation start (49 h) in place → 85%', async () => {
+    // v3.5.1 §7–§8: la sivigliana tratta i calibri da Extra Jumbo a Large nel silo PRFV, in un solo avvio.
+    const SV = ['extra_jumbo', 'jumbo', 'extra_large', 'large'];
+    const big = calibreLots.filter((l) => SV.includes(l.categoryCode!)).sort((a, b) => Number(b.quantityKg) - Number(a.quantityKg))[0]!;
     const f = await facility();
     const tankId = f.containers.tanks[0].id as string;
     const kg = Math.min(2000, Math.floor(Number(big.quantityKg))); // l'API mostra 3 decimali, il lotto ne ha di più
@@ -164,26 +165,21 @@ describe('M3 — filiera industriale', () => {
     expect(load.statusCode, load.body).toBe(201);
     let t0 = clock.now().getTime() / DAY - epoch.getTime() / DAY;
     await advanceTo(t0 + 1 / 24);
-    const d = await post('/api/v1/processes', { process: 'debittering', containerIds: [tankId] });
+    const d = await post('/api/v1/processes', { process: 'treatment_sv', containerIds: [tankId] });
     expect(d.statusCode, d.body).toBe(201);
     const opId = d.json().operationId;
     const stop = await post(`/api/v1/operations/${opId}/stop`);
     expect(stop.json().error.code).toBe('RESOURCE_BUSY'); // un ciclo in contenitore non si interrompe
     t0 = clock.now().getTime() / DAY - epoch.getTime() / DAY;
     await advanceTo(t0 + 1.5 / 24);
-    expect((await lots()).some((l) => l.productCode === 'olive_debittered')).toBe(false); // nessun output prima della fine
+    expect((await lots()).some((l) => l.productCode === 'olive_sivigliana')).toBe(false); // nessun output prima della fine
     const progress = await many(pool, `SELECT 1 FROM production_ticks WHERE operation_id = $1`, [opId]);
     expect(progress.length).toBeGreaterThanOrEqual(4);
-    await advanceTo(t0 + 2.1 / 24);
-    const deb = (await lots()).find((l) => l.productCode === 'olive_debittered')!;
-    expect(Number(deb.quantityKg)).toBeCloseTo(kg * 0.95, 3);
-    expect(deb.attributes.conforming).toBe(true);
-    const fe = await post('/api/v1/processes', { process: 'fermentation', containerIds: [tankId] });
-    expect(fe.statusCode, fe.body).toBe(201);
-    await advanceTo(t0 + 2.1 / 24 + 24.2 / 24);
+    await advanceTo(t0 + 49.2 / 24);
     const siv = (await lots()).find((l) => l.productCode === 'olive_sivigliana')!;
     expect(Number(siv.quantityKg)).toBeCloseTo(kg * 0.85, 2);
     expect(siv.categoryCode).toBe(big.categoryCode); // il calibro resta tracciato
+    expect(siv.attributes).toMatchObject({ method: 'sv', sourceCaliber: big.categoryCode });
     expect(siv.locationId).toBe(f.containers.tanks[0].locationId); // stesso contenitore, nessuna copia nel magazzino generico
   });
 

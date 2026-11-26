@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.10.0';
+export const BALANCE_VERSION = '2.11.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -896,6 +896,8 @@ export const machineSpec = (code: string, size: string = 'M') => {
  */
 export const families = {
   oil: { name: 'Olio', bulk: 'oil_bulk', unit: 'l', calibre: false },
+  /** v3.5.1 §8: base dolcificata (DO), trattata in fusti rossi, calibri grandi. */
+  dolcificata: { name: 'Olive dolcificate', bulk: 'olive_dolcificata', unit: 'kg', calibre: true },
   sivigliana: { name: 'Olive alla sivigliana', bulk: 'olive_sivigliana', unit: 'kg', calibre: true },
   schiacciate: { name: 'Olive schiacciate', bulk: 'olive_schiacciate', unit: 'kg', calibre: true },
   denocciolate: { name: 'Olive denocciolate', bulk: 'olive_pitted', unit: 'kg', calibre: true },
@@ -912,7 +914,7 @@ export type FamilyCode = keyof typeof families;
  * channel: retail (negozio, gourmet, GDO), foodservice (anche Ho.Re.Ca. e grossisti), industrial (fusti
  * e IBC: grossisti e importatori). carton: va in cartone S/M/L (solo dettaglio fino a 1 kg o 1 l).
  */
-const OLIVE_FAMILIES = ['sivigliana', 'schiacciate', 'denocciolate', 'condite'] as const;
+const OLIVE_FAMILIES = ['dolcificata', 'sivigliana', 'schiacciate', 'denocciolate', 'condite'] as const;
 type Container = 'bottle' | 'tin' | 'jar' | 'tray' | 'bucket' | 'drum' | 'tank' | 'ibc';
 type FormatDef = {
   family: FamilyCode; container: Container; key: string; label: string; perUnit: string; packKg: number; prices: Partial<Record<'economy' | 'standard' | 'premium' | 'luxury', string>>;
@@ -1047,6 +1049,7 @@ export const packagingDiscountPoints = [[1000, 0], [5000, 0.05], [10000, 0.10], 
 export const products = [
   { code: 'olive_fresh', name: 'Olive fresche', unit: 'kg', account: '1200', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
   { code: 'olive_debittered', name: 'Olive deamarizzate', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_dolcificata', name: 'Olive dolcificate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_sivigliana', name: 'Olive alla sivigliana (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_schiacciate', name: 'Olive schiacciate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_pitted', name: 'Olive denocciolate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
@@ -1108,13 +1111,26 @@ export const processes = {
   fermentation: { name: 'Salamoia e maturazione', kind: 'batch', machine: null, inputUnit: 'kg', batchHours: 24, yield: '0.894736842105263', minQuality: 50,
     budgetPerFreshKg: '0.060', consumablesShare: '0.65', consumables: [{ item: 'salt', share: '0.70' }, { item: 'water', share: '0.30' }],
     laborShareOfLaborEnergy: '0.75', liquidLitresPerKg: '0.40' },
+  /**
+   * v3.5.1 §8.1–8.2 (B) — due basi alternative, un solo avvio di trattamento e maturazione nel contenitore
+   * obbligatorio per il metodo. Dolcificata (DO): fusto rosso 220 L, 21 h reali, resa 0,90, €0,070/kg in
+   * ingresso. Sivigliana (SV): silo in vetroresina, 49 h, resa 0,85, €0,115/kg. Le tariffe comprendono
+   * soda, sale, acqua, aromi e lavoro ordinario (nessuno stock separato, §4.1); la ripartizione interna serve
+   * solo a mostrare le quantità equivalenti. La durata DO (1–2 mesi simulati) è provvisoria: da confermare.
+   */
+  treatment_do: { name: 'Dolcificazione e maturazione (fusto rosso)', kind: 'batch', machine: null, inputUnit: 'kg', batchHours: 21, yield: '0.90', minQuality: 50,
+    budgetPerFreshKg: '0.070', consumablesShare: '0.60', consumables: [{ item: 'debittering_agent', share: '0.50' }, { item: 'salt', share: '0.30' }, { item: 'water', share: '0.20' }],
+    laborShareOfLaborEnergy: '0.75', liquidLitresPerKg: '0.40' },
+  treatment_sv: { name: 'Sivigliana: deamarizzazione, salamoia e maturazione (silo PRFV)', kind: 'batch', machine: null, inputUnit: 'kg', batchHours: 49, yield: '0.85', minQuality: 50,
+    budgetPerFreshKg: '0.115', consumablesShare: '0.62', consumables: [{ item: 'debittering_agent', share: '0.45' }, { item: 'salt', share: '0.40' }, { item: 'water', share: '0.15' }],
+    laborShareOfLaborEnergy: '0.75', liquidLitresPerKg: '0.40' },
   /** Pulizia di un contenitore vuoto e sporco prima del riuso (B, vedi tableOliveContainers.cleaning). */
   container_cleaning: { name: 'Pulizia contenitori', kind: 'batch', machine: null, inputUnit: 'unit', batchHours: 1, minQuality: 0 },
-  /** v3.1 §3.3 — schiacciatura finale di olive intere già trattate: €0,040/kg, resa B 98% (1.000 kg fresche → 833 kg). Nessuna seconda fermentazione. */
+  /** v3.5.1 §8.2 — schiacciatura finale della sola dolcificata: €0,040/kg, resa 0,98. Nessuna seconda maturazione. */
   crushing: { name: 'Schiacciatura', kind: 'continuous', machine: 'crusher', inputUnit: 'kg', labor: '0.025', other: '0.015', setupSeconds: 600, yield: '0.98', minQuality: 50 },
-  /** v3.1 §3.4 — denocciolatura finale delle intere trattate: €0,060/kg, selezione ottica €0,020/kg se adottata; resa 82% (697 kg). */
-  pitting: { name: 'Denocciolatura', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.030', setupSeconds: 900, yield: '0.82', minQuality: 50,
-    opticalSelectionPerKg: '0.020' },
+  /** v3.5.1 §8.2 — denocciolatura finale della sola sivigliana con selezione inclusa: €0,080/kg, resa 0,82 (perdite di selezione comprese). */
+  pitting: { name: 'Denocciolatura e selezione', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.050', setupSeconds: 900, yield: '0.82', minQuality: 50,
+    opticalSelectionPerKg: '0' },
   /** Patè: triturazione + miscelazione €0,120/kg olive; 100 l di EVO ogni 1.000 kg; resa olive 96% (+ massa dell'olio). */
   pate: { name: 'Patè (triturazione e miscelazione)', kind: 'continuous', machine: 'grinder', requires: ['mixer'], inputUnit: 'kg', labor: '0.050', other: '0.070', setupSeconds: 900,
     yield: '0.96', oilLitresPerKg: '0.1', minQuality: 50 },
@@ -1174,7 +1190,9 @@ export const tableOliveContainers = {
     { nominal: 150, price: '26', tareKg: 9.5 },
     { nominal: 200, price: '32', tareKg: 11 },
     { nominal: 250, price: '38', tareKg: 12.5 },
-  ],
+    /** v3.5.1 §8.1 (B): fusto rosso alimentare 220 L nominali, 150 kg utili sgocciolati, €35. Contenitore obbligatorio della DO. */
+    { nominal: 220, price: '35', tareKg: 11.5, usefulKg: 150, red: true },
+  ] as ReadonlyArray<{ nominal: number; price: string; tareKg: number; usefulKg?: number; red?: boolean }>,
   /**
    * B (proposta mia): pulizia prima del riuso — ore di lavoro attivo, detergente (l) e acqua (m³) per
    * contenitore; nessun salario per ore passive.
@@ -1190,8 +1208,23 @@ export const tableOliveContainers = {
 export const drumSpec = (nominal: number) => {
   const d = tableOliveContainers.drums.find((x) => x.nominal === nominal);
   if (!d) return null;
-  return { ...d, code: `drum_${nominal}`, name: `Fusto alimentare ${nominal} kg`, usefulKg: Number((nominal * Number(tableOliveContainers.drumUsefulShare)).toFixed(3)), grossVolumeL: nominal };
+  return { ...d, code: `drum_${nominal}`, name: d.red ? `Fusto rosso ${nominal} L` : `Fusto alimentare ${nominal} kg`,
+    usefulKg: d.usefulKg ?? Number((nominal * Number(tableOliveContainers.drumUsefulShare)).toFixed(3)), grossVolumeL: nominal };
 };
+
+/**
+ * v3.5.1 §7–§8 — basi da mensa: contenitore obbligatorio, calibri ammessi (whitelist I) e prodotto.
+ * Grandi (Super Mammouth…Giants) → dolcificata in fusti rossi; Extra Jumbo…Large → sivigliana in silos PRFV.
+ * Le lavorazioni finali ammesse: schiacciatura solo DO; denocciolatura (e poi condite, patè) solo SV.
+ */
+export const tableTreatments = {
+  do: { process: 'treatment_do', container: 'drum', drumNominal: 220, product: 'olive_dolcificata', name: 'Dolcificata',
+    calibres: ['super_mammouth', 'mammouth', 'super_colossal', 'colossal', 'giants'] },
+  sv: { process: 'treatment_sv', container: 'tank', drumNominal: null, product: 'olive_sivigliana', name: 'Sivigliana',
+    calibres: ['extra_jumbo', 'jumbo', 'extra_large', 'large'] },
+} as const;
+export type TableMethod = keyof typeof tableTreatments;
+export const finishingInputs = { crushing: ['olive_dolcificata'], pitting: ['olive_sivigliana'], seasoning: ['olive_pitted'], pate: ['olive_pitted'] } as const;
 
 /**
  * v3.1 §4.1 (B) — lavoro manuale a ore: €20 per ora reale × indice salari regionale, nessuna paga fissa.
@@ -1251,6 +1284,7 @@ export const listPrices: Record<string, Partial<Record<SegmentCode, string>>> = 
   virgin: { economy: '6', standard: '7' },
   evo: { economy: '8', standard: '11', premium: '19', luxury: '38' },
   evo_mono: { economy: '9', standard: '13', premium: '23', luxury: '45' },
+  /** v3.5.1 §9.1 (B): retail DO intere 8,50 €/kg (provvisorio fino ai listini per classe di M1b). */ dolcificata: { standard: '8.50' },
   sivigliana: { economy: '5', standard: '8', premium: '13' },
   schiacciate: { economy: '6', standard: '10', premium: '16' },
   denocciolate: { economy: '7', standard: '11', premium: '18' },
@@ -1260,6 +1294,7 @@ export const listPrices: Record<string, Partial<Record<SegmentCode, string>>> = 
 /** Catalogo v3.0 §2 — sfusi: riferimento industriale libero (secondario) e base NPC Ho.Re.Ca. (€/kg o €/l). */
 export const bulkReferences = {
   oil_bulk: { virgin: '4.80', evo: '6.20', evo_premium: '7.44', evo_exceptional: '8.37' },
+  /** v3.5.1 §9.1 (B): stock 3,80, Ho.Re.Ca. 5,00 per kg sgocciolato. */ olive_dolcificata: { industrial: '3.80', horeca: '5.00' },
   olive_sivigliana: { industrial: '2.80', horeca: '4.00' },
   olive_schiacciate: { industrial: '3.40', horeca: '4.80' },
   olive_pitted: { industrial: '4.20', horeca: '5.60' },
@@ -1289,7 +1324,7 @@ export const secondaryMarket = {
   /** I */ maxOrderHours: 168,
   products: [
     { code: 'oil_bulk', specBy: 'oilClass', specs: OIL_SPECS, revenueAccount: '4100', destination: 'silo' },
-    ...(['olive_debittered', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'] as const).map((code) =>
+    ...(['olive_debittered', 'olive_dolcificata', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'] as const).map((code) =>
       ({ code, specBy: 'category', specs: TABLE_CALIBRES, revenueAccount: '4100', destination: 'facility_warehouse' })),
     { code: 'pate_base', specBy: 'fixed', specs: ['base'], revenueAccount: '4100', destination: 'facility_warehouse' },
     ...Object.entries(packingFormats).map(([code, f]) => ({ code, specBy: f.family === 'oil' ? 'oilClass' : f.family === 'pate' ? 'fixed' : 'category',
@@ -1381,6 +1416,8 @@ export const marketing = {
 export const npcDemand = {
   per1000: {
     oil: { economy: 1260000, standard: 1120000, premium: 392000, luxury: 28000 },
+    /** v3.5.1 §9.4 (B): DO intere 1.900 t per 1.000 attivi; i segmenti mensa spariscono in M1b (listini per classe). */
+    dolcificata: { standard: 1900000 },
     sivigliana: { economy: 1350000, standard: 1200000, premium: 450000 },
     schiacciate: { economy: 540000, standard: 480000, premium: 180000 },
     denocciolate: { economy: 450000, standard: 400000, premium: 150000 },

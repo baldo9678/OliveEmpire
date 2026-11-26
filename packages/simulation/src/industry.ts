@@ -138,7 +138,7 @@ export interface PhaseCost {
  * La base è il peso di olive fresche iniziali (€55/t deamarizzazione e €60/t maturazione sulla variante M
  * a indice 100). Nessuna BOM aggiuntiva sommata al budget completo; nessun avviamento.
  */
-export function containerPhaseCost(phase: 'debittering' | 'fermentation', i: { freshBasisKg: number; factor: string | number; wageIndex: string | number }): PhaseCost {
+export function containerPhaseCost(phase: 'debittering' | 'fermentation' | 'treatment_do' | 'treatment_sv', i: { freshBasisKg: number; factor: string | number; wageIndex: string | number }): PhaseCost {
   const p = processes[phase];
   const budget = D(p.budgetPerFreshKg).times(i.freshBasisKg);
   const consumables = budget.times(p.consumablesShare);

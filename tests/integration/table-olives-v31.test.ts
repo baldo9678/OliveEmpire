@@ -111,7 +111,7 @@ describe('v3.1 — catalogo dei contenitori e della produzione artigianale', () 
     expect(spec('retail_tray_sealer').variants.map((v: { capacity: number; footprintM2: number }) => [v.capacity, v.footprintM2]))
       .toEqual([[500, 6], [2000, 12], [6000, 25], [15000, 50]]);
     expect(cat.containers.drums.map((d: { nominal: number; price: string; usefulKg: number }) => [d.nominal, d.price, d.usefulKg]))
-      .toEqual([[50, '12', 35], [100, '19', 70], [150, '26', 105], [200, '32', 140], [250, '38', 175]]);
+      .toEqual([[50, '12', 35], [100, '19', 70], [150, '26', 105], [200, '32', 140], [250, '38', 175], [220, '35', 150]]); // v3.5.1: fusto rosso 220 L, 150 kg utili
     expect(cat.processes.debittering.machine).toBeNull();
     const f = await facility();
     expect(f.containers.tanks.map((t) => [t.variant, t.usefulKg, t.state])).toEqual([['M', 10000, 'EMPTY_CLEAN'], ['S', 2000, 'EMPTY_CLEAN']]);
@@ -133,7 +133,8 @@ describe('v3.1 — catalogo dei contenitori e della produzione artigianale', () 
 let tankLot = '';
 describe('v3.1 §9 — test di accettazione', () => {
   it('2) a 10 t M tank treats and ferments its content in place; at maturity the goods are available but keep the tank occupied', async () => {
-    const lot = await freshLot(10000);
+    // v3.5.1 §8: la sivigliana si tratta in un solo avvio nel silo PRFV (calibri medi), 49 h, resa 0,85, €0,115/kg.
+    const lot = await freshLot(10000, 'jumbo');
     const M = await tank('M');
     const q = (await call(P, 'POST', '/api/v1/processes/quote', { process: 'table_load', lotIds: [lot], containerIds: [M.id], operators: 5 })).json();
     expect(q.quantity).toBe(10000);
@@ -149,15 +150,17 @@ describe('v3.1 §9 — test di accettazione', () => {
     expect(busy.statusCode).toBe(409);
     expect(busy.json().error.message).toMatch(/vuoto e pulito/);
 
-    const deb = await run({ process: 'debittering', containerIds: [M.id] }, 2.1);
-    expect(deb.quote.estimate).toBe('550.00'); // €55/t × 10 t, variante M, indice 100: nessun avviamento, nessuna BOM aggiunta
-    t = await tank('M');
-    expect(t).toMatchObject({ state: 'DEBITTERED', content: expect.objectContaining({ productCode: 'olive_debittered', kg: 9500 }) });
-    expect(t.liquidL).toBe(3800);
-    const fer = await run({ process: 'fermentation', containerIds: [M.id] }, 24.1);
-    expect(fer.quote.estimate).toBe('600.00'); // €60/t sul peso fresco iniziale (10 t), non sui 9.500 kg deamarizzati
+    const deb = await call(P, 'POST', '/api/v1/processes/quote', { process: 'debittering', containerIds: [M.id] });
+    expect(deb.statusCode).toBe(422); // la deamarizzazione separata non esiste più
+    const sv = await start({ process: 'treatment_sv', containerIds: [M.id] });
+    expect(sv.quote.estimate).toBe('1150.00'); // €0,115 × 10 t, variante M, indice 100
+    await advance(24);
+    expect((await tank('M')).state).toBe('CURING'); // nessuna uscita anticipata
+    await advance(25.1);
+    expect(await opStatus(sv.operationId)).toBe('completed');
     t = await tank('M');
     expect(t).toMatchObject({ state: 'CURED_STORED', content: expect.objectContaining({ productCode: 'olive_sivigliana', kg: 8500 }) });
+    expect(t.liquidL).toBe(3400);
     tankLot = t.content!.lotId;
     const again = await call(P, 'POST', '/api/v1/processes/quote', { process: 'table_load', lotIds: [other], containerIds: [M.id] });
     expect(again.statusCode).toBe(409);
@@ -169,18 +172,16 @@ describe('v3.1 §9 — test di accettazione', () => {
 
   it('3) a calibrated lot is not re-calibrated or charged twice; the analytic split never adds consumables on top of the historic full budgets', async () => {
     const moves = await many<{ posting_key: string; amount: string }>(pool, `SELECT e.posting_key, sum(l.debit)::text AS amount FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
-      WHERE e.company_id = $1 AND e.posting_key IN ('debittering','fermentation') GROUP BY 1`, [P.companyId]);
-    // Deamarizzazione: 9.500 kg × … → valore che passa da 1200 a 1210 più €550 di costo; maturazione: €600 di costo.
-    const ferment = await one<{ cost: string; breakdown: { consumables: string; labor: string; energy: string; items: Array<{ item: string; quantity: number; cost: string }> } }>(pool,
-      `SELECT j.cost, j.cost_breakdown AS breakdown FROM container_jobs j WHERE j.phase = 'fermentation' ORDER BY started_at LIMIT 1`);
-    expect(ferment.cost).toBe('600.00');
-    expect(Number(ferment.breakdown.consumables) + Number(ferment.breakdown.labor) + Number(ferment.breakdown.energy)).toBeCloseTo(600, 6);
-    expect(ferment.breakdown.consumables).toBe('390.00'); // 65% consumabili (sale e acqua)
-    expect(ferment.breakdown.items.find((x) => x.item === 'salt')!.quantity).toBeCloseTo(1092, 3); // €273 / €0,25 al kg
-    const deb = await one<{ breakdown: { consumables: string; laborHours: number } }>(pool, `SELECT cost_breakdown AS breakdown FROM container_jobs WHERE phase = 'debittering' LIMIT 1`);
-    expect(deb.breakdown.consumables).toBe('330.00'); // 60% di €550
-    expect(deb.breakdown.laborHours).toBeCloseTo(8.25, 4); // lavoro attivo equivalente, non 2 h × operatori
-    expect(moves.length).toBe(2);
+      WHERE e.company_id = $1 AND e.posting_key IN ('debittering','fermentation','treatment_sv') GROUP BY 1`, [P.companyId]);
+    // Un solo addebito di trattamento: €1.150 = consumabili inclusi (nessuno stock di soda o sale) + lavoro ed energia.
+    const job = await one<{ cost: string; breakdown: { consumables: string; labor: string; energy: string; laborHours: number; items: Array<{ item: string; quantity: number; cost: string }> } }>(pool,
+      `SELECT j.cost, j.cost_breakdown AS breakdown FROM container_jobs j WHERE j.phase = 'treatment_sv' ORDER BY started_at LIMIT 1`);
+    expect(job.cost).toBe('1150.00');
+    expect(Number(job.breakdown.consumables) + Number(job.breakdown.labor) + Number(job.breakdown.energy)).toBeCloseTo(1150, 6);
+    expect(job.breakdown.consumables).toBe('713.00'); // 62% della tariffa
+    expect(job.breakdown.items.find((x) => x.item === 'salt')!.quantity).toBeCloseTo(1140.8, 3); // quantità equivalente mostrata, non a magazzino
+    expect(job.breakdown.laborHours).toBeCloseTo(16.3875, 4); // lavoro attivo equivalente, non 49 h × operatori
+    expect(moves.map((m) => m.posting_key)).toEqual(['treatment_sv']);
     // Le olive del silo sono calibrate e lavate una sola volta: non si crivellano di nuovo e il carico successivo non ripaga il lavaggio.
     const fresh = (await lots()).find((l) => l.productCode === 'olive_fresh' && Number(l.quantityKg) === 500)!;
     const cal = await call(P, 'POST', '/api/v1/processes/quote', { process: 'calibration', lotIds: [fresh.id] });
@@ -194,80 +195,85 @@ describe('v3.1 §9 — test di accettazione', () => {
     for (const process of ['crushing', 'pitting'] as const) {
       const bad = await call(P, 'POST', '/api/v1/processes/quote', { process, lotIds: [fresh], machineId: await machine(process === 'crushing' ? 'crusher' : 'pitter') });
       expect(bad.statusCode, bad.body).toBe(422);
-      expect(bad.json().error.message).toMatch(/intere già trattate e maturate/);
+      expect(bad.json().error.message).toMatch(/dolcificate|sivigliana/);
     }
-    // Ramo A: silo S → 850 → schiacciatura finale.
+    // Ramo A (v3.5.1): Giants in 7 fusti rossi da 220 L (150 kg utili) → dolcificata 900 kg → schiacciatura 882 kg.
+    const buy = await call(P, 'POST', `/api/v1/facilities/${(await facility()).id}/drums`, { nominal: 220, count: 7 });
+    expect(buy.statusCode, buy.body).toBe(201);
+    const red = (await drumsIn('EMPTY_CLEAN', '220')).slice(0, 7);
+    const loadA = await run({ process: 'table_load', lotIds: [fresh], containerIds: red.map((d) => d.id) }, 2);
+    expect(loadA.quote.quantity).toBe(1000);
+    const filledA = (await facility()).containers.drums.filter((d) => d.state === 'RAW_STORED');
+    expect(filledA.map((d) => d.content!.kg)).toEqual([150, 150, 150, 150, 150, 150, 100]);
+    // T07: la dolcificata non entra nei silos e i calibri medi non entrano nella dolcificata.
+    const wrongTank = await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_sv', containerIds: filledA.map((d) => d.id) });
+    expect(wrongTank.json().error.message).toMatch(/silos in vetroresina/);
+    const doRun = await start({ process: 'treatment_do', containerIds: filledA.map((d) => d.id) });
+    // Fusti: fattore operativo 1,30 sulla sola quota lavoro/energia: 70 × 0,60 + 70 × 0,40 × 1,30.
+    expect(Number(doRun.quote.estimate)).toBeCloseTo(42 + 28 * 1.3, 1);
+    await advance(21.1);
+    const doDrums = (await facility()).containers.drums.filter((d) => d.state === 'CURED_STORED');
+    expect(doDrums.every((d) => d.content!.productCode === 'olive_dolcificata')).toBe(true);
+    expect(doDrums.reduce((s, d) => s + d.content!.kg, 0)).toBeCloseTo(900, 3);
+    const badPit = await call(P, 'POST', '/api/v1/processes/quote', { process: 'pitting', lotIds: [doDrums[0]!.content!.lotId], machineId: await machine('pitter') });
+    expect(badPit.statusCode).toBe(422); // la dolcificata non si denocciola
+    const cr = await run({ process: 'crushing', lotIds: doDrums.map((d) => d.content!.lotId), machineId: await machine('crusher') }, 2);
+    expect(Number(cr.quote.estimate)).toBeCloseTo(900 * 0.040 + 15, 2); // €36 + avviamento della schiacciatrice M
+    const crushed = (await lots()).filter((l) => l.productCode === 'olive_schiacciate');
+    expect(crushed.reduce((s, l) => s + Number(l.quantityKg), 0)).toBeCloseTo(882, 3);
+    expect(crushed[0]!.locationType).toBe('facility_warehouse');
+
+    // Ramo B: Jumbo nel silo S → sivigliana 850 kg → denocciolatura e selezione 697 kg.
+    const fresh2 = await freshLot(1000, 'jumbo');
     const S = await tank('S');
-    await run({ process: 'table_load', lotIds: [fresh], containerIds: [S.id], operators: 2 }, 1);
-    await run({ process: 'debittering', containerIds: [S.id] }, 2.1);
-    const deb = (await tank('S')).content!;
-    const badDeb = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [deb.lotId], machineId: await machine('crusher') });
-    expect(badDeb.statusCode).toBe(422); // le deamarizzate non si schiacciano più prima della maturazione
-    await run({ process: 'fermentation', containerIds: [S.id] }, 24.1);
+    await run({ process: 'table_load', lotIds: [fresh2], containerIds: [S.id], operators: 2 }, 1);
+    const wrongDrum = await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_do', containerIds: [S.id] });
+    expect(wrongDrum.json().error.message).toMatch(/fusti rossi/);
+    await run({ process: 'treatment_sv', containerIds: [S.id] }, 49.1);
     const whole = (await tank('S')).content!;
     expect(whole.kg).toBe(850);
-    const cr = await run({ process: 'crushing', lotIds: [whole.lotId], machineId: await machine('crusher') }, 1.2);
-    expect(Number(cr.quote.estimate)).toBeCloseTo(850 * 0.040 + 15, 2); // €34 di costo base meccanico + avviamento della schiacciatrice M
-    const crushed = (await lots()).filter((l) => l.productCode === 'olive_schiacciate');
-    expect(crushed).toHaveLength(1);
-    expect(Number(crushed[0]!.quantityKg)).toBe(833);
-    expect(crushed[0]!.locationType).toBe('facility_warehouse');
-    expect((await lots()).some((l) => l.productCode === 'olive_crushed_treated')).toBe(false);
-    expect((await tank('S')).state).toBe('EMPTY_DIRTY'); // svuotato dal prelievo: da pulire
-
-    // Ramo B: 8 fusti da 200 kg (140 kg utili) → 850 → denocciolatura.
-    const fresh2 = await freshLot(1000);
-    const drums = (await drumsIn('EMPTY_CLEAN')).slice(0, 8);
-    const load = await run({ process: 'table_load', lotIds: [fresh2], containerIds: drums.map((d) => d.id) }, 2);
-    expect(load.quote.quantity).toBe(1000);
-    const filled = (await facility()).containers.drums.filter((d) => d.state === 'RAW_STORED');
-    expect(filled.map((d) => d.content!.kg)).toEqual([140, 140, 140, 140, 140, 140, 140, 20]);
-    await run({ process: 'debittering', containerIds: filled.map((d) => d.id) }, 2.1);
-    await run({ process: 'fermentation', containerIds: filled.map((d) => d.id) }, 24.1);
-    const cured = (await facility()).containers.drums.filter((d) => d.state === 'CURED_STORED');
-    expect(cured.reduce((s, d) => s + d.content!.kg, 0)).toBeCloseTo(850, 3);
-    // Fusti: fattore operativo 1,30 sulla sola quota lavoro/energia della fase.
-    const drumFer = await one<{ total: string }>(pool, `SELECT sum(cost)::text AS total FROM container_jobs WHERE phase = 'fermentation' AND container_id = ANY($1::uuid[])`, [filled.map((d) => d.id)]);
-    expect(Number(drumFer.total)).toBeCloseTo(39 + 21 * 1.3, 1);
-    await run({ process: 'pitting', lotIds: cured.map((d) => d.content!.lotId), machineId: await machine('pitter') }, 1);
+    const badCr = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [whole.lotId], machineId: await machine('crusher') });
+    expect(badCr.statusCode).toBe(422); // la sivigliana non si schiaccia
+    await run({ process: 'pitting', lotIds: [whole.lotId], machineId: await machine('pitter') }, 3);
     const pitted = (await lots()).filter((l) => l.productCode === 'olive_pitted');
     expect(pitted.reduce((s, l) => s + Number(l.quantityKg), 0)).toBeCloseTo(697, 3);
+    expect((await tank('S')).state).toBe('EMPTY_DIRTY'); // svuotato dal prelievo: da pulire
     // Bilancio di massa: nessun output duplicato, nessuna massa creata.
     const mass = await one<{ produced: string }>(pool, `SELECT coalesce(sum(quantity),0)::text AS produced FROM inventory_lots WHERE company_id = $1 AND product_code IN ('olive_schiacciate','olive_pitted')`, [P.companyId]);
-    expect(Number(mass.produced)).toBeCloseTo(833 + 697, 3);
+    expect(Number(mass.produced)).toBeCloseTo(882 + 697, 3);
   });
 
   it('5) a drum sold with its content leaves the stock as a container; an emptied and cleaned drum is reused with no new purchase cost', async () => {
     // Pulizia dei fusti svuotati dalla denocciolatura e del silo S: lavoro attivo, detergente e acqua; tornano puliti.
     const dirty = (await facility()).containers.drums.filter((d) => d.state === 'EMPTY_DIRTY');
-    expect(dirty).toHaveLength(8);
+    expect(dirty).toHaveLength(7);
     const cl = await run({ process: 'container_cleaning', containerIds: dirty.map((d) => d.id) }, 1);
-    expect(Number(cl.quote.estimate)).toBeCloseTo(8 * (0.1 * 20 + 0.05 * 2.5 + 0.02 * 1.8), 2);
+    expect(Number(cl.quote.estimate)).toBeCloseTo(7 * (0.1 * 20 + 0.05 * 2.5 + 0.02 * 1.8), 2);
     await run({ process: 'container_cleaning', containerIds: [(await tank('S')).id] }, 1);
     expect((await tank('S')).state).toBe('EMPTY_CLEAN');
     expect(await drumsIn('EMPTY_CLEAN')).toHaveLength(12);
+    expect(await drumsIn('EMPTY_CLEAN', '220')).toHaveLength(7);
     const drumPurchases = async () => Number((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM journal_entries WHERE company_id = $1 AND event_id LIKE 'drums-buy:%'`, [P.companyId])).n);
-    expect(await drumPurchases()).toBe(1);
-    // Riuso: 280 kg in due fusti già usati e puliti, nessun nuovo acquisto.
+    expect(await drumPurchases()).toBe(2);
+    // Riuso: 280 kg di Giants in due fusti rossi già usati e puliti, nessun nuovo acquisto.
     const fresh = await freshLot(280);
-    const two = (await drumsIn('EMPTY_CLEAN')).slice(0, 2);
+    const two = (await drumsIn('EMPTY_CLEAN', '220')).slice(0, 2);
     await run({ process: 'table_load', lotIds: [fresh], containerIds: two.map((d) => d.id) }, 1);
-    await run({ process: 'debittering', containerIds: two.map((d) => d.id) }, 2.1);
-    await run({ process: 'fermentation', containerIds: two.map((d) => d.id) }, 24.1);
-    expect(await drumPurchases()).toBe(1);
+    await run({ process: 'treatment_do', containerIds: two.map((d) => d.id) }, 21.1);
+    expect(await drumPurchases()).toBe(2);
     const sold = (await facility()).containers.drums.find((d) => d.id === two[0]!.id)!;
-    expect(sold.content!.kg).toBe(119);
+    expect(sold.content!.kg).toBe(135);
     // Il grossista compra l'intero fusto sul mercato secondario: il fusto parte con la merce.
     const dest = (await facility(B)).warehouse.id;
-    const s = await call(P, 'POST', '/api/v1/market/secondary/orders', { side: 'sell', lotId: sold.content!.lotId, quantity: 119, limitPrice: '2.50' });
+    const s = await call(P, 'POST', '/api/v1/market/secondary/orders', { side: 'sell', lotId: sold.content!.lotId, quantity: 135, limitPrice: '2.50' });
     expect(s.statusCode, s.body).toBe(201);
-    const b = await call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'olive_sivigliana:giants', quantity: 119, limitPrice: '2.60', destinationLocationId: dest });
+    const b = await call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'olive_dolcificata:giants', quantity: 135, limitPrice: '2.60', destinationLocationId: dest });
     expect(b.statusCode, b.body).toBe(201);
     await advance(0.4);
     const row = await one<{ status: string }>(pool, 'SELECT status FROM container_instances WHERE id = $1', [sold.id]);
     expect(row.status).toBe('sold');
-    expect((await facility()).containers.drums).toHaveLength(11);
-    expect(await ledgerBalance(P.companyId, '1230')).toBe(384 - 32);
+    expect((await facility()).containers.drums).toHaveLength(18);
+    expect(await ledgerBalance(P.companyId, '1230')).toBe(384 + 7 * 35 - 35);
     const cogsDrum = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM journal_entries WHERE company_id = $1 AND posting_key = 'drum_sold'`, [P.companyId]);
     expect(cogsDrum.n).toBe('1');
     // Il secondo fusto, prelevato in parte, resta occupato dal suo lotto.
@@ -298,10 +304,10 @@ describe('v3.1 §9 — test di accettazione', () => {
     expect(Number(buckets.bookValue)).toBeCloseTo(Number(olivesValue.v) + 64 + 11.43, 2);
     // Prelievo parziale: il silo resta occupato con la massa residua.
     expect((await tank('M')).content!.kg).toBe(8200);
-    // Maturazione passiva: lavoro attivo equivalente €15,75/t, non 24 h × €20.
-    const fer = await one<{ breakdown: { labor: string } }>(pool, `SELECT cost_breakdown AS breakdown FROM container_jobs WHERE phase = 'fermentation' ORDER BY started_at LIMIT 1`);
-    expect(Number(fer.breakdown.labor)).toBeCloseTo(157.5, 2);
-    expect(Number(fer.breakdown.labor)).toBeLessThan(24 * 20 * 10);
+    // Maturazione passiva: lavoro attivo equivalente nella tariffa (€327,75 su 10 t), non 49 h × €20 × operatori.
+    const fer = await one<{ breakdown: { labor: string } }>(pool, `SELECT cost_breakdown AS breakdown FROM container_jobs WHERE phase = 'treatment_sv' ORDER BY started_at LIMIT 1`);
+    expect(Number(fer.breakdown.labor)).toBeCloseTo(327.75, 2);
+    expect(Number(fer.breakdown.labor)).toBeLessThan(49 * 20 * 10);
   });
 
   it('1) without industrial packing machines a producer sells whole olives in drums and buckets via the manual station; manual retail is rejected by the backend', async () => {
@@ -352,7 +358,7 @@ describe('v3.1 §9 — test di accettazione', () => {
 
   it('8) Base players start every phase themselves; Premium may schedule; no throughput or cost advantage; later purchases never join an active lot', async () => {
     const S = await tank('S');
-    const fresh = await freshLot(1500);
+    const fresh = await freshLot(1500, 'extra_jumbo');
     const load = await start({ process: 'table_load', lotIds: [fresh], containerIds: [S.id] });
     expect(load.quote.quantity).toBe(1500);
     await freshLot(400); // acquisto successivo: resta in magazzino
@@ -362,29 +368,30 @@ describe('v3.1 §9 — test di accettazione', () => {
     expect((await tank('S')).state).toBe('RAW_STORED'); // nessuna fase parte da sola
     // Base: la programmazione è rifiutata.
     const at = new Date(clock.now().getTime() + HOUR).toISOString();
-    const base = await call(P, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: at, request: { process: 'debittering', containerIds: [S.id] } });
+    const base = await call(P, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: at, request: { process: 'treatment_sv', containerIds: [S.id] } });
     expect(base.statusCode).toBe(403);
-    // Premium: programma la deamarizzazione; costo e durata identici a un avvio manuale.
+    // Premium: programma il trattamento; costo e durata identici a un avvio manuale.
     await pool.query(`INSERT INTO subscriptions(user_id, plan, valid_from, provider_ref) VALUES ($1, 'premium', $2, 'test')`, [P.userId, new Date(clock.now().getTime() - 1000)]);
-    const manualQuote = (await call(P, 'POST', '/api/v1/processes/quote', { process: 'debittering', containerIds: [S.id] })).json();
-    const sch = await call(P, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: at, request: { process: 'debittering', containerIds: [S.id] } });
+    const manualQuote = (await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_sv', containerIds: [S.id] })).json();
+    const sch = await call(P, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: at, request: { process: 'treatment_sv', containerIds: [S.id] } });
     expect(sch.statusCode, sch.body).toBe(201);
     await advance(1.1);
     const op = await one<{ id: string; cost_estimate: string; expected_end_at: Date; started_at: Date }>(pool,
-      `SELECT id, cost_estimate, expected_end_at, started_at FROM operations WHERE company_id = $1 AND type = 'debittering' ORDER BY started_at DESC LIMIT 1`, [P.companyId]);
+      `SELECT id, cost_estimate, expected_end_at, started_at FROM operations WHERE company_id = $1 AND type = 'treatment_sv' ORDER BY started_at DESC LIMIT 1`, [P.companyId]);
     expect(op.cost_estimate).toBe(manualQuote.estimate);
     expect((new Date(op.expected_end_at).getTime() - new Date(op.started_at).getTime()) / 1000).toBe(manualQuote.durationSeconds);
-    expect(manualQuote.estimate).toBe(((1500 * 0.055 * 0.6) + 1500 * 0.055 * 0.4 * 1.1).toFixed(2)); // silo S: fattore 1,10 sul lavoro/energia
+    expect(Number(manualQuote.estimate)).toBeCloseTo((1500 * 0.115 * 0.62) + 1500 * 0.115 * 0.38 * 1.1, 2); // silo S: fattore 1,10 sul lavoro/energia
     await advance(2);
-    expect((await tank('S')).state).toBe('DEBITTERED');
+    expect((await tank('S')).state).toBe('CURING');
     await pool.query(`UPDATE subscriptions SET valid_until = $2 WHERE user_id = $1`, [P.userId, clock.now()]);
   });
 
   it('9) restart safety, saturation, partial transfers and breakdowns: no duplicated events, tanks under maintenance are not loadable, ledger reconciles', async () => {
-    const S = await tank('S');
-    const fer = await start({ process: 'fermentation', containerIds: [S.id] });
-    // Due worker sullo stesso istante di fine ciclo: un solo lotto in uscita.
-    const end = new Date(clock.now().getTime() + 24.1 * HOUR);
+    // Il trattamento programmato al test 8 è ancora in corso: due worker sullo stesso istante di fine ciclo, un solo lotto.
+    const fer = { operationId: (await one<{ id: string; expected_end_at: Date }>(pool,
+      `SELECT id, expected_end_at FROM operations WHERE company_id = $1 AND type = 'treatment_sv' AND status = 'running' ORDER BY started_at DESC LIMIT 1`, [P.companyId])).id };
+    const endAt = (await one<{ expected_end_at: Date }>(pool, 'SELECT expected_end_at FROM operations WHERE id = $1', [fer.operationId])).expected_end_at;
+    const end = new Date(new Date(endAt).getTime() + 0.1 * HOUR);
     clock.set(end);
     const [a, b] = await Promise.all([
       drainDue(pool, handlers, { workerId: 'w1', now: end, leaseSeconds: 300, maxEvents: 100_000 }),
@@ -406,7 +413,7 @@ describe('v3.1 §9 — test di accettazione', () => {
     const M = await tank('M');
     const asset = await one<{ asset_id: string }>(pool, 'SELECT asset_id FROM container_instances WHERE id = $1', [M.id]);
     await pool.query(`UPDATE company_assets SET state = 'maintenance', available_at = $2 WHERE id = $1`, [asset.asset_id, new Date(clock.now().getTime() + HOUR)]);
-    const stopped = await call(P, 'POST', '/api/v1/processes/quote', { process: 'debittering', containerIds: [M.id] });
+    const stopped = await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_sv', containerIds: [M.id] });
     expect(stopped.statusCode).toBe(409);
     await pool.query(`UPDATE company_assets SET state = 'ready', available_at = NULL WHERE id = $1`, [asset.asset_id]);
     // Invarianti: contabilità riconciliata per tutte le aziende, nessuna giacenza negativa, contenitori coerenti.

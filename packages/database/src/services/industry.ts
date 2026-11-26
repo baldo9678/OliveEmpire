@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  TABLE_ELIGIBLE_CALIBRES, buildingTypes, consumablePrices, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
+  TABLE_ELIGIBLE_CALIBRES, buildingTypes, consumablePrices, finishingInputs, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
@@ -219,7 +219,7 @@ export async function buyPackaging(tx: Tx, i: { worldId: string; companyId: stri
 // =============================================================================================
 
 export const PACKING_TYPES = ['bottling', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
-export const INDUSTRIAL_TYPES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'container_cleaning', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning',
+export const INDUSTRIAL_TYPES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'treatment_do', 'treatment_sv', 'container_cleaning', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning',
   ...PACKING_TYPES] as const;
 export type IndustrialType = (typeof INDUSTRIAL_TYPES)[number];
 export const isIndustrial = (t: string): t is IndustrialType => (INDUSTRIAL_TYPES as readonly string[]).includes(t);
@@ -462,16 +462,15 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     case 'pate':
     case 'seasoning': {
       const p = processes[r.process];
-      const accepted: Record<string, string[]> = {
-        crushing: ['olive_sivigliana'], pitting: ['olive_sivigliana'], pate: ['olive_pitted'], seasoning: ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'],
-      };
+      // v3.5.1 §7/§8.2: schiacciatura solo dolcificata; denocciolatura solo sivigliana; condite e patè dalle denocciolate SV.
+      const accepted = finishingInputs as unknown as Record<string, string[]>;
       const first = lots[0]!;
       for (const l of lots) {
         if (!accepted[r.process]!.includes(l.product_code)) {
           throw new DomainError('VALIDATION_ERROR', {
-            crushing: 'Si schiacciano solo olive intere già trattate e maturate (fine del ciclo di trattamento): mai olive crude o solo deamarizzate',
-            pitting: 'Si denocciolano solo olive intere già trattate e maturate (fine del ciclo di trattamento): mai olive crude o solo deamarizzate',
-            pate: 'Il patè si fa con olive denocciolate', seasoning: 'Si condiscono olive trattate: sivigliana, schiacciate o denocciolate',
+            crushing: 'Si schiacciano solo olive dolcificate mature (base DO): mai fresche, sivigliana o deamarizzate',
+            pitting: 'Si denocciolano solo olive alla sivigliana mature (base SV)',
+            pate: 'Il patè si fa con olive sivigliana denocciolate', seasoning: 'Si condiscono solo olive sivigliana denocciolate',
           }[r.process]!);
         }
         if (r.process === 'crushing' && !isCalibre(l.category_code)) throw new DomainError('VALIDATION_ERROR', 'Le olive devono essere calibrate prima della schiacciatura');

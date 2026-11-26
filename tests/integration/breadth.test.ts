@@ -125,37 +125,42 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(facility.machines.map((m) => m.code).sort()).toEqual(['crusher', 'fiberglass_tank', 'grinder', 'jar_capper', 'jar_filler', 'mixer', 'oil_silo', 'pitter']);
   });
 
-  it('v3.1: treatment and maturation in the same tank; crushing only at the end on whole treated olives → schiacciate at 83,3% of the fresh olives', async () => {
+  it('v3.5.1: colossal → dolcificata in red drums (one start, 90%); crushing only at the end on the DO base → schiacciate at 88,2% of the fresh olives', async () => {
     const fresh = await stockLot({ product: 'olive_fresh', category: 'colossal', kg: 1000, value: '1700.00', quality: 82 });
     // v3.1 §1: la schiacciatrice lavora solo olive intere già trattate e maturate, mai fresche né solo deamarizzate.
     const early = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [fresh], machineId: machine('crusher') });
     expect(early.statusCode).toBe(422);
-    expect(early.json().error.message).toContain('intere già trattate');
-    const tankId = (await call(P, 'GET', '/api/v1/facilities')).json().facilities[0].containers.tanks[0].id as string;
-    await runProcess({ process: 'table_load', lotIds: [fresh], containerIds: [tankId], operators: 2 }, 1);
-    await runProcess({ process: 'debittering', containerIds: [tankId] }, 2.4);
-    const deb = (await lots(P)).find((l) => l.productCode === 'olive_debittered' && l.categoryCode === 'colossal')!;
-    expect(Number(deb.quantityKg)).toBe(950);
-    expect((await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [deb.id], machineId: machine('crusher') })).statusCode).toBe(422);
-    await runProcess({ process: 'fermentation', containerIds: [tankId] }, 24.4);
-    const whole = (await lots(P)).find((l) => l.productCode === 'olive_sivigliana' && l.categoryCode === 'colossal')!;
-    expect(Number(whole.quantityKg)).toBe(850);
+    expect(early.json().error.message).toContain('dolcificate');
+    const fac = (await call(P, 'GET', '/api/v1/facilities')).json().facilities[0];
+    const tankId = fac.containers.tanks[0].id as string;
+    // T07: i calibri grandi non entrano nella sivigliana.
+    await runProcess({ process: 'table_load', lotIds: [fresh], containerIds: [tankId], operators: 2, quantity: 100 }, 1);
+    const sv = await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_sv', containerIds: [tankId] });
+    expect(sv.json().error.message).toMatch(/calibro non è ammesso/);
+    const buy = await call(P, 'POST', `/api/v1/facilities/${fac.id}/drums`, { nominal: 220, count: 6 });
+    expect(buy.statusCode, buy.body).toBe(201);
+    const red = ((await call(P, 'GET', '/api/v1/facilities')).json().facilities[0].containers.drums as Array<{ id: string; variant: string }>).filter((d) => d.variant === '220');
+    await runProcess({ process: 'table_load', lotIds: [fresh], containerIds: red.map((d) => d.id), operators: 2 }, 1);
+    await runProcess({ process: 'treatment_do', containerIds: red.map((d) => d.id) }, 21.4);
+    const doLots = (await lots(P)).filter((l) => l.productCode === 'olive_dolcificata' && l.categoryCode === 'colossal');
+    expect(doLots.reduce((a, l) => a + Number(l.quantityKg), 0)).toBeCloseTo(810, 3); // 900 kg nei fusti × 0,90
+    const doIds = doLots.map((l) => l.id);
+    const doValue = doLots.reduce((a, l) => a + Number(l.bookValue), 0);
     const cashBefore = await bal(P.companyId, '1000');
-    const crush = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [whole.id], machineId: machine('crusher') });
+    const crush = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: doIds, machineId: machine('crusher') });
     expect(crush.statusCode, crush.body).toBe(200);
-    // 850 kg × (0,025 × salari Puglia 95% + 0,015) + avvio schiacciatrice M € 15.
-    const crushCost = 32.94 + 15;
+    // 810 kg × (0,025 × salari Puglia 95% + 0,015) + avvio schiacciatrice M € 15.
+    const crushCost = 31.39 + 15;
     expect(crush.json().estimate).toBe(crushCost.toFixed(2));
-    await runProcess({ process: 'crushing', lotIds: [whole.id], machineId: machine('crusher') }, 2);
+    await runProcess({ process: 'crushing', lotIds: doIds, machineId: machine('crusher') }, 2);
     const sch = (await lots(P)).find((l) => l.productCode === 'olive_schiacciate')!;
-    expect(Number(sch.quantityKg)).toBe(833);
+    expect(Number(sch.quantityKg)).toBeCloseTo(793.8, 3); // 810 × 0,98
     expect(sch.categoryCode).toBe('colossal');
     expect(sch.attributes.conforming).toBe(true);
-    expect(Number(sch.bookValue)).toBeCloseTo(Number(whole.bookValue) + crushCost, 2);
+    expect(Number(sch.bookValue)).toBeCloseTo(doValue + crushCost, 2);
     expect(await bal(P.companyId, '1000')).toBeCloseTo(cashBefore - crushCost, 2);
     // Olive da olio non si caricano per la mensa.
     const oil = await stockLot({ product: 'olive_fresh', category: 'oil', kg: 100, value: '90.00', quality: 70 });
-    await runProcess({ process: 'container_cleaning', containerIds: [tankId] }, 1.2);
     const bad = await call(P, 'POST', '/api/v1/processes/quote', { process: 'table_load', lotIds: [oil], containerIds: [tankId] });
     expect(bad.statusCode).toBe(422);
     expect((await reconcile(pool, P.companyId)).ok).toBe(true);
