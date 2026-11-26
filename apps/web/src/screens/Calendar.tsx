@@ -12,6 +12,7 @@ const SCHED_STATUS: Record<string, string> = { scheduled: 'Programmata', started
 const INPUT_PRODUCT: Record<ProcessCode, string> = {
   calibration: 'olive_fresh', milling: 'olive_fresh', debittering: 'olive_fresh', fermentation: 'olive_debittered', bottling: 'oil_bulk', transfer: 'olive_fresh',
   crushing: 'olive_fresh', pitting: 'olive_sivigliana', pate: 'olive_pitted', seasoning: 'olive_sivigliana', jarring: 'olive_sivigliana',
+  traying: 'olive_sivigliana', bucketing: 'olive_sivigliana', olive_drumming: 'olive_sivigliana', oil_drumming: 'oil_bulk', ibc_filling: 'oil_bulk',
 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const toLocalInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -96,7 +97,7 @@ function ScheduleForm({ serverNow, timezone, plots, facilities, locations, catal
   const [busy, setBusy] = useState(false);
   const machines = facilities.filter((f) => f.status === 'operational').flatMap((f) => f.machines.filter((m) => m.processes.includes(process)).map((m) => ({ ...m, facility: f })));
   const machine = machines.find((m) => m.id === machineId);
-  const sources = locations.filter((l) => (process === 'bottling' ? l.type === 'silo' : l.type !== 'silo') && (!machine || process === 'transfer' || process === 'calibration' || machine.facility.id === facilities.find((f) => f.warehouse?.id === l.id || f.silos.some((s) => s.id === l.id))?.id));
+  const sources = locations.filter((l) => (['bottling', 'oil_drumming', 'ibc_filling'].includes(process) ? l.type === 'silo' : l.type !== 'silo') && (!machine || process === 'transfer' || process === 'calibration' || machine.facility.id === facilities.find((f) => f.warehouse?.id === l.id || f.silos.some((s) => s.id === l.id))?.id));
   const orchards = plots.filter((p) => p.orchard);
   useEffect(() => { setMachineId(machines[0]?.id ?? ''); }, [process, facilities.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSourceId(sources[0]?.id ?? ''); }, [process, machineId]); // eslint-disable-line react-hooks/exhaustive-deps

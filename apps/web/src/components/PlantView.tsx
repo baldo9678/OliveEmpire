@@ -13,6 +13,7 @@ type Silo = FacilityDto['silos'][number];
 const LINES: Array<{ key: string; label: string; codes: string[] }> = [
   { key: 'oil', label: 'Linea olio', codes: ['washer', 'oil_crusher', 'malaxer', 'decanter', 'separator', 'micro_mill', 'oil_silo', 'bottler', 'capper_labeler'] },
   { key: 'table', label: 'Linea mensa', codes: ['calibrator', 'crusher', 'treatment_tank', 'fermentation_tank', 'pitter', 'grinder', 'mixer', 'jar_filler', 'jar_capper', 'pasteurizer'] },
+  { key: 'pack', label: 'Confezionamento e imballaggio', codes: ['tray_sealer', 'bucket_filler', 'bucket_closer', 'olive_drum_filler', 'oil_drum_filler', 'ibc_filler', 'cartoner'] },
 ];
 
 const STATION_W = 116;
@@ -114,7 +115,7 @@ export function PlantView({ f, serverNow, renderDetail }: {
 function flows(a: { m: Machine; s: StationInfo }, b: { m: Machine; s: StationInfo }): boolean {
   const opA = a.m.activeOperation?.id; const opB = b.m.activeOperation?.id;
   if (a.s.running && b.s.running && opA && opA === opB) return true;
-  if (b.s.running && a.m.code === 'oil_silo' && b.m.activeOperation?.type === 'bottling') return true;
+  if (b.s.running && a.m.code === 'oil_silo' && ['bottling', 'oil_drumming', 'ibc_filling'].includes(b.m.activeOperation?.type ?? '')) return true;
   if (a.s.running && b.m.code === 'oil_silo' && a.m.activeOperation?.type === 'milling') return true;
   return false;
 }
@@ -158,7 +159,9 @@ function Station({ x, y, s, selected, onSelect }: { x: number; y: number; s: Sta
   );
 }
 
-const short = (name: string) => (name.length > 18 ? name.replace('integrato', '').replace('/defogliatrice', '').replace('/etichettatrice', '/etich.').trim().slice(0, 18) : name);
+const SHORT: Record<string, string> = { 'Riempitrice secchielli': 'Riemp. secchielli', 'Chiuditrice secchielli': 'Chiud. secchielli',
+  'Riempitrice fusti olive': 'Fusti di olive', 'Riempitrice fusti e taniche olio': 'Fusti e taniche olio', 'Termosigillatrice vaschette': 'Vaschette' };
+const short = (name: string) => SHORT[name] ?? (name.length > 18 ? name.replace('integrato', '').replace('/defogliatrice', '').replace('/etichettatrice', '/etich.').trim().slice(0, 18) : name);
 
 /** Glifi delle macchine in un riquadro 64×64: le parti con classe «spin» girano quando la stazione lavora. */
 function Glyph({ code, level, oilClass }: { code: string; level: number; oilClass?: string }) {
@@ -276,6 +279,58 @@ function Glyph({ code, level, oilClass }: { code: string; level: number; oilClas
         </g>
       );
     }
+    case 'tray_sealer':
+      return (
+        <g className="glyph">
+          <rect x="2" y="46" width="60" height="6" rx="3" className="g-body" />
+          <g className="conveyor">{[6, 22, 38, 54].map((cx) => <path key={cx} d={`M${cx - 7} 38 H${cx + 7} L${cx + 5} 46 H${cx - 5} Z`} className="g-jar" />)}</g>
+          <g className="press"><rect x="22" y="6" width="20" height="12" rx="2" className="g-body" /><path d="M24 22 H40" className="g-heat" /></g>
+        </g>
+      );
+    case 'bucket_filler':
+    case 'bucket_closer':
+      return (
+        <g className="glyph">
+          <rect x="2" y="50" width="60" height="5" rx="2.5" className="g-body" />
+          <g className="conveyor">{[10, 32, 54].map((cx) => (
+            <g key={cx}><path d={`M${cx - 8} 30 H${cx + 8} L${cx + 6} 50 H${cx - 6} Z`} className="g-jar" />
+              {code === 'bucket_closer' && <rect x={cx - 9} y="27" width="18" height="4" rx="1.5" className="g-body" />}</g>))}</g>
+          {code === 'bucket_filler'
+            ? <g className="press"><path d="M26 4 H38 L35 16 H29 Z" className="g-body" /><path d="M32 16 V24" className="g-line" /></g>
+            : <g className="press"><rect x="22" y="6" width="20" height="10" rx="2" className="g-body" /><path d="M32 16 V22" className="g-line" /></g>}
+        </g>
+      );
+    case 'olive_drum_filler':
+    case 'oil_drum_filler':
+      return (
+        <g className="glyph">
+          <rect x="18" y="22" width="28" height="34" rx="3" className="g-body" />
+          <clipPath id="drum-clip"><rect x="18" y="22" width="28" height="34" rx="3" /></clipPath>
+          <rect x="18" y={fillY(22, 34)} width="28" height="40" className={code === 'oil_drum_filler' ? 'g-oil evo' : 'g-brine'} clipPath="url(#drum-clip)" />
+          <path d="M18 33 H46 M18 45 H46" className="g-line thin" />
+          <g className="press"><path d="M26 4 H38 V12 H26 Z" className="g-body" /><path d="M32 12 V22" className="g-line" /></g>
+        </g>
+      );
+    case 'ibc_filler':
+      return (
+        <g className="glyph">
+          <rect x="10" y="18" width="44" height="36" rx="3" className="g-body" />
+          <clipPath id="ibc-clip"><rect x="12" y="20" width="40" height="32" rx="2" /></clipPath>
+          <rect x="12" y={fillY(20, 32)} width="40" height="34" className="g-oil evo" clipPath="url(#ibc-clip)" />
+          <path d="M10 30 H54 M10 42 H54 M21 18 V54 M32 18 V54 M43 18 V54" className="g-line thin" />
+          <path d="M8 56 H56 M12 56 V60 M52 56 V60" className="g-line" />
+          <g className="press"><path d="M28 4 H36 V12 H28 Z" className="g-body" /><path d="M32 12 V18" className="g-line" /></g>
+        </g>
+      );
+    case 'cartoner':
+      return (
+        <g className="glyph">
+          <rect x="2" y="48" width="60" height="5" rx="2.5" className="g-body" />
+          <g className="conveyor">{[12, 34, 56].map((cx) => (
+            <g key={cx}><rect x={cx - 9} y="32" width="18" height="16" className="g-jar" /><path d={`M${cx - 9} 32 L${cx - 13} 26 M${cx + 9} 32 L${cx + 13} 26`} className="g-line thin" /></g>))}</g>
+          <g className="press"><rect x="24" y="4" width="16" height="12" rx="2" className="g-body" /><path d="M32 16 V24" className="g-line" /></g>
+        </g>
+      );
     case 'pasteurizer':
       return (
         <g className="glyph">

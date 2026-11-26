@@ -68,6 +68,14 @@ export function fundamentalPrice(key: string): Decimal {
   const fmt = packingFormats[product];
   if (!fmt) throw new Error(`Prodotto senza prezzo fondamentale: ${key}`);
   let perContent: Decimal;
+  if (fmt.channel !== 'retail') {
+    // Formati per ristorazione e industria (I): contenuto al riferimento sfuso (industriale per l'olio e i fusti,
+    // Ho.Re.Ca. per i secchielli di olive) più il contenitore al prezzo Economy, senza ricarico al dettaglio.
+    const bulkRef = (bulkReferences as unknown as Record<string, Record<string, string>>)[fmt.input]!;
+    const perUnitRef = fmt.family === 'oil' ? D(bulkRef[spec] ?? bulkRef.evo!)
+      : D(fmt.channel === 'foodservice' ? bulkRef.horeca! : bulkRef.industrial!).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
+    return perUnitRef.times(fmt.perUnit).times(cert).toDecimalPlaces(2);
+  }
   if (fmt.family === 'oil') {
     const seg = spec === 'evo_exceptional' ? 'luxury' : spec === 'evo_premium' ? 'premium' : 'standard';
     perContent = D((spec === 'virgin' ? listPrices.virgin!.standard : listPrices.evo![seg])!);
@@ -144,7 +152,13 @@ export function commissionUnitPrice(i: {
 }): { unitPrice: Decimal; discount: number } {
   const packed = packingFormats[i.product];
   let perContent: Decimal;
-  if (packed) {
+  if (packed && packed.channel !== 'retail') {
+    // Ristorazione e industria (I): riferimento sfuso Ho.Re.Ca. (secchielli, taniche) o industriale (fusti, IBC).
+    const ref = (bulkReferences as unknown as Record<string, Record<string, string>>)[packed.input]!;
+    perContent = i.family === 'oil'
+      ? D(i.oilClass === 'virgin' ? ref.virgin! : i.segment === 'premium' ? ref.evo_premium! : ref.evo!)
+      : D(packed.channel === 'foodservice' ? ref.horeca! : ref.industrial!);
+  } else if (packed) {
     const key = i.family === 'oil' ? (i.oilClass === 'virgin' ? 'virgin' : 'evo') : i.family;
     perContent = D(listPrices[key]![i.segment] ?? listPrices[key]!.standard!);
   } else if (i.family === 'oil') {
@@ -182,7 +196,7 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   const lvlItems = Object.entries(npcDemand.levelWeights).map(([l, w]) => ({ level: Number(l), weight: w })).filter((x) => x.weight > 0);
   const lvl = pickWeighted(`${key}:lvl`, lvlItems).level;
   const luxury = segment === 'luxury';
-  const channels = npcDemand.channels.filter((c) => c.minNetwork <= lvl && (!luxury || (c.forms as readonly string[]).includes('packed')));
+  const channels = npcDemand.channels.filter((c) => c.minNetwork <= lvl && (!luxury || ((c.forms as readonly string[]).includes('packed') && ((c as { formats?: readonly string[] }).formats ?? ['retail']).includes('retail'))));
   if (channels.length === 0) return null;
   const ch = channels[Math.floor(uniform(`${key}:ch`) * channels.length)]!;
   const forms = ch.forms as readonly string[];
@@ -191,16 +205,25 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   if (form === 'bulk') {
     product = families[family].bulk;
   } else {
-    let fmts = Object.entries(packingFormats).filter(([, f]) => f.family === family);
+    const allowed = (ch as { formats?: readonly string[] }).formats ?? ['retail'];
+    let fmts = Object.entries(packingFormats).filter(([, f]) => f.family === family && allowed.includes(f.channel)
+      // Le fasce Premium non si confezionano in secchielli, fusti o IBC (v2.9 §1.8).
+      && (f.channel === 'retail' || segment === 'economy' || segment === 'standard'));
     if (luxury) fmts = fmts.filter(([, f]) => ['0.25', '0.5', '0.75'].includes(f.perUnit));
-    const [code, f] = fmts[Math.floor(uniform(`${key}:fmt`) * fmts.length)]!;
-    product = code; perUnit = Number(f.perUnit);
+    if (fmts.length === 0) {
+      // Nessun formato della famiglia adatto al canale (es. patè dal grossista): commessa di sfuso.
+      product = families[family].bulk;
+    } else {
+      const [code, f] = fmts[Math.floor(uniform(`${key}:fmt`) * fmts.length)]!;
+      product = code; perUnit = Number(f.perUnit);
+    }
   }
+  const bulkForm = !packingFormats[product];
   const range = levels.find((l) => l.level === lvl)!.quantity;
   const min = range[0]!;
   const maxUnits = Math.min(range[1]!, Math.floor(budgetLeft / perUnit + 1e-9));
   if (maxUnits < min) return null;
-  const round = form === 'bulk' ? 50 : 10;
+  const round = bulkForm ? 50 : 10;
   let quantity = Math.round(uniformBetween(`${key}:qty`, min, maxUnits));
   quantity = Math.min(maxUnits, Math.max(min, Math.round(quantity / round) * round));
   const contentQty = Number((quantity * perUnit).toFixed(6));
@@ -219,7 +242,7 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
     deliveryHours: Math.round(uniformBetween(`${key}:del`, npcDemand.deliveryHours[0], npcDemand.deliveryHours[1])),
     acceptHours: Math.round(uniformBetween(`${key}:acc`, npcDemand.acceptHours[0], npcDemand.acceptHours[1])),
     minQuality: seg.minQuality, oilClasses: oilClass === 'virgin' ? ['virgin', 'evo'] : oilClass ? ['evo'] : [], categories,
-    minDesign: form === 'packed' ? seg.minDesign : 0, minReputation: seg.minReputation, certification,
+    minDesign: bulkForm ? 0 : seg.minDesign, minReputation: seg.minReputation, certification,
   };
 }
 

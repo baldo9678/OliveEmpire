@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.5.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.6.0`
 
 ## Milestone
 
@@ -10,7 +10,7 @@ Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornament
 | 2 | Vertical slice agricola | **Completata** (vedi limiti) |
 | 3 | Vertical slice industriale | **Completata** (vedi limiti) |
 | 4 | Commerciale (mercati, NPC, commesse, premium 14 giorni) | **Completata** (vedi limiti) |
-| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC fatti; da fare mezzi propri, formati industriali e filtrazione, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
+| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC, formati industriali, vaschette e cartoni fatti; da fare mezzi propri, filtrazione, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
 | — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
 | 6 | Rifinitura UI | — |
@@ -223,6 +223,71 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Le olive in conferimento non sono ancora del giocatore: non si vendono, non si moliscono, non si scartano. Si possono solo crivellare oppure **restituire** al produttore senza pagare nulla.
 - Interfaccia: pannello «Olive dai produttori della zona» in Industria con quote e prezzi per calibro, quantità, stabilimento, spesa stimata e lotti in conferimento con «Crivella» e «Restituisci»; il Magazzino li indica come «in conferimento».
 - Proposte mie da confermare: finestra uguale alla raccolta da mensa, qualità 85 dei conferimenti, stock condiviso con il mercato ufficiale, nessun trasporto a carico, olive restituite non tornate nello stock dei produttori.
+
+## Richiesta del proprietario applicata (26/11/2026, catalogo 2.6.0): confezionamento e imballaggio
+
+**Macchine nuove**
+- Dal catalogo v2.9 §2.3, prezzi e portate per taglia S / M / L / XL; ingombri dal catalogo v3.0:
+  - riempitrice secchielli (kg/h) con chiuditrice secchielli (unità/h);
+  - riempitrice fusti olive (kg/h);
+  - riempitrice fusti e taniche olio (l/h);
+  - riempitrice IBC (l/h);
+  - incartonatrice (cartoni/h).
+- **Termosigillatrice per vaschette**: non c'è nei documenti. Portate (1.250 / 4.000 / 12.500 / 30.000 vaschette/h), prezzi (€8.000 / 20.000 / 55.000 / 120.000), ingombro (12 m²) e kW sono proposte mie.
+- Vita utile «TBD» nel catalogo: messa a 12 annate. Anche i kW sono proposte mie.
+- La portata della linea si converte in confezioni/h:
+  - kg/h o l/h ÷ contenuto della confezione;
+  - cartoni/h × confezioni per cartone;
+  - poi il minimo fra le macchine della linea.
+
+**Formati nuovi** (codici storici di bottiglie, lattina e vasetti invariati)
+
+| Formato | Prodotto | Packaging | Lavorazione | Costo operativo (v2.9 §1.8) |
+|---|---|---|---|---|
+| Vaschette 300 e 500 g | olive trattate | €0,18/0,28/0,45 e €0,22/0,34/0,55 (proposta mia) | termosigillatrice | €0,07 come bottiglie e vasetti |
+| Secchielli 5 / 10 / 15 kg sgocciolati | olive trattate | Economy e Standard del v2.1 §3 | riempitrice + chiuditrice | €0,35 |
+| Fusti 50–250 kg nominali | olive trattate | v2.1 §3 | riempitrice fusti olive | €1,50 |
+| Taniche 10 / 25 l | olio | €3,50 / €6 | riempitrice fusti e taniche | €0,35 (proposta mia) |
+| Fusti 50 / 100 / 200 l | olio | €18 / 30 / 45 | riempitrice fusti e taniche | €1,50 |
+| IBC 1.000 l | olio | €180 | riempitrice IBC | €5 |
+
+- Nei fusti di olive lo sgocciolato è il 70% del peso nominale (ipotesi del v2.9, configurabile): un fusto da 200 kg contiene 140 kg sgocciolati e pesa 211 kg lordi.
+- **Cartoni** (v2.1 §3), obbligatori per bottiglie, vasetti e vaschette:
+  - 12 bottiglie da 250/500 ml (€1,00);
+  - 6 bottiglie da 750 ml e 1 l (€0,65);
+  - 24 vasetti o vaschette fino a 300 g (€1,10);
+  - 12 da 500 g e 1 kg (€0,70).
+- Un cartone si apre alla prima confezione che ci entra e il suo valore passa nel lotto finito. L'abbinamento formato-cartone è una proposta mia.
+- **Incartonamento**:
+  - con l'incartonatrice costa €0,12 a cartone (v2.9 §1.8);
+  - senza, si incartona a mano: 60 cartoni/h e €0,35 di manodopera a cartone × indice salari (proposta mia), così i piccoli non sono bloccati.
+
+**Commerciale**
+- I formati hanno una classe: dettaglio, ristorazione (secchielli, taniche) o industria (fusti, IBC).
+- Canali e formati ammessi nelle commesse confezionate:
+  - negozio, gourmet e GDO: solo dettaglio;
+  - Ho.Re.Ca.: dettaglio e ristorazione;
+  - grossisti: ristorazione e industria (ora anche confezionato);
+  - importatori: tutte le classi.
+- Secchielli, fusti e IBC solo nei segmenti Economy e Standard. Se il canale non ha un formato adatto alla famiglia, la commessa diventa di sfuso.
+- Prezzo dei formati di ristorazione e industria:
+  - riferimento sfuso Ho.Re.Ca. per secchielli e taniche;
+  - riferimento industriale per fusti e IBC, e per l'olio;
+  - non il listino al dettaglio.
+- **Interfaccia**:
+  - nuova riga «Confezionamento e imballaggio» nello schema dell'impianto, con i disegni animati delle nuove macchine;
+  - ricettario e dialogo di avvio con le nuove lavorazioni, i formati e i cartoni;
+  - acquisto di cartoni e contenitori quando c'è la linea che li usa.
+- Test riallineati per l'incartonamento a mano: bottiglie e vasetti costano qualche centesimo in più (cartone e manodopera). La commessa premium di prova passa da €6,00 a €6,50 a bottiglia, altrimenti il margine stimato andava sotto zero.
+- Proposte mie da confermare:
+  - termosigillatrice e prezzi delle vaschette;
+  - incartonamento a mano (60 cartoni/h, €0,35);
+  - abbinamento formato-cartone;
+  - costo delle taniche;
+  - pesi dei contenitori vuoti;
+  - canali per classe di formato;
+  - prezzo da riferimento sfuso;
+  - pallet e palletizzazione (€3, film €2,50) non ancora modellati.
 
 ## Decisione del proprietario applicata (26/11/2026, catalogo 2.5.0, migrazione `0012`): dotazione iniziale
 
@@ -508,7 +573,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **20 file, 206 test, 206 superati** (catalogo 2.5.0, di cui 2 sulla dotazione iniziale). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **22 file, 218 test, 218 superati** (catalogo 2.6.0, di cui 12 su confezionamento e imballaggio). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);
@@ -641,7 +706,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 - (M5) **Salamoia e ingredienti diversi dall'olio** non sono scorte separate: il liquido di governo è incluso nel vasetto completo. L'olio EVO di patè e condite invece è un ingrediente reale (2.0.0).
 - (2.0.0) IGP e certificazioni industriali non presenti (BIO e DOP sì).
 - (2.0.0) **Commesse multi-prodotto** con bonus assortimento: non ancora implementate.
-- (2.0.0) **Formati industriali** (secchielli, fusti, IBC), filtrazione e analisi di laboratorio: non ancora implementati.
+- (2.6.0) Formati industriali e cartoni presenti; mancano filtrazione, analisi di laboratorio, pallet e confezionamento conto terzi.
 - (2.1.0) La capacità ridotta dall'usura è fissata all'avvio della lavorazione: l'usura durante la lavorazione cambia stato e rischio, non la durata già stimata.
 - (2.1.0) Le macchine non si possono ancora vendere o sostituire; un guasto critico non distrugge la macchina.
 - (2.1.0) Prestazioni: un giorno di gioco costa circa 3,2 s nella demo (NPC_DECISION ~220 ms × 8, NPC_DEMAND_UPDATE ~50 ms × 24). Accettabile; il passo successivo sarebbe calcolare le commesse orarie in blocco.
@@ -665,7 +730,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Prossimi passi
 
-1. **Milestone 5 — ampiezza, parte 2 (resto)**: formati industriali (secchielli, fusti, IBC, taniche) e filtrazione; mezzi agricoli propri (trattori, spandiconcime, atomizzatore, scuotitori) con usura, che sbloccano la modalità «mezzi propri»; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
+1. **Milestone 5 — ampiezza, parte 2 (resto)**: filtrazione e pallet; mezzi agricoli propri (trattori, spandiconcime, atomizzatore, scuotitori) con usura, che sbloccano la modalità «mezzi propri»; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
 2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.
 3. Commesse multi-prodotto con bonus assortimento; spedizioni con tempi di viaggio e deterioramento in transito.
 4. Milestone 6 (rifinitura UI) e 7 (QA e rilascio).

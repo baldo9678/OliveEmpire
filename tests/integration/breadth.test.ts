@@ -185,6 +185,8 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     const buy = await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_pate_180_standard', units: 1000 });
     expect(buy.statusCode, buy.body).toBe(201);
     expect(buy.json().cost).toBe('500.00');
+    // Cartoni da 24 vasetti (v2.1 §3, €1,10): senza incartonatrice si incartona a mano.
+    expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_carton_24_jars', units: 80 })).json().cost).toBe('88.00');
     const noPast = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
     expect(noPast.statusCode).toBe(422);
     expect(noPast.json().error.message).toContain('Pastorizzatore');
@@ -197,7 +199,8 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     const q = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
     expect(q.statusCode, q.body).toBe(200);
     expect(q.json().maxQuantity).toBe(1000); // 525,75 kg / 0,18 = 2.920, limitato dai 1.000 vasetti
-    expect(q.json().capacityPerHour).toBe(3000); // dosatrice 4.000, tappatrice 5.000, pastorizzatore 3.000 (taglia M)
+    // Dosatrice 4.000, tappatrice 5.000, pastorizzatore 3.000 (taglia M); incartonamento a mano 60 cartoni/h × 24 = 1.440.
+    expect(q.json().capacityPerHour).toBe(1440);
     const valueBefore = Number(base.bookValue);
     await runProcess({ process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') }, 1);
     const all = await lots(P);
@@ -206,8 +209,10 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(jars.attributes.format).toBe('180 g');
     expect(jars.attributes.design).toBe(45);
     expect(Number(all.find((l) => l.id === base.id)!.quantityKg)).toBeCloseTo(345.75, 6);
-    // Valore = 180 kg di base + 1.000 vasetti + confezionamento (0,04 × 0,95 + 0,03 + pastorizzazione 0,025 = 0,093 €/unità) + avvio 3 macchine M.
-    expect(Number(jars.bookValue)).toBeCloseTo(valueBefore * 180 / 525.75 + 500 + 93 + 45, 1);
+    // Valore = 180 kg di base + 1.000 vasetti + 42 cartoni (€ 46,20) + confezionamento (0,04 × 0,95 + 0,03 + pastorizzazione 0,025
+    // = 0,093 €/unità) + incartonamento a mano (0,35 × 0,95 ÷ 24 a vasetto) + avvio 3 macchine M.
+    expect(Number(jars.bookValue)).toBeCloseTo(valueBefore * 180 / 525.75 + 500 + 46.2 + 93 + 13.85 + 45, 1);
+    expect(Number(all.find((l) => l.productCode === 'pkg_carton_24_jars')!.quantityKg)).toBe(80 - 42);
     expect(all.some((l) => l.productCode === 'pkg_pate_180_standard')).toBe(false);
     expect((await reconcile(pool, P.companyId)).ok).toBe(true);
   });

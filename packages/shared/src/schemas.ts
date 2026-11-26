@@ -214,7 +214,7 @@ export const InstallMachineRequest = z.object({ machineCode: z.string().min(2).m
 export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000) });
 
 export const ProcessRequestSchema = z.object({
-  process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring']),
+  process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling']),
   lotIds: z.array(z.string().uuid()).min(1).max(20),
   quantity: z.coerce.number().positive().optional(),
   /** v2.9 §3: quantità esatta, percentuale o tutte le scorte disponibili all'avvio (snapshot). */
@@ -249,7 +249,7 @@ const LotSelector = z.object({ locationId: uuid, productCode: z.string().min(2).
 export const CalendarRequest = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('farm_task'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: FarmTaskRequest }),
   z.object({ kind: z.literal('process'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: z.object({
-    process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'jarring']),
+    process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling']),
     lotIds: z.array(uuid).min(1).max(20).optional(), lotSelector: LotSelector.optional(),
     quantity: z.coerce.number().positive().optional(), machineId: uuid.optional(), outputLocationId: uuid.optional(),
     destinationLocationId: uuid.optional(), skuId: uuid.optional(),

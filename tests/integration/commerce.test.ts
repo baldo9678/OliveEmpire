@@ -252,6 +252,7 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     expect(await bal(A.companyId, '5300')).toBe(3500);
     const f = await facilityOf(A);
     expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_oil_500_premium', units: 300 })).json().cost).toBe('450.00');
+    expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_carton_12_bottles', units: 40 })).statusCode).toBe(201);
     const oil = (await lots(A)).find((l) => l.productCode === 'oil_bulk')!;
     const bottler = f.machines.find((m: { code: string }) => m.code === 'bottler').id;
     const p = await call(A, 'POST', '/api/v1/processes', { process: 'bottling', lotIds: [oil.id], machineId: bottler, quantity: 200, skuId });
@@ -286,7 +287,7 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
 
   let premiumOrder: string;
   it('acceptance is atomic, network level and geographic area are enforced', async () => {
-    premiumOrder = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 200, price: '6.00', minQuality: 70, minDesign: 45, minAwareness: 10, key: 'test-premium' });
+    premiumOrder = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 200, price: '6.50', minQuality: 70, minDesign: 45, minAwareness: 10, key: 'test-premium' });
     const race = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 100, price: '4.00', minQuality: 60, key: 'test-race' });
     const national = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 5000, price: '4.00', minQuality: 60, minNetwork: 3, key: 'test-national' });
     const spain = await insertCommission({ region: 'andalusia', product: 'oil_bottle_500', unit: 'unit', qty: 100, price: '4.00', minQuality: 60, key: 'test-spain' });
@@ -308,15 +309,15 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     const before = { rev: await bal(A.companyId, '4200'), rec: await bal(A.companyId, '1100'), cash: await bal(A.companyId, '1000'), stock: await bal(A.companyId, '1220') };
     const d = await call(A, 'POST', `/api/v1/contracts/${premiumOrder}/deliver`, { lots: [{ lotId: bottles.id, quantity: 100 }] });
     expect(d.statusCode, d.body).toBe(201);
-    expect(d.json()).toMatchObject({ status: 'partially_delivered', delivered: 100, remaining: 100, revenue: '600.00' });
-    expect(await bal(A.companyId, '4200')).toBeCloseTo(before.rev + 600, 2);
-    expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec + 600, 2);
+    expect(d.json()).toMatchObject({ status: 'partially_delivered', delivered: 100, remaining: 100, revenue: '650.00' });
+    expect(await bal(A.companyId, '4200')).toBeCloseTo(before.rev + 650, 2);
+    expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec + 650, 2);
     const cogs = before.stock - (await bal(A.companyId, '1220'));
     expect(cogs).toBeCloseTo(Number(bottles.bookValue) / 2, 1);
     const transport = tariff('sicilia', 'sicilia', 100 * 0.858); // bottiglia 500 ml: 0,858 kg lordi
     expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport, 2);
     // Costi commerciali del segmento Premium (v2.9 §8.2): 3% marketing + 4% distribuzione, a debito.
-    expect(await bal(A.companyId, '5300')).toBeCloseTo(3500 + 2000 + 600 * 0.03, 2);
+    expect(await bal(A.companyId, '5300')).toBeCloseTo(3500 + 2000 + 650 * 0.03, 2);
     // Lotto non conforme: bottiglie senza marchio non soddisfano la notorietà richiesta.
     const fake = await call(A, 'POST', `/api/v1/contracts/${premiumOrder}/deliver`, { lots: [{ lotId: (await lots(A)).find((l) => l.productCode === 'oil_bulk')!.id }] });
     expect(fake.json().error.code).toBe('CONTRACT_INELIGIBLE');
@@ -324,14 +325,14 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     const accepted = clock.now().getTime();
     await advanceTo(new Date(accepted + 24 * HOUR + 1000));
     expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec, 2);
-    expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport + 600, 2);
+    expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport + 650, 2);
     const notes = (await call(A, 'GET', `/api/v1/companies/${A.companyId}/notifications`)).json().notifications;
     expect(notes.filter((x: { type: string }) => x.type === 'INVOICE_PAID')).toHaveLength(1);
-    // Scadenza a 48 h dall'accettazione: consegnato il 50% → penale 15% sul valore mancante (€ 90, v2.9 §5.3).
+    // Scadenza a 48 h dall'accettazione: consegnato il 50% → penale 15% sul valore mancante (€ 97,50, v2.9 §5.3).
     await advanceTo(new Date(accepted + 48 * HOUR + 1000));
     const c = (await call(A, 'GET', '/api/v1/contracts')).json().contracts.find((x: { id: string }) => x.id === premiumOrder);
-    expect(c).toMatchObject({ status: 'defaulted', delivered: 100, penalty: '90.00' });
-    expect(await bal(A.companyId, '5900')).toBeGreaterThanOrEqual(90);
+    expect(c).toMatchObject({ status: 'defaulted', delivered: 100, penalty: '97.50' });
+    expect(await bal(A.companyId, '5900')).toBeGreaterThanOrEqual(97.5);
   });
 
   it('network upgrade: paid now, active only after the development time', async () => {
@@ -369,8 +370,8 @@ describe('M4 — calendario premium (§4)', () => {
     const now = clock.now().getTime();
     const ok = await call(A, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: new Date(now + 2 * HOUR).toISOString(), request: req(100) });
     expect(ok.statusCode, ok.body).toBe(201);
-    // 100 × (0,04 + 0,03) + avvio linea € 15 × 2 macchine taglia M (v2.9 §2.4).
-    expect(ok.json().estimate).toBe('37.00');
+    // 100 × (0,04 + 0,03) + incartonamento a mano 100 × 0,35 ÷ 12 + avvio linea € 15 × 2 macchine taglia M (v2.9 §2.4).
+    expect(ok.json().estimate).toBe('39.92');
     // La seconda programmazione trova il packaging esaurito all'avvio: bloccata, nessun addebito.
     const blocked = await call(A, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: new Date(now + 4 * HOUR).toISOString(), request: req(50) });
     expect(blocked.json().warnings.join(' ')).toMatch(/conflitto/i);

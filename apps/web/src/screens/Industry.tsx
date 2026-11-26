@@ -18,13 +18,18 @@ const areaOf = (cat: IndustryCatalog, refs: Array<{ code: string; size: string }
 export const PROCESS_LABELS: Record<ProcessCode, string> = {
   calibration: 'Crivellatura', milling: 'Molitura', crushing: 'Schiacciatura', debittering: 'Deamarizzazione', fermentation: 'Fermentazione',
   pitting: 'Denocciolatura', pate: 'Patè', seasoning: 'Condimento', bottling: 'Imbottigliamento', jarring: 'Invasettamento', transfer: 'Trasporto',
+  traying: 'Vaschette', bucketing: 'Secchielli', olive_drumming: 'Fusti di olive', oil_drumming: 'Fusti e taniche d’olio', ibc_filling: 'IBC d’olio',
 };
+/** Processi di confezionamento: formato, packaging e (per bottiglie, vasetti e vaschette) cartoni. */
+export const PACKING: ProcessCode[] = ['bottling', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'];
+const OLIVE_PACKABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'];
 
 const TABLE_CAL = (l: LotDto) => !!l.categoryCode && l.categoryCode !== 'oil';
 const JARRABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite', 'pate_base'];
 /** Processi con olio EVO come ingrediente (v2.9 §3). */
 const WITH_OIL: ProcessCode[] = ['pate', 'seasoning'];
-const PACK_LABEL: Record<string, string> = { bottling: 'bottiglie', jarring: 'vasetti' };
+const PACK_LABEL: Record<string, string> = { bottling: 'bottiglie', jarring: 'vasetti', traying: 'vaschette', bucketing: 'secchielli', olive_drumming: 'fusti',
+  oil_drumming: 'fusti o taniche', ibc_filling: 'IBC' };
 /** Macchine senza processo proprio: a quale linea servono (§10). */
 /** Installazione (catalogo v3.0 §5): costo % e ore secondo classe e taglia, come il server. */
 function installationOf(cat: IndustryCatalog, code: string, kind: string, size: string, price: string) {
@@ -63,7 +68,8 @@ function MaintenanceControl({ assetId, disabled, onDone, onError }: { assetId: s
 
 const SUPPORT_OF: Record<string, string> = {
   capper_labeler: 'lavora con l’imbottigliatrice', mixer: 'lavora con il trituratore (patè)', jar_capper: 'lavora con la dosatrice vasetti',
-  pasteurizer: 'pastorizza i vasetti di patè',
+  pasteurizer: 'pastorizza i vasetti di patè', bucket_closer: 'chiude i secchielli della riempitrice',
+  cartoner: 'mette in cartone bottiglie, vasetti e vaschette (senza, si incartona a mano: 60 cartoni/h)',
 };
 
 /** Quali lotti ogni processo accetta (stesse condizioni del server, per filtrare la scelta). */
@@ -81,8 +87,10 @@ export function eligibleFor(process: ProcessCode, l: LotDto): boolean {
     case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
     case 'pate': return l.productCode === 'olive_pitted' && l.locationType === 'facility_warehouse';
     case 'seasoning': return ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'].includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
-    case 'bottling': return l.productCode === 'oil_bulk' && ['evo', 'virgin'].includes(String(l.attributes.oilClass));
+    case 'bottling': case 'oil_drumming': case 'ibc_filling': return l.productCode === 'oil_bulk' && ['evo', 'virgin'].includes(String(l.attributes.oilClass));
     case 'jarring': return JARRABLE.includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
+    case 'traying': case 'bucketing': case 'olive_drumming':
+      return OLIVE_PACKABLE.includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
     case 'transfer': return l.unit === 'kg';
   }
 }
@@ -169,8 +177,13 @@ const RECIPES: Array<{ code: string; input: string; output: string; note?: strin
   { code: 'pitting', input: 'Olive alla sivigliana', output: 'Olive denocciolate (82%)' },
   { code: 'pate', input: 'Olive denocciolate + olio EVO sfuso nello stesso stabilimento', output: 'Base patè: 96% delle olive più la massa dell’olio' },
   { code: 'seasoning', input: 'Sivigliana, schiacciate o denocciolate + olio EVO sfuso', output: 'Olive condite (stessa massa sgocciolata)' },
-  { code: 'bottling', input: 'Olio EVO o vergine nel silos + bottiglie o lattine vuote del formato in magazzino', output: 'Bottiglie o lattine piene (il residuo resta nel silos)' },
-  { code: 'jarring', input: 'Olive trattate o base patè + vasetti vuoti del formato in magazzino', output: 'Vasetti pieni', note: 'il patè richiede anche il pastorizzatore' },
+  { code: 'bottling', input: 'Olio EVO o vergine nel silos + bottiglie o lattine vuote del formato + cartoni da 6 o 12 per le bottiglie', output: 'Bottiglie in cartone o lattine (il residuo resta nel silos)', note: 'bottiglie: incartonatrice o incartonamento a mano' },
+  { code: 'jarring', input: 'Olive trattate o base patè + vasetti vuoti del formato + cartoni da 12 o 24', output: 'Vasetti pieni in cartone', note: 'il patè richiede anche il pastorizzatore; incartonatrice o incartonamento a mano' },
+  { code: 'traying', input: 'Olive trattate (sivigliana, schiacciate, denocciolate, condite) + vaschette vuote + cartoni da 12 o 24', output: 'Vaschette termosigillate da 300 o 500 g in cartone', note: 'incartonatrice o incartonamento a mano' },
+  { code: 'bucketing', input: 'Olive trattate + secchielli vuoti da 5, 10 o 15 kg', output: 'Secchielli chiusi per la ristorazione' },
+  { code: 'olive_drumming', input: 'Olive trattate + fusti vuoti da 50 a 250 kg', output: 'Fusti di olive (sgocciolato 70% del nominale) per grossisti e industria' },
+  { code: 'oil_drumming', input: 'Olio EVO o vergine nel silos + taniche da 10/25 l o fusti da 50/100/200 l', output: 'Taniche e fusti d’olio', note: 'taniche € 0,35 a confezione' },
+  { code: 'ibc_filling', input: 'Olio EVO o vergine nel silos + IBC vuote da 1.000 l', output: 'Cisternette IBC d’olio' },
   { code: 'transfer', input: 'Lotti sfusi a peso', output: 'Gli stessi lotti nella destinazione scelta', note: 'contoterzi a tariffa per distanza' },
 ];
 
@@ -194,6 +207,7 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
             const cost = p.labor && p.other ? `€ ${(Number(p.labor) + Number(p.other)).toFixed(3).replace('.', ',')}/${unitLabel(p.inputUnit)}` : 'Tariffa di trasporto';
             const extra = [p.minQuality ? `qualità minima ${p.minQuality}` : null, p.oilLitresPerKg ? `${p.oilLitresPerKg.replace('.', ',')} l d’olio per kg` : null,
               p.pasteurizationPerUnit ? `pastorizzazione € ${p.pasteurizationPerUnit.replace('.', ',')}/vasetto` : null, r.note ?? null].filter(Boolean).join('; ');
+            const cost2 = p.inputUnit === 'unit' ? cost.replace('/unità', '/confezione') : cost;
             return (
               <tr key={r.code}>
                 <th scope="row">{p.name}</th>
@@ -201,7 +215,7 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
                 <td>{machines}</td>
                 <td>{r.output}</td>
                 <td className="small">{time}</td>
-                <td className="small num">{cost}</td>
+                <td className="small num">{cost2}</td>
               </tr>
             );
           })}
@@ -361,7 +375,7 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
   const whLots = lots.filter((l) => l.locationId === f.warehouse?.id);
   const packUnits = whLots.filter((l) => l.productCode.startsWith('pkg_')).reduce((s, l) => s + Number(l.quantityKg), 0);
   // Packaging acquistabile: quello dei formati che le linee installate sanno confezionare.
-  const lines = [...(codes.includes('bottler') ? ['bottling'] : []), ...(codes.includes('jar_filler') ? ['jarring'] : [])];
+  const lines = catalog.machines.filter((m) => codes.includes(m.code)).flatMap((m) => m.processes).filter((p) => PACKING.includes(p as ProcessCode));
   const buyable = catalog.packaging.filter((p) => p.formats.some((fm) => lines.includes(catalog.packingFormats[fm]?.process ?? '')));
   const run = async (fn: () => Promise<string>) => { setBusy(true); try { onDone(await fn()); } catch (e) { onError(errorText(e)); } finally { setBusy(false); } };
 
@@ -488,7 +502,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   const [catalog, setCatalog] = useState<IndustryCatalog | null>(null);
   useEffect(() => { industryApi.catalog().then(setCatalog).catch(() => undefined); }, []);
   useEffect(() => {
-    if (!['bottling', 'jarring'].includes(process) || skus.length) return;
+    if (!PACKING.includes(process) || skus.length) return;
     commerceApi.marketing().then((m) => setSkus(m.brands.flatMap((b) => b.skus.map((s) => ({ id: s.id, productCode: s.productCode, label: `${b.name}: ${s.name} (packaging ${s.tier})` }))))).catch(() => undefined);
   }, [process]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -496,10 +510,10 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   const facility = machine?.facility;
   // Lotti ammessi: per i processi in stabilimento, solo quelli già nello stabilimento della macchina.
   const inFacility = (l: LotDto) => !facility || l.locationId === facility.warehouse?.id || facility.silos.some((s) => s.id === l.locationId);
-  const needsFacilityLots = ['milling', 'debittering', 'fermentation', 'bottling', 'crushing', 'pitting', 'pate', 'jarring'].includes(process) || (process === 'calibration' && !!machine);
+  const needsFacilityLots = ['milling', 'debittering', 'fermentation', 'crushing', 'pitting', 'pate', ...PACKING].includes(process) || (process === 'calibration' && !!machine);
   const candidates = lots.filter((l) => eligibleFor(process, l) && (!needsFacilityLots || inFacility(l)));
   const multi = ['milling', 'transfer', 'crushing', 'pitting', 'pate'].includes(process);
-  const packing = process === 'bottling' || process === 'jarring';
+  const packing = PACKING.includes(process);
   const inputLot = lots.find((l) => l.id === selected[0]);
   // Formati del catalogo per il prodotto sfuso scelto (bottiglie, lattine, vasetti).
   const formats = catalog && inputLot ? Object.entries(catalog.packingFormats).filter(([, f]) => f.process === process && f.input === inputLot.productCode) : [];
@@ -617,13 +631,13 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
         <div className="field"><label htmlFor="p-fmt">Formato</label>
           <select id="p-fmt" value={outputProduct ?? ''} onChange={(e) => { setFormat(e.target.value); setSkuId(''); }}>
             <option value="">Il primo con packaging in magazzino</option>
-            {formats.map(([code, f]) => <option key={code} value={code}>{f.format} ({f.perUnitLabel})</option>)}
+            {formats.map(([code, f]) => <option key={code} value={code}>{f.format} ({f.perUnitLabel}){f.carton ? `, cartoni da ${f.carton.per}` : ''}</option>)}
           </select></div>
       )}
       {packing && (
         <div className="field"><label htmlFor="p-sku">Referenza</label>
           <select id="p-sku" value={skuId} onChange={(e) => setSkuId(e.target.value)}>
-            <option value="">{process === 'bottling' ? 'Senza marchio, bottiglia vetro standard' : 'Senza marchio, vasetto standard'}</option>
+            <option value="">Senza marchio, packaging della fascia del segmento</option>
             {skuOptions.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select></div>
       )}

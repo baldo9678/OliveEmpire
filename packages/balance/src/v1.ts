@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.5.0';
+export const BALANCE_VERSION = '2.6.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -28,6 +28,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
   { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
+  { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni da 6/12 bottiglie e 12/24 vasetti obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
 ] as const;
 
@@ -719,6 +720,26 @@ export const machines = [
     sizes: sized([1500, 5000, 15000, 40000], ['5000', '12000', '35000', '80000']) },
   { code: 'pasteurizer', name: 'Pastorizzatore', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 20, powerKw: 12, food: true, lifespanSeasons: 12, processes: [],
     sizes: sized([1000, 3000, 10000, 25000], ['15000', '35000', '90000', '200000']) },
+  /**
+   * Termosigillatrice per vaschette di olive (richiesta del proprietario 26/11/2026; non nei documenti):
+   * capacità, prezzi, ingombro e kW proposti da me (B/I), allineati alla dosatrice vasetti.
+   */
+  { code: 'tray_sealer', name: 'Termosigillatrice vaschette', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 12, powerKw: 6, food: true, lifespanSeasons: 12, processes: ['traying'],
+    sizes: sized([1250, 4000, 12500, 30000], ['8000', '20000', '55000', '120000']) },
+  // Formati industriali (v2.9 §2.3; ingombri catalogo v3.0; vita utile «TBD» → 12 annate, I; kW I).
+  { code: 'bucket_filler', name: 'Riempitrice secchielli', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 10, powerKw: 3, food: true, lifespanSeasons: 12, processes: ['bucketing'],
+    sizes: sized([1000, 3000, 10000, 25000], ['5000', '12000', '30000', '65000']) },
+  { code: 'bucket_closer', name: 'Chiuditrice secchielli', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 5, powerKw: 1.5, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([250, 750, 2500, 6000], ['2000', '5000', '13000', '28000']) },
+  { code: 'olive_drum_filler', name: 'Riempitrice fusti olive', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 12, powerKw: 3, food: true, lifespanSeasons: 12, processes: ['olive_drumming'],
+    sizes: sized([2500, 10000, 25000, 60000], ['4000', '9000', '22000', '48000']) },
+  { code: 'oil_drum_filler', name: 'Riempitrice fusti e taniche olio', kind: 'continuous', capacityUnit: 'l/h', footprintM2: 10, powerKw: 2.5, food: true, lifespanSeasons: 12, processes: ['oil_drumming'],
+    sizes: sized([2500, 7500, 25000, 60000], ['3500', '8000', '20000', '45000']) },
+  { code: 'ibc_filler', name: 'Riempitrice IBC', kind: 'continuous', capacityUnit: 'l/h', footprintM2: 12, powerKw: 2, food: true, lifespanSeasons: 12, processes: ['ibc_filling'],
+    sizes: sized([5000, 15000, 40000, 100000], ['2500', '6000', '16000', '38000']) },
+  /** Incartonatrice (v2.9 §2.3): a valle di bottiglie, vasetti e vaschette, obbligatoria (v2.9 §1.8). */
+  { code: 'cartoner', name: 'Incartonatrice', kind: 'continuous', capacityUnit: 'cartoni/h', footprintM2: 15, powerKw: 3, food: false, lifespanSeasons: 12, processes: [],
+    sizes: sized([150, 500, 2000, 5000], ['4000', '10000', '28000', '65000']) },
 ] as const;
 export type MachineCode = (typeof machines)[number]['code'];
 
@@ -738,7 +759,7 @@ export const machineInstallation = {
   /** I: classe di ogni macchina; le non elencate sono semplici (o silos/vasche se di stoccaggio o a lotti). */
   machineClass: {
     micro_mill: 'line', decanter: 'complex', separator: 'complex', malaxer: 'complex', pasteurizer: 'complex', bottler: 'complex',
-    jar_filler: 'complex', oil_silo: 'tank', treatment_tank: 'tank', fermentation_tank: 'tank',
+    jar_filler: 'complex', tray_sealer: 'complex', cartoner: 'complex', oil_silo: 'tank', treatment_tank: 'tank', fermentation_tank: 'tank',
   } as Record<string, 'simple' | 'complex' | 'line' | 'tank'>,
   sizeShare: { S: 0, M: 1 / 3, L: 2 / 3, XL: 1 } as Record<string, number>,
 } as const;
@@ -805,28 +826,56 @@ export const families = {
 export type FamilyCode = keyof typeof families;
 
 /**
- * Catalogo v3.0 §3 / v2.9 §1.8 — formati di vendita al dettaglio, generati per prodotto × formato.
+ * Catalogo v3.0 §3 / v2.9 §1.8 — formati di vendita, generati per prodotto × formato.
  * perUnit = litri d'olio, kg sgocciolati (olive) o kg netti (patè). packKg = peso del contenitore
- * vuoto; gross = peso lordo della confezione piena (I: liquido di governo delle olive = 20% del
- * contenuto, incluso nel contenitore «completo»). Prezzi del packaging per fascia (B §3).
- * Formati industriali (secchielli, fusti, IBC, taniche) non ancora disponibili.
+ * vuoto (I); gross = peso lordo della confezione piena (I: liquido di governo delle olive = 20% del
+ * contenuto sgocciolato, incluso nel contenitore «completo»). Prezzi del packaging per fascia (B v2.1 §3).
+ * channel: retail (negozio, gourmet, GDO), foodservice (anche Ho.Re.Ca. e grossisti), industrial (fusti
+ * e IBC: grossisti e importatori). carton: confezioni per cartone e cartone usato (v2.1 §3, I l'abbinamento).
  */
 const OLIVE_FAMILIES = ['sivigliana', 'schiacciate', 'denocciolate', 'condite'] as const;
-const formatDefs = [
-  { family: 'oil', key: '250', label: '250 ml', perUnit: '0.25', packKg: 0.25, prices: { economy: '0.30', standard: '0.60', premium: '1.10', luxury: '2.50' } },
-  { family: 'oil', key: '500', label: '500 ml', perUnit: '0.5', packKg: 0.4, prices: { economy: '0.45', standard: '0.85', premium: '1.50', luxury: '3.20' } },
-  { family: 'oil', key: '750', label: '750 ml', perUnit: '0.75', packKg: 0.5, prices: { economy: '0.55', standard: '1.00', premium: '1.80', luxury: '4.00' } },
-  { family: 'oil', key: '1000', label: '1 l', perUnit: '1', packKg: 0.6, prices: { economy: '0.65', standard: '1.20', premium: '2.10' } },
-  { family: 'oil', key: '5000', label: '5 l', perUnit: '5', packKg: 0.35, prices: { economy: '2.10', standard: '2.80', premium: '4.00' } },
-  ...OLIVE_FAMILIES.flatMap((family) => [
-    { family, key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' } },
-    { family, key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' } },
-    { family, key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' } },
+type Container = 'bottle' | 'tin' | 'jar' | 'tray' | 'bucket' | 'drum' | 'tank' | 'ibc';
+type FormatDef = {
+  family: FamilyCode; container: Container; key: string; label: string; perUnit: string; packKg: number; prices: Partial<Record<'economy' | 'standard' | 'premium' | 'luxury', string>>;
+  /** kg (o l) nominali del contenitore, se diversi dal contenuto utile (fusti di olive: sgocciolato = 70% del nominale). */ nominal?: number;
+  carton?: { code: string; per: number };
+};
+/** v2.9 §1.8 — peso sgocciolato utile dei fusti di olive: 70% del nominale (ipotesi del simulatore, configurabile). */
+export const oliveDrumDrainedShare = '0.70';
+const C12B = { code: 'pkg_carton_12_bottles', per: 12 }; const C6B = { code: 'pkg_carton_6_bottles', per: 6 };
+const C24J = { code: 'pkg_carton_24_jars', per: 24 }; const C12J = { code: 'pkg_carton_12_jars', per: 12 };
+const drumOlive = (nominal: number, price: string): FormatDef[] => OLIVE_FAMILIES.map((family) => ({ family, container: 'drum', key: String(nominal), label: `fusto ${nominal} kg`,
+  perUnit: String(Number((nominal * Number(oliveDrumDrainedShare)).toFixed(3))), nominal, packKg: nominal <= 100 ? 3 + nominal * 0.04 : 5 + nominal * 0.03, prices: { economy: price } }));
+const formatDefs: FormatDef[] = [
+  { family: 'oil', container: 'bottle', key: '250', label: '250 ml', perUnit: '0.25', packKg: 0.25, prices: { economy: '0.30', standard: '0.60', premium: '1.10', luxury: '2.50' }, carton: C12B },
+  { family: 'oil', container: 'bottle', key: '500', label: '500 ml', perUnit: '0.5', packKg: 0.4, prices: { economy: '0.45', standard: '0.85', premium: '1.50', luxury: '3.20' }, carton: C12B },
+  { family: 'oil', container: 'bottle', key: '750', label: '750 ml', perUnit: '0.75', packKg: 0.5, prices: { economy: '0.55', standard: '1.00', premium: '1.80', luxury: '4.00' }, carton: C6B },
+  { family: 'oil', container: 'bottle', key: '1000', label: '1 l', perUnit: '1', packKg: 0.6, prices: { economy: '0.65', standard: '1.20', premium: '2.10' }, carton: C6B },
+  { family: 'oil', container: 'tin', key: '5000', label: '5 l', perUnit: '5', packKg: 0.35, prices: { economy: '2.10', standard: '2.80', premium: '4.00' } },
+  // Olio industriale (v2.1 §3): taniche 10/25 l, fusti 50/100/200 l, IBC 1.000 l; prezzo unico (fascia Economy).
+  { family: 'oil', container: 'tank', key: '10000', label: 'tanica 10 l', perUnit: '10', packKg: 0.6, prices: { economy: '3.50' } },
+  { family: 'oil', container: 'tank', key: '25000', label: 'tanica 25 l', perUnit: '25', packKg: 1.2, prices: { economy: '6' } },
+  { family: 'oil', container: 'drum', key: '50000', label: 'fusto 50 l', perUnit: '50', packKg: 4, prices: { economy: '18' } },
+  { family: 'oil', container: 'drum', key: '100000', label: 'fusto 100 l', perUnit: '100', packKg: 7, prices: { economy: '30' } },
+  { family: 'oil', container: 'drum', key: '200000', label: 'fusto 200 l', perUnit: '200', packKg: 15, prices: { economy: '45' } },
+  { family: 'oil', container: 'ibc', key: '1000000', label: 'IBC 1.000 l', perUnit: '1000', packKg: 60, prices: { economy: '180' } },
+  ...OLIVE_FAMILIES.flatMap((family): FormatDef[] => [
+    { family, container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: C24J },
+    { family, container: 'jar', key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' }, carton: C12J },
+    { family, container: 'jar', key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' }, carton: C12J },
+    // Vaschette termosigillate (richiesta del proprietario; prezzi e pesi B/I proposti da me).
+    { family, container: 'tray', key: '300', label: 'vaschetta 300 g', perUnit: '0.3', packKg: 0.02, prices: { economy: '0.18', standard: '0.28', premium: '0.45' }, carton: C24J },
+    { family, container: 'tray', key: '500', label: 'vaschetta 500 g', perUnit: '0.5', packKg: 0.03, prices: { economy: '0.22', standard: '0.34', premium: '0.55' }, carton: C12J },
+    // Secchielli 5/10/15 kg sgocciolati (v2.1 §3), solo Economy e Standard.
+    { family, container: 'bucket', key: '5', label: 'secchiello 5 kg', perUnit: '5', packKg: 0.35, prices: { economy: '1.80', standard: '2.30' } },
+    { family, container: 'bucket', key: '10', label: 'secchiello 10 kg', perUnit: '10', packKg: 0.55, prices: { economy: '2.50', standard: '3.20' } },
+    { family, container: 'bucket', key: '15', label: 'secchiello 15 kg', perUnit: '15', packKg: 0.75, prices: { economy: '3.20', standard: '4.00' } },
   ]),
-  { family: 'pate', key: '100', label: '100 g', perUnit: '0.1', packKg: 0.08, prices: { economy: '0.25', standard: '0.40', premium: '0.70' } },
-  { family: 'pate', key: '180', label: '180 g', perUnit: '0.18', packKg: 0.12, prices: { economy: '0.30', standard: '0.50', premium: '0.85' } },
-  { family: 'pate', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.15, prices: { economy: '0.35', standard: '0.55', premium: '0.95' } },
-] as const;
+  ...drumOlive(50, '12'), ...drumOlive(100, '19'), ...drumOlive(150, '26'), ...drumOlive(200, '32'), ...drumOlive(250, '38'),
+  { family: 'pate', container: 'jar', key: '100', label: '100 g', perUnit: '0.1', packKg: 0.08, prices: { economy: '0.25', standard: '0.40', premium: '0.70' }, carton: C24J },
+  { family: 'pate', container: 'jar', key: '180', label: '180 g', perUnit: '0.18', packKg: 0.12, prices: { economy: '0.30', standard: '0.50', premium: '0.85' }, carton: C24J },
+  { family: 'pate', container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.15, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: C24J },
+];
 /** v2.9 §8.2 — fasce del packaging = segmenti: design minimo e sviluppo grafico della referenza. */
 export const packagingTiers = {
   economy: { name: 'Economy', design: 20, developmentCost: '300' },
@@ -835,31 +884,64 @@ export const packagingTiers = {
   luxury: { name: 'Luxury', design: 95, developmentCost: '10000' },
 } as const;
 export type PackagingTier = keyof typeof packagingTiers;
-const packedCode = (family: string, key: string) => (family === 'oil' ? `oil_${key === '5000' ? 'tin' : 'bottle'}_${key}` : `${family}_jar_${key}`);
-const containerName = (family: string, key: string) => (family === 'oil' ? (key === '5000' ? 'Lattina' : 'Bottiglia') : 'Vasetto');
+export type PackingProcess = 'bottling' | 'jarring' | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
+export type FormatChannel = 'retail' | 'foodservice' | 'industrial';
+const containerInfo: Record<Container, { name: string; process: (family: FamilyCode) => PackingProcess; channel: FormatChannel; codeTag: string }> = {
+  bottle: { name: 'Bottiglia', process: () => 'bottling', channel: 'retail', codeTag: 'bottle' },
+  tin: { name: 'Lattina', process: () => 'bottling', channel: 'retail', codeTag: 'tin' },
+  jar: { name: 'Vasetto', process: () => 'jarring', channel: 'retail', codeTag: 'jar' },
+  tray: { name: 'Vaschetta', process: () => 'traying', channel: 'retail', codeTag: 'tray' },
+  bucket: { name: 'Secchiello', process: () => 'bucketing', channel: 'foodservice', codeTag: 'bucket' },
+  tank: { name: 'Tanica', process: () => 'oil_drumming', channel: 'foodservice', codeTag: 'tank' },
+  drum: { name: 'Fusto', process: (f) => (f === 'oil' ? 'oil_drumming' : 'olive_drumming'), channel: 'industrial', codeTag: 'drum' },
+  ibc: { name: 'Cisternetta IBC', process: () => 'ibc_filling', channel: 'industrial', codeTag: 'ibc' },
+};
+// I codici storici (bottiglie, lattina, vasetti e relativo packaging) restano invariati.
+const packedCode = (f: FormatDef) => (f.family === 'oil' ? `oil_${f.container}_${f.key}` : `${f.family}_${containerInfo[f.container].codeTag}_${f.key}`);
+const pkgGroup = (f: FormatDef) => (f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive');
+const pkgCode = (f: FormatDef, tier: string) => {
+  const legacy = ['bottle', 'tin', 'jar'].includes(f.container);
+  const key = f.family === 'oil' && !legacy ? String(Number(f.key) / 1000) : f.key;
+  return `pkg_${pkgGroup(f)}_${legacy ? '' : `${f.container}_`}${key}_${tier}`;
+};
 
 export const packingFormats = Object.fromEntries(formatDefs.map((f) => {
-  const code = packedCode(f.family, f.key);
-  const bulk = families[f.family as FamilyCode].bulk;
-  const contentKg = f.family === 'oil' ? Number(f.perUnit) * 0.915 : Number(f.perUnit) * (f.family === 'pate' ? 1 : 1.2);
+  const code = packedCode(f);
+  const bulk = families[f.family].bulk;
+  const contentKg = f.family === 'oil' ? Number(f.perUnit) * 0.915 : f.nominal ?? Number(f.perUnit) * (f.family === 'pate' ? 1 : 1.2);
+  const info = containerInfo[f.container];
   return [code, {
-    family: f.family as FamilyCode, input: bulk, perUnit: f.perUnit, format: f.label,
-    perUnitLabel: f.family === 'oil' ? f.label : f.family === 'pate' ? `${f.label} netti` : `${f.label} sgocciolati`,
-    process: f.family === 'oil' ? 'bottling' : 'jarring', pasteurize: f.family === 'pate',
+    family: f.family, input: bulk, perUnit: f.perUnit, format: f.label, container: f.container, channel: info.channel,
+    perUnitLabel: f.family === 'oil' ? `${f.perUnit} l` : f.family === 'pate' ? `${f.label} netti` : f.nominal ? `${f.label} (${f.perUnit} kg sgocciolati)` : `${f.perUnit.replace('.', ',')} kg sgocciolati`,
+    process: info.process(f.family), pasteurize: f.family === 'pate',
     grossKg: Number((f.packKg + contentKg).toFixed(3)),
-    packaging: Object.keys(f.prices).map((tier) => `pkg_${f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive'}_${f.key}_${tier}`),
+    packaging: Object.keys(f.prices).map((tier) => pkgCode(f, tier)),
+    carton: f.carton ? { code: f.carton.code, per: f.carton.per } : null,
   }];
-})) as Record<string, { family: FamilyCode; input: string; perUnit: string; format: string; perUnitLabel: string; process: 'bottling' | 'jarring'; pasteurize: boolean; grossKg: number; packaging: string[] }>;
+})) as Record<string, { family: FamilyCode; input: string; perUnit: string; format: string; container: Container; channel: FormatChannel; perUnitLabel: string;
+  process: PackingProcess; pasteurize: boolean; grossKg: number; packaging: string[]; carton: { code: string; per: number } | null }>;
 export type PackedProduct = string;
 
-/** B §3 — packaging completo (contenitore, tappo, etichetta) dal fornitore NPC, per formato e fascia. */
-export const packagingCatalog = Array.from(new Map(formatDefs.flatMap((f) => Object.entries(f.prices).map(([tier, price]) => {
-  const group = f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive';
-  const code = `pkg_${group}_${f.key}_${tier}`;
-  const what = group === 'oil' ? 'olio' : group === 'pate' ? 'patè' : 'olive';
-  return [code, { code, tier: tier as PackagingTier, name: `${containerName(f.family, f.key)} ${f.label} ${what} — ${packagingTiers[tier as PackagingTier].name}`,
-    price, design: packagingTiers[tier as PackagingTier].design, developmentCost: packagingTiers[tier as PackagingTier].developmentCost, kgPerUnit: f.packKg }] as const;
-}))).values());
+/** B §3 — packaging completo (contenitore, tappo, etichetta) dal fornitore NPC, per formato e fascia; poi i cartoni. */
+export const packagingCatalog: ReadonlyArray<{ code: string; tier: PackagingTier; name: string; price: string; design: number; developmentCost: string; kgPerUnit: number; kind: 'primary' | 'carton' }> = [
+  ...Array.from(new Map(formatDefs.flatMap((f) => Object.entries(f.prices).map(([tier, price]) => {
+    const code = pkgCode(f, tier);
+    const what = pkgGroup(f) === 'oil' ? 'olio' : pkgGroup(f) === 'pate' ? 'patè' : 'olive';
+    const label = f.container === 'tray' || f.container === 'bucket' || f.container === 'drum' || f.container === 'tank' || f.container === 'ibc'
+      ? `${f.label.charAt(0).toUpperCase()}${f.label.slice(1)}` : `${containerInfo[f.container].name} ${f.label}`;
+    return [code, { code, tier: tier as PackagingTier, name: `${label} ${what} — ${packagingTiers[tier as PackagingTier].name}`,
+      price: price!, design: packagingTiers[tier as PackagingTier].design, developmentCost: packagingTiers[tier as PackagingTier].developmentCost, kgPerUnit: f.packKg, kind: 'primary' as const }] as const;
+  }))).values()),
+  // v2.1 §3 — imballaggi secondari (€/unità). Fascia neutra: non entrano nel design della confezione.
+  ...([['pkg_carton_6_bottles', 'Cartone da 6 bottiglie', '0.65', 0.30], ['pkg_carton_12_bottles', 'Cartone da 12 bottiglie', '1.00', 0.45],
+    ['pkg_carton_12_jars', 'Cartone da 12 vasetti o vaschette', '0.70', 0.25], ['pkg_carton_24_jars', 'Cartone da 24 vasetti o vaschette', '1.10', 0.40]] as const)
+    .map(([code, name, price, kg]) => ({ code, tier: 'economy' as PackagingTier, name, price, design: 0, developmentCost: '0', kgPerUnit: kg, kind: 'carton' as const })),
+];
+
+/** v2.9 §1.8 — costo operativo dell'incartonamento (€ per cartone, lavoro e consumi). */
+export const cartoningCostPerCarton = '0.12';
+/** I — incartonamento a mano senza incartonatrice: cartoni/h della postazione e manodopera € a cartone (× indice salari). */
+export const manualCartoning = { cartonsPerHour: 60, laborPerCarton: '0.35' } as const;
 
 /** v2.9 §1.8 — sconti sull'acquisto di packaging per ordine (interpolazione lineare, B). */
 export const packagingDiscountPoints = [[1000, 0], [5000, 0.05], [10000, 0.10], [25000, 0.15], [50000, 0.20], [100000, 0.25], [250000, 0.30], [500000, 0.35]] as const;
@@ -932,6 +1014,17 @@ export const processes = {
   bottling: { name: 'Imbottigliamento', kind: 'continuous', machine: 'bottler', requires: ['capper_labeler'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600 },
   jarring: { name: 'Invasettamento', kind: 'continuous', machine: 'jar_filler', requires: ['jar_capper'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600,
     pasteurizer: 'pasteurizer', pasteurizationPerUnit: '0.025' },
+  /** Vaschette termosigillate (I: costo operativo come bottiglia/vasetto, €0,07). */
+  traying: { name: 'Confezionamento in vaschette', kind: 'continuous', machine: 'tray_sealer', requires: [], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600 },
+  /** v2.9 §1.8 — secchiello €0,35 a confezione (riempitrice + chiuditrice). */
+  bucketing: { name: 'Riempimento secchielli', kind: 'continuous', machine: 'bucket_filler', requires: ['bucket_closer'], inputUnit: 'unit', labor: '0.200', other: '0.150', setupSeconds: 600 },
+  /** v2.9 §1.8 — fusto €1,50. */
+  olive_drumming: { name: 'Riempimento fusti di olive', kind: 'continuous', machine: 'olive_drum_filler', requires: [], inputUnit: 'unit', labor: '0.800', other: '0.700', setupSeconds: 900 },
+  /** v2.9 §1.8 — fusto €1,50; taniche come i secchielli, €0,35 (I). */
+  oil_drumming: { name: 'Riempimento fusti e taniche di olio', kind: 'continuous', machine: 'oil_drum_filler', requires: [], inputUnit: 'unit', labor: '0.800', other: '0.700', setupSeconds: 900,
+    tankLabor: '0.200', tankOther: '0.150' },
+  /** v2.9 §1.8 — IBC €5. */
+  ibc_filling: { name: 'Riempimento IBC', kind: 'continuous', machine: 'ibc_filler', requires: [], inputUnit: 'unit', labor: '2.500', other: '2.500', setupSeconds: 1200 },
   transfer: { name: 'Trasporto', kind: 'continuous', machine: null, inputUnit: 'kg', capacityKgH: 20000 },
 } as const;
 export type ProcessCode = keyof typeof processes;
@@ -1121,12 +1214,13 @@ export const npcDemand = {
   certificationShare: { bio: '0.08', dop: '0.05' },
   /** Canali: forme ammesse (sfuso o confezionato), tempi di pagamento del manuale, rete minima. */
   channels: [
-    { code: 'negozio', name: 'Negozio', paymentHours: [0, 0], minNetwork: 1, forms: ['packed'] },
-    { code: 'horeca', name: 'Ho.Re.Ca.', paymentHours: [12, 48], minNetwork: 1, forms: ['bulk', 'packed'] },
-    { code: 'gourmet', name: 'Gourmet', paymentHours: [12, 24], minNetwork: 1, forms: ['packed'] },
-    { code: 'grossisti', name: 'Grossista', paymentHours: [6, 24], minNetwork: 2, forms: ['bulk'] },
-    { code: 'gdo', name: 'GDO', paymentHours: [24, 72], minNetwork: 3, forms: ['packed'] },
-    { code: 'importatori', name: 'Importatore', paymentHours: [24, 72], minNetwork: 4, forms: ['packed', 'bulk'] },
+    // formats: classi di formato ammesse nelle commesse confezionate (I): al dettaglio, ristorazione, industriali.
+    { code: 'negozio', name: 'Negozio', paymentHours: [0, 0], minNetwork: 1, forms: ['packed'], formats: ['retail'] },
+    { code: 'horeca', name: 'Ho.Re.Ca.', paymentHours: [12, 48], minNetwork: 1, forms: ['bulk', 'packed'], formats: ['retail', 'foodservice'] },
+    { code: 'gourmet', name: 'Gourmet', paymentHours: [12, 24], minNetwork: 1, forms: ['packed'], formats: ['retail'] },
+    { code: 'grossisti', name: 'Grossista', paymentHours: [6, 24], minNetwork: 2, forms: ['bulk', 'packed'], formats: ['foodservice', 'industrial'] },
+    { code: 'gdo', name: 'GDO', paymentHours: [24, 72], minNetwork: 3, forms: ['packed'], formats: ['retail'] },
+    { code: 'importatori', name: 'Importatore', paymentHours: [24, 72], minNetwork: 4, forms: ['packed', 'bulk'], formats: ['retail', 'foodservice', 'industrial'] },
   ],
   /** I — probabilità del livello minimo di rete della commessa. */
   levelWeights: { 1: 60, 2: 25, 3: 10, 4: 5, 5: 0 },
