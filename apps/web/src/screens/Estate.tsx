@@ -1,6 +1,6 @@
 import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { useEffect, useState } from 'react';
-import { farmApi, industryApi, type FacilityDto, type PlotDto } from '../lib/api';
+import { farmApi, industryApi, type FacilityDto, type OperationDto, type PlotDto } from '../lib/api';
 import { IsoMap, type MapFacility, type MapPlot } from '../map/IsoMap';
 import { formatEuro, formatKg, formatPercent } from '../lib/format';
 
@@ -9,6 +9,12 @@ export function Estate({ company, world, revision, onNavigate }: { company: Comp
   const [facilities, setFacilities] = useState<FacilityDto[]>([]);
   useEffect(() => { farmApi.plots().then((r) => setPlots(r.plots)).catch(() => setPlots([])); }, [revision]);
   useEffect(() => { industryApi.facilities().then((r) => setFacilities(r.facilities)).catch(() => setFacilities([])); }, [revision]);
+  const [ops, setOps] = useState<OperationDto[]>([]);
+  const [stockKg, setStockKg] = useState<number | null>(null);
+  useEffect(() => {
+    farmApi.operations(true).then((r) => setOps(r.operations)).catch(() => setOps([]));
+    farmApi.inventory().then((r) => setStockKg(r.lots.filter((l) => l.unit === 'kg').reduce((s, l) => s + Number(l.quantityKg), 0))).catch(() => setStockKg(null));
+  }, [revision]);
   const mapFacilities: MapFacility[] = facilities.map((f) => ({
     id: f.id, gridX: f.grid.x, gridY: f.grid.y, width: f.grid.w, depth: f.grid.h, coveredRatio: f.coveredM2 / f.landM2, food: f.foodGrade,
     underConstruction: f.status !== 'operational', silos: f.silos.length,
@@ -35,6 +41,17 @@ export function Estate({ company, world, revision, onNavigate }: { company: Comp
           <h1>{company.name}</h1>
           <p>Sede in {company.regionName}, {world.world.name}</p>
         </div>
+      </div>
+      <div className="kpis" aria-label="Panoramica">
+        <div className="kpi"><DashGlyph d="M3 7h18v12H3z M3 11h18 M7 15h4" /><div><span>Liquidità disponibile</span><b className="num">{formatEuro(company.cash.available)}</b>
+          <small className="num">{company.cash.reserved !== '0.00' ? `${formatEuro(company.cash.reserved)} impegnati in operazioni` : 'nessuna somma impegnata'}</small></div></div>
+        <div className="kpi"><DashGlyph d="M12 21V11 M12 11c0-4 3-7 7-7 0 4-3 7-7 7z M12 14c0-3-2.5-5.5-6-5.5 0 3 2.5 5.5 6 5.5z" /><div><span>Uliveti</span><b className="num">{ha.toLocaleString('it-IT')} ha</b>
+          <small className="num">{trees.toLocaleString('it-IT')} piante · raccolto atteso {formatKg(expected)}</small></div></div>
+        <div className="kpi"><DashGlyph d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" /><div><span>Operazioni</span>
+          <b className="num">{ops.filter((o) => o.status === 'running').length}<small> in corso</small></b>
+          <small>{ops.filter((o) => o.status === 'blocked').length > 0 ? <span className="bad">{ops.filter((o) => o.status === 'blocked').length} bloccate: apri il Centro operativo</span> : 'nessun blocco'}</small></div></div>
+        <div className="kpi"><DashGlyph d="M3 9l9-5 9 5v11H3z M7 20v-7h10v7" /><div><span>Scorte a peso</span><b className="num">{stockKg === null ? '—' : formatKg(stockKg)}</b>
+          <small>{facilities.length} fabbricat{facilities.length === 1 ? 'o' : 'i'} · nei cassoni {formatKg(inBuffers)}</small></div></div>
       </div>
       <div className="estate">
         <div style={{ position: 'relative' }}>
@@ -89,4 +106,8 @@ export function Estate({ company, world, revision, onNavigate }: { company: Comp
       </div>
     </div>
   );
+}
+
+function DashGlyph({ d }: { d: string }) {
+  return <svg className="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={d} /></svg>;
 }

@@ -278,7 +278,7 @@ export function IsoMap({ seed, phaseCode, plots, facilities = [] }: Props) {
     // Densità visiva: tradizionale 1 albero per cella, intensivo 2, superintensivo filari fitti.
     const perAxis = o.system === 'traditional' ? 1 : o.system === 'intensive' ? 1.5 : 2.5;
     const size = Math.min(1, 0.35 + Math.min(o.age, 30) / 45) * (o.system === 'superintensive' ? 0.55 : o.system === 'intensive' ? 0.75 : 1);
-    const canopy = o.health >= 60 ? 0x6f8a4a : 0x8a8a55;
+    const canopy = o.health >= 60 ? 0x778c59 : 0x8f8a55;
     const fruit = o.maturity < 40 ? 0x9bb24a : o.maturity < 75 ? 0x7a4a5a : 0x2f2236;
     const trees = new Graphics();
     const nx = Math.max(1, Math.round(plot.width * perAxis));
@@ -288,10 +288,16 @@ export function IsoMap({ seed, phaseCode, plots, facilities = [] }: Props) {
         const p = iso(plot.gridX + (i + 0.5) * (plot.width / nx), plot.gridY + (j + 0.5) * (plot.depth / ny));
         const y = p.y + TILE_H / 2;
         const r = 13 * size;
-        trees.ellipse(p.x + 4 * size, y + 2, r * 0.9, r * 0.38).fill({ color: 0x2a2418, alpha: 0.22 });
-        trees.rect(p.x - 1.5 * size, y - 9 * size, 3 * size, 9 * size).fill({ color: 0x5a4632 });
-        trees.ellipse(p.x, y - 13 * size, r, r * 0.72).fill({ color: canopy });
-        trees.ellipse(p.x - r * 0.3, y - 16 * size, r * 0.55, r * 0.4).fill({ color: shade(canopy, 1.18) });
+        // v3.5.1 §2.2: chioma argentata a grappoli, tronco scuro e ombra a destra (luce da sinistra).
+        const jx = ((i * 7 + j * 13) % 5 - 2) * 0.6 * size;
+        trees.ellipse(p.x + 5 * size, y + 2, r * 1.05, r * 0.4).fill({ color: 0x2a2418, alpha: 0.22 });
+        trees.poly([p.x - 2.2 * size, y, p.x - 1 * size + jx, y - 10 * size, p.x + 1.2 * size + jx, y - 10 * size, p.x + 2.2 * size, y]).fill({ color: 0x5a4632 });
+        trees.ellipse(p.x + 1.5 * size, y - 12 * size, r * 1.02, r * 0.66).fill({ color: shade(canopy, 0.72) });
+        for (const [dx, dy, k] of [[-0.45, -0.05, 0.55], [0.4, 0.0, 0.55], [0, -0.32, 0.6], [-0.2, 0.18, 0.5], [0.3, -0.28, 0.45]] as const) {
+          trees.ellipse(p.x + dx * r + jx, y - 13 * size + dy * r, r * k, r * k * 0.68).fill({ color: canopy });
+        }
+        trees.ellipse(p.x - r * 0.35 + jx, y - 16 * size, r * 0.42, r * 0.22).fill({ color: 0xb9c1a8, alpha: 0.85 });
+        trees.ellipse(p.x + r * 0.15 + jx, y - 17.5 * size, r * 0.25, r * 0.12).fill({ color: 0xd6dccb, alpha: 0.8 });
         if (o.hasFruit) {
           for (let f = 0; f < 3; f++) trees.circle(p.x - r * 0.5 + f * r * 0.45, y - 11 * size + (f % 2) * 3 * size, 1.6 * size + 0.4).fill({ color: fruit });
         }

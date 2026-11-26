@@ -211,6 +211,18 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
+## UX v3.5.1 — design system e prime schermate (26/11/2026, M9 anticipata + M10 parziale)
+
+Su richiesta del proprietario («prediligi la UX, usa come spunto le immagini»), M1b passa dopo questa tranche. Riferimenti: tavole del progetto (cartella uliveto, stabilimento isometrico, frantoio, edifici S/M/L/XL, piazzale, contenitori, packaging). Nessun numero copiato dalle tavole: tutto viene dal server.
+- **Design system (§2.1)**: token della palette B (verde profondo, ulivo, foglia argentata, pietra, terracotta, oro, rosso, acciaio, antracite), Cinzel per marchio e titoli, Inter per testo e numeri, pannelli con ombra leggera.
+- **Navigazione (§2.4)**: topbar con le aree Dashboard, Uliveti, Stabilimento, Magazzino, Mercato, Finanze, chip annata/giorno/ora server e cassa; menu laterale con le schermate dell'area, l'elenco contestuale (es. appezzamenti) e la banda dell'annata. «Fornitori» non compare finché non esiste (M16). Responsive: aree in riga scorrevole sotto i 860 px.
+- **Dashboard**: indicatori di liquidità, uliveti (ha, piante, raccolto atteso), operazioni in corso/bloccate, scorte; mappa con ulivi a chioma argentata.
+- **Cartella uliveti (§3.1, §5.3)**: intestazione con dati dell'impianto e cassoni (in unità da 240 kg), KPI (salute, produzione prevista con intervallo o potenziale prima della fioritura, qualità mensa/olio con raccolta manuale e quota idonea, riserve), indicatori principali, fattori della resa, previsione pezzature per massa (mensa / sottocrivello), dettaglio del raccolto (peso mediano, kg per pianta e per ettaro, resa in olio, valore indicativo come mensa e come olio ai prezzi correnti), doppia qualità per metodo di raccolta con soglie, avvisi solo da dati reali (acqua, nutrizione, malattie, cassoni, potatura, protezioni), ulivo 2.5D procedurale per età (stadi 1–3, 5–10, 15–40, 80+) e salute, lavorazioni.
+- **Backend**: `harvestOutlook` è l'unica funzione per l'esito della raccolta, usata sia dal tick di raccolta sia dalla cartella (nessun calcolo parallelo); il DTO degli appezzamenti espone `state.outlook`.
+- **Stabilimento (§2.2)**: scena isometrica SVG per stabilimento con edificio a taglia grafica dai m² (S/M/L/XL, solo grafica), interno visibile, tetto in coppi o lamiera, fotovoltaico decorativo sugli alimentari, macchine con stato (in lavoro, guaste), silos in vetroresina e inox con livello reale, fusti rossi su pallet per stato (pieni, in lavorazione, vuoti, da pulire) e cassoni da 240 kg dalle olive fresche in magazzino; oltre soglia la legenda dà il conteggio esatto. Barra della filiera (mensa e olio) con lavorazioni in corso e scorte per fase, clic per avviare dal dialogo unico.
+- Limiti: scene in SVG procedurale, non sprite PixiJS da asset dedicati (servono asset isolati, §2.3); frantoio come linea di macchine non ancora disegnato nella scena; nessun mockup statico.
+- Test: 247 verdi, verifica nel browser (Chrome headless 1440×1000) di Dashboard, Uliveti e Stabilimento senza errori JavaScript.
+
 ## M1a — doppia qualità, raccolta, mercato del fresco a due categorie, crivellatura (26/11/2026, catalogo 2.10.0)
 
 Aggiornamento dei mondi esistenti senza reset (M0): la demo locale è passata da 2.9.0 a 2.10.0 con 2.379 riferimenti rimappati, cassa, scorte e lavorazioni invariate; avanzamento di un'annata completa verificato.
@@ -223,7 +235,7 @@ Aggiornamento dei mondi esistenti senza reset (M0): la demo locale è passata da
 - Test: `v351-m1a.test.ts` (T01, T03, T04, T05, T06 + vendita mista e riconciliazione); riallineati `farm`, `growers`, `industry` (raccolta per mensa con abbacchiatore), unit di qualità ed economia v3.1 (prezzo del fresco mensa unico). 247 test verdi (vendita del test M2 robusta alla qualità da mensa vicina alla soglia con lo scuotitore).
 - Provvisori da confermare: coefficienti di penalità, distribuzione latente dello stock di sistema, prezzi/riferimenti delle due categorie.
 
-**Prossima milestone: M1b** (DO in fusti rossi / SV in silos PRFV, whitelist dei calibri, ordine commerciale integrato, rimozione dei segmenti mensa, listini e commesse per classe).
+**Prossima milestone: M1b** (dopo la tranche UX) (DO in fusti rossi / SV in silos PRFV, whitelist dei calibri, ordine commerciale integrato, rimozione dei segmenti mensa, listini e commesse per classe).
 
 ## Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa (26/11/2026, catalogo 2.9.0, migrazione `0014`)
 
