@@ -95,6 +95,11 @@ export interface PlotDto {
       potentialKg: number; expectedKg: number; harvestedKg: number; remainingKg: number;
       forecastLowKg: number; forecastHighKg: number; forecastSpread: number; monitored: boolean; cropAvailable: boolean; cropFrozen: boolean;
       factors: Record<string, number>; prevention: Array<{ code: string; efficacy: number; until: string }>;
+      outlook: {
+        medianFruitWeightG: number; fruitsPerKg: number; calibreShares: Record<string, number>; tableEligibleShare: number; tableSuitable: boolean;
+        tableWindowOpen: boolean; expectedOilYield: number;
+        methods: Array<{ code: string; name: string; tableQuality: number; oilQuality: number; tableOk: boolean }>;
+      };
     };
     diseases: Array<{ type: string; name: string; state: string; detectedAt: string }>;
     activeOperation: { id: string; type: string; status: string } | null;

@@ -12,7 +12,7 @@ import {
   modeOf, totalExposure, manualHarvestCrew, maxHarvestCrew, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
-import { forecastFor, formationAverages, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
+import { forecastFor, formationAverages, harvestOutlook, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
 import { plotBio, plotDop, revokeForTreatment } from './certifications';
 import { consumeReservation, loadWorldCtx, releaseReservation, reserveCash, type WorldCtx } from './context';
 import { addHarvestToLot, bufferForPlot, locationUsageKg } from './inventory';
@@ -582,28 +582,20 @@ async function harvestTick(
   const health = Number(s.tree_health);
   const method = harvestMethods.find((m) => m.code === op.payload.method)!;
   const maturity = Number(s.maturity) / 100;
-  const avg = formationAverages(o, s);
   const wb = waterBalanceFor(o, s, await rainfallMultiplier(tx, op.world_id, op.season_no, o.region_id), day);
   const traits = cultivarTraits[o.cultivar_code]!;
-  const water = waterTerm(wb.ratio, Number(traits.droughtTolerance ?? 0));
-  const qPot = Number(s.q_pot_kg) || forecastFor(o, s, op.season_no, wb).qPot;
-  const medianWeight = Number(o.mean_fruit_weight_g) * fruitWeightModifier({
-    water, nutrition: avg.nutrition, loadRatio: qPot > 0 ? Number(s.crop_load_kg) / qPot : 0.75, maturity,
-  });
-  // Qualità per destinazione (v2.9 §7): mensa e olio hanno potenziali diversi per cultivar.
-  // v3.5.1 §5.2: il metodo di raccolta penalizza la sola qualità da mensa; l'olio non ha penalità diretta.
-  const qualityInputs = { nutrition: avg.nutrition, water, health, vegetative: avg.vegetative, maturity };
-  // Residui di trattamenti sovradosati (v3.0 §7): penalità di qualità sul raccolto dell'annata.
-  const residue = Number(s.treatment_residue ?? 0);
-  const tableQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, methodDelta: method.tableQualityDelta, potential: traits.qualityTable, destination: 'table' }) - residue);
-  const oilQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, methodDelta: method.oilQualityDelta, potential: traits.qualityOil, destination: 'oil' }) - residue);
+  // v3.5.1 §5.2: il metodo di raccolta penalizza la sola qualità da mensa (stessa funzione della cartella dell'uliveto).
+  const outlook = harvestOutlook(o, s, wb, op.season_no, day);
+  const medianWeight = outlook.medianWeightG;
+  const tableQuality = outlook.tableQualityFor(method.tableQualityDelta);
+  const oilQuality = outlook.oilQualityFor(method.oilQualityDelta);
   // Classificazione al momento della raccolta, una sola volta per kg (§7).
   const tableOk = op.payload.destination === 'table' && traits.tableSuitable === true &&
     day < Number(farmOperations.harvest.windowTable[1]) && health >= harvestQuality.tableMinHealth && tableQuality >= harvestQuality.tableMinQuality;
   const quality = tableOk ? tableQuality : oilQuality;
   const split: Array<{ code: string; kg: number }> = [];
   if (tableOk) {
-    const shares = calibreMassShares(medianWeight, Number(traits.fruitWeightSigma));
+    const shares = outlook.shares;
     let assigned = 0;
     const codes = Object.keys(shares);
     codes.forEach((code, idx) => {
@@ -636,7 +628,7 @@ async function harvestTick(
       description: `Raccolta ${processed.toFixed(1)} kg (${o.plot_name})`, lines: [...lines, ...credits] });
   }
   const totalValue = i.cost.plus(transfer);
-  const expectedOil = Math.min(0.28, Math.max(0.08, Number(o.oil_yield) * (0.85 + 0.15 * maturity) * (health / 100)));
+  const expectedOil = outlook.expectedOilYield;
   const attributes: Record<string, unknown> = { maturity: Math.round(maturity * 100), medianFruitWeightG: Number(medianWeight.toFixed(2)),
     cultivar: o.cultivar_code, oilQuality: Number(oilQuality.toFixed(2)), tableQuality: Number(tableQuality.toFixed(2)),
     expectedOilYield: Number(expectedOil.toFixed(4)), method: method.code, destination: op.payload.destination, plotId: o.plot_id, plotName: o.plot_name,

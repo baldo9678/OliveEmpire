@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
 import { WorkIcon } from '../components/WorkIcon';
 import { PlantView } from '../components/PlantView';
+import { YardScene } from '../art/YardScene';
 import {
   commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest,
@@ -146,11 +147,12 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Industria</h1><p>Stabilimenti dimensionati in m², macchine reali e lavorazioni a tick di 20 minuti. Lotti, rese e costi seguono le olive dal campo alla bottiglia.</p></div>
+        <div><h1>Stabilimento</h1><p>Stabilimenti dimensionati in m², macchine reali e lavorazioni a tick di 20 minuti. Lotti, rese e costi seguono le olive dal campo alla bottiglia.</p></div>
         {facilities.some((f) => f.status === 'operational') && <button className="btn" onClick={() => setLaunch({})}>Avvia lavorazione</button>}
       </div>
       {notice && <div className="notice" role="status">{notice}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
+      <FlowBar facilities={facilities} lots={lots} onLaunch={(process) => setLaunch({ process })} />
       <RecipeBook catalog={catalog} />
       <div className="industry">
         <div className="facility-list">
@@ -421,6 +423,8 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
         </div>
         <span className={`status ${operational ? 'ok' : ''}`}>{operational ? 'Operativo' : `In costruzione, pronto tra ${formatCountdown(new Date(f.readyAt).getTime() - serverNow)}`}</span>
       </header>
+
+      <YardScene f={f} lots={lots} />
 
       <figure className="floor" aria-label={`Pianta: ${f.usedM2} m² occupati su ${f.coveredM2}`}>
         <div className="floor-bar">
@@ -862,5 +866,63 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
       {quote?.batch && <p className="hint">Una fase nel contenitore non si può interrompere una volta avviata; il contenitore resta occupato fino al prelievo.</p>}
       {error && <div className="error-box" role="alert">{error}</div>}
     </Dialog>
+  );
+}
+
+/**
+ * v3.5.1 §8.3 / §2.4 — filiera in un colpo d'occhio: le fasi della mensa e dell'olio con le lavorazioni
+ * realmente in corso (dalle macchine e dai contenitori) e le scorte che le alimentano. Clic su una fase:
+ * avvio con il dialogo unico. Nessun dato inventato: i contatori vengono dallo stato del server.
+ */
+const FLOW: Array<{ line: 'Olive da mensa' | 'Olio'; steps: Array<{ key: string; label: string; icon: string; processes: string[]; launch?: ProcessCode; stock?: (l: LotDto) => boolean }> }> = [
+  { line: 'Olive da mensa', steps: [
+    { key: 'in', label: 'Ricezione', icon: 'M3 8h18v12H3z M3 8l3-4h12l3 4 M8 12h8', processes: ['transfer'], stock: (l) => l.productCode === 'olive_fresh' && l.categoryCode === null },
+    { key: 'cal', label: 'Crivellatura', icon: 'M4 6h16 M6 10h12 M8 14h8 M10 18h4', processes: ['calibration'], launch: 'calibration', stock: (l) => l.productCode === 'olive_fresh' && !!l.categoryCode && l.categoryCode !== 'oil' },
+    { key: 'trt', label: 'Trattamento e maturazione', icon: 'M7 3h10v4l2 3v11H5V10l2-3z M5 13h14', processes: ['table_load', 'debittering', 'fermentation'], launch: 'table_load', stock: (l) => l.productCode === 'olive_sivigliana' || l.productCode === 'olive_debittered' },
+    { key: 'fin', label: 'Lavorazioni finali', icon: 'M12 3v4 M5 9l3 2 M19 9l-3 2 M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', processes: ['crushing', 'pitting', 'pate', 'seasoning'], stock: (l) => ['olive_schiacciate', 'olive_pitted', 'pate_base', 'olive_condite'].includes(l.productCode) },
+    { key: 'pack', label: 'Confezionamento', icon: 'M7 4h10v3H7z M6 7h12v13H6z M9 12h6', processes: ['jarring', 'traying', 'bucketing', 'olive_drumming'], stock: (l) => l.unit === 'unit' && !l.productCode.startsWith('pkg_') && !l.productCode.startsWith('oil') },
+  ] },
+  { line: 'Olio', steps: [
+    { key: 'oin', label: 'Olive da olio', icon: 'M3 8h18v12H3z M3 8l3-4h12l3 4', processes: [], stock: (l) => l.productCode === 'olive_fresh' && l.categoryCode === 'oil' },
+    { key: 'mill', label: 'Molitura', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v10 M7 12h10', processes: ['milling'], launch: 'milling' },
+    { key: 'silo', label: 'Silos inox', icon: 'M8 3h8v18H8z M8 8h8', processes: [], stock: (l) => l.productCode === 'oil_bulk' },
+    { key: 'bott', label: 'Imbottigliamento', icon: 'M10 3h4v4l2 3v11H8V10l2-3z', processes: ['bottling', 'oil_drumming', 'ibc_filling'], launch: 'bottling', stock: (l) => l.productCode.startsWith('oil_') && l.productCode !== 'oil_bulk' && l.unit === 'unit' },
+  ] },
+];
+function FlowBar({ facilities, lots, onLaunch }: { facilities: FacilityDto[]; lots: LotDto[]; onLaunch: (p: ProcessCode) => void }) {
+  const running: Record<string, number> = {};
+  for (const f of facilities) {
+    for (const m of f.machines) if (m.activeOperation && m.activeOperation.role === 'main') running[m.activeOperation.type] = (running[m.activeOperation.type] ?? 0) + 1;
+    for (const c of [...f.containers.tanks, ...f.containers.drums]) if (c.job) running[c.job.phase] = (running[c.job.phase] ?? 0) + 1;
+  }
+  const operational = facilities.some((f) => f.status === 'operational');
+  return (
+    <section className="flowbar" aria-label="Filiera dello stabilimento">
+      {FLOW.map((row) => (
+        <div key={row.line} className="flow-row">
+          <span className="flow-line">{row.line}</span>
+          <ol>
+            {row.steps.map((st, i) => {
+              const active = st.processes.reduce((s, p) => s + (running[p] ?? 0), 0);
+              const stockQty = st.stock ? lots.filter(st.stock).reduce((s, l) => s + Number(l.quantityKg), 0) : 0;
+              const unit = st.key === 'silo' ? 'l' : st.key === 'pack' || st.key === 'bott' ? 'pz' : 'kg';
+              const content = (
+                <>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={st.icon} /></svg>
+                  <span className="flow-label">{st.label}</span>
+                  <small className="num">{active > 0 ? `${active} in corso` : stockQty > 0 ? `${Math.round(stockQty).toLocaleString('it-IT')} ${unit}` : '—'}</small>
+                </>
+              );
+              return (
+                <li key={st.key} data-active={active > 0 || undefined} data-stock={stockQty > 0 || undefined}>
+                  {i > 0 && <span className="flow-arrow" aria-hidden="true">→</span>}
+                  {st.launch && operational ? <button onClick={() => onLaunch(st.launch!)} title={`Avvia: ${st.label}`}>{content}</button> : <div>{content}</div>}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ))}
+    </section>
   );
 }

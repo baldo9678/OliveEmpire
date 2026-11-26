@@ -1,11 +1,13 @@
 import {
-  cropDynamics, cropRisks, cultivarTraits, diseaseTiming, regionClimate, regionRiskMultiplier, type CropRiskCode,
+  TABLE_ELIGIBLE_CALIBRES, cropDynamics, cropRisks, cultivarTraits, diseaseTiming, farmOperations, harvestMethods, harvestQuality, regionClimate,
+  regionRiskMultiplier, type CropRiskCode,
 } from '@olive/balance';
 import {
   alternanceFactor, clamp01, effectiveYieldKg, intervalProbability, isGrowthDay, isYieldFormationDay, lognormalMeanOne,
   fertilizerExcessFactor, organicReservesBonus, totalExposure,
   managementFactor, maturityAt, nextReserves, potentialYieldKg, pruningFactor, roundQty, seasonAt, transplantFactor,
   uniform, uniformBetween, D, toMoneyString, rainBetween, waterBalance, waterTerm, waterWindow, type PruningTypeCode, type WaterBalance,
+  calibreMassShares, fruitWeightModifier, harvestQualityScore,
 } from '@olive/simulation';
 import { many, maybeOne, type Queryable, type Tx } from '../db';
 import { loadWorldCtx, type WorldCtx } from './context';
@@ -426,6 +428,38 @@ export async function closeAgricultureSeason(tx: Tx, worldId: string, season: nu
         message: `${o.plot_name}: ${Math.round(lost).toLocaleString('it-IT')} kg non raccolti a fine annata sono andati persi` });
     }
   }
+}
+
+/**
+ * v3.5.1 §5 — esito della raccolta con le condizioni attuali (unica fonte per la raccolta e per la cartella
+ * dell'uliveto): peso mediano, quote di calibro per massa, qualità da mensa per metodo e qualità olearia
+ * (nessuna penalità diretta del metodo sull'olio), resa olearia attesa e idoneità della cultivar.
+ */
+export function harvestOutlook(o: OrchardRow, s: CropStateRow, wb: WaterBalance, season: number, dayFraction: number) {
+  const traits = cultivarTraits[o.cultivar_code]!;
+  const health = Number(s.tree_health);
+  const maturity = Number(s.maturity) / 100;
+  const avg = formationAverages(o, s);
+  const water = waterTerm(wb.ratio, Number(traits.droughtTolerance ?? 0));
+  const qPot = Number(s.q_pot_kg) || forecastFor(o, s, season, wb).qPot;
+  const medianWeightG = Number(o.mean_fruit_weight_g) * fruitWeightModifier({
+    water, nutrition: avg.nutrition, loadRatio: qPot > 0 ? Number(s.crop_load_kg) / qPot : 0.75, maturity,
+  });
+  const inputs = { nutrition: avg.nutrition, water, health, vegetative: avg.vegetative, maturity };
+  const residue = Number(s.treatment_residue ?? 0);
+  const tableQualityFor = (delta: number) => Math.max(0, harvestQualityScore({ ...inputs, methodDelta: delta, potential: traits.qualityTable, destination: 'table' }) - residue);
+  const oilQualityFor = (delta: number) => Math.max(0, harvestQualityScore({ ...inputs, methodDelta: delta, potential: traits.qualityOil, destination: 'oil' }) - residue);
+  const shares = calibreMassShares(medianWeightG, Number(traits.fruitWeightSigma));
+  const tableSuitable = traits.tableSuitable === true;
+  const tableWindowOpen = dayFraction < Number(farmOperations.harvest.windowTable[1]);
+  const expectedOilYield = Math.min(0.28, Math.max(0.08, Number(o.oil_yield) * (0.85 + 0.15 * maturity) * (health / 100)));
+  const methods = harvestMethods.map((m) => {
+    const tableQuality = tableQualityFor(m.tableQualityDelta);
+    return { code: m.code, name: m.name, tableQuality, oilQuality: oilQualityFor(m.oilQualityDelta),
+      tableOk: tableSuitable && health >= harvestQuality.tableMinHealth && tableQuality >= harvestQuality.tableMinQuality };
+  });
+  const tableEligibleShare = Object.entries(shares).reduce((a, [c, v]) => a + (TABLE_ELIGIBLE_CALIBRES.includes(c) ? v : 0), 0);
+  return { medianWeightG, shares, tableEligibleShare, tableSuitable, tableWindowOpen, expectedOilYield, methods, tableQualityFor, oilQualityFor };
 }
 
 export { clamp01 };

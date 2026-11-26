@@ -1,111 +1,314 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Dialog, Meter, errorText } from '../components/Ui';
-import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type TaskQuote, type TaskRequest } from '../lib/api';
-import { LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
+import { createPortal } from 'react-dom';
+import { Dialog, errorText } from '../components/Ui';
+import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type QuoteDto, type TaskQuote, type TaskRequest } from '../lib/api';
+import { CATEGORY_SHORT, LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
 import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
 import { MaintenanceControl } from './Industry';
 import type { FarmEquipmentList } from '../lib/api';
+import { OliveTree, ageStage } from '../art/OliveTree';
+
+type OrchardState = NonNullable<NonNullable<PlotDto['orchard']>['state']>;
+const CAL_ABBR: Record<string, string> = { super_mammouth: 'SM', mammouth: 'MM', super_colossal: 'SC', colossal: 'CO', giants: 'GI', extra_jumbo: 'EJ', jumbo: 'JU', extra_large: 'XL', large: 'L', medium: 'M', small: 'S' };
+const pct = (v: number, d = 0) => `${(v * 100).toLocaleString('it-IT', { maximumFractionDigits: d })}%`;
 
 /**
- * Agricoltura (§22): schede appezzamento con stato colturale reale, previsione con incertezza,
- * vivaio per i terreni vuoti e avvio manuale delle lavorazioni con preventivo del server.
+ * Cartella degli uliveti (v3.5.1 §3, §5.3): panoramica per appezzamento con indicatori reali, previsione
+ * con intervallo, doppia qualità per metodo di raccolta, distribuzione dei calibri e valore indicativo ai
+ * prezzi correnti. L'elenco degli appezzamenti sta nel menu laterale; le lavorazioni si avviano a mano.
  */
 export function Agriculture({ catalog, revision, timezone, onChanged }: { catalog: FarmCatalog | null; revision: number; timezone: string; onChanged: () => void }) {
   const [plots, setPlots] = useState<PlotDto[] | null>(null);
   const [events, setEvents] = useState<Array<{ region: string; type: string; severity: string }>>([]);
+  const [quotes, setQuotes] = useState<QuoteDto[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setNavSlot(document.getElementById('nav-extra')); }, []);
   useEffect(() => {
-    farmApi.plots().then((r) => { setPlots(r.plots); setEvents(r.regionalEvents); setError(null); })
+    Promise.all([farmApi.plots(), farmApi.prices()]).then(([r, p]) => { setPlots(r.plots); setEvents(r.regionalEvents); setQuotes(p.quotes); setError(null); })
       .catch(() => setError('Impossibile caricare gli appezzamenti.'));
   }, [revision]);
 
   if (error) return <div className="page"><div className="error-box" role="alert">{error}</div></div>;
   if (!plots || !catalog) return <div className="page"><p className="muted">Caricamento appezzamenti…</p></div>;
   const riskName = (code: string) => catalog.risks.find((r) => r.code === code)?.name ?? code;
+  const plot = plots.find((p) => p.id === selected) ?? plots[0];
+
+  const list = (
+    <>
+      <h3>I tuoi appezzamenti ({plots.length})</h3>
+      {plots.map((p) => (
+        <button key={p.id} aria-current={p.id === plot?.id ? 'page' : undefined} onClick={() => setSelected(p.id)}>
+          <span>{p.name}</span>
+          <small>{p.orchard ? `${p.orchard.cultivarName.split(' ')[0]} · ${Number(p.areaHa).toLocaleString('it-IT')} ha` : `Terreno nudo · ${Number(p.areaHa).toLocaleString('it-IT')} ha`}</small>
+        </button>
+      ))}
+    </>
+  );
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1>Agricoltura</h1>
-          <p>Ogni lavorazione si avvia a mano e prosegue anche a browser chiuso. Il costo comprende già la manodopera della squadra contoterzi.</p>
+    <div className="page dossier-page">
+      {navSlot ? createPortal(list, navSlot) : null}
+      {!navSlot && plots.length > 1 && (
+        <div className="chip-row" role="tablist" aria-label="Appezzamenti">
+          {plots.map((p) => <button key={p.id} role="tab" aria-selected={p.id === plot?.id} onClick={() => setSelected(p.id)}>{p.name}</button>)}
         </div>
-      </div>
+      )}
       {events.length > 0 && (
         <div className="notice">Eventi climatici dell’annata: {events.map((e) => `${riskName(e.type)} (${e.region}, ${Math.round(Number(e.severity) * 100)}%)`).join('; ')}.</div>
       )}
-      {plots.length === 0 && <div className="panel"><b>Nessun appezzamento</b><p className="muted small">Acquista un terreno vuoto o un uliveto radicato dalla sezione Terreni.</p></div>}
-      <div className="plot-list">
-        {plots.map((p) => <PlotCard key={p.id} plot={p} catalog={catalog} timezone={timezone} onChanged={onChanged} />)}
-      </div>
+      {!plot && <div className="panel"><b>Nessun appezzamento</b><p className="muted small">Acquista un terreno vuoto o un uliveto radicato da «Terreni e impianti».</p></div>}
+      {plot && <PlotDossier key={plot.id} plot={plot} catalog={catalog} quotes={quotes} timezone={timezone} onChanged={onChanged} />}
       <EquipmentPanel regions={[...new Set(plots.map((p) => p.regionCode))]} revision={revision} timezone={timezone} onChanged={onChanged} />
     </div>
   );
 }
 
-function PlotCard({ plot, catalog, timezone, onChanged }: { plot: PlotDto; catalog: FarmCatalog; timezone: string; onChanged: () => void }) {
+function healthLabel(h: number) { return h >= 80 ? ['Buono stato', 'ok'] : h >= 60 ? ['Da seguire', 'warn'] : ['Critico', 'bad']; }
+
+function PlotDossier({ plot, catalog, quotes, timezone, onChanged }: { plot: PlotDto; catalog: FarmCatalog; quotes: QuoteDto[]; timezone: string; onChanged: () => void }) {
   const o = plot.orchard;
   const s = o?.state;
   const used = Number(plot.buffer.usedKg);
   const cap = Number(plot.buffer.capacityKg);
+  const ha = Number(plot.areaHa);
   return (
-    <article className="plot-card" aria-labelledby={`plot-${plot.id}`}>
-      <header className="plot-head">
-        <div>
-          <h2 id={`plot-${plot.id}`}>{plot.name}</h2>
-          <p className="muted small">{Number(plot.areaHa).toLocaleString('it-IT')} ha, fertilità {LAND_LABELS.fertility![plot.fertility]?.toLowerCase()}, acqua {LAND_LABELS.water![plot.waterAccess]?.toLowerCase()}, pendenza {LAND_LABELS.slope![plot.slope]?.toLowerCase()}, {plot.irrigationInstalled ? 'irrigato' : 'senza impianto irriguo'}</p>
+    <>
+      <header className="dossier-hero">
+        <div className="hero-text">
+          <span className="eyebrow">Cartella agronomica</span>
+          <h1>{plot.name}</h1>
+          <p>
+            {o ? <>{o.cultivarName} · {o.systemName.toLowerCase()} · {ha.toLocaleString('it-IT')} ha · {o.treeCount.toLocaleString('it-IT')} piante · {o.age.toLocaleString('it-IT')} anni{o.origin === 'nursery' ? ' (da vivaio)' : ''}</>
+              : <>Terreno nudo · {ha.toLocaleString('it-IT')} ha</>}
+          </p>
+          <p className="hero-sub">Fertilità {LAND_LABELS.fertility![plot.fertility]?.toLowerCase()}, acqua {LAND_LABELS.water![plot.waterAccess]?.toLowerCase()}, pendenza {LAND_LABELS.slope![plot.slope]?.toLowerCase()}, {plot.irrigationInstalled ? 'irrigato' : 'senza impianto irriguo'}</p>
         </div>
-        <div className="buffer" title="Cassoni a bordo campo">
-          <span className="small muted">Cassoni</span>
+        <div className="hero-bins" title="Cassoni a bordo campo">
+          <span>Cassoni a bordo campo</span>
           <b className="num">{formatKg(used)} / {formatKg(cap)}</b>
-          <div className="meter-bar"><span style={{ width: `${Math.min(100, (used / cap) * 100)}%` }} data-low={used >= cap || undefined} /></div>
+          <div className="meter-bar"><span style={{ width: `${Math.min(100, (used / Math.max(cap, 1)) * 100)}%` }} data-low={used >= cap || undefined} /></div>
+          <small className="num">{Math.ceil(used / 240)} cassoni da 240 kg pieni o parziali</small>
         </div>
       </header>
+
       {!o && <NurseryPanel plot={plot} catalog={catalog} onChanged={onChanged} />}
       {!plot.irrigationInstalled && plot.waterAccess !== 'none' && <IrrigationInstall plot={plot} onChanged={onChanged} />}
+
+      {o && s && <KpiRow s={s} />}
+      {o && !s && <p className="muted small">Stato colturale in preparazione.</p>}
+
       {o && (
-        <div className="plot-body">
-          <section aria-label="Impianto">
-            <p className="orchard-line"><b>{o.cultivarName}</b>, {o.systemName.toLowerCase()}, {o.treeCount.toLocaleString('it-IT')} piante di {o.age.toLocaleString('it-IT')} anni{o.origin === 'nursery' ? ' (da vivaio)' : ''}</p>
-            {s ? (
-              <>
-                <div className="forecast">
-                  <div><span className="small muted">Raccolto atteso</span><b className="num">{formatKg(s.expectedKg)}</b>
-                    <span className="small muted num">{`tra ${formatKg(s.forecastLowKg)} e ${formatKg(s.forecastHighKg)}${s.monitored ? ', stima da sopralluogo' : ''}`}</span></div>
-                  <div><span className="small muted">Potenziale</span><b className="num">{formatKg(s.potentialKg)}</b></div>
-                  <div><span className="small muted">Raccolto</span><b className="num">{formatKg(s.harvestedKg)}</b></div>
-                  <div><span className="small muted">Da raccogliere</span><b className="num">{formatKg(s.remainingKg)}</b></div>
-                </div>
-                <WaterPanel water={s.water} areaHa={Number(plot.areaHa)} irrigation={plot.irrigationInstalled} waterAccess={plot.waterAccess} />
-                <div className="meters">
-                  <Meter label="Nutrizione" value={s.nutrition} warnBelow={40} />
-                  <Meter label="Salute piante" value={s.health} warnBelow={60} />
-                  <Meter label="Equilibrio vegetativo" value={s.vegetativeBalance} warnBelow={40} />
-                  <Meter label="Riserve (alternanza)" value={s.energyReserves} />
-                  <Meter label="Maturazione" value={s.maturity} />
+        <div className="dossier-grid">
+          <div className="dossier-main">
+            {s && (
+              <section className="panel" aria-labelledby={`ind-${plot.id}`}>
+                <h2 id={`ind-${plot.id}`}>Indicatori principali</h2>
+                <div className="ind-list">
+                  <Indicator icon="drop" label="Stato idrico (copertura del fabbisogno)" value={Math.min(100, s.water.ratio * 100)} warn={80} />
+                  <Indicator icon="leaf" label="Nutrizione" value={s.nutrition} warn={40} />
+                  <Indicator icon="shield" label="Stato fitosanitario" value={s.health} warn={60} />
+                  <Indicator icon="bolt" label="Riserve energetiche (alternanza)" value={s.energyReserves} warn={40} />
+                  <Indicator icon="balance" label="Equilibrio vegetativo" value={s.vegetativeBalance} warn={40} />
+                  <Indicator icon="sun" label="Maturazione" value={s.maturity} />
                 </div>
                 <details className="factors">
-                  <summary>Fattori della resa</summary>
+                  <summary>Fattori della resa (moltiplicativi)</summary>
                   <dl className="kv">
-                    {Object.entries({ water: 'Acqua (copertura del fabbisogno)', management: 'Gestione (acqua, nutrizione, equilibrio, suolo)', alternance: 'Alternanza', climate: 'Clima e fioritura', pruning: 'Potatura', transplant: 'Trapianto' })
-                      .map(([k, l]) => <Fragment key={k}><dt>{l}</dt><dd className="num">× {(s.factors[k] ?? 1).toLocaleString('it-IT', { maximumFractionDigits: 3 })}</dd></Fragment>)}
+                    {Object.entries({ water: 'Acqua', management: 'Gestione (acqua, nutrizione, equilibrio, suolo)', alternance: 'Alternanza', climate: 'Clima e fioritura', pruning: 'Potatura', transplant: 'Trapianto' })
+                      .map(([k, l]) => <Fragment key={k}><dt>{l}</dt><dd className="num">× {(s.factors[k as keyof typeof s.factors] ?? 1).toLocaleString('it-IT', { maximumFractionDigits: 3 })}</dd></Fragment>)}
                     <dt>Salute</dt><dd className="num">× {(s.health / 100).toLocaleString('it-IT', { maximumFractionDigits: 3 })}</dd>
                   </dl>
                 </details>
-                {o.diseases.length > 0 && (
-                  <ul className="alerts">
-                    {o.diseases.map((d) => <li key={d.type + d.detectedAt}>{d.name}: {d.state === 'contained' ? 'contenuta' : d.state === 'ended' ? 'decorso concluso' : 'in corso'}, rilevata {formatDateTime(d.detectedAt, timezone)}</li>)}
-                  </ul>
-                )}
-                {s.prevention.length > 0 && <p className="small muted">Protezione attiva: {s.prevention.map((p) => `${catalog.risks.find((r) => r.code === p.code)?.name} ${Math.round(p.efficacy * 100)}% fino a ${formatDateTime(p.until, timezone)}`).join('; ')}</p>}
-              </>
-            ) : <p className="muted small">Stato colturale in preparazione.</p>}
-            <p className="small muted">Potatura: {o.pruning.eligible ? 'possibile in questa annata (finestra lunedì)' : `prossima dall’annata ${o.pruning.nextEligibleSeason}`}.</p>
-          </section>
-          <TaskLauncher plot={plot} catalog={catalog} onChanged={onChanged} />
+              </section>
+            )}
+            {s && <HarvestOutlook plot={plot} s={s} quotes={quotes} />}
+            {s && <WaterPanel water={s.water} areaHa={ha} irrigation={plot.irrigationInstalled} waterAccess={plot.waterAccess} />}
+          </div>
+          <aside className="dossier-side">
+            <section className="panel tree-card" aria-label="Modello dell’ulivo">
+              <OliveTree age={o.age} health={s?.health ?? 90} fruit={s && s.cropAvailable ? Math.min(1, s.remainingKg / Math.max(1, s.potentialKg)) : 0} seed={plot.id} size={250}
+                title={`Ulivo rappresentativo: ${o.cultivarName}, ${o.age} anni`} />
+              <div className="stages" aria-label="Stadi di crescita">
+                {[2, 8, 25, 85].map((a, i) => (
+                  <div key={a} className={ageStage(o.age) === i ? 'on' : ''}>
+                    <OliveTree age={a} seed={`stage-${i}`} size={56} base title={`${['1–3', '5–10', '15–40', '80+'][i]} anni`} />
+                    <span>{['1–3', '5–10', '15–40', '80+'][i]} anni</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+            {s && <Advice plot={plot} s={s} catalog={catalog} timezone={timezone} />}
+            <TaskLauncher plot={plot} catalog={catalog} onChanged={onChanged} />
+          </aside>
         </div>
       )}
-    </article>
+    </>
+  );
+}
+
+function KpiRow({ s }: { s: OrchardState }) {
+  const [hl, tone] = healthLabel(s.health);
+  const manual = s.outlook.methods.find((m) => m.code === 'manual');
+  return (
+    <div className="kpis">
+      <div className="kpi">
+        <Glyph name="leaf" />
+        <div><span>Salute generale</span><b className="num">{Math.round(s.health)}<small>/100</small></b><em className={`pill ${tone}`}>{hl}</em></div>
+      </div>
+      <div className="kpi">
+        <Glyph name="crate" />
+        {s.expectedKg > 0 || s.harvestedKg > 0 ? (
+          <div><span>Produzione prevista</span><b className="num">{(s.expectedKg / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} t</b>
+            <small className="num">{(s.forecastLowKg / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}–{(s.forecastHighKg / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} t{s.monitored ? ', da sopralluogo' : ''}</small></div>
+        ) : (
+          <div><span>Potenziale dell’annata</span><b className="num">{(s.potentialKg / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} t</b>
+            <small>il carico di frutti si forma con la fioritura</small></div>
+        )}
+      </div>
+      <div className="kpi">
+        <Glyph name="medal" />
+        <div><span>Qualità prevista (raccolta manuale)</span>
+          <b className="num">{manual ? Math.round(manual.tableQuality) : '—'}<small> mensa</small> · {manual ? Math.round(manual.oilQuality) : '—'}<small> olio</small></b>
+          <small>{s.outlook.tableSuitable ? `idoneo mensa ${pct(s.outlook.tableEligibleShare)} della massa` : 'cultivar non idonea alla mensa'}</small></div>
+      </div>
+      <div className="kpi">
+        <Glyph name="bars" />
+        <div><span>Riserve energetiche</span><b className="num">{Math.round(s.energyReserves)}<small>/100</small></b>
+          <small>{s.energyReserves >= 60 ? 'annata di carica probabile' : s.energyReserves >= 40 ? 'riserve nella media' : 'rischio di scarica'}</small></div>
+      </div>
+    </div>
+  );
+}
+
+function HarvestOutlook({ plot, s, quotes }: { plot: PlotDto; s: OrchardState; quotes: QuoteDto[] }) {
+  const ol = s.outlook;
+  const codes = Object.keys(CAL_ABBR);
+  const max = Math.max(0.01, ...codes.map((c) => ol.calibreShares[c] ?? 0));
+  const tableP = Number(quotes.find((q) => q.categoryCode === 'table')?.price ?? NaN);
+  const oilP = Number(quotes.find((q) => q.categoryCode === 'oil')?.price ?? NaN);
+  const kg = s.cropAvailable ? s.remainingKg : 0;
+  const trees = plot.orchard!.treeCount;
+  const manual = ol.methods.find((m) => m.code === 'manual');
+  const tableValue = ol.tableSuitable && manual?.tableOk ? kg * (ol.tableEligibleShare * tableP + (1 - ol.tableEligibleShare) * oilP) : NaN;
+  const oilValue = kg * oilP;
+  return (
+    <div className="grid-2 tight">
+      <section className="panel" aria-labelledby={`cal-${plot.id}`}>
+        <h2 id={`cal-${plot.id}`}>Previsione pezzature <small className="muted">(per massa)</small></h2>
+        <svg className="cal-chart" viewBox="0 0 440 170" role="img" aria-label="Distribuzione dei calibri per massa">
+          {codes.map((c, i) => {
+            const v = ol.calibreShares[c] ?? 0; const h = (v / max) * 110; const x = 10 + i * 39;
+            const eligible = c !== 'medium' && c !== 'small';
+            return (
+              <g key={c}>
+                <title>{`${CATEGORY_SHORT[c] ?? c}: ${pct(v, 1)}`}</title>
+                <rect x={x} y={130 - h} width="30" height={Math.max(h, 0.5)} rx="3" fill={eligible ? (v === max ? '#4f6b3a' : '#8fa36a') : '#c5a361'} />
+                {v >= 0.005 && <text x={x + 15} y={124 - h} textAnchor="middle" fontSize="10.5" fill="#232a26">{Math.round(v * 100)}%</text>}
+                <text x={x + 15} y={147} textAnchor="middle" fontSize="11" fill="#55604f">{CAL_ABBR[c]}</text>
+              </g>
+            );
+          })}
+          <line x1="8" x2="432" y1="130.5" y2="130.5" stroke="#ded7c5" />
+          <rect x="10" y="156" width="10" height="10" rx="2" fill="#8fa36a" /><text x="24" y="165" fontSize="10.5" fill="#55604f">mensa (Super Mammouth–Large)</text>
+          <rect x="220" y="156" width="10" height="10" rx="2" fill="#c5a361" /><text x="234" y="165" fontSize="10.5" fill="#55604f">sottocrivello → olio</text>
+        </svg>
+        <p className="hint">Stima dal peso mediano attuale; il calibro reale si conosce solo con la crivellatura in stabilimento.</p>
+      </section>
+      <section className="panel" aria-labelledby={`det-${plot.id}`}>
+        <h2 id={`det-${plot.id}`}>Dettaglio del raccolto</h2>
+        <dl className="kv icon-kv">
+          <dt>Peso mediano del frutto</dt><dd className="num">{ol.medianFruitWeightG.toLocaleString('it-IT', { maximumFractionDigits: 1 })} g ({ol.fruitsPerKg.toLocaleString('it-IT')} frutti/kg)</dd>
+          <dt>Produzione per pianta</dt><dd className="num">{(s.expectedKg / Math.max(1, trees)).toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg</dd>
+          <dt>Produzione per ettaro</dt><dd className="num">{formatKg(s.expectedKg / Math.max(0.01, Number(plot.areaHa)))}</dd>
+          <dt>Resa in olio attesa</dt><dd className="num">{pct(ol.expectedOilYield, 1)}</dd>
+          <dt>Ancora da raccogliere</dt><dd className="num">{formatKg(kg)}</dd>
+          <dt>Valore indicativo come mensa</dt><dd className="num">{Number.isFinite(tableValue) ? formatEuro(tableValue.toFixed(2)) : '—'}</dd>
+          <dt>Valore indicativo come olio</dt><dd className="num">{Number.isFinite(oilValue) ? formatEuro(oilValue.toFixed(2)) : '—'}</dd>
+        </dl>
+        <p className="hint">Ai prezzi correnti (mensa € {Number.isFinite(tableP) ? tableP.toFixed(2).replace('.', ',') : '—'}, olio € {Number.isFinite(oilP) ? oilP.toFixed(2).replace('.', ',') : '—'}/kg): non è un ricavo garantito. Per la mensa il sottocrivello vale come olio.</p>
+      </section>
+      <section className="panel span-2" aria-labelledby={`met-${plot.id}`}>
+        <h2 id={`met-${plot.id}`}>Doppia qualità per metodo di raccolta</h2>
+        <div className="table-wrap flat">
+          <table>
+            <thead><tr><th scope="col">Metodo</th><th scope="col" className="r">Q mensa</th><th scope="col" className="r">Q olio</th><th scope="col">Esito per la mensa</th></tr></thead>
+            <tbody>
+              {ol.methods.map((m) => (
+                <tr key={m.code}>
+                  <td>{m.name}</td>
+                  <td className="r"><QualityBar v={m.tableQuality} min={50} /></td>
+                  <td className="r"><QualityBar v={m.oilQuality} min={40} /></td>
+                  <td>{!ol.tableSuitable ? <span className="muted">cultivar da olio</span> : m.tableOk ? <span className="status ok">idonea</span> : <span className="status bad">solo olio</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint">Il metodo toglie punti solo alla qualità da mensa; la qualità olearia dipende da salute, acqua, nutrizione e freschezza. Disponibilità di mezzi, pendenza e sesto decidono quali metodi puoi usare.{!ol.tableWindowOpen ? ' La finestra della mensa è chiusa per quest’annata.' : ''}</p>
+      </section>
+    </div>
+  );
+}
+
+function QualityBar({ v, min }: { v: number; min: number }) {
+  return (
+    <span className="qbar" title={`Soglia ${min}`}>
+      <span className="qbar-track"><span style={{ width: `${Math.max(0, Math.min(100, v))}%` }} data-low={v < min || undefined} /><i style={{ left: `${min}%` }} /></span>
+      <b className="num">{Math.round(v)}</b>
+    </span>
+  );
+}
+
+function Advice({ plot, s, catalog, timezone }: { plot: PlotDto; s: OrchardState; catalog: FarmCatalog; timezone: string }) {
+  const o = plot.orchard!;
+  const items: Array<{ tone: 'warn' | 'bad' | 'ok'; title: string; text: string }> = [];
+  if (!s.water.windowClosed && s.water.irrigationNeededM3PerHa > 0) items.push({ tone: s.water.ratio < 0.7 ? 'bad' : 'warn', title: 'Riserve idriche sotto il fabbisogno',
+    text: `Copertura ${pct(Math.min(1, s.water.ratio))}: mancano circa ${s.water.irrigationNeededM3PerHa.toLocaleString('it-IT')} m³/ha prima della fine della formazione della resa.` });
+  if (s.nutrition < 40) items.push({ tone: 'warn', title: 'Nutrizione bassa', text: 'Valuta una concimazione: l’effetto segue la curva di saturazione dell’annata.' });
+  if (s.vegetativeBalance < 40) items.push({ tone: 'warn', title: 'Equilibrio vegetativo basso', text: 'Trinciatura e potatura aiutano l’equilibrio fra chioma e produzione.' });
+  for (const d of o.diseases.filter((x) => x.state !== 'contained' && x.state !== 'ended')) items.push({ tone: 'bad', title: `${d.name} in corso`, text: `Rilevata ${formatDateTime(d.detectedAt, timezone)}. Un trattamento sull’intera superficie contiene il focolaio.` });
+  const used = Number(plot.buffer.usedKg); const cap = Number(plot.buffer.capacityKg);
+  if (cap > 0 && used / cap >= 0.8) items.push({ tone: used >= cap ? 'bad' : 'warn', title: 'Cassoni quasi pieni', text: 'Vendi o trasporta le olive allo stabilimento: a cassoni pieni la raccolta si ferma.' });
+  if (o.pruning.eligible) items.push({ tone: 'ok', title: 'Potatura possibile', text: 'Finestra del lunedì (riposo vegetativo); poi due annate di attesa.' });
+  for (const p of s.prevention) items.push({ tone: 'ok', title: `Protezione: ${catalog.risks.find((r) => r.code === p.code)?.name ?? p.code}`, text: `Efficacia ${Math.round(p.efficacy * 100)}% fino a ${formatDateTime(p.until, timezone)}.` });
+  return (
+    <section className="panel advice" aria-labelledby={`adv-${plot.id}`}>
+      <h2 id={`adv-${plot.id}`}>Avvisi e consigli</h2>
+      {items.length === 0 ? <p className="small muted">Nessun avviso: lo stato dell’uliveto è in ordine.</p> : (
+        <ul>{items.map((i, k) => <li key={k} data-tone={i.tone}><b>{i.title}</b><span>{i.text}</span></li>)}</ul>
+      )}
+    </section>
+  );
+}
+
+const GLYPHS: Record<string, string> = {
+  leaf: 'M5 19c0-8 6-14 14-14 0 8-6 14-14 14z M5 19l9-9',
+  drop: 'M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z',
+  shield: 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z',
+  bolt: 'M13 2L5 14h6l-1 8 8-12h-6z',
+  balance: 'M12 3v18 M5 7h14 M5 7l-3 7a3 3 0 0 0 6 0z M19 7l-3 7a3 3 0 0 0 6 0z',
+  sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M12 1v3 M12 20v3 M1 12h3 M20 12h3',
+  crate: 'M3 8h18v12H3z M3 8l3-4h12l3 4 M7 12v5 M11 12v5 M15 12v5',
+  medal: 'M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M8.5 12L7 21l5-3 5 3-1.5-9',
+  bars: 'M4 20V12 M10 20V6 M16 20v-9 M22 20H2',
+};
+function Glyph({ name }: { name: string }) {
+  return <svg className="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={GLYPHS[name]} /></svg>;
+}
+function Indicator({ icon, label, value, warn }: { icon: string; label: string; value: number; warn?: number }) {
+  const low = warn !== undefined && value < warn;
+  const v = Math.max(0, Math.min(100, value));
+  return (
+    <div className="ind">
+      <Glyph name={icon} />
+      <span className="ind-label">{label}</span>
+      <span className="ind-bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)}>
+        <span style={{ width: `${v}%` }} data-tone={low ? 'low' : v < 70 ? 'mid' : undefined} />
+      </span>
+      <b className="num">{Math.round(v)}<small>/100</small>{low ? <span className="sr-only">, basso</span> : null}</b>
+    </div>
   );
 }
 

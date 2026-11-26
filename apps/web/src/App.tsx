@@ -61,21 +61,40 @@ const EVENT_LABELS: Record<string, string> = {
   COMPANY_STATUS: 'cambio di stato dell’azienda',
 };
 
-const NAV: Array<{ id: Screen; label: string; icon: ReactElement }> = [
-  { id: 'estate', label: 'Azienda', icon: <path d="M3 10.5 12 4l9 6.5V20H3z M9 20v-5h6v5" /> },
-  { id: 'land', label: 'Terreni', icon: <path d="M2 18l6-9 4 5 3-3 7 7z M16 7a2 2 0 1 0 0-.1" /> },
-  { id: 'agriculture', label: 'Agricoltura', icon: <path d="M12 21V11 M12 11c0-4 3-7 7-7 0 4-3 7-7 7z M12 14c0-3-2.5-5.5-6-5.5 0 3 2.5 5.5 6 5.5z" /> },
-  { id: 'industry', label: 'Industria', icon: <path d="M3 20V11l5 3V11l5 3V7l4-3v16z M3 20h18 M17 20V9" /> },
-  { id: 'operations', label: 'Centro operativo', icon: <path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" /> },
-  { id: 'calendar', label: 'Calendario', icon: <path d="M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5" /> },
-  { id: 'warehouse', label: 'Magazzino', icon: <path d="M3 9l9-5 9 5v11H3z M7 20v-7h10v7 M7 16h10" /> },
-  { id: 'market', label: 'Mercato agricolo', icon: <path d="M4 19l5-6 4 3 7-9 M15 7h5v5" /> },
-  { id: 'secondary', label: 'Mercato secondario', icon: <path d="M4 8h13l-3-3 M20 16H7l3 3" /> },
-  { id: 'contracts', label: 'Commesse', icon: <path d="M7 3h8l4 4v14H7z M15 3v4h4 M10 12h6 M10 16h6" /> },
-  { id: 'marketing', label: 'Marketing e rete', icon: <path d="M4 10v4l12 5V5z M16 9h2a2 2 0 0 1 0 6h-2 M7 15l1 5" /> },
-  { id: 'certifications', label: 'Certificazioni', icon: <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M8.5 12l2.5 2.5 4.5-5" /> },
-  { id: 'finance', label: 'Finanza', icon: <path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2" /> },
+const ICONS: Record<string, ReactElement> = {
+  estate: <path d="M3 10.5 12 4l9 6.5V20H3z M9 20v-5h6v5" />,
+  land: <path d="M2 18l6-9 4 5 3-3 7 7z M16 7a2 2 0 1 0 0-.1" />,
+  agriculture: <path d="M12 21V11 M12 11c0-4 3-7 7-7 0 4-3 7-7 7z M12 14c0-3-2.5-5.5-6-5.5 0 3 2.5 5.5 6 5.5z" />,
+  industry: <path d="M3 20V11l5 3V11l5 3V7l4-3v16z M3 20h18 M17 20V9" />,
+  operations: <path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" />,
+  calendar: <path d="M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5" />,
+  warehouse: <path d="M3 9l9-5 9 5v11H3z M7 20v-7h10v7 M7 16h10" />,
+  market: <path d="M4 19l5-6 4 3 7-9 M15 7h5v5" />,
+  secondary: <path d="M4 8h13l-3-3 M20 16H7l3 3" />,
+  contracts: <path d="M7 3h8l4 4v14H7z M15 3v4h4 M10 12h6 M10 16h6" />,
+  marketing: <path d="M4 10v4l12 5V5z M16 9h2a2 2 0 0 1 0 6h-2 M7 15l1 5" />,
+  certifications: <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M8.5 12l2.5 2.5 4.5-5" />,
+  finance: <path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2" />,
+};
+
+/**
+ * v3.5.1 §2.4 — navigazione per aree (dashboard, uliveti, stabilimento, magazzino, mercato, finanza) con
+ * le schermate dell'area nel menu laterale. Fornitori arriverà con la milestone dei fornitori (M16):
+ * nessuna voce senza funzionalità reale dietro.
+ */
+const SECTIONS: Array<{ id: string; label: string; icon: string; items: Array<{ id: Screen; label: string }> }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'estate', items: [{ id: 'estate', label: 'Panoramica' }, { id: 'operations', label: 'Centro operativo' }, { id: 'calendar', label: 'Pianificazione' }] },
+  { id: 'orchards', label: 'Uliveti', icon: 'agriculture', items: [{ id: 'agriculture', label: 'Cartella uliveti' }, { id: 'land', label: 'Terreni e impianti' }, { id: 'certifications', label: 'Certificazioni' }] },
+  { id: 'plant', label: 'Stabilimento', icon: 'industry', items: [{ id: 'industry', label: 'Impianti e lavorazioni' }] },
+  { id: 'stock', label: 'Magazzino', icon: 'warehouse', items: [{ id: 'warehouse', label: 'Lotti e giacenze' }] },
+  { id: 'trade', label: 'Mercato', icon: 'market', items: [{ id: 'market', label: 'Mercato agricolo' }, { id: 'secondary', label: 'Mercato secondario' }, { id: 'contracts', label: 'Commesse' }, { id: 'marketing', label: 'Marketing e rete' }] },
+  { id: 'money', label: 'Finanze', icon: 'finance', items: [{ id: 'finance', label: 'Conti e credito' }] },
 ];
+const sectionOf = (screen: Screen) => SECTIONS.find((s) => s.items.some((i) => i.id === screen))!;
+const Icon = ({ name }: { name: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">{ICONS[name]}</svg>
+);
+const DAY_SHORT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
 type Session =
   | { state: 'loading' }
@@ -151,32 +170,50 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="mark">Olive Empire<small>{world.world.name}</small></div>
-        <div className="company">
-          <b>{company.name}</b>
-          <span>{company.regionName}</span>
+        <div className="brand">
+          <svg className="brand-leaf" viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M6 30C14 26 24 18 34 8" stroke="currentColor" strokeWidth="1.6" fill="none" />
+            <path d="M14 25c-2-5 0-9 5-11-1 5-2 8-5 11z M21 19c0-5 3-8 8-9-2 5-4 7-8 9z M10 28c-4-1-6-4-6-7 4 1 6 3 6 7z" fill="currentColor" opacity="0.85" />
+            <ellipse cx="25" cy="25" rx="3.2" ry="4.2" fill="#778C59" transform="rotate(-25 25 25)" />
+          </svg>
+          <div className="mark">Olive<br />Empire</div>
         </div>
-        <SeasonBand world={world} serverNow={serverNow} />
+        <nav className="sections" aria-label="Aree">
+          {SECTIONS.map((sec) => (
+            <button key={sec.id} aria-current={sectionOf(screen).id === sec.id ? 'page' : undefined} onClick={() => setScreen(sec.items[0]!.id)}>
+              <Icon name={sec.icon} />{sec.label}
+            </button>
+          ))}
+        </nav>
         <div className="spacer" />
-        <div className="cash">
-          <b className="num">{formatEuro(company.cash.available)}</b>
-          <span>disponibile{company.cash.reserved !== '0.00' ? `, ${formatEuro(company.cash.reserved)} impegnati` : ''}</span>
+        <div className="clock-chip" title={`${world.world.name}`}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="#C5A361" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2" stroke="#C5A361" strokeWidth="1.6" /></svg>
+          <span><b>Annata {world.clock.seasonNo}</b><small className="num">{DAY_SHORT[Math.min(6, Math.max(0, Math.floor((serverNow - new Date(world.clock.seasonStartsAt).getTime()) / 86_400_000)))]} {new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).format(serverNow)} UTC</small></span>
         </div>
-        <span className="plan-badge" title="Piano dell’account">{user.plan === 'premium' ? 'Premium' : 'Base'}</span>
+        <div className="cash" title={`${formatEuro(company.cash.available)} disponibili${company.cash.reserved !== '0.00' ? `, ${formatEuro(company.cash.reserved)} impegnati` : ''}`}>
+          <b className="num">{formatEuro(company.cash.available)}</b>
+          <span>{company.cash.reserved !== '0.00' ? `${formatEuro(company.cash.reserved)} impegnati` : 'disponibile'}</span>
+        </div>
         <button className="icon-btn" aria-label={`Notifiche${unread ? ', non lette presenti' : ''}`} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0" /></svg>
           {unread && <span className="dot" />}
         </button>
       </header>
 
-      <nav className="nav" aria-label="Sezioni">
-        {NAV.map((n) => (
+      <nav className="nav" aria-label={`Schermate di ${sectionOf(screen).label}`}>
+        <div className="nav-company">
+          <b>{company.name}</b>
+          <span>{company.regionName} · {user.plan === 'premium' ? 'Premium' : 'Base'}</span>
+        </div>
+        <h2 className="nav-title">{sectionOf(screen).label}</h2>
+        {sectionOf(screen).items.map((n) => (
           <button key={n.id} aria-current={screen === n.id ? 'page' : undefined} onClick={() => setScreen(n.id)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">{n.icon}</svg>
-            {n.label}
+            <Icon name={n.id} />{n.label}
           </button>
         ))}
+        <div id="nav-extra" className="nav-extra" />
         <div className="nav-foot">
+          <SeasonBand world={world} serverNow={serverNow} />
           <button onClick={async () => { await api.logout(); setSession({ state: 'anonymous' }); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10" /></svg>
             Esci

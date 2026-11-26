@@ -5,7 +5,7 @@ import {
 import { DomainError } from '@olive/shared';
 import { D, type Decimal, pruningAllowed, quoteNursery, quoteRootedOrchard, seasonAt, toMoneyString, type WaterBalance } from '@olive/simulation';
 import { many, maybeOne, type Queryable } from '../db';
-import { forecastFor, orchardAge, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
+import { forecastFor, harvestOutlook, orchardAge, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
 import { loadWorldCtx } from './context';
 import { locationUsageKg } from './inventory';
 import { midSeasonCare } from './land';
@@ -44,6 +44,12 @@ export interface OrchardSummaryDto {
     forecastLowKg: number; forecastHighKg: number; forecastSpread: number; monitored: boolean;
     cropAvailable: boolean; cropFrozen: boolean;
     factors: { management: number; alternance: number; health: number; climate: number; pruning: number; transplant: number };
+    /** v3.5.1 §5.3: esito atteso della raccolta con le condizioni attuali (stima, non garanzia). */
+    outlook: {
+      medianFruitWeightG: number; fruitsPerKg: number; calibreShares: Record<string, number>; tableEligibleShare: number; tableSuitable: boolean;
+      tableWindowOpen: boolean; expectedOilYield: number;
+      methods: Array<{ code: string; name: string; tableQuality: number; oilQuality: number; tableOk: boolean }>;
+    };
     prevention: Array<{ code: string; efficacy: number; until: string }>;
   } | null;
   diseases: Array<{ type: string; name: string; state: string; severity: number | null; detectedAt: string }>;
@@ -105,6 +111,14 @@ async function orchardSummary(q: Queryable, o: OrchardRow & { origin: string }, 
       forecastHighKg: Math.round(harvested + remaining * (1 + effSpread)), forecastSpread: effSpread, monitored,
       cropAvailable: s.crop_available, cropFrozen: s.crop_frozen,
       factors: Object.fromEntries(Object.entries(f.factors).map(([k, v]) => [k, Math.round(v * 1000) / 1000])) as never,
+      outlook: (() => {
+        const h = harvestOutlook(o, s, wb, season, dayFraction);
+        return { medianFruitWeightG: Math.round(h.medianWeightG * 100) / 100, fruitsPerKg: Math.round(1000 / h.medianWeightG),
+          calibreShares: Object.fromEntries(Object.entries(h.shares).map(([k, v]) => [k, Math.round(v * 10000) / 10000])),
+          tableEligibleShare: Math.round(h.tableEligibleShare * 10000) / 10000, tableSuitable: h.tableSuitable, tableWindowOpen: h.tableWindowOpen,
+          expectedOilYield: Math.round(h.expectedOilYield * 10000) / 10000,
+          methods: h.methods.map((m) => ({ ...m, tableQuality: Math.round(m.tableQuality * 10) / 10, oilQuality: Math.round(m.oilQuality * 10) / 10 })) };
+      })(),
       prevention: Object.entries(s.prevention).filter(([, v]) => new Date(v.until).getTime() > at.getTime())
         .map(([code, v]) => ({ code, efficacy: Math.round(v.efficacy * 100) / 100, until: v.until })),
     };
