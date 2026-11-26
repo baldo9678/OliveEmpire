@@ -19,7 +19,12 @@ import { createPool, drainDue, ensureWorld, migrate, seasonHandlers, simulationH
 import { VirtualClock } from '@olive/simulation';
 import { BALANCE_VERSION, balanceConfigHash } from '@olive/balance';
 
-if (process.env.NODE_ENV === 'production') throw new Error('La demo non gira in produzione');
+// Render (e simili) impostano NODE_ENV=production da soli: la demo ospitata è ammessa solo con consenso
+// esplicito (DEMO_ALLOW_HOSTED=true, già nel blueprint; su Render basta la variabile RENDER che imposta lui) e su un database proprio, mai su un mondo pubblico.
+if (process.env.NODE_ENV === 'production') {
+  if (process.env.DEMO_ALLOW_HOSTED !== 'true' && process.env.RENDER !== 'true') throw new Error('La demo non gira in produzione (per la demo ospitata imposta DEMO_ALLOW_HOSTED=true)');
+  process.env.NODE_ENV = 'development';
+}
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DATA = resolve(process.env.DEMO_DIR ?? join(ROOT, '.demo'));
