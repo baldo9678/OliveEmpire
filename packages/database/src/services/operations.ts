@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   cropRisks, cultivarTraits, farmOperations, harvestMethods, harvestQuality, pruningCooldownSeasons, pruningCostSplit,
   certifications, pruningTypes, slopeOrder, treatments, waterCostPerM3, water as waterParams,
-  fertilizerResponse, standardCare, harvestCrew,
+  fertilizerResponse, standardCare, harvestCrew, ownEquipmentMachineryShare,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
@@ -21,6 +21,8 @@ import { notify, writeOutbox } from './outbox';
 import { scheduleTick } from './op-schedule';
 import { executeIndustrialTick, isIndustrial, stopIndustrial, type IndustrialOpRow } from './industry';
 import type { ScheduledEventRow } from './scheduler';
+import { farmEquipmentOf, pickOwnEquipment, type FarmEquipmentRow, type OwnEquipmentPick } from './farm-equipment';
+import { wearMachines } from './machines';
 
 export const FARM_TASK_TYPES = ['pruning', 'fertilization', 'treatment', 'mulching', 'irrigation', 'monitoring', 'harvest'] as const;
 export type FarmTaskType = (typeof FARM_TASK_TYPES)[number];
@@ -44,6 +46,8 @@ export interface FarmTaskInput {
   /** Raccolta manuale: persone della squadra (decisione del proprietario 26/11/2026). */
   crewSize?: number;
 }
+/** Lavorazioni che si possono fare con mezzi agricoli propri (catalogo v3.0 «Farm Asset»). */
+const OWN_CAPABLE = ['pruning', 'mulching', 'fertilization', 'treatment', 'harvest'];
 
 export interface DosingParams {
   productCode: string;
@@ -84,6 +88,9 @@ export interface FarmTaskQuote {
   windowLabel: string;
   /** Parametri risolti dal server (es. volume d'irrigazione calcolato sul fabbisogno). */
   params: { m3PerHa?: number; dosing?: DosingParams;
+    equipment?: { implementId: string; implement: string; tractorId: string | null; tractor: string | null; condition: number };
+    /** Con quali mezzi si può eseguire: contoterzi sempre, mezzi propri se l'azienda li ha nella regione. */
+    own?: { possible: boolean; reason: string | null };
     crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string; adminCost: string } };
   /** Motivo bloccante (codice errore §19) se l'avvio non è possibile adesso. */
   blocking: { code: string; message: string } | null;
@@ -105,6 +112,8 @@ interface Loaded {
   water: WaterBalance | null;
   /** Certificazione BIO attiva o in conversione sull'appezzamento. */
   bioActive: boolean;
+  /** Mezzi agricoli dell'azienda nella regione dell'uliveto. */
+  equipment: FarmEquipmentRow[];
 }
 
 async function loadOrchard(q: Queryable, worldId: string, companyId: string, orchardId: string, at: Date, lock = false): Promise<Loaded> {
@@ -118,7 +127,8 @@ async function loadOrchard(q: Queryable, worldId: string, companyId: string, orc
   const s = await maybeOne<CropStateRow>(q, `SELECT * FROM crop_states WHERE orchard_id = $1 AND season_no = $2${lock ? ' FOR UPDATE' : ''}`, [o.id, pos.seasonNo]);
   const water = s ? waterBalanceFor(o, s, await rainfallMultiplier(q, worldId, pos.seasonNo, o.region_id), pos.dayFraction) : null;
   const bioActive = !!(await maybeOne(q, `SELECT 1 FROM certifications WHERE plot_id = $1 AND status IN ('converting','certified')`, [o.plot_id]));
-  return { ctx, o, s, season: pos.seasonNo, day: pos.dayFraction, wageIndex: o.wage_index, water, bioActive };
+  const equipment = await farmEquipmentOf(q, companyId, o.region_id);
+  return { ctx, o, s, season: pos.seasonNo, day: pos.dayFraction, wageIndex: o.wage_index, water, bioActive, equipment };
 }
 
 function windowCheck(day: number, w: readonly [string, string], label: string) {
@@ -132,8 +142,7 @@ function windowCheck(day: number, w: readonly [string, string], label: string) {
 function resolveMode(kind: ApplicationKind, code: string | undefined, block: (c: string, m: string) => void) {
   let m;
   try { m = modeOf(kind, code ?? standardCare.mode); } catch { throw new DomainError('VALIDATION_ERROR', 'Modalità di somministrazione sconosciuta'); }
-  // I mezzi agricoli propri (spandiconcime, atomizzatore) non sono ancora acquistabili.
-  if (m.requires) block('VALIDATION_ERROR', `${m.name}: servono mezzi agricoli propri, non ancora disponibili. Scegli manuale o contoterzi.`);
+  void block; // i mezzi propri si verificano nel preventivo (attrezzo e trattore disponibili nella regione)
   return m;
 }
 
@@ -152,6 +161,23 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
   let maxQuantity = area;
   let win: ReturnType<typeof windowCheck>;
   const params: FarmTaskQuote['params'] = {};
+  // Mezzi propri: per concimi e trattamenti è la modalità «own», per potatura, trinciatura e raccolta il modo «own».
+  const wantsOwn = i.mode === 'own' && OWN_CAPABLE.includes(i.type) && !(i.type === 'harvest' && (i.method ?? 'manual') === 'manual');
+  let own: OwnEquipmentPick | null = null;
+  if (OWN_CAPABLE.includes(i.type) && !(i.type === 'harvest' && (i.method ?? 'manual') === 'manual')) {
+    const pick = pickOwnEquipment(l.equipment, i.type, i.type === 'harvest' ? (i.method ?? 'manual') : undefined, at);
+    params.own = { possible: !('missing' in pick), reason: 'missing' in pick ? pick.missing : null };
+    if (wantsOwn) {
+      if ('missing' in pick) block('VALIDATION_ERROR', pick.missing);
+      else {
+        own = pick;
+        params.equipment = { implementId: pick.implement.id, implement: pick.implement.name, tractorId: pick.tractor?.id ?? null, tractor: pick.tractor?.name ?? null,
+          condition: pick.implement.condition };
+        if (pick.implement.condition < 60) warnings.push(`${pick.implement.name} al ${Math.round(pick.implement.condition)}%: lavora più lento e rischia guasti. Valuta una manutenzione.`);
+      }
+    }
+  }
+  const ownMachinery = (m: Decimal | string) => D(m).times(ownEquipmentMachineryShare);
 
   switch (i.type) {
     case 'pruning': {
@@ -162,6 +188,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       machinery = D(t.costHa).times(pruningCostSplit.machinery);
       capacity = Number(farmOperations.pruning.capacityPerHour);
       setup = farmOperations.pruning.setupSeconds;
+      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
       win = windowCheck(l.day, farmOperations.pruning.window, 'Finestra potatura');
       if (!pruningAllowed(l.season, l.o.last_pruning_season)) {
         block('PRUNING_COOLDOWN', `Potatura possibile una volta ogni ${pruningCooldownSeasons} annate: prossima dall’annata ${(l.o.last_pruning_season ?? 0) + pruningCooldownSeasons}`);
@@ -181,7 +208,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (dose > maxDose + 1e-9) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(2)} kg per pianta`);
       const c = applicationCostPerHa({ kind: 'fertilization', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: fert.pricePerKg });
       labor = c.application; materials = c.product;
-      capacity = Number(mode.capacityPerHour); setup = f.setupSeconds;
+      capacity = own ? own.implement.capacity : Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra concimazione');
       const eq = equivalentDose(dose, tph);
       const exp = l.s?.fert_exposure ?? {};
@@ -213,7 +240,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (dose > maxDose * (1 + 1e-6)) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(4)} unità per pianta`);
       const c = applicationCostPerHa({ kind: 'treatment', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: t.pricePerUnit });
       labor = c.application; materials = c.product;
-      capacity = Number(mode.capacityPerHour); setup = f.setupSeconds;
+      capacity = own ? own.implement.capacity : Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra trattamenti');
       const eq = equivalentDose(dose, tph);
       const efficacy = treatmentEfficacy(t.code, eq);
@@ -233,6 +260,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       const f = farmOperations.mulching;
       labor = wage(f.labor, l.wageIndex); materials = D(f.materials); machinery = D(f.machinery);
       capacity = Number(f.capacityPerHour); setup = f.setupSeconds;
+      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
       win = windowCheck(l.day, f.window, 'Finestra trinciatura');
       break;
     }
@@ -268,6 +296,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (!m) throw new DomainError('VALIDATION_ERROR', 'Metodo di raccolta sconosciuto');
       labor = wage(m.labor, l.wageIndex); materials = D(m.materials); machinery = D(m.machinery);
       capacity = m.capacityKgH; setup = farmOperations.harvest.setupSeconds;
+      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
       win = windowCheck(l.day, farmOperations.harvest.window, 'Finestra raccolta');
       if (!(m.systems as readonly string[]).includes(l.o.system_code)) block('VALIDATION_ERROR', `${m.name} non compatibile con l’impianto`);
       if (slopeOrder.indexOf(l.o.slope as never) > slopeOrder.indexOf(m.maxSlope as never)) block('VALIDATION_ERROR', `${m.name} non utilizzabile su pendenza ${l.o.slope === 'steep' ? 'elevata' : 'moderata'}`);
@@ -337,6 +366,14 @@ export async function startFarmTask(tx: Tx, i: FarmTaskInput & { worldId: string
   if (busy) throw new DomainError('RESOURCE_BUSY', `Sull’uliveto è già attiva un’operazione (${busy.type})`);
   const q = buildQuote(l, i, i.at);
   if (q.blocking) throw new DomainError(q.blocking.code as never, q.blocking.message, { quote: q });
+  if (q.params.equipment) {
+    // Attrezzo e trattore bloccati per la transazione: un trattore traina un attrezzo alla volta.
+    await tx.query('SELECT id FROM company_assets WHERE id = ANY($1::uuid[]) FOR UPDATE', [[q.params.equipment.implementId, q.params.equipment.tractorId].filter(Boolean)]);
+    if (q.params.equipment.tractorId && await maybeOne(tx, `SELECT 1 FROM operations WHERE status IN ('running','blocked','paused','queued')
+        AND (machine_id = $1 OR payload->'lineMachineIds' ? $1::text)`, [q.params.equipment.tractorId])) {
+      throw new DomainError('RESOURCE_BUSY', 'Il trattore sta già lavorando con un altro attrezzo');
+    }
+  }
   const id = randomUUID();
   await reserveCash(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: 'operation', sourceId: id, amount: q.estimate });
   const payload = {
@@ -346,19 +383,22 @@ export async function startFarmTask(tx: Tx, i: FarmTaskInput & { worldId: string
     equivalentDose: q.params.dosing?.equivalentDose,
     method: i.type === 'harvest' ? (i.method ?? 'manual') : undefined,
     crewSize: q.params.crew?.size,
+    ownEquipment: q.params.equipment ? true : undefined,
+    lineMachineIds: q.params.equipment?.tractorId ? [q.params.equipment.tractorId] : undefined,
     destination: i.type === 'harvest' ? (i.destination ?? 'oil') : undefined,
     breakdown: q.breakdown,
   };
   const op = await one<{ id: string; world_id: string; company_id: string; anchor_at: Date; expected_end_at: Date; anchor_interval: number }>(
     tx,
     `INSERT INTO operations(id, world_id, company_id, type, orchard_id, plot_id, season_no, unit, authorized_quantity, capacity_per_hour,
-       setup_seconds, unit_cost, cost_estimate, status, anchor_at, work_from, started_at, expected_end_at, payload, started_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'running',$14,$15,$14,$16,$17,$18)
+       setup_seconds, unit_cost, cost_estimate, status, anchor_at, work_from, started_at, expected_end_at, payload, started_by, machine_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'running',$14,$15,$14,$16,$17,$18,$19)
      RETURNING id, world_id, company_id, anchor_at, expected_end_at, anchor_interval`,
     [id, i.worldId, i.companyId, i.type, l.o.id, l.o.plot_id, l.season, q.unit, q.quantity, q.capacityPerHour, q.setupSeconds,
-     q.unitCost, q.estimate, i.at, new Date(i.at.getTime() + q.setupSeconds * 1000), q.expectedEndAt, JSON.stringify(payload), i.userId],
-  ).catch((e: { code?: string }) => {
-    if (e.code === '23505') throw new DomainError('RESOURCE_BUSY', 'Sull’uliveto è già attiva un’operazione');
+     q.unitCost, q.estimate, i.at, new Date(i.at.getTime() + q.setupSeconds * 1000), q.expectedEndAt, JSON.stringify(payload), i.userId,
+     q.params.equipment?.implementId ?? null],
+  ).catch((e: { code?: string; constraint?: string }) => {
+    if (e.code === '23505') throw new DomainError('RESOURCE_BUSY', e.constraint === 'operations_active_machine_uq' ? 'Il mezzo agricolo sta già lavorando' : 'Sull’uliveto è già attiva un’operazione');
     throw e;
   });
   await scheduleTick(tx, op, 1);
@@ -389,7 +429,8 @@ interface OperationRow {
   anchor_interval: number;
   expected_end_at: Date;
   payload: { pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil';
-    productCode?: string; dosePerTree?: number; mode?: string; equivalentDose?: number };
+    productCode?: string; dosePerTree?: number; mode?: string; equivalentDose?: number; lineMachineIds?: string[] };
+  machine_id: string | null;
 }
 
 /** Esegue un tick di output (§21 pseudocodice). Idempotente: (operazione, intervallo) unico. */
@@ -479,10 +520,18 @@ export async function executeOutputTick(tx: Tx, event: ScheduledEventRow, at: Da
 
   const left = roundQty(Number(op.authorized_quantity) - processedTotal);
   const cropLeft = op.type === 'harvest' ? roundQty(availableCrop - processed) : Infinity;
+  // Mezzi propri: usura per le ore di lavoro effettivo e possibili guasti (manuale v1.2 §8).
+  let breakdown: Awaited<ReturnType<typeof wearMachines>> = null;
+  if (op.machine_id && processed > 0) {
+    const finishing = left <= 1e-6 || (op.type === 'harvest' && cropLeft <= 1e-6);
+    breakdown = await wearMachines(tx, { assetIds: [op.machine_id, ...(op.payload.lineMachineIds ?? [])], operationId: op.id,
+      hours: processed / Math.max(1e-9, Number(op.capacity_per_hour)), at, tickKey: eventId, failures: !finishing });
+  }
   let status: 'running' | 'completed' | 'blocked' = 'running';
   let reason: string | null = null;
   if (left <= 1e-6) status = 'completed';
   else if (op.type === 'harvest' && cropLeft <= 1e-6) { status = 'completed'; reason = 'Frutti esauriti'; }
+  else if (breakdown) { status = 'blocked'; reason = 'MACHINE_BREAKDOWN'; }
   else if (tick.bindingLimit === 'buffer' && processed <= 0) { status = 'blocked'; reason = 'NO_CAPACITY'; }
 
   const workFrom = new Date(Math.max(at.getTime(), new Date(op.work_from).getTime()));
@@ -506,6 +555,8 @@ export async function executeOutputTick(tx: Tx, event: ScheduledEventRow, at: Da
     );
     if (status === 'completed') {
       await finishOperation(tx, { ...op, processed_quantity: String(processedTotal) }, o, at, 'completed');
+    } else if (reason === 'MACHINE_BREAKDOWN') {
+      // La notifica del guasto è già partita; la lavorazione riprende da sola a riparazione finita.
     } else {
       await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_BLOCKED',
         message: `Raccolta ferma su ${o.plot_name}: cassoni pieni. Vendi o trasferisci le olive e riprendi l’operazione.` });

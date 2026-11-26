@@ -1,4 +1,4 @@
-import { administration, credit, depreciation, machines, macroInitial, structuralCosts, worldRules } from '@olive/balance';
+import { administration, credit, depreciation, machineSpec, macroInitial, structuralCosts, worldRules } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   administrationCost, annuity, creditRating, D, nextInstallment, nextMacro, roundCent, spreadOf, taxComputation, toMoneyString, type Decimal, type MacroState,
@@ -46,7 +46,8 @@ async function depreciableAssets(q: Queryable, companyId: string, season: number
   const assets = await many<{ id: string; asset_code: string; acquisition_cost: string }>(q,
     `SELECT id, asset_code, (acquisition_cost + installation_cost)::text AS acquisition_cost FROM company_assets WHERE company_id = $1 AND status = 'installed'`, [companyId]);
   for (const a of assets) {
-    const m = machines.find((x) => x.code === a.asset_code);
+    // Macchine degli stabilimenti e mezzi agricoli (catalogo v3.0 «Farm Asset»): vita utile del catalogo.
+    const m = machineSpec(a.asset_code);
     items.push({ kind: 'machine', ref: a.id, account: '1530', basis: D(a.acquisition_cost), life: m?.lifespanSeasons ?? 12, label: m?.name ?? a.asset_code });
   }
   const orchards = await many<{ id: string; trees_value: string; setup_value: string; age_at_planting: string; code: string; plot: string }>(q,

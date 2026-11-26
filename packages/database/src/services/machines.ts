@@ -129,7 +129,7 @@ export async function maintainMachine(tx: Tx, i: { worldId: string; companyId: s
   const opt = options.find((o) => o.code === i.code);
   if (!opt) throw new DomainError('VALIDATION_ERROR', 'Tipo di manutenzione sconosciuto');
   if (!isAvailable(a, i.at)) throw new DomainError('RESOURCE_BUSY', `${m.name} ${STATE_LABELS[a.state]}`);
-  const busy = await maybeOne(tx, `SELECT 1 FROM operations WHERE machine_id = $1 AND status IN ('running','blocked','paused','queued')`, [a.id]);
+  const busy = await maybeOne(tx, `SELECT 1 FROM operations WHERE (machine_id = $1 OR payload->'lineMachineIds' ? $1::text) AND status IN ('running','blocked','paused','queued')`, [a.id]);
   if (busy) throw new DomainError('RESOURCE_BUSY', `${m.name} sta lavorando: interrompi o attendi la fine della lavorazione`);
   if (opt.gain <= 0) throw new DomainError('VALIDATION_ERROR', `Stato già al limite strutturale dell’età (${Math.round(opt.conditionAfter)}%)`);
   await assertFunds(tx, i.companyId, opt.cost);

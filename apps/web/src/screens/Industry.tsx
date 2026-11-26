@@ -43,7 +43,7 @@ const fmtHours = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${h.toLo
 const MACHINE_STATE: Record<string, string> = { installing: 'In installazione', maintenance: 'In manutenzione', broken: 'Guasta, in riparazione' };
 
 /** Manutenzione di una macchina ferma: opzioni dal server con costo, ore e stato risultante. */
-function MaintenanceControl({ assetId, disabled, onDone, onError }: { assetId: string; disabled: boolean; onDone: (m: string) => void; onError: (m: string) => void }) {
+export function MaintenanceControl({ assetId, disabled, onDone, onError }: { assetId: string; disabled: boolean; onDone: (m: string) => void; onError: (m: string) => void }) {
   const [opts, setOpts] = useState<MaintenanceOptions | null>(null);
   const [code, setCode] = useState('ordinary');
   const [busy, setBusy] = useState(false);

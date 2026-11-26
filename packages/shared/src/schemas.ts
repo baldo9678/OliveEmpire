@@ -179,6 +179,12 @@ export const FarmTaskRequest = z.object({
 });
 export type FarmTaskRequest = z.infer<typeof FarmTaskRequest>;
 
+/** Mezzi agricoli propri (catalogo v3.0 «Farm Asset»): acquisto in una regione. */
+export const FarmEquipmentPurchase = z.object({
+  code: z.enum(['tractor_used', 'tractor_compact', 'tractor_pro', 'pruning_kit', 'mulcher', 'atomizer', 'spreader', 'beater', 'shaker', 'straddle_harvester']),
+  regionCode: z.string().min(2).max(32),
+});
+
 export const OfficialTradeRequest = z.discriminatedUnion('side', [
   z.object({ side: z.literal('sell'), lotId: uuid, quantityKg: z.coerce.number().positive(), categoryCode: z.string().min(2).max(32), quoteId: uuid }),
   z.object({ side: z.literal('buy'), plotId: uuid, quantityKg: z.coerce.number().positive(), categoryCode: z.string().min(2).max(32), quoteId: uuid }),

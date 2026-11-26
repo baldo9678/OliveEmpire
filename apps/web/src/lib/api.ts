@@ -105,6 +105,8 @@ export interface TaskQuote {
   type: string; unit: 'ha' | 'kg'; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
   breakdown: { labor: string; materials: string; machinery: string }; capacityPerHour: number; setupSeconds: number; durationSeconds: number;
   expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number; dosing?: DosingParams;
+    equipment?: { implementId: string; implement: string; tractorId: string | null; tractor: string | null; condition: number };
+    own?: { possible: boolean; reason: string | null };
     crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string; adminCost: string } }; blocking: { code: string; message: string } | null; warnings: string[];
 }
 
@@ -157,7 +159,18 @@ export const farmApi = {
   scrap: (id: string, key: string) => request<{ scrappedValue: string }>('POST', `/inventory/${id}/scrap`, {}, { 'idempotency-key': key }),
   prices: () => request<{ quotes: QuoteDto[]; serverNow: string }>('GET', '/market/official/prices'),
   trade: (b: Record<string, unknown>, key: string) => request<Record<string, string | number>>('POST', '/market/official/trades', b, { 'idempotency-key': key }),
+  equipment: () => request<FarmEquipmentList>('GET', '/farm/equipment'),
+  buyEquipment: (b: { code: string; regionCode: string }, key: string) => request<{ assetId: string; price: string }>('POST', '/farm/equipment', b, { 'idempotency-key': key }),
 };
+
+/** Mezzi agricoli propri (catalogo v3.0 «Farm Asset»). */
+export interface FarmEquipmentList {
+  equipment: Array<{ id: string; code: string; name: string; role: 'tractor' | 'implement'; task: string | null; method: string | null; regionCode: string;
+    capacity: number; unit: string; needsTractor: boolean; price: string; condition: number; capacityFactor: number; state: string; availableAt: string | null;
+    workHours: number; ageSeasons: number; busy: { operationId: string; type: string } | null }>;
+  catalog: Array<{ code: string; name: string; price: string; lifespanSeasons: number; role: 'tractor' | 'implement'; task?: string; method?: string;
+    capacity: number; unit: string; needsTractor?: boolean; initialCondition: number }>;
+}
 
 // ---------------------------------------------------------------- Milestone 3
 

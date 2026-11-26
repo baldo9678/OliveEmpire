@@ -1,10 +1,10 @@
 import {
-  buyFromOfficialMarket, careQuote, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
+  buyFarmEquipment, buyFromOfficialMarket, careQuote, listFarmEquipment, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
   listPlots, nurseryQuote, plantNursery, purchaseEmptyLand, purchaseRootedOrchard, quoteFarmTask, regionalEvents, resumeOperation,
   rootedQuote, runIdempotent, scrapLot, sellToOfficialMarket, startFarmTask, stopOperation, withTx, type Pool,
 } from '@olive/database';
 import {
-  DomainError, FarmTaskRequest, NurseryQuoteQuery, OfficialTradeRequest, OrchardQuoteQuery, PlantOrchardRequest, PurchaseLandRequest,
+  DomainError, FarmEquipmentPurchase, FarmTaskRequest, NurseryQuoteQuery, OfficialTradeRequest, OrchardQuoteQuery, PlantOrchardRequest, PurchaseLandRequest,
   PurchaseOrchardRequest, type UserDto,
 } from '@olive/shared';
 import type { Clock } from '@olive/simulation';
@@ -103,6 +103,16 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   app.post('/api/v1/farm/tasks', async (req, reply) => {
     const body = FarmTaskRequest.parse(req.body);
     return command(req, reply, 'farm.task', body, (tx, c) => startFarmTask(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+  });
+
+  // ---------------------------------------------------------------- mezzi agricoli propri
+  app.get('/api/v1/farm/equipment', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return listFarmEquipment(pool, companyId, clock.now());
+  });
+  app.post('/api/v1/farm/equipment', async (req, reply) => {
+    const body = FarmEquipmentPurchase.parse(req.body);
+    return command(req, reply, 'farm.equipment.buy', body, (tx, c) => buyFarmEquipment(tx, { ...body, worldId, companyId: c.companyId, at: c.at }));
   });
 
   app.get<{ Querystring: { active?: string } }>('/api/v1/operations', async (req) => {

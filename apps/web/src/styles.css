@@ -603,3 +603,7 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .recipe-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--ink-soft); text-transform: none; margin-bottom: 0.1rem; }
 .recipe-packs li { align-items: flex-start; }
 .recipe-packs .work-icon { margin-top: 0.15rem; color: var(--olive-dark); }
+.equipment { display: grid; gap: 0.7rem; margin-top: 1rem; }
+.equipment h2 { display: flex; gap: 0.45rem; align-items: center; font-size: var(--t-lg); }
+.equipment td .bad { color: var(--danger); font-weight: 600; }
+.equipment td .warn { color: var(--warn); font-weight: 600; }

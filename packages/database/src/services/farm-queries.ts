@@ -148,8 +148,9 @@ export function farmCatalog() {
       organic: Number(f.reservesPerKg) > 0 })),
     fertilizerLimits: { referenceTreesPerHa: fertilizerResponse.referenceTreesPerHa, excessThresholdKg: fertilizerResponse.excessThresholdKg,
       maxDosePerApplication: fertilizerResponse.maxDosePerApplication, standardDose: standardCare.doseKgPerTraditionalTree },
-    applicationModes: { fertilization: applicationModes.fertilization.map((m) => ({ ...m, available: m.requires === null })),
-      treatment: applicationModes.treatment.map((m) => ({ ...m, available: m.requires === null })) },
+    // «Mezzi propri» è sempre selezionabile: il preventivo verifica attrezzo e trattore nella regione dell'uliveto.
+    applicationModes: { fertilization: applicationModes.fertilization.map((m) => ({ ...m, available: true })),
+      treatment: applicationModes.treatment.map((m) => ({ ...m, available: true })) },
     harvestMethods: harvestMethods.map((m) => ({ code: m.code, name: m.name, capacityKgH: m.capacityKgH, costPerKg: D(m.labor).plus(m.materials).plus(m.machinery).toFixed(2),
       systems: m.systems, maxSlope: m.maxSlope })),
     harvestCrew: harvestCrew.manual,

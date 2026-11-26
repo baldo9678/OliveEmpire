@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.7.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.8.0`
 
 ## Milestone
 
@@ -10,7 +10,7 @@ Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornament
 | 2 | Vertical slice agricola | **Completata** (vedi limiti) |
 | 3 | Vertical slice industriale | **Completata** (vedi limiti) |
 | 4 | Commerciale (mercati, NPC, commesse, premium 14 giorni) | **Completata** (vedi limiti) |
-| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC, formati industriali, vaschette e cartoni fatti; da fare mezzi propri, filtrazione, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
+| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC, formati industriali, vaschette e cartoni, mezzi agricoli propri fatti; da fare filtrazione e pallet, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
 | — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
 | 6 | Rifinitura UI | — |
@@ -224,6 +224,49 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Le olive in conferimento non sono ancora del giocatore: non si vendono, non si moliscono, non si scartano. Si possono solo crivellare oppure **restituire** al produttore senza pagare nulla.
 - Interfaccia: pannello «Olive dai produttori della zona» in Industria con quote e prezzi per calibro, quantità, stabilimento, spesa stimata e lotti in conferimento con «Crivella» e «Restituisci»; il Magazzino li indica come «in conferimento».
 - Proposte mie da confermare: finestra uguale alla raccolta da mensa, qualità 85 dei conferimenti, stock condiviso con il mercato ufficiale, nessun trasporto a carico, olive restituite non tornate nello stock dei produttori.
+
+## Milestone 5 — ampiezza, parte 2: mezzi agricoli propri (26/11/2026, catalogo 2.8.0, migrazione `0013`)
+
+**Mezzi disponibili** (catalogo v3.0 «Farm Asset», prezzi B):
+
+| Mezzo | Prezzo | Capacità | Vita | Serve per | Trattore |
+|---|---:|---:|---:|---|---|
+| Trattore usato | €15.000 | — | 8 | traina gli attrezzi; arriva al 75% di stato | — |
+| Trattore compatto | €35.000 | — | 20 | traina gli attrezzi | — |
+| Trattore professionale | €75.000 | — | 20 | traina gli attrezzi | — |
+| Attrezzatura potatura | €2.500 | 0,5 ha/h | 8 | potatura | sì |
+| Trincia | €5.000 | 2 ha/h | 10 | trinciatura | sì |
+| Atomizzatore | €9.000 | 3 ha/h | 12 | trattamenti | sì |
+| Spandiconcime | €4.000 | 4 ha/h | 12 | concimazione | sì |
+| Abbacchiatore | €1.500 | 1.050 kg/h | 6 | raccolta agevolata | no |
+| Scuotitore | €28.000 | 7.500 kg/h | 12 | raccolta meccanica | sì |
+| Raccoglitrice scavallante | €230.000 | 24.000 kg/h | 15 | raccolta superintensivo | no (semovente) |
+
+**Regole**
+- Si comprano in una regione, sono pronti subito e lavorano sugli uliveti della stessa regione.
+- Sono cespiti a 1530: si ammortizzano sulla vita del catalogo e fanno da garanzia per il finanziamento industriale.
+- **Uso**:
+  - nel preventivo «Esegue: contoterzista / mezzi propri» per potatura, trinciatura e raccolta agevolata o meccanica;
+  - modalità «mezzi propri» per concimazione e trattamenti (tariffa B di €35 e €40 per ettaro).
+  - Il server sceglie l'attrezzo migliore libero e, per gli attrezzi trainati, un trattore libero. Un trattore traina un attrezzo alla volta.
+  - Se manca qualcosa il preventivo spiega cosa serve.
+- **Costo con mezzi propri** (manuale v1.2 §8, proposta I): manodopera × indice salari + materiali + 70% della componente mezzi/energia/usura del contoterzista. Esempi: trinciatura €15/ha in meno, raccolta agevolata €0,012/kg in meno.
+- La capacità è quella dell'attrezzo, ridotta dallo stato come per le macchine.
+- **Usura, manutenzione e guasti** come le macchine degli stabilimenti:
+  - usura di 0,25 punti per ora di lavoro, su attrezzo e trattore;
+  - stesse fasce di rischio di guasto;
+  - un guasto ferma la lavorazione, che riprende da sola a riparazione finita;
+  - sotto il 20% il mezzo è fermo;
+  - stesse manutenzioni a pagamento (percentuale del prezzo).
+- **Interfaccia**:
+  - in Agricoltura il pannello «Mezzi agricoli propri» mostra il parco per regione con capacità effettiva, stato, ore di lavoro, operazione in corso e manutenzione, e permette l'acquisto;
+  - nel lancio delle lavorazioni c'è la scelta «Esegue».
+- Non ancora presenti: rimorchio (trasporto con mezzi propri), vendita dei mezzi, leasing.
+- Proposte mie da confermare:
+  - 70% della componente mezzi;
+  - trattore usato al 75% di stato;
+  - mezzi limitati alla regione d'acquisto;
+  - attrezzatura potatura trainata dal trattore (compressore).
 
 ## Decisioni del proprietario applicate (26/11/2026, catalogo 2.7.0): cartoni, schiacciatura, interfaccia delle lavorazioni
 
@@ -592,7 +635,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **22 file, 218 test, 218 superati** (catalogo 2.7.0, di cui 12 su confezionamento e imballaggio). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **23 file, 223 test, 223 superati** (catalogo 2.8.0, di cui 5 sui mezzi agricoli propri). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);
@@ -734,7 +777,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 - (M5) Negli arretrati ristrutturati gli interessi della rata saltata non si capitalizzano.
 - (M5) L'inflazione aggiorna gli indici macro ma non ancora i costi del catalogo (manodopera, energia).
 - **Squadre contoterzi a capacità illimitata** a livello regionale (una per uliveto). Capacità e date di disponibilità dei contoterzisti NPC non sono ancora modellate.
-- **Nessun mezzo agricolo proprio** (trattori, scuotitori): in campo solo servizi contoterzi.
+- (2.8.0) Mezzi agricoli propri presenti; manca il rimorchio per il trasporto con mezzi propri.
 - (M4) Lo scambio sul mercato secondario trasferisce la proprietà e la merce subito, con il costo del trasporto: non c'è ancora una spedizione con tempi di viaggio.
 - (M4) Le olive deamarizzate si scambiano sul secondario ma non hanno commesse finali: sono un semilavorato B2B (si denocciolano o si fermentano).
 - (M4) Il grossista NPC rivende a clienti esterni al prezzo di riferimento: è una sorgente di moneta dichiarata (§18), da bilanciare con i dati reali.
@@ -749,7 +792,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Prossimi passi
 
-1. **Milestone 5 — ampiezza, parte 2 (resto)**: filtrazione e pallet; mezzi agricoli propri (trattori, spandiconcime, atomizzatore, scuotitori) con usura, che sbloccano la modalità «mezzi propri»; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
+1. **Milestone 5 — ampiezza, parte 2 (resto)**: filtrazione e pallet; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
 2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.
 3. Commesse multi-prodotto con bonus assortimento; spedizioni con tempi di viaggio e deterioramento in transito.
 4. Milestone 6 (rifinitura UI) e 7 (QA e rilascio).

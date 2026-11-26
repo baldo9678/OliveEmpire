@@ -3,6 +3,8 @@ import { Dialog, Meter, errorText } from '../components/Ui';
 import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type TaskQuote, type TaskRequest } from '../lib/api';
 import { LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
 import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
+import { MaintenanceControl } from './Industry';
+import type { FarmEquipmentList } from '../lib/api';
 
 /**
  * Agricoltura (§22): schede appezzamento con stato colturale reale, previsione con incertezza,
@@ -36,6 +38,7 @@ export function Agriculture({ catalog, revision, timezone, onChanged }: { catalo
       <div className="plot-list">
         {plots.map((p) => <PlotCard key={p.id} plot={p} catalog={catalog} timezone={timezone} onChanged={onChanged} />)}
       </div>
+      <EquipmentPanel regions={[...new Set(plots.map((p) => p.regionCode))]} revision={revision} timezone={timezone} onChanged={onChanged} />
     </div>
   );
 }
@@ -212,6 +215,8 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
   // vuoto = dose di riferimento proposta dal server per il sesto dell'uliveto.
   const [dose, setDose] = useState<string>('');
   const [mode, setMode] = useState('contractor');
+  // Potatura, trinciatura e raccolta agevolata o meccanica: contoterzi o mezzi propri.
+  const [ownMode, setOwnMode] = useState(false);
   // null = squadra standard proposta dal server.
   const [crew, setCrew] = useState<number | null>(null);
   const [destination, setDestination] = useState<'table' | 'oil'>('oil');
@@ -227,8 +232,9 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     ...(type === 'pruning' ? { pruningType } : {}), ...(type === 'treatment' ? { treatmentCode } : {}),
     ...(type === 'fertilization' ? { productCode } : {}),
     ...(type === 'fertilization' || type === 'treatment' ? { mode, ...(Number(dose) > 0 ? { dosePerTree: Number(dose) } : {}) } : {}),
+    ...((type === 'pruning' || type === 'mulching' || (type === 'harvest' && method !== 'manual')) && ownMode ? { mode: 'own' } : {}),
     ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination, ...(method === 'manual' && crew !== null ? { crewSize: crew } : {}) } : {}),
-  }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination, crew]);
+  }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination, crew, ownMode]);
   const dosing = quote?.params.dosing;
   const dosed = type === 'fertilization' || type === 'treatment';
   const key = useMemo(() => newIdempotencyKey(), [req]);
@@ -274,7 +280,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
               {dose !== '' && <> <button type="button" className="linkish" onClick={() => setDose('')}>usa la dose consigliata</button></>}</span>}</div>
           <div className="field"><label htmlFor={`mo-${o.id}`}>Somministrazione</label>
             <select id={`mo-${o.id}`} value={mode} onChange={(e) => setMode(e.target.value)}>
-              {catalog.applicationModes[type as 'fertilization' | 'treatment'].map((m) => <option key={m.code} value={m.code} disabled={!m.available}>{m.name}, € {m.costHa}/ha{m.available ? '' : ' (servono mezzi propri)'}</option>)}
+              {catalog.applicationModes[type as 'fertilization' | 'treatment'].map((m) => <option key={m.code} value={m.code} disabled={!m.available}>{m.name}, € {m.costHa}/ha</option>)}
             </select></div>
         </>
       )}
@@ -309,6 +315,17 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
           })()}
         </>
       )}
+      {(type === 'pruning' || type === 'mulching' || (type === 'harvest' && method !== 'manual')) && (
+        <div className="field"><label htmlFor={`ex-${o.id}`}>Esegue</label>
+          <select id={`ex-${o.id}`} value={ownMode ? 'own' : 'contractor'} onChange={(e) => setOwnMode(e.target.value === 'own')}>
+            <option value="contractor">Contoterzista (tariffa completa)</option>
+            <option value="own" disabled={quote?.params.own ? !quote.params.own.possible && !ownMode : false}>Mezzi propri (mezzi al 70%)</option>
+          </select>
+          {quote?.params.own && !quote.params.own.possible && <span className="hint">{quote.params.own.reason}</span>}
+          {quote?.params.equipment && <span className="hint">{quote.params.equipment.implement}{quote.params.equipment.tractor ? ` con ${quote.params.equipment.tractor.toLowerCase()}` : ''}, stato {Math.round(quote.params.equipment.condition)}%</span>}
+        </div>
+      )}
+      {dosed && mode === 'own' && quote?.params.equipment && <p className="hint">{quote.params.equipment.implement} con {quote.params.equipment.tractor?.toLowerCase()}, stato {Math.round(quote.params.equipment.condition)}%</p>}
       <div className="field"><label htmlFor={`q-${o.id}`}>Quantità ({quote?.unit ?? (type === 'harvest' ? 'kg' : 'ha')})</label>
         <input id={`q-${o.id}`} inputMode="decimal" placeholder={quote ? `tutto: ${quote.maxQuantity.toLocaleString('it-IT')}` : ''} value={quantity} onChange={(e) => setQuantity(e.target.value.replace(',', '.'))} /></div>
       {quote && (
@@ -385,6 +402,63 @@ function WaterPanel({ water: w, areaHa, irrigation, waterAccess }: { water: NonN
             ? <>Per la resa massima mancano <b className="num">{w.irrigationNeededM3PerHa.toLocaleString('it-IT')} m³/ha</b> ({Math.round(w.irrigationNeededM3PerHa * areaHa).toLocaleString('it-IT')} m³ sull’appezzamento, acqua {formatEuro((w.irrigationNeededM3PerHa * areaHa * 0.15).toFixed(2))}). {irrigation ? 'Puoi irrigare dalla scheda Lavorazioni.' : waterAccess === 'none' ? 'Il terreno non ha risorsa idrica: si conta solo la pioggia.' : 'Serve prima l’impianto irriguo.'}</>
             : 'Con la pioggia caduta e prevista il fabbisogno è coperto: altra acqua non aumenta la resa.'}
       </p>
+    </section>
+  );
+}
+
+const regionLabel = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
+const EQUIP_TASK: Record<string, string> = { pruning: 'potatura', mulching: 'trinciatura', treatment: 'trattamenti', fertilization: 'concimazione', harvest: 'raccolta' };
+const EQUIP_STATE: Record<string, string> = { ready: 'pronto', maintenance: 'in manutenzione', broken: 'guasto, in riparazione', installing: 'in consegna' };
+
+/** Mezzi agricoli propri: parco per regione, usura, manutenzione e acquisto (catalogo v3.0 «Farm Asset»). */
+function EquipmentPanel({ regions, revision, timezone, onChanged }: { regions: string[]; revision: number; timezone: string; onChanged: () => void }) {
+  const [data, setData] = useState<FarmEquipmentList | null>(null);
+  const [code, setCode] = useState('tractor_compact');
+  const [region, setRegion] = useState(regions[0] ?? '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { farmApi.equipment().then(setData).catch(() => setData(null)); }, [revision]);
+  const key = useMemo(() => newIdempotencyKey(), [code, region, revision]);
+  if (!data) return null;
+  const pick = data.catalog.find((c) => c.code === code);
+  return (
+    <section className="panel equipment" aria-labelledby="eq-h">
+      <h2 id="eq-h"><WorkIcon code="mulching" size={20} /> Mezzi agricoli propri</h2>
+      <p className="small muted">Con i mezzi propri paghi manodopera e materiali, ma solo il 70% della quota mezzi del contoterzista; in cambio compri i mezzi, che si usurano, si ammortizzano e vanno manutenuti. Gli attrezzi trainati richiedono un trattore libero nella stessa regione dell’uliveto: un trattore traina un attrezzo alla volta.</p>
+      {data.equipment.length === 0 ? <p className="small">Nessun mezzo: per ora lavori solo con i contoterzisti.</p> : (
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">Mezzo</th><th scope="col">Regione</th><th scope="col">Usa per</th><th scope="col" className="r">Capacità</th><th scope="col">Stato</th><th scope="col" className="r">Ore</th><th scope="col">Azioni</th></tr></thead>
+          <tbody>{data.equipment.map((e) => (
+            <tr key={e.id}>
+              <td>{e.name}</td><td>{regionLabel(e.regionCode)}</td>
+              <td>{e.role === 'tractor' ? 'traina gli attrezzi' : `${EQUIP_TASK[e.task ?? ''] ?? e.task}${e.needsTractor ? ' (col trattore)' : ''}`}</td>
+              <td className="r num">{e.capacity ? `${(e.capacity * e.capacityFactor).toLocaleString('it-IT', { maximumFractionDigits: 1 })} ${e.unit}` : '—'}</td>
+              <td><span className={e.condition < 40 ? 'bad' : e.condition < 60 ? 'warn' : ''}>{Math.round(e.condition)}%</span>, {e.busy ? 'al lavoro' : EQUIP_STATE[e.state] ?? e.state}{e.availableAt ? ` fino a ${formatDateTime(e.availableAt, timezone)}` : ''}</td>
+              <td className="r num">{e.workHours.toLocaleString('it-IT', { maximumFractionDigits: 1 })}</td>
+              <td><MaintenanceControl assetId={e.id} disabled={!!e.busy || e.state !== 'ready'} onDone={(m) => { setMsg(m); onChanged(); }} onError={setError} /></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <div className="inline-action">
+        <label htmlFor="eq-code" className="sr-only">Mezzo da acquistare</label>
+        <select id="eq-code" value={code} onChange={(e) => setCode(e.target.value)}>
+          {data.catalog.map((c) => <option key={c.code} value={c.code}>{c.name}, {formatEuro(c.price)}{c.capacity ? `, ${c.capacity.toLocaleString('it-IT')} ${c.unit}` : ''}, {c.lifespanSeasons} annate</option>)}
+        </select>
+        <label htmlFor="eq-region" className="sr-only">Regione</label>
+        <select id="eq-region" value={region} onChange={(e) => setRegion(e.target.value)}>
+          {regions.map((r) => <option key={r} value={r}>{regionLabel(r)}</option>)}
+        </select>
+        <button className="btn btn-small" disabled={busy || !region} onClick={async () => {
+          setBusy(true); setError(null); setMsg(null);
+          try { const r = await farmApi.buyEquipment({ code, regionCode: region }, key); setMsg(`Acquistato ${pick?.name.toLowerCase()} per ${formatEuro(r.price)}.`); onChanged(); }
+          catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+        }}>Acquista</button>
+      </div>
+      {pick?.initialCondition !== undefined && pick.initialCondition < 100 && <p className="hint">Mezzo usato: arriva al {pick.initialCondition}% di stato.</p>}
+      {msg && <p className="hint">{msg}</p>}
+      {error && <div className="error-box small" role="alert">{error}</div>}
     </section>
   );
 }
