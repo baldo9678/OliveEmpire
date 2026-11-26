@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bulkReferences, npcDemand, packagingCatalog, packingFormats } from '@olive/balance';
+import { bulkReferences, cartonSizes, npcDemand, packagingCatalog, packingFormats } from '@olive/balance';
 import { draftCommission, fundamentalPrice } from '@olive/simulation';
 
 const levels = [{ level: 1, quantity: [10, 500] }, { level: 2, quantity: [50, 2000] }, { level: 3, quantity: [200, 8000] }, { level: 4, quantity: [500, 20000] }];
@@ -11,14 +11,14 @@ describe('formati di confezionamento (catalogo 2.6.0)', () => {
     expect(packingFormats.sivigliana_jar_300!.packaging).toContain('pkg_olive_300_standard');
   });
 
-  it('every packaging code exists in the catalogue; retail formats need a carton, industrial ones do not', () => {
+  it('every packaging code exists in the catalogue; only retail products up to 1 kg or 1 l go in S/M/L cartons', () => {
     const codes = new Set(packagingCatalog.map((p) => p.code));
     for (const [code, f] of Object.entries(packingFormats)) {
       for (const p of f.packaging) expect(codes.has(p), `${code}: ${p}`).toBe(true);
-      if (f.container === 'bottle' || f.container === 'jar' || f.container === 'tray') expect(f.carton, code).not.toBeNull();
-      else expect(f.carton, code).toBeNull();
-      if (f.carton) expect(codes.has(f.carton.code)).toBe(true);
+      expect(f.carton, code).toBe(['bottle', 'jar', 'tray'].includes(f.container) && Number(f.perUnit) <= 1);
     }
+    expect(Object.values(cartonSizes).map((c) => [c.per, c.price])).toEqual([[16, '0.35'], [32, '0.50'], [48, '0.60']]);
+    for (const c of Object.values(cartonSizes)) expect(codes.has(c.code)).toBe(true);
     // Secchielli solo Economy/Standard, fusti e IBC una sola fascia (v2.1 §3).
     expect(packingFormats.sivigliana_bucket_5!.packaging).toEqual(['pkg_olive_bucket_5_economy', 'pkg_olive_bucket_5_standard']);
     expect(packingFormats.oil_ibc_1000000!.packaging).toEqual(['pkg_oil_ibc_1000_economy']);

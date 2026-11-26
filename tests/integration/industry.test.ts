@@ -184,8 +184,8 @@ describe('M3 — filiera industriale', () => {
     const oil = (await lots()).find((l) => l.productCode === 'oil_bulk')!;
     const litres = Number(oil.quantityKg);
     const units = Math.min(400, Math.floor(litres / 0.5));
-    // Cartoni da 12 (v2.1 §3, €1,00): senza incartonatrice si incartona a mano.
-    expect((await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_carton_12_bottles', units: 40 })).json()).toMatchObject({ units: 40, cost: '40.00' });
+    // Cartoni M da 32 pezzi (€0,50, decisione del proprietario): senza incartonatrice si incartona a mano.
+    expect((await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_carton_m', units: 20 })).json()).toMatchObject({ units: 20, cost: '10.00' });
     const b = await post('/api/v1/processes', { process: 'bottling', lotIds: [oil.id], machineId: machine('bottler', f), format: 'oil_bottle_500' });
     expect(b.statusCode, b.body).toBe(201);
     expect(b.json().quote.quantity).toBe(units);
@@ -199,8 +199,8 @@ describe('M3 — filiera industriale', () => {
     expect(Number(rest?.quantityKg ?? 0)).toBeCloseTo(litres - units * 0.5, 3);
     const pack = after.find((l) => l.productCode === 'pkg_oil_500_standard');
     expect(Number(pack?.quantityKg ?? 0)).toBe(400 - units);
-    const cartons = after.find((l) => l.productCode === 'pkg_carton_12_bottles');
-    expect(Number(cartons?.quantityKg ?? 0)).toBe(40 - Math.ceil(units / 12));
+    const cartons = after.find((l) => l.productCode === 'pkg_carton_m');
+    expect(Number(cartons?.quantityKg ?? 0)).toBe(20 - Math.ceil(units / 32));
     expect(await balance('1220')).toBeCloseTo(Number(bottles.bookValue), 2);
   });
 
@@ -209,7 +209,7 @@ describe('M3 — filiera industriale', () => {
     expect(r).toMatchObject({ ok: true, balanceSheetOk: true, projectionMismatches: [] });
     expect(await many(pool, 'SELECT 1 FROM inventory_lots WHERE quantity < 0 OR reserved_quantity > quantity + 0.000001')).toEqual([]);
     const byAccount = await many<{ code: string; v: string }>(pool, `SELECT CASE product_code
-        WHEN 'olive_fresh' THEN '1200' WHEN 'pkg_oil_500_standard' THEN '1230' WHEN 'pkg_carton_12_bottles' THEN '1230' WHEN 'oil_bottle_500' THEN '1220' ELSE '1210' END AS code,
+        WHEN 'olive_fresh' THEN '1200' WHEN 'pkg_oil_500_standard' THEN '1230' WHEN 'pkg_carton_m' THEN '1230' WHEN 'oil_bottle_500' THEN '1220' ELSE '1210' END AS code,
         sum(book_value)::text AS v FROM inventory_lots WHERE company_id = $1 AND status = 'available' GROUP BY 1`, [A.companyId]);
     for (const row of byAccount) expect(await balance(row.code), row.code).toBeCloseTo(Number(row.v), 1);
     expect(await many(pool, `SELECT 1 FROM scheduled_events WHERE status = 'dead'`)).toEqual([]);

@@ -252,7 +252,7 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     expect(await bal(A.companyId, '5300')).toBe(3500);
     const f = await facilityOf(A);
     expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_oil_500_premium', units: 300 })).json().cost).toBe('450.00');
-    expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_carton_12_bottles', units: 40 })).statusCode).toBe(201);
+    expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_carton_m', units: 20 })).statusCode).toBe(201);
     const oil = (await lots(A)).find((l) => l.productCode === 'oil_bulk')!;
     const bottler = f.machines.find((m: { code: string }) => m.code === 'bottler').id;
     const p = await call(A, 'POST', '/api/v1/processes', { process: 'bottling', lotIds: [oil.id], machineId: bottler, quantity: 200, skuId });
@@ -370,8 +370,8 @@ describe('M4 — calendario premium (§4)', () => {
     const now = clock.now().getTime();
     const ok = await call(A, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: new Date(now + 2 * HOUR).toISOString(), request: req(100) });
     expect(ok.statusCode, ok.body).toBe(201);
-    // 100 × (0,04 + 0,03) + incartonamento a mano 100 × 0,35 ÷ 12 + avvio linea € 15 × 2 macchine taglia M (v2.9 §2.4).
-    expect(ok.json().estimate).toBe('39.92');
+    // 100 × (0,04 + 0,03) + incartonamento a mano 100 × 0,35 ÷ 32 + avvio linea € 15 × 2 macchine taglia M (v2.9 §2.4).
+    expect(ok.json().estimate).toBe('38.09');
     // La seconda programmazione trova il packaging esaurito all'avvio: bloccata, nessun addebito.
     const blocked = await call(A, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: new Date(now + 4 * HOUR).toISOString(), request: req(50) });
     expect(blocked.json().warnings.join(' ')).toMatch(/conflitto/i);

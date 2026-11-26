@@ -170,7 +170,8 @@ export interface IndustryCatalog {
   processingSegments: Record<string, { name: string; costFactor: string; capacityFactor: string; minQuality: number; qualityDelta: number }>;
   packaging: Array<{ code: string; name: string; price: string; design: number; tier: string; formats: string[] }>;
   packingFormats: Record<string, { input: string; perUnit: string; perUnitLabel: string; format: string; process: string; packaging: string[]; pasteurize?: boolean;
-    container?: string; channel?: string; carton?: { code: string; per: number } | null }>;
+    container?: string; channel?: string; carton?: boolean }>;
+  cartonSizes: Record<'S' | 'M' | 'L', { code: string; name: string; per: number; price: string }>;
   processes: Record<string, { name: string; kind: string; machine: string | null; machines: string[]; requires: string[]; inputUnit?: string; labor?: string; other?: string;
     yield?: string; batchHours?: number; crushedBatchHours?: number; crushedYield?: string; minQuality?: number; oilLitresPerKg?: string; pasteurizationPerUnit?: string;
     contractor?: { capacityKgH: number; pricePerKg: string; setupSeconds: number }; capacityKgH?: number; lineRequires?: Record<string, string[]> }>;
@@ -210,7 +211,7 @@ export type ProcessCode = 'calibration' | 'milling' | 'debittering' | 'fermentat
   | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
 export interface ProcessRequest {
   process: ProcessCode; lotIds: string[]; quantity?: number; machineId?: string; outputLocationId?: string; destinationLocationId?: string; skuId?: string;
-  segment?: string; format?: string; oilLotId?: string;
+  segment?: string; format?: string; oilLotId?: string; cartonSize?: 'S' | 'M' | 'L';
 }
 export interface ProcessQuote {
   process: ProcessCode; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string; capacityPerHour: number;

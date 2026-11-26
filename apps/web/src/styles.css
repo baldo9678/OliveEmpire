@@ -564,3 +564,42 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .dot.run { background: var(--olive); } .dot.idle { background: var(--line); border: 1px solid var(--ink-soft); }
 .dot.setup { background: var(--gold); } .dot.bad { background: var(--danger); }
 .plant-detail { border: 1px solid var(--line); border-radius: var(--r-md); padding: .8rem 1rem; background: var(--paper); display: grid; gap: .5rem; }
+
+/* Lavorazioni in campagna: schede con icona, valore attuale ed effetto */
+.work-icon { flex: none; vertical-align: -0.2em; }
+.task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 0.4rem; }
+.task-card { display: grid; justify-items: start; gap: 0.15rem; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--paper); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.task-card:hover { border-color: var(--olive); }
+.task-card.on { border-color: var(--olive-dark); box-shadow: inset 0 0 0 1px var(--olive-dark); background: #eef0e2; }
+.task-card .work-icon { color: var(--olive-dark); }
+.task-card .task-name { font-weight: 600; font-size: var(--t-sm); }
+.task-card .task-now { font-size: var(--t-xs); color: var(--ink-soft); }
+.task-effect { font-size: var(--t-sm); color: var(--ink-soft); margin: 0; line-height: 1.45; }
+.task-effect .work-icon { color: var(--olive-dark); margin-right: 0.15rem; }
+
+/* Centro operativo: gruppi in campagna / in azienda */
+.op-group { display: grid; gap: 0.6rem; }
+.op-group-title { font-size: var(--t-lg); display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.op-card h2 { display: flex; gap: 0.4rem; align-items: center; }
+.op-card h2 .work-icon, .op-name .work-icon { color: var(--olive-dark); }
+.op-name { display: inline-flex; gap: 0.35rem; align-items: center; }
+
+/* Ricettario per prodotto finito */
+.recipe-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+.recipe-card { border: 1px solid var(--line); border-radius: var(--r-md); padding: 0.75rem 0.9rem; background: var(--paper); display: grid; gap: 0.45rem; align-content: start; }
+.recipe-card h4 { margin: 0; display: flex; gap: 0.4rem; align-items: center; font-size: var(--t-md); }
+.recipe-card h4 .work-icon { color: var(--olive-dark); }
+.recipe-card p { margin: 0; }
+.recipe-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem; counter-reset: step; }
+.recipe-steps li { counter-increment: step; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border-radius: 999px;
+  background: #eef0e2; color: var(--olive-dark); font-size: var(--t-xs); font-weight: 600; }
+.recipe-steps li::before { content: counter(step) "."; font-weight: 500; color: var(--ink-soft); }
+.recipe-steps li + li { position: relative; margin-left: 0.7rem; }
+.recipe-steps li + li::after { content: "→"; position: absolute; left: -0.85rem; color: var(--ink-soft); font-weight: 400; }
+.recipe-packs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.recipe-packs li { display: flex; gap: 0.3rem; align-items: baseline; }
+.recipe-meta { display: grid; gap: 0.45rem; }
+.recipe-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--ink-soft); text-transform: none; margin-bottom: 0.1rem; }
+.recipe-packs li { align-items: flex-start; }
+.recipe-packs .work-icon { margin-top: 0.15rem; color: var(--olive-dark); }

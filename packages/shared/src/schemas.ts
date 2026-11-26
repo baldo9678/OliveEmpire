@@ -229,6 +229,8 @@ export const ProcessRequestSchema = z.object({
   skuId: z.string().uuid().optional(),
   /** Formato di confezionamento (codice prodotto, es. oil_bottle_500); con uno SKU vale quello della referenza. */
   format: z.string().max(40).optional(),
+  /** Cartone S/M/L per i prodotti al dettaglio fino a 1 kg (decisione del proprietario). */
+  cartonSize: z.enum(['S', 'M', 'L']).optional(),
 });
 
 // ---- Milestone 4: commerciale ----

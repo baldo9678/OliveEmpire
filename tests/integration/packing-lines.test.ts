@@ -97,11 +97,15 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     oil = await stockLot({ product: 'oil_bulk', category: 'evo', qty: 3000, unit: 'l', value: '15000.00', quality: 80, silo: true, attributes: { oilClass: 'evo' } });
   });
 
-  it('300 g trays: tray sealer + cartoner, one 24-tray carton opened every 24 trays, cartons valued into the lot', async () => {
+  it('300 g trays: tray sealer + cartoner, one M carton (32 pieces) every 32 trays, cartons valued into the lot', async () => {
     await buy('pkg_olive_tray_300_standard', 1000);
-    expect((await buy('pkg_carton_24_jars', 50)).cost).toBe('55.00');
+    expect((await buy('pkg_carton_m', 50)).cost).toBe('25.00');
+    expect((await buy('pkg_carton_l', 5)).cost).toBe('3.00');
+    // Il cartone S non c'è in magazzino: chiederlo blocca la lavorazione; senza scelta si usa il primo disponibile (M).
+    const noS = await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('tray_sealer'), format: 'sivigliana_tray_300', cartonSize: 'S' });
+    expect(noS.json().error.code).toBe('NO_STOCK');
     const q = (await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('tray_sealer'), format: 'sivigliana_tray_300' })).json();
-    // Termosigillatrice M 4.000 vaschette/h; incartonatrice M 500 cartoni × 24 = 12.000/h.
+    // Termosigillatrice M 4.000 vaschette/h; incartonatrice M 500 cartoni × 32 = 16.000/h.
     expect(q.capacityPerHour).toBe(4000);
     expect(q.maxQuantity).toBe(1000);
     expect(q.warnings.join(' ')).not.toContain('a mano');
@@ -111,10 +115,11 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     expect(Number(trays.quantityKg)).toBe(1000);
     expect(trays.categoryCode).toBe('giants');
     expect(trays.attributes).toMatchObject({ format: 'vaschetta 300 g', packaging: 'standard' });
-    expect(await stockOf('pkg_carton_24_jars')).toBe(50 - 42);
+    expect(await stockOf('pkg_carton_m')).toBe(50 - 32);
+    expect(await stockOf('pkg_carton_l')).toBe(5);
     expect(await stockOf('pkg_olive_tray_300_standard')).toBe(0);
-    // 300 kg di olive + 1.000 vaschette × €0,28 + 42 cartoni × €1,10 + (0,04 + 0,03 + 0,12 ÷ 24) × 1.000 + avvio € 15 × 2.
-    expect(Number(trays.bookValue)).toBeCloseTo(before * 300 / 2000 + 280 + 46.2 + 75 + 30, 1);
+    // 300 kg di olive + 1.000 vaschette × €0,28 + 32 cartoni × €0,50 + (0,04 + 0,03 + 0,12 ÷ 32) × 1.000 + avvio € 15 × 2.
+    expect(Number(trays.bookValue)).toBeCloseTo(before * 300 / 2000 + 280 + 16 + 73.75 + 30, 1);
   });
 
   it('10 kg buckets: filler (kg/h) and closer (units/h), no carton, €0,35 a secchiello', async () => {

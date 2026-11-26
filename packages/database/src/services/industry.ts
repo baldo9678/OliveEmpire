@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildingTypes, decayPerHour, harvestQuality, machineSpec, machines, machineInstallation, cartoningCostPerCarton, manualCartoning, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
+  buildingTypes, decayPerHour, harvestQuality, machineSpec, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
@@ -241,6 +241,8 @@ export interface ProcessRequest {
   oilLotId?: string;
   /** Formato di confezionamento (codice prodotto); default: il primo formato con packaging in magazzino. */
   format?: string;
+  /** Cartone S/M/L (16/32/48 pezzi) per i prodotti al dettaglio fino a 1 kg; default: il primo a magazzino. */
+  cartonSize?: 'S' | 'M' | 'L';
 }
 
 interface Plan {
@@ -426,11 +428,11 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       const l = lots[0]!;
       const p = processes[r.process];
       if (r.process === 'debittering') {
-        if (!['olive_fresh', 'olive_crushed'].includes(l.product_code) || !isCalibre(l.category_code)) {
-          throw new DomainError('VALIDATION_ERROR', 'La deamarizzazione richiede olive da mensa calibrate, intere o schiacciate (un calibro per vasca)');
+        if (l.product_code !== 'olive_fresh' || !isCalibre(l.category_code)) {
+          throw new DomainError('VALIDATION_ERROR', 'La deamarizzazione richiede olive da mensa fresche e calibrate (un calibro per vasca): è il primo passo di ogni lavorazione da mensa');
         }
       } else if (!['olive_debittered', 'olive_crushed_treated'].includes(l.product_code)) {
-        throw new DomainError('VALIDATION_ERROR', 'La fermentazione/maturazione richiede olive deamarizzate (intere o schiacciate)');
+        throw new DomainError('VALIDATION_ERROR', 'La fermentazione/maturazione richiede olive deamarizzate intere, o deamarizzate e poi schiacciate');
       }
       if (l.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', 'Lotto non conforme');
       if (lotQuality(l) < p.minQuality) throw new DomainError('CONTRACT_INELIGIBLE', `Qualità sotto ${p.minQuality}: le olive non sono più idonee alla mensa`);
@@ -454,13 +456,13 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     case 'seasoning': {
       const p = processes[r.process];
       const accepted: Record<string, string[]> = {
-        crushing: ['olive_fresh'], pitting: ['olive_sivigliana'], pate: ['olive_pitted'], seasoning: ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'],
+        crushing: ['olive_debittered'], pitting: ['olive_sivigliana'], pate: ['olive_pitted'], seasoning: ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'],
       };
       const first = lots[0]!;
       for (const l of lots) {
         if (!accepted[r.process]!.includes(l.product_code)) {
           throw new DomainError('VALIDATION_ERROR', {
-            crushing: 'Si schiacciano olive da mensa fresche e calibrate', pitting: 'Si denocciolano olive alla sivigliana (intere già trattate)',
+            crushing: 'Si schiacciano olive già deamarizzate (la deamarizzazione viene prima)', pitting: 'Si denocciolano olive alla sivigliana (intere già trattate)',
             pate: 'Il patè si fa con olive denocciolate', seasoning: 'Si condiscono olive trattate: sivigliana, schiacciate o denocciolate',
           }[r.process]!);
         }
@@ -477,7 +479,6 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       capacity = Math.min(main!.capacity, ...caps) * Number(seg.capacityFactor);
       startupMachines = [machine!.code, ...req];
       setup = p.setupSeconds; unitCost = ownCost(p.labor, p.other);
-      if (r.process === 'crushing') unitCost = unitCost.plus(D(washing.labor).times(wage).div(100).plus(washing.other));
       maxQuantity = lots.reduce((s, l) => s + free(l), 0);
       if ('oilLitresPerKg' in p) {
         // Ricetta multi-input: l'olio EVO è l'ingrediente limitante possibile (v2.9 §3).
@@ -528,7 +529,16 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       if (loc.facility_id !== machine!.facility.id) throw new DomainError('VALIDATION_ERROR', isOil ? 'L’olio deve essere in un silos dello stesso stabilimento'
         : 'Il lotto deve essere nel magazzino dello stesso stabilimento');
       const p = processes[r.process];
-      const carton = format.carton;
+      // Cartone S/M/L (decisione del proprietario): quello scelto, altrimenti il primo a magazzino (M, L, S), altrimenti M.
+      let carton: { code: string; per: number; size: string } | null = null;
+      if (format.carton) {
+        const order: CartonSize[] = r.cartonSize ? [r.cartonSize as CartonSize] : ['M', 'L', 'S'];
+        const whC = await warehouseOf(q, machine!.facility.id);
+        const inStock = whC ? new Set((await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots WHERE location_id = $1 AND status = 'available'
+          AND quantity > reserved_quantity AND product_code = ANY($2::text[])`, [whC.id, Object.values(cartonSizes).map((c) => c.code)])).map((x) => x.product_code)) : new Set<string>();
+        const size = order.find((z) => inStock.has(cartonSizes[z].code)) ?? order[0]!;
+        carton = { code: cartonSizes[size].code, per: cartonSizes[size].per, size };
+      }
       // Linea: macchine della fase, pastorizzatore per il patè, incartonatrice a valle dei formati al dettaglio (v2.9 §1.8).
       // Senza incartonatrice si incartona a mano (postazione manuale: più lenta e più cara, nessuno spazio macchina).
       const cartonerInstalled = carton ? (await bestLineMachine(q, machine!.facility.id, 'cartoner', at)) !== null : false;
@@ -552,7 +562,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
         Object.assign(extra, { skuId: sku.id, skuName: sku.name, brandId: sku.brand_id, brandName: sku.brand_name });
       }
       Object.assign(extra, { packagingCode, outputProduct, perUnit: format.perUnit, format: format.format, family: format.family, container: format.container,
-        ...(carton ? { cartonCode: carton.code, perCarton: carton.per } : {}) });
+        ...(carton ? { cartonCode: carton.code, perCarton: carton.per, cartonSize: carton.size } : {}) });
       const stockOf = async (code: string) => Number((await one<{ units: string }>(q, `SELECT coalesce(sum(quantity - reserved_quantity),0)::text AS units FROM inventory_lots
         WHERE location_id = $1 AND product_code = $2 AND status = 'available'`, [wh.id, code])).units);
       const packUnits = await stockOf(packagingCode);
@@ -575,7 +585,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       if (carton) {
         const cartons = await stockOf(carton.code);
         maxQuantity = Math.min(maxQuantity, Math.floor(cartons) * carton.per);
-        if (cartons <= 0) warnings.push(`Nessun «${packagingCatalog.find((x) => x.code === carton.code)?.name}» in magazzino: servono i cartoni per l’incartonatrice.`);
+        if (cartons <= 0) warnings.push(`Nessun «${packagingCatalog.find((x) => x.code === carton.code)?.name}» in magazzino: acquista i cartoni prima di avviare.`);
       }
       outputLocationId = wh.id;
       regionId = machine!.facility.region_id;
@@ -1038,7 +1048,7 @@ async function continuousTick(
       // Patè: alle olive si somma la massa dell'olio (1.000 kg → 960 + 91,5 kg). Condite: uscita in kg sgocciolati, olio come peso lordo.
       const oilKg = ingLitres * Number(OIL_DENSITY_KG_PER_L);
       const outQty = op.type === 'pate' ? roundQty(olivesOut + oilKg) : olivesOut;
-      const productCode = { crushing: 'olive_crushed', pitting: 'olive_pitted', pate: 'pate_base', seasoning: 'olive_condite' }[op.type];
+      const productCode = { crushing: 'olive_crushed_treated', pitting: 'olive_pitted', pate: 'pate_base', seasoning: 'olive_condite' }[op.type];
       const quality = segmentQuality(avgQuality, segment);
       const { calibreShares: _c, ...attrs } = first!.attributes;
       await addOutput(tx, { ...base, key: productCode, productCode, categoryCode: op.type === 'pate' ? null : first!.category_code, quantity: outQty,
@@ -1138,7 +1148,7 @@ async function continuousTick(
 
 /**
  * Fine ciclo di una vasca: verifica di conformità e rilascio del lotto (§10).
- * Deamarizzazione: intere → deamarizzate, schiacciate → schiacciate deamarizzate (resa 0,95).
+ * Deamarizzazione: olive fresche calibrate → deamarizzate (resa 0,95); poi intere in fermentazione o schiacciate (decisione del proprietario).
  * Fermentazione/maturazione: deamarizzate → sivigliana (24 h), schiacciate deamarizzate → schiacciate (12 h).
  */
 async function releaseBatch(tx: Tx, op: IndustrialOpRow, at: Date, eventId: string, cost: Decimal, outputs: Array<Record<string, unknown>>) {
@@ -1148,7 +1158,7 @@ async function releaseBatch(tx: Tx, op: IndustrialOpRow, at: Date, eventId: stri
   const qtyIn = Number(op.wip_quantity);
   let productCode: string; let y: number;
   if (op.type === 'debittering') {
-    productCode = parent.product_code === 'olive_crushed' ? 'olive_crushed_treated' : 'olive_debittered'; y = Number(processes.debittering.yield);
+    productCode = 'olive_debittered'; y = Number(processes.debittering.yield);
   } else if (parent.product_code === 'olive_crushed_treated') {
     productCode = 'olive_schiacciate'; y = Number(processes.fermentation.crushedYield);
   } else {
@@ -1269,6 +1279,7 @@ export function industryCatalog() {
     maintenance: machineWear.maintenance.map((m) => ({ ...m })),
     packaging: packagingCatalog.map((p) => ({ ...p, formats: Object.entries(packingFormats).filter(([, f]) => (f.packaging as readonly string[]).includes(p.code)).map(([k]) => k) })),
     packingFormats: Object.fromEntries(Object.entries(packingFormats).map(([k, f]) => [k, { ...f, packaging: [...f.packaging] }])),
+    cartonSizes,
     processes: Object.fromEntries(Object.entries(processes).map(([k, v]) => [k, { ...v, name: v.name, kind: v.kind, machine: v.machine,
       machines: 'machines' in v ? [...v.machines] : v.machine ? [v.machine] : [],
       requires: 'requires' in v ? [...(v.requires as readonly string[])] : [] }])),

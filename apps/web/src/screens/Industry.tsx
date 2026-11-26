@@ -1,6 +1,7 @@
 import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
+import { WorkIcon } from '../components/WorkIcon';
 import { PlantView } from '../components/PlantView';
 import {
   commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
@@ -81,9 +82,9 @@ export function eligibleFor(process: ProcessCode, l: LotDto): boolean {
   switch (process) {
     case 'calibration': return l.productCode === 'olive_fresh' && l.categoryCode === null && !!l.attributes.calibreShares;
     case 'milling': return l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse';
-    case 'debittering': return ['olive_fresh', 'olive_crushed'].includes(l.productCode) && TABLE_CAL(l) && l.locationType === 'facility_warehouse';
+    case 'debittering': return l.productCode === 'olive_fresh' && TABLE_CAL(l) && l.locationType === 'facility_warehouse';
     case 'fermentation': return ['olive_debittered', 'olive_crushed_treated'].includes(l.productCode) && l.attributes.conforming !== false;
-    case 'crushing': return l.productCode === 'olive_fresh' && TABLE_CAL(l) && l.locationType === 'facility_warehouse';
+    case 'crushing': return l.productCode === 'olive_debittered' && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
     case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
     case 'pate': return l.productCode === 'olive_pitted' && l.locationType === 'facility_warehouse';
     case 'seasoning': return ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'].includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
@@ -101,7 +102,6 @@ export function suggestedProcess(l: LotDto): ProcessCode {
   if (l.productCode === 'olive_fresh' && l.locationType === 'field_buffer') return 'transfer';
   if (l.productCode === 'olive_fresh') return 'milling';
   if (l.productCode === 'olive_debittered' || l.productCode === 'olive_crushed_treated') return 'fermentation';
-  if (l.productCode === 'olive_crushed') return 'debittering';
   if (l.productCode === 'olive_pitted') return 'pate';
   if (JARRABLE.includes(l.productCode)) return 'jarring';
   if (l.productCode === 'oil_bulk') return 'bottling';
@@ -167,61 +167,73 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
   );
 }
 
-/** Ricettario: per ogni lavorazione cosa entra, con quali macchine, cosa esce, rese, tempi e costi dal catalogo. */
-const RECIPES: Array<{ code: string; input: string; output: string; note?: string }> = [
-  { code: 'calibration', input: 'Olive da mensa non calibrate (raccolta per mensa o conferimento dei produttori)', output: 'Un lotto per ogni calibro, a massa invariata' },
-  { code: 'milling', input: 'Olive fresche di qualsiasi calibro o da olio, nel magazzino dello stabilimento; un silos vuoto', output: 'Olio sfuso nel silos: litri = kg × resa della cultivar ÷ 0,915; EVO da qualità 65, vergine da 50' },
-  { code: 'debittering', input: 'Olive da mensa calibrate, intere o schiacciate; un calibro per vasca', output: 'Olive deamarizzate (95% della massa)' },
-  { code: 'fermentation', input: 'Olive deamarizzate, intere o schiacciate', output: 'Intere: sivigliana (85% delle fresche). Schiacciate: schiacciate pronte (88% delle fresche)' },
-  { code: 'crushing', input: 'Olive fresche calibrate', output: 'Olive schiacciate (massa invariata), da deamarizzare e maturare' },
-  { code: 'pitting', input: 'Olive alla sivigliana', output: 'Olive denocciolate (82%)' },
-  { code: 'pate', input: 'Olive denocciolate + olio EVO sfuso nello stesso stabilimento', output: 'Base patè: 96% delle olive più la massa dell’olio' },
-  { code: 'seasoning', input: 'Sivigliana, schiacciate o denocciolate + olio EVO sfuso', output: 'Olive condite (stessa massa sgocciolata)' },
-  { code: 'bottling', input: 'Olio EVO o vergine nel silos + bottiglie o lattine vuote del formato + cartoni da 6 o 12 per le bottiglie', output: 'Bottiglie in cartone o lattine (il residuo resta nel silos)', note: 'bottiglie: incartonatrice o incartonamento a mano' },
-  { code: 'jarring', input: 'Olive trattate o base patè + vasetti vuoti del formato + cartoni da 12 o 24', output: 'Vasetti pieni in cartone', note: 'il patè richiede anche il pastorizzatore; incartonatrice o incartonamento a mano' },
-  { code: 'traying', input: 'Olive trattate (sivigliana, schiacciate, denocciolate, condite) + vaschette vuote + cartoni da 12 o 24', output: 'Vaschette termosigillate da 300 o 500 g in cartone', note: 'incartonatrice o incartonamento a mano' },
-  { code: 'bucketing', input: 'Olive trattate + secchielli vuoti da 5, 10 o 15 kg', output: 'Secchielli chiusi per la ristorazione' },
-  { code: 'olive_drumming', input: 'Olive trattate + fusti vuoti da 50 a 250 kg', output: 'Fusti di olive (sgocciolato 70% del nominale) per grossisti e industria' },
-  { code: 'oil_drumming', input: 'Olio EVO o vergine nel silos + taniche da 10/25 l o fusti da 50/100/200 l', output: 'Taniche e fusti d’olio', note: 'taniche € 0,35 a confezione' },
-  { code: 'ibc_filling', input: 'Olio EVO o vergine nel silos + IBC vuote da 1.000 l', output: 'Cisternette IBC d’olio' },
-  { code: 'transfer', input: 'Lotti sfusi a peso', output: 'Gli stessi lotti nella destinazione scelta', note: 'contoterzi a tariffa per distanza' },
+/**
+ * Ricettario per prodotto finito (richiesta del proprietario): da cosa si parte, tutti i passaggi in
+ * ordine, le macchine che servono, la resa complessiva e le confezioni possibili.
+ */
+const PRODUCT_RECIPES: Array<{ key: string; product: string; start: string; steps: ProcessCode[]; extra?: string; yieldText: string; packs: ProcessCode[]; note?: string }> = [
+  { key: 'oil', product: 'Olio extravergine o vergine', start: 'Olive da olio (o da mensa) dei tuoi uliveti, del mercato agricolo o dei produttori', steps: ['transfer', 'milling'],
+    yieldText: '131–240 l ogni 1.000 kg, secondo la cultivar; EVO da qualità 65', packs: ['bottling', 'oil_drumming', 'ibc_filling'], note: 'serve un silos vuoto per ogni lotto d’olio' },
+  { key: 'sivigliana', product: 'Olive alla sivigliana', start: 'Olive da mensa raccolte per mensa o dai produttori della zona', steps: ['calibration', 'debittering', 'fermentation'],
+    yieldText: '850 kg ogni 1.000 kg di fresche', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
+  { key: 'schiacciate', product: 'Olive schiacciate', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'crushing', 'fermentation'],
+    yieldText: '880 kg ogni 1.000 kg di fresche (maturazione 12 h)', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
+  { key: 'denocciolate', product: 'Olive denocciolate', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'fermentation', 'pitting'],
+    yieldText: 'circa 697 kg ogni 1.000 kg di fresche (850 × 82%)', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
+  { key: 'condite', product: 'Olive condite', start: 'Sivigliana, schiacciate o denocciolate già pronte', steps: ['seasoning'], extra: '+ 20 l di olio EVO ogni 1.000 kg',
+    yieldText: 'stessa massa sgocciolata in ingresso', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
+  { key: 'pate', product: 'Patè di olive', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'fermentation', 'pitting', 'pate'], extra: '+ 100 l di olio EVO ogni 1.000 kg di denocciolate',
+    yieldText: 'circa 669 kg di olive nella base ogni 1.000 kg di fresche, più l’olio', packs: ['jarring'], note: 'i vasetti di patè passano dal pastorizzatore' },
 ];
 
 function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
   const machineName = (c: string) => catalog.machines.find((m) => m.code === c)?.name ?? c;
-  const unitLabel = (u?: string) => (u === 'unit' ? 'unità' : u ?? 'kg');
+  const machinesOf = (code: ProcessCode): string => {
+    const p = catalog.processes[code];
+    if (!p) return '';
+    if (code === 'transfer') return 'trasporto contoterzi';
+    if (code === 'calibration') return `${machineName('calibrator')} o contoterzista`;
+    if (p.machines.length > 1) return p.machines.map((m) => [machineName(m), ...(p.lineRequires?.[m] ?? []).map(machineName)].join(' + ')).join(', oppure ');
+    return [p.machine, ...p.requires].filter(Boolean).map((m) => machineName(m!)).join(' + ');
+  };
+  const BULK: Record<string, string> = { oil: 'oil_bulk', sivigliana: 'olive_sivigliana', schiacciate: 'olive_schiacciate', denocciolate: 'olive_pitted', condite: 'olive_condite', pate: 'pate_base' };
+  const packText = (code: ProcessCode, key: string) => {
+    const fmts = Object.values(catalog.packingFormats).filter((f) => f.process === code && f.input === BULK[key]);
+    const labels = [...new Set(fmts.map((f) => f.format))];
+    const cartoned = fmts.some((f) => f.carton);
+    return { name: PROCESS_LABELS[code], formats: labels.join(', '), machines: machinesOf(code), cartoned };
+  };
   return (
     <details className="panel recipes">
-      <summary><b>Ricettario</b> <span className="muted small">cosa serve per ogni lavorazione</span></summary>
-      <table className="recipe-table">
-        <thead><tr><th>Lavorazione</th><th>Cosa entra</th><th>Macchine</th><th>Cosa esce</th><th>Tempo</th><th>Costo</th></tr></thead>
-        <tbody>
-          {RECIPES.map((r) => {
-            const p = catalog.processes[r.code];
-            if (!p) return null;
-            const main = p.machines.length > 1
-              ? p.machines.map((m) => [machineName(m), ...(p.lineRequires?.[m] ?? []).map(machineName)].join(' + ')).join(' oppure ')
-              : p.machine ? [p.machine, ...p.requires].map(machineName).join(' + ') : 'Nessuna (contoterzi)';
-            const machines = r.code === 'calibration' ? `${main} oppure contoterzi (€ ${p.contractor?.pricePerKg.replace('.', ',')}/kg)` : main;
-            const time = r.code === 'transfer' ? 'Secondo la distanza' : p.batchHours ? `Ciclo di ${p.batchHours} h${p.crushedBatchHours ? ` (schiacciate ${p.crushedBatchHours} h)` : ''}` : 'Secondo la capacità della macchina';
-            const cost = p.labor && p.other ? `€ ${(Number(p.labor) + Number(p.other)).toFixed(3).replace('.', ',')}/${unitLabel(p.inputUnit)}` : 'Tariffa di trasporto';
-            const extra = [p.minQuality ? `qualità minima ${p.minQuality}` : null, p.oilLitresPerKg ? `${p.oilLitresPerKg.replace('.', ',')} l d’olio per kg` : null,
-              p.pasteurizationPerUnit ? `pastorizzazione € ${p.pasteurizationPerUnit.replace('.', ',')}/vasetto` : null, r.note ?? null].filter(Boolean).join('; ');
-            const cost2 = p.inputUnit === 'unit' ? cost.replace('/unità', '/confezione') : cost;
-            return (
-              <tr key={r.code}>
-                <th scope="row">{p.name}</th>
-                <td>{r.input}{extra && <span className="small muted"> ({extra})</span>}</td>
-                <td>{machines}</td>
-                <td>{r.output}</td>
-                <td className="small">{time}</td>
-                <td className="small num">{cost2}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="small muted">Costi di manodopera ed energia della taglia M, prima dell’indice salari regionale e del segmento. Le olive fresche alla prima lavorazione pagano anche il lavaggio (€ {(Number(catalog.washing.labor) + Number(catalog.washing.other)).toFixed(3).replace('.', ',')}/kg). A ogni avvio si aggiunge il costo di avvio delle macchine della linea.</p>
+      <summary><b>Ricettario</b> <span className="muted small">per ogni prodotto finito: passaggi, macchine e confezioni</span></summary>
+      <div className="recipe-cards">
+        {PRODUCT_RECIPES.map((r) => {
+          const machines = [...new Set(r.steps.map(machinesOf).filter(Boolean))];
+          return (
+            <article key={r.key} className="recipe-card">
+              <h4><WorkIcon code={r.steps[r.steps.length - 1]!} size={18} /> {r.product}</h4>
+              <p className="small muted">Si parte da: {r.start}{r.extra ? ` ${r.extra}` : ''}.</p>
+              <ol className="recipe-steps" aria-label="Passaggi">
+                {r.steps.map((st) => <li key={st}><WorkIcon code={st} size={15} /> {PROCESS_LABELS[st]}</li>)}
+              </ol>
+              <div className="recipe-meta small">
+                <div><span className="recipe-label">Macchine</span>{machines.join('; ')}</div>
+                <div><span className="recipe-label">Resa</span>{r.yieldText}</div>
+                <div><span className="recipe-label">Confezioni</span>
+                  <ul className="recipe-packs">{r.packs.map((pk) => {
+                    const t = packText(pk, r.key);
+                    return (
+                      <li key={pk}><WorkIcon code={pk} size={14} />
+                        <span><b>{t.formats}</b><br /><span className="muted">{t.machines}{t.cartoned ? ' + cartone S/M/L (incartonatrice o a mano)' : ''}</span></span></li>
+                    );
+                  })}</ul></div>
+                {r.note && <div><span className="recipe-label">Nota</span>{r.note}</div>}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <p className="small muted">La deamarizzazione è il primo passo di ogni prodotto da mensa. Le olive fresche alla prima lavorazione pagano anche il lavaggio. Costi e tempi di ogni passaggio compaiono nel preventivo prima dell’avvio.</p>
     </details>
   );
 }
@@ -498,6 +510,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   const [skus, setSkus] = useState<Array<{ id: string; productCode: string; label: string }>>([]);
   const [segment, setSegment] = useState('standard');
   const [format, setFormat] = useState('');
+  const [cartonSize, setCartonSize] = useState<'' | 'S' | 'M' | 'L'>('');
   const [oilLotId, setOilLotId] = useState('');
   const [catalog, setCatalog] = useState<IndustryCatalog | null>(null);
   useEffect(() => { industryApi.catalog().then(setCatalog).catch(() => undefined); }, []);
@@ -548,6 +561,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
     ...(process === 'transfer' && destId ? { destinationLocationId: destId } : {}), ...(parsedQty && parsedQty > 0 ? { quantity: parsedQty } : {}),
     ...(packing && skuId && skuOptions.some((x) => x.id === skuId) ? { skuId } : {}),
     ...(packing && outputProduct ? { format: outputProduct } : {}),
+    ...(packing && cartonSize ? { cartonSize } : {}),
     ...(segmented ? { segment } : {}),
     ...(withOil && oilLotId ? { oilLotId } : {}),
   };
@@ -631,8 +645,20 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
         <div className="field"><label htmlFor="p-fmt">Formato</label>
           <select id="p-fmt" value={outputProduct ?? ''} onChange={(e) => { setFormat(e.target.value); setSkuId(''); }}>
             <option value="">Il primo con packaging in magazzino</option>
-            {formats.map(([code, f]) => <option key={code} value={code}>{f.format} ({f.perUnitLabel}){f.carton ? `, cartoni da ${f.carton.per}` : ''}</option>)}
+            {formats.map(([code, f]) => <option key={code} value={code}>{f.format} ({f.perUnitLabel})</option>)}
           </select></div>
+      )}
+      {packing && catalog && (outputProduct ? catalog.packingFormats[outputProduct]?.carton : formats.some(([, f]) => f.carton)) && (
+        <div className="field"><label htmlFor="p-cart">Cartone</label>
+          <select id="p-cart" value={cartonSize} onChange={(e) => setCartonSize(e.target.value as '' | 'S' | 'M' | 'L')}>
+            <option value="">Il primo a magazzino (M, poi L, poi S)</option>
+            {(['S', 'M', 'L'] as const).map((z) => {
+              const c = catalog.cartonSizes[z];
+              const stock = lots.filter((l) => l.productCode === c.code && (!facility || l.locationId === facility.warehouse?.id)).reduce((t, l) => t + Number(l.quantityKg) - Number(l.reservedKg), 0);
+              return <option key={z} value={z}>{z}: {c.per} pezzi, € {c.price.replace('.', ',')} a cartone ({stock.toLocaleString('it-IT')} a magazzino)</option>;
+            })}
+          </select>
+          <span className="hint">Bottiglie, vasetti e vaschette fino a 1 kg si spediscono in cartone. Con l’incartonatrice € 0,12 a cartone; senza si incartona a mano, più lentamente.</span></div>
       )}
       {packing && (
         <div className="field"><label htmlFor="p-sku">Referenza</label>

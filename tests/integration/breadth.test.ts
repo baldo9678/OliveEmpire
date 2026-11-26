@@ -125,30 +125,34 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(facility.machines.map((m) => m.code).sort()).toEqual(['crusher', 'fermentation_tank', 'grinder', 'jar_capper', 'jar_filler', 'mixer', 'oil_silo', 'pitter', 'treatment_tank']);
   });
 
-  it('crushing keeps the mass; debittering then fermentation give schiacciate at 88% of the fresh olives', async () => {
+  it('debittering comes first; crushing keeps the mass of the debittered olives; maturation gives schiacciate at 88% of the fresh olives', async () => {
     const fresh = await stockLot({ product: 'olive_fresh', category: 'colossal', kg: 1000, value: '1700.00', quality: 82 });
+    // Decisione del proprietario: la schiacciatrice lavora olive già deamarizzate, mai fresche.
+    const early = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [fresh], machineId: machine('crusher') });
+    expect(early.statusCode).toBe(422);
+    expect(early.json().error.message).toContain('deamarizzate');
+    await runProcess({ process: 'debittering', lotIds: [fresh], machineId: machine('treatment_tank') }, 2.4);
+    const deb = (await lots(P)).find((l) => l.productCode === 'olive_debittered' && l.categoryCode === 'colossal')!;
+    expect(Number(deb.quantityKg)).toBe(950);
     const cashBefore = await bal(P.companyId, '1000');
-    const crush = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [fresh], machineId: machine('crusher') });
+    const crush = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [deb.id], machineId: machine('crusher') });
     expect(crush.statusCode, crush.body).toBe(200);
-    // 1.000 kg × (0,025 × salari Puglia 95% + 0,015) + lavaggio 1.000 × (0,015 × 95% + 0,015) + avvio schiacciatrice M € 15.
-    const crushCost = 38.75 + 29.25 + 15;
+    // 950 kg × (0,025 × salari Puglia 95% + 0,015) + avvio schiacciatrice M € 15; il lavaggio l'hanno già pagato le olive fresche.
+    const crushCost = 36.81 + 15;
     expect(crush.json().estimate).toBe(crushCost.toFixed(2));
-    await runProcess({ process: 'crushing', lotIds: [fresh], machineId: machine('crusher') }, 2);
-    const crushed = (await lots(P)).find((l) => l.productCode === 'olive_crushed')!;
-    expect(Number(crushed.quantityKg)).toBe(1000);
+    await runProcess({ process: 'crushing', lotIds: [deb.id], machineId: machine('crusher') }, 2);
+    const crushed = (await lots(P)).find((l) => l.productCode === 'olive_crushed_treated')!;
+    expect(Number(crushed.quantityKg)).toBe(950);
     expect(crushed.categoryCode).toBe('colossal');
-    expect(Number(crushed.bookValue)).toBeCloseTo(1700 + crushCost, 2);
+    expect(Number(crushed.bookValue)).toBeCloseTo(Number(deb.bookValue) + crushCost, 2);
     expect(await bal(P.companyId, '1000')).toBeCloseTo(cashBefore - crushCost, 2);
 
-    // Olive non calibrate o da olio non si schiacciano.
+    // Olive da olio non si deamarizzano.
     const oil = await stockLot({ product: 'olive_fresh', category: 'oil', kg: 100, value: '90.00', quality: 70 });
-    const bad = await call(P, 'POST', '/api/v1/processes/quote', { process: 'crushing', lotIds: [oil], machineId: machine('crusher') });
+    const bad = await call(P, 'POST', '/api/v1/processes/quote', { process: 'debittering', lotIds: [oil], machineId: machine('treatment_tank') });
     expect(bad.statusCode).toBe(422);
 
-    await runProcess({ process: 'debittering', lotIds: [crushed.id], machineId: machine('treatment_tank') }, 2.4);
-    const treated = (await lots(P)).find((l) => l.productCode === 'olive_crushed_treated')!;
-    expect(Number(treated.quantityKg)).toBe(950);
-    await runProcess({ process: 'fermentation', lotIds: [treated.id], machineId: machine('fermentation_tank') }, 12.4);
+    await runProcess({ process: 'fermentation', lotIds: [crushed.id], machineId: machine('fermentation_tank') }, 12.4);
     const sch = (await lots(P)).find((l) => l.productCode === 'olive_schiacciate')!;
     expect(Number(sch.quantityKg)).toBe(880);
     expect(sch.attributes.conforming).toBe(true);
@@ -185,8 +189,8 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     const buy = await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_pate_180_standard', units: 1000 });
     expect(buy.statusCode, buy.body).toBe(201);
     expect(buy.json().cost).toBe('500.00');
-    // Cartoni da 24 vasetti (v2.1 §3, €1,10): senza incartonatrice si incartona a mano.
-    expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_carton_24_jars', units: 80 })).json().cost).toBe('88.00');
+    // Cartoni M da 32 pezzi (€0,50): senza incartonatrice si incartona a mano.
+    expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_carton_m', units: 40 })).json().cost).toBe('20.00');
     const noPast = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
     expect(noPast.statusCode).toBe(422);
     expect(noPast.json().error.message).toContain('Pastorizzatore');
@@ -199,8 +203,8 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     const q = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
     expect(q.statusCode, q.body).toBe(200);
     expect(q.json().maxQuantity).toBe(1000); // 525,75 kg / 0,18 = 2.920, limitato dai 1.000 vasetti
-    // Dosatrice 4.000, tappatrice 5.000, pastorizzatore 3.000 (taglia M); incartonamento a mano 60 cartoni/h × 24 = 1.440.
-    expect(q.json().capacityPerHour).toBe(1440);
+    // Dosatrice 4.000, tappatrice 5.000, pastorizzatore 3.000 (taglia M); incartonamento a mano 60 cartoni/h × 32 = 1.920.
+    expect(q.json().capacityPerHour).toBe(1920);
     const valueBefore = Number(base.bookValue);
     await runProcess({ process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') }, 1);
     const all = await lots(P);
@@ -209,10 +213,10 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(jars.attributes.format).toBe('180 g');
     expect(jars.attributes.design).toBe(45);
     expect(Number(all.find((l) => l.id === base.id)!.quantityKg)).toBeCloseTo(345.75, 6);
-    // Valore = 180 kg di base + 1.000 vasetti + 42 cartoni (€ 46,20) + confezionamento (0,04 × 0,95 + 0,03 + pastorizzazione 0,025
-    // = 0,093 €/unità) + incartonamento a mano (0,35 × 0,95 ÷ 24 a vasetto) + avvio 3 macchine M.
-    expect(Number(jars.bookValue)).toBeCloseTo(valueBefore * 180 / 525.75 + 500 + 46.2 + 93 + 13.85 + 45, 1);
-    expect(Number(all.find((l) => l.productCode === 'pkg_carton_24_jars')!.quantityKg)).toBe(80 - 42);
+    // Valore = 180 kg di base + 1.000 vasetti + 32 cartoni M (€ 16) + confezionamento (0,04 × 0,95 + 0,03 + pastorizzazione 0,025
+    // = 0,093 €/unità) + incartonamento a mano (0,35 × 0,95 ÷ 32 a vasetto) + avvio 3 macchine M.
+    expect(Number(jars.bookValue)).toBeCloseTo(valueBefore * 180 / 525.75 + 500 + 16 + 93 + 10.39 + 45, 1);
+    expect(Number(all.find((l) => l.productCode === 'pkg_carton_m')!.quantityKg)).toBe(40 - 32);
     expect(all.some((l) => l.productCode === 'pkg_pate_180_standard')).toBe(false);
     expect((await reconcile(pool, P.companyId)).ok).toBe(true);
   });
@@ -220,6 +224,7 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
   it('schiacciate go into 300 g jars; a bottle SKU cannot be used on a jar line', async () => {
     const sch = (await lots(P)).find((l) => l.productCode === 'olive_schiacciate')!;
     expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_olive_300_premium', units: 500 })).statusCode).toBe(201);
+    expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/packaging`, { code: 'pkg_carton_l', units: 12 })).json().cost).toBe('7.20');
     const brand = await call(P, 'POST', '/api/v1/brands', { name: 'Murgia Viva' });
     expect(brand.statusCode, brand.body).toBe(201);
     const bottleSku = await call(P, 'POST', '/api/v1/skus', { brandId: brand.json().brandId, name: 'Olio 500', packagingCode: 'pkg_oil_500_standard', minQuality: 0 });
@@ -231,7 +236,7 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(jarSku.statusCode, jarSku.body).toBe(201);
     const bad = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [sch.id], machineId: machine('jar_filler'), skuId: bottleSku.json().skuId });
     expect(bad.statusCode).toBe(422);
-    await runProcess({ process: 'jarring', lotIds: [sch.id], machineId: machine('jar_filler'), skuId: jarSku.json().skuId }, 1.5);
+    await runProcess({ process: 'jarring', lotIds: [sch.id], machineId: machine('jar_filler'), skuId: jarSku.json().skuId, cartonSize: 'L' }, 1.5);
     const jars = (await lots(P)).find((l) => l.productCode === 'schiacciate_jar_300')!;
     expect(Number(jars.quantityKg)).toBe(500);
     expect(jars.categoryCode).toBe('colossal');

@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.6.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.7.0`
 
 ## Milestone
 
@@ -223,6 +223,24 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Le olive in conferimento non sono ancora del giocatore: non si vendono, non si moliscono, non si scartano. Si possono solo crivellare oppure **restituire** al produttore senza pagare nulla.
 - Interfaccia: pannello «Olive dai produttori della zona» in Industria con quote e prezzi per calibro, quantità, stabilimento, spesa stimata e lotti in conferimento con «Crivella» e «Restituisci»; il Magazzino li indica come «in conferimento».
 - Proposte mie da confermare: finestra uguale alla raccolta da mensa, qualità 85 dei conferimenti, stock condiviso con il mercato ufficiale, nessun trasporto a carico, olive restituite non tornate nello stock dei produttori.
+
+## Decisioni del proprietario applicate (26/11/2026, catalogo 2.7.0): cartoni, schiacciatura, interfaccia delle lavorazioni
+
+- **Cartoni S / M / L** da 16 / 32 / 48 pezzi a €0,35 / €0,50 / €0,60:
+  - sostituiscono i cartoni da 6/12 bottiglie e 12/24 vasetti del catalogo 2.6.0;
+  - si usano solo per i prodotti al dettaglio fino a 1 kg o 1 l (bottiglie, vasetti, vaschette); lattina da 5 l, secchielli, fusti e IBC ne restano fuori;
+  - la taglia si sceglie all'avvio, altrimenti si usa la prima disponibile in magazzino (M, poi L, poi S).
+  - Pesi dei cartoni vuoti (0,25 / 0,40 / 0,55 kg): proposta mia.
+- **Packaging**: bottiglie, vasetti, secchielli, fusti, taniche e IBC usano il listino del catalogo v3.0 §3 (uguale al v2.1). Le vaschette, assenti dal listino, restano alla proposta coerente del 2.6.0, circa metà del vasetto dello stesso peso.
+- **Schiacciatura**:
+  - la schiacciatrice lavora solo olive già deamarizzate; la deamarizzazione è il primo passo di ogni prodotto da mensa;
+  - catena delle schiacciate: fresche calibrate → deamarizzazione (95%) → schiacciatura (massa invariata) → maturazione 12 h → 880 kg ogni 1.000 kg di fresche (resa complessiva invariata);
+  - eliminato il prodotto «olive schiacciate fresche»; il lavaggio delle fresche si paga alla deamarizzazione.
+- **Interfaccia**:
+  - Agricoltura: l'elenco mischiava anche le lavorazioni industriali (errore). Ora contiene solo le sette lavorazioni in campagna, come schede con icona, il valore attuale del parametro che cambiano (nutrizione, salute, equilibrio, acqua, olive da raccogliere, stato della potatura) e una frase sull'effetto.
+  - Centro operativo: lavorazioni divise in «In campagna» e «In azienda», con icona; nelle concluse c'è la colonna «Dove».
+  - Ricettario: una scheda per ogni prodotto finito (olio, sivigliana, schiacciate, denocciolate, condite, patè) con il punto di partenza, i passaggi numerati, le macchine necessarie, la resa complessiva e le confezioni possibili con le loro macchine.
+  - Dialogo di avvio: scelta del cartone S/M/L con prezzo e scorta in magazzino.
 
 ## Richiesta del proprietario applicata (26/11/2026, catalogo 2.6.0): confezionamento e imballaggio
 
@@ -573,7 +591,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **22 file, 218 test, 218 superati** (catalogo 2.6.0, di cui 12 su confezionamento e imballaggio). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **22 file, 218 test, 218 superati** (catalogo 2.7.0, di cui 12 su confezionamento e imballaggio). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);

@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.6.0';
+export const BALANCE_VERSION = '2.7.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -28,7 +28,8 @@ export const BALANCE_CHANGELOG = [
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
   { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
-  { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni da 6/12 bottiglie e 12/24 vasetti obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
+  { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
+  { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
 ] as const;
 
@@ -831,26 +832,34 @@ export type FamilyCode = keyof typeof families;
  * vuoto (I); gross = peso lordo della confezione piena (I: liquido di governo delle olive = 20% del
  * contenuto sgocciolato, incluso nel contenitore «completo»). Prezzi del packaging per fascia (B v2.1 §3).
  * channel: retail (negozio, gourmet, GDO), foodservice (anche Ho.Re.Ca. e grossisti), industrial (fusti
- * e IBC: grossisti e importatori). carton: confezioni per cartone e cartone usato (v2.1 §3, I l'abbinamento).
+ * e IBC: grossisti e importatori). carton: va in cartone S/M/L (solo dettaglio fino a 1 kg o 1 l).
  */
 const OLIVE_FAMILIES = ['sivigliana', 'schiacciate', 'denocciolate', 'condite'] as const;
 type Container = 'bottle' | 'tin' | 'jar' | 'tray' | 'bucket' | 'drum' | 'tank' | 'ibc';
 type FormatDef = {
   family: FamilyCode; container: Container; key: string; label: string; perUnit: string; packKg: number; prices: Partial<Record<'economy' | 'standard' | 'premium' | 'luxury', string>>;
   /** kg (o l) nominali del contenitore, se diversi dal contenuto utile (fusti di olive: sgocciolato = 70% del nominale). */ nominal?: number;
-  carton?: { code: string; per: number };
+  /** Va in cartone (prodotti al dettaglio fino a 1 kg o 1 l). */ carton?: boolean;
 };
 /** v2.9 §1.8 — peso sgocciolato utile dei fusti di olive: 70% del nominale (ipotesi del simulatore, configurabile). */
 export const oliveDrumDrainedShare = '0.70';
-const C12B = { code: 'pkg_carton_12_bottles', per: 12 }; const C6B = { code: 'pkg_carton_6_bottles', per: 6 };
-const C24J = { code: 'pkg_carton_24_jars', per: 24 }; const C12J = { code: 'pkg_carton_12_jars', per: 12 };
+/**
+ * Decisione del proprietario (26/11/2026): cartoni S / M / L da 16 / 32 / 48 pezzi a €0,35 / 0,50 / 0,60,
+ * solo per i prodotti al dettaglio fino a 1 kg o 1 l (bottiglie, vasetti, vaschette). Peso del cartone vuoto I.
+ */
+export const cartonSizes = {
+  S: { code: 'pkg_carton_s', name: 'Cartone S (16 pezzi)', per: 16, price: '0.35', kg: 0.25 },
+  M: { code: 'pkg_carton_m', name: 'Cartone M (32 pezzi)', per: 32, price: '0.50', kg: 0.40 },
+  L: { code: 'pkg_carton_l', name: 'Cartone L (48 pezzi)', per: 48, price: '0.60', kg: 0.55 },
+} as const;
+export type CartonSize = keyof typeof cartonSizes;
 const drumOlive = (nominal: number, price: string): FormatDef[] => OLIVE_FAMILIES.map((family) => ({ family, container: 'drum', key: String(nominal), label: `fusto ${nominal} kg`,
   perUnit: String(Number((nominal * Number(oliveDrumDrainedShare)).toFixed(3))), nominal, packKg: nominal <= 100 ? 3 + nominal * 0.04 : 5 + nominal * 0.03, prices: { economy: price } }));
 const formatDefs: FormatDef[] = [
-  { family: 'oil', container: 'bottle', key: '250', label: '250 ml', perUnit: '0.25', packKg: 0.25, prices: { economy: '0.30', standard: '0.60', premium: '1.10', luxury: '2.50' }, carton: C12B },
-  { family: 'oil', container: 'bottle', key: '500', label: '500 ml', perUnit: '0.5', packKg: 0.4, prices: { economy: '0.45', standard: '0.85', premium: '1.50', luxury: '3.20' }, carton: C12B },
-  { family: 'oil', container: 'bottle', key: '750', label: '750 ml', perUnit: '0.75', packKg: 0.5, prices: { economy: '0.55', standard: '1.00', premium: '1.80', luxury: '4.00' }, carton: C6B },
-  { family: 'oil', container: 'bottle', key: '1000', label: '1 l', perUnit: '1', packKg: 0.6, prices: { economy: '0.65', standard: '1.20', premium: '2.10' }, carton: C6B },
+  { family: 'oil', container: 'bottle', key: '250', label: '250 ml', perUnit: '0.25', packKg: 0.25, prices: { economy: '0.30', standard: '0.60', premium: '1.10', luxury: '2.50' }, carton: true },
+  { family: 'oil', container: 'bottle', key: '500', label: '500 ml', perUnit: '0.5', packKg: 0.4, prices: { economy: '0.45', standard: '0.85', premium: '1.50', luxury: '3.20' }, carton: true },
+  { family: 'oil', container: 'bottle', key: '750', label: '750 ml', perUnit: '0.75', packKg: 0.5, prices: { economy: '0.55', standard: '1.00', premium: '1.80', luxury: '4.00' }, carton: true },
+  { family: 'oil', container: 'bottle', key: '1000', label: '1 l', perUnit: '1', packKg: 0.6, prices: { economy: '0.65', standard: '1.20', premium: '2.10' }, carton: true },
   { family: 'oil', container: 'tin', key: '5000', label: '5 l', perUnit: '5', packKg: 0.35, prices: { economy: '2.10', standard: '2.80', premium: '4.00' } },
   // Olio industriale (v2.1 §3): taniche 10/25 l, fusti 50/100/200 l, IBC 1.000 l; prezzo unico (fascia Economy).
   { family: 'oil', container: 'tank', key: '10000', label: 'tanica 10 l', perUnit: '10', packKg: 0.6, prices: { economy: '3.50' } },
@@ -860,21 +869,21 @@ const formatDefs: FormatDef[] = [
   { family: 'oil', container: 'drum', key: '200000', label: 'fusto 200 l', perUnit: '200', packKg: 15, prices: { economy: '45' } },
   { family: 'oil', container: 'ibc', key: '1000000', label: 'IBC 1.000 l', perUnit: '1000', packKg: 60, prices: { economy: '180' } },
   ...OLIVE_FAMILIES.flatMap((family): FormatDef[] => [
-    { family, container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: C24J },
-    { family, container: 'jar', key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' }, carton: C12J },
-    { family, container: 'jar', key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' }, carton: C12J },
+    { family, container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: true },
+    { family, container: 'jar', key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' }, carton: true },
+    { family, container: 'jar', key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' }, carton: true },
     // Vaschette termosigillate (richiesta del proprietario; prezzi e pesi B/I proposti da me).
-    { family, container: 'tray', key: '300', label: 'vaschetta 300 g', perUnit: '0.3', packKg: 0.02, prices: { economy: '0.18', standard: '0.28', premium: '0.45' }, carton: C24J },
-    { family, container: 'tray', key: '500', label: 'vaschetta 500 g', perUnit: '0.5', packKg: 0.03, prices: { economy: '0.22', standard: '0.34', premium: '0.55' }, carton: C12J },
+    { family, container: 'tray', key: '300', label: 'vaschetta 300 g', perUnit: '0.3', packKg: 0.02, prices: { economy: '0.18', standard: '0.28', premium: '0.45' }, carton: true },
+    { family, container: 'tray', key: '500', label: 'vaschetta 500 g', perUnit: '0.5', packKg: 0.03, prices: { economy: '0.22', standard: '0.34', premium: '0.55' }, carton: true },
     // Secchielli 5/10/15 kg sgocciolati (v2.1 §3), solo Economy e Standard.
     { family, container: 'bucket', key: '5', label: 'secchiello 5 kg', perUnit: '5', packKg: 0.35, prices: { economy: '1.80', standard: '2.30' } },
     { family, container: 'bucket', key: '10', label: 'secchiello 10 kg', perUnit: '10', packKg: 0.55, prices: { economy: '2.50', standard: '3.20' } },
     { family, container: 'bucket', key: '15', label: 'secchiello 15 kg', perUnit: '15', packKg: 0.75, prices: { economy: '3.20', standard: '4.00' } },
   ]),
   ...drumOlive(50, '12'), ...drumOlive(100, '19'), ...drumOlive(150, '26'), ...drumOlive(200, '32'), ...drumOlive(250, '38'),
-  { family: 'pate', container: 'jar', key: '100', label: '100 g', perUnit: '0.1', packKg: 0.08, prices: { economy: '0.25', standard: '0.40', premium: '0.70' }, carton: C24J },
-  { family: 'pate', container: 'jar', key: '180', label: '180 g', perUnit: '0.18', packKg: 0.12, prices: { economy: '0.30', standard: '0.50', premium: '0.85' }, carton: C24J },
-  { family: 'pate', container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.15, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: C24J },
+  { family: 'pate', container: 'jar', key: '100', label: '100 g', perUnit: '0.1', packKg: 0.08, prices: { economy: '0.25', standard: '0.40', premium: '0.70' }, carton: true },
+  { family: 'pate', container: 'jar', key: '180', label: '180 g', perUnit: '0.18', packKg: 0.12, prices: { economy: '0.30', standard: '0.50', premium: '0.85' }, carton: true },
+  { family: 'pate', container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.15, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: true },
 ];
 /** v2.9 §8.2 — fasce del packaging = segmenti: design minimo e sviluppo grafico della referenza. */
 export const packagingTiers = {
@@ -916,10 +925,10 @@ export const packingFormats = Object.fromEntries(formatDefs.map((f) => {
     process: info.process(f.family), pasteurize: f.family === 'pate',
     grossKg: Number((f.packKg + contentKg).toFixed(3)),
     packaging: Object.keys(f.prices).map((tier) => pkgCode(f, tier)),
-    carton: f.carton ? { code: f.carton.code, per: f.carton.per } : null,
+    carton: !!f.carton && Number(f.perUnit) <= 1,
   }];
 })) as Record<string, { family: FamilyCode; input: string; perUnit: string; format: string; container: Container; channel: FormatChannel; perUnitLabel: string;
-  process: PackingProcess; pasteurize: boolean; grossKg: number; packaging: string[]; carton: { code: string; per: number } | null }>;
+  process: PackingProcess; pasteurize: boolean; grossKg: number; packaging: string[]; carton: boolean }>;
 export type PackedProduct = string;
 
 /** B §3 — packaging completo (contenitore, tappo, etichetta) dal fornitore NPC, per formato e fascia; poi i cartoni. */
@@ -932,10 +941,8 @@ export const packagingCatalog: ReadonlyArray<{ code: string; tier: PackagingTier
     return [code, { code, tier: tier as PackagingTier, name: `${label} ${what} — ${packagingTiers[tier as PackagingTier].name}`,
       price: price!, design: packagingTiers[tier as PackagingTier].design, developmentCost: packagingTiers[tier as PackagingTier].developmentCost, kgPerUnit: f.packKg, kind: 'primary' as const }] as const;
   }))).values()),
-  // v2.1 §3 — imballaggi secondari (€/unità). Fascia neutra: non entrano nel design della confezione.
-  ...([['pkg_carton_6_bottles', 'Cartone da 6 bottiglie', '0.65', 0.30], ['pkg_carton_12_bottles', 'Cartone da 12 bottiglie', '1.00', 0.45],
-    ['pkg_carton_12_jars', 'Cartone da 12 vasetti o vaschette', '0.70', 0.25], ['pkg_carton_24_jars', 'Cartone da 24 vasetti o vaschette', '1.10', 0.40]] as const)
-    .map(([code, name, price, kg]) => ({ code, tier: 'economy' as PackagingTier, name, price, design: 0, developmentCost: '0', kgPerUnit: kg, kind: 'carton' as const })),
+  // Cartoni S / M / L (decisione del proprietario). Fascia neutra: non entrano nel design della confezione.
+  ...Object.values(cartonSizes).map((c) => ({ code: c.code, tier: 'economy' as PackagingTier, name: c.name, price: c.price, design: 0, developmentCost: '0', kgPerUnit: c.kg, kind: 'carton' as const })),
 ];
 
 /** v2.9 §1.8 — costo operativo dell'incartonamento (€ per cartone, lavoro e consumi). */
@@ -952,9 +959,8 @@ export const packagingDiscountPoints = [[1000, 0], [5000, 0.05], [10000, 0.10], 
  */
 export const products = [
   { code: 'olive_fresh', name: 'Olive fresche', unit: 'kg', account: '1200', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
-  { code: 'olive_crushed', name: 'Olive schiacciate fresche (da trattare)', unit: 'kg', account: '1210', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
   { code: 'olive_debittered', name: 'Olive deamarizzate', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
-  { code: 'olive_crushed_treated', name: 'Schiacciate deamarizzate (in maturazione)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_crushed_treated', name: 'Olive deamarizzate schiacciate (da maturare)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_sivigliana', name: 'Olive alla sivigliana (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_schiacciate', name: 'Olive schiacciate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_pitted', name: 'Olive denocciolate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
@@ -1002,6 +1008,7 @@ export const processes = {
   /** Sivigliana: fermentazione/maturazione 24 h (→ 85% complessivo). Schiacciate: maturazione 12 h (→ 88% complessivo). */
   fermentation: { name: 'Fermentazione/maturazione', kind: 'batch', machine: 'fermentation_tank', inputUnit: 'kg', labor: '0.015', other: '0.045',
     batchHours: 24, yield: '0.8947368', crushedBatchHours: 12, crushedYield: '0.9263158', minQuality: 50 },
+  /** Decisione del proprietario (26/11/2026): si schiacciano olive già deamarizzate, poi maturazione 12 h. */
   crushing: { name: 'Schiacciatura', kind: 'continuous', machine: 'crusher', inputUnit: 'kg', labor: '0.025', other: '0.015', setupSeconds: 600, minQuality: 50 },
   /** Denocciolatura + selezione ottica finale (€0,060 + €0,020/kg), solo da sivigliana; resa 82%. */
   pitting: { name: 'Denocciolatura', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.050', setupSeconds: 900, yield: '0.82', minQuality: 50 },

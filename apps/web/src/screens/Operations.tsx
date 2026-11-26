@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { errorText } from '../components/Ui';
 import { farmApi, newIdempotencyKey, type OperationDto } from '../lib/api';
 import { CATEGORY_SHORT, STATUS_LABELS, TASK_LABELS, formatDateTime, formatEuro, formatKg, formatQty } from '../lib/format';
+import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
 
 const BATCH = ['debittering', 'fermentation'];
-const FARM = ['pruning', 'fertilization', 'treatment', 'mulching', 'irrigation', 'monitoring', 'harvest'];
+const FARM = FIELD_TASKS as readonly string[];
 const BLOCKED: Record<string, string> = {
   NO_CAPACITY: 'Spazio esaurito a destinazione (cassoni, magazzino o silos pieni): libera spazio, poi riprendi.',
   NO_STOCK: 'Input esaurito: manca materia prima o packaging. Riforniscilo, poi riprendi.',
@@ -40,14 +41,21 @@ export function Operations({ revision, timezone, serverNow, onChanged }: { revis
       </div>
       {error && <div className="error-box" role="alert">{error}</div>}
       {active.length === 0 && <div className="panel"><b>Nessuna operazione attiva</b><p className="muted small">Avvia una lavorazione dalla scheda di un appezzamento in Agricoltura, dal Magazzino o da Industria.</p></div>}
-      <div className="op-list">
-        {active.map((o) => {
+      {([['field', 'In campagna', 'Lavorazioni sul terreno: cambiano i parametri degli uliveti e portano le olive nei cassoni.'],
+         ['plant', 'In azienda', 'Lavorazioni negli stabilimenti: trasformano, confezionano e spostano i lotti.']] as const).map(([group, title, sub]) => {
+        const list = active.filter((o) => (group === 'field') === FARM.includes(o.type));
+        if (list.length === 0) return null;
+        return (
+          <section key={group} className="op-group" aria-labelledby={`og-${group}`}>
+            <h2 id={`og-${group}`} className="op-group-title">{title} <span className="muted small">{sub}</span></h2>
+            <div className="op-list">
+        {list.map((o) => {
           const pct = (Number(o.processed) / Number(o.authorized)) * 100;
           const next = o.nextTickAt ? Math.max(0, new Date(o.nextTickAt).getTime() - serverNow) : null;
           return (
             <article key={o.id} className="op-card" data-status={o.status}>
               <header>
-                <h2>{TASK_LABELS[o.type] ?? o.type}{o.plotName ? `${FARM.includes(o.type) ? ' su ' : ', '}${o.plotName}` : ''}</h2>
+                <h2><WorkIcon code={o.type} size={20} /> {TASK_LABELS[o.type] ?? o.type}{o.plotName ? `${FARM.includes(o.type) ? ' su ' : ', '}${o.plotName}` : ''}</h2>
                 <span className={`status ${o.status === 'blocked' ? 'bad' : 'ok'}`}>{STATUS_LABELS[o.status]}</span>
               </header>
               <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Avanzamento">
@@ -71,16 +79,20 @@ export function Operations({ revision, timezone, serverNow, onChanged }: { revis
             </article>
           );
         })}
-      </div>
+            </div>
+          </section>
+        );
+      })}
       {past.length > 0 && (
         <section aria-labelledby="past-h" style={{ display: 'grid', gap: '0.75rem' }}>
           <h2 id="past-h">Concluse</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th scope="col">Lavorazione</th><th scope="col">Sede</th><th scope="col">Esito</th><th scope="col" className="r">Quantità</th><th scope="col" className="r">Costo</th><th scope="col">Fine</th></tr></thead>
+              <thead><tr><th scope="col">Lavorazione</th><th scope="col">Dove</th><th scope="col">Sede</th><th scope="col">Esito</th><th scope="col" className="r">Quantità</th><th scope="col" className="r">Costo</th><th scope="col">Fine</th></tr></thead>
               <tbody>
                 {past.map((o) => (
-                  <tr key={o.id}><td>{TASK_LABELS[o.type] ?? o.type}</td><td>{o.plotName ?? '—'}</td><td>{STATUS_LABELS[o.status]}</td>
+                  <tr key={o.id}><td><span className="op-name"><WorkIcon code={o.type} size={16} /> {TASK_LABELS[o.type] ?? o.type}</span></td>
+                    <td>{FARM.includes(o.type) ? 'In campagna' : 'In azienda'}</td><td>{o.plotName ?? '—'}</td><td>{STATUS_LABELS[o.status]}</td>
                     <td className="r num">{qty(o, o.processed)}</td><td className="r num">{formatEuro(o.costAccrued, { cents: true })}</td>
                     <td className="num">{o.endedAt ? formatDateTime(o.endedAt, timezone) : ''}</td></tr>
                 ))}

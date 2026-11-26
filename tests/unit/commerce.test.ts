@@ -131,7 +131,7 @@ describe('famiglie mensa e certificazioni (catalogo v3.0)', () => {
     expect(specKeyOf({ product_code: 'oil_bulk', category_code: 'evo', attributes: { oilClass: 'evo', bio: true, dop: true } }, 70)).toBe('oil_bulk:evo_bio_dop');
     expect(specKeyOf({ product_code: 'pate_base', category_code: null, attributes: {} })).toBe('pate_base:base');
     expect(specKeyOf({ product_code: 'denocciolate_jar_300', category_code: 'colossal', attributes: {} })).toBe('denocciolate_jar_300:colossal');
-    expect(specKeyOf({ product_code: 'olive_crushed', category_code: 'colossal', attributes: {} })).toBeNull(); // da trattare: non negoziabile
+    expect(specKeyOf({ product_code: 'olive_crushed_treated', category_code: 'colossal', attributes: {} })).toBeNull(); // da maturare: non negoziabile
   });
 
   it('commissions for patè: right products, no calibres, certifications within the configured shares, every draft within budget', () => {

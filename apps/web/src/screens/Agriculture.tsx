@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Dialog, Meter, errorText } from '../components/Ui';
 import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type TaskQuote, type TaskRequest } from '../lib/api';
 import { LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
+import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
 
 /**
  * Agricoltura (§22): schede appezzamento con stato colturale reale, previsione con incertezza,
@@ -166,6 +167,39 @@ function IrrigationInstall({ plot, onChanged }: { plot: PlotDto; onChanged: () =
   );
 }
 
+/** Cosa fa ogni lavorazione in campagna sui parametri dell'uliveto, con il valore attuale. */
+function fieldEffect(type: string, o: NonNullable<PlotDto['orchard']>, catalog: FarmCatalog): { now: string; effect: string } {
+  const st = o.state;
+  const n = (v: number | undefined) => (v === undefined ? '—' : Math.round(v).toLocaleString('it-IT'));
+  switch (type) {
+    case 'monitoring':
+      return { now: st?.monitored ? 'previsione ±10%' : 'previsione ±30%',
+        effect: 'Sopralluogo: la previsione del raccolto passa da ±30% a ±10% e le malattie in incubazione diventano visibili, così puoi trattare in tempo.' };
+    case 'pruning': {
+      const p = catalog.pruningTypes.find((x) => x.code === 'ordinary');
+      return { now: o.pruning.eligible ? 'si può potare' : `dall'annata ${o.pruning.nextEligibleSeason}`,
+        effect: `Potatura: cambia il fattore potatura della resa. Quest'annata cala (ordinaria × ${p?.factorCurrent.replace('.', ',')}), la prossima cresce (× ${p?.factorNext.replace('.', ',')}). Si pota una volta ogni due annate.` };
+    }
+    case 'fertilization':
+      return { now: `nutrizione ${n(st?.nutrition)}`,
+        effect: `Concimazione: alza la nutrizione (ora ${n(st?.nutrition)}/100), che pesa sulla resa; l'effetto si satura con la dose e fuori dalla finestra del concime vale la metà. Oltre 3 kg per pianta equivalente l'eccesso riduce la resa. L'organico aumenta anche le riserve dell'annata dopo.` };
+    case 'treatment':
+      return { now: `salute ${n(st?.health)}${st?.prevention.length ? ', protetto' : ''}`,
+        effect: `Trattamento: protegge dalle malattie bersaglio del prodotto per la sua durata e, se copre tutto l'uliveto, ferma i focolai in corso. Salute ora ${n(st?.health)}/100. Oltre 1,5 volte la dose di riferimento i residui tolgono qualità alle olive.` };
+    case 'mulching':
+      return { now: `equilibrio ${n(st?.vegetativeBalance)}`,
+        effect: `Trinciatura: equilibrio vegetativo +25 (ora ${n(st?.vegetativeBalance)}/100), uno dei fattori di gestione della resa e della qualità alla raccolta.` };
+    case 'irrigation':
+      return { now: st ? `acqua ${Math.round(st.water.ratio * 100)}%` : '—',
+        effect: `Irrigazione: aumenta la copertura del fabbisogno idrico (ora ${st ? Math.round(st.water.ratio * 100) : '—'}% con la pioggia prevista). Più acqua fino al 100% significa più resa e frutti più grossi, quindi calibri meglio pagati; oltre il 100% non serve. Conta fino alla fine della formazione della resa.` };
+    case 'harvest':
+      return { now: st ? `${formatKg(st.remainingKg, 0)} da raccogliere` : '—',
+        effect: 'Raccolta: porta le olive nei cassoni a bordo campo, per mensa (classificate per calibro) o per olio. Il metodo cambia velocità, costo e qualità; i cassoni vanno svuotati vendendo o trasportando.' };
+    default:
+      return { now: '', effect: '' };
+  }
+}
+
 function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: FarmCatalog; onChanged: () => void }) {
   const o = plot.orchard!;
   const [type, setType] = useState<string>('monitoring');
@@ -210,11 +244,21 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
   }
   return (
     <aside className="task-box" aria-label="Avvia una lavorazione">
-      <h3>Avvia una lavorazione</h3>
-      <div className="field"><label htmlFor={`t-${o.id}`}>Lavorazione</label>
-        <select id={`t-${o.id}`} value={type} onChange={(e) => { setType(e.target.value); setQuantity(''); setDose(''); }}>
-          {Object.entries(TASK_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select></div>
+      <h3>Lavorazioni in campagna</h3>
+      <div className="task-grid" role="radiogroup" aria-label="Lavorazione">
+        {FIELD_TASKS.map((k) => {
+          const fx = fieldEffect(k, o, catalog);
+          return (
+            <button key={k} type="button" role="radio" aria-checked={type === k} className={`task-card${type === k ? ' on' : ''}`}
+              onClick={() => { setType(k); setQuantity(''); setDose(''); }}>
+              <WorkIcon code={k} size={22} />
+              <span className="task-name">{TASK_LABELS[k]}</span>
+              <span className="task-now">{fx.now}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="task-effect"><WorkIcon code={type} size={16} /> {fieldEffect(type, o, catalog).effect}</p>
       {type === 'pruning' && <div className="field"><label htmlFor={`pt-${o.id}`}>Tipo</label>
         <select id={`pt-${o.id}`} value={pruningType} onChange={(e) => setPruningType(e.target.value)}>{catalog.pruningTypes.map((p) => <option key={p.code} value={p.code}>{p.name}: quest’annata × {p.factorCurrent.replace('.', ',')}, prossima × {p.factorNext.replace('.', ',')}</option>)}</select></div>}
       {type === 'treatment' && <div className="field"><label htmlFor={`tr-${o.id}`}>Prodotto</label>
