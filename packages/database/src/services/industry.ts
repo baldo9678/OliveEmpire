@@ -300,6 +300,7 @@ async function loadMachine(q: Queryable, companyId: string, machineId: string, l
 
 const free = (l: LotRow) => Number(l.quantity) - Number(l.reserved_quantity);
 /** v3.5.1 §7: calibri ammessi alle lavorazioni da mensa (Superior e Small vanno all'olio, anche se legacy). */
+const TABLE_BULKS = ['olive_dolcificata', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite', 'pate_base', 'olive_debittered'];
 const isCalibre = (c: string | null) => !!c && TABLE_ELIGIBLE_CALIBRES.includes(c);
 /** Formato di confezionamento richiesto: deve avere come input il prodotto sfuso del lotto. */
 const formatFor = (process: string, inputProduct: string, wanted?: string) =>
@@ -390,8 +391,14 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
 
   // Segmento di lavorazione (v2.9 §8.2): qualità minima in ingresso, costo e capacità.
   const minInputQuality = lots.length ? Math.min(...lots.map(lotQuality)) : 0;
-  const segment: ProcessingSegment = r.segment ?? (minInputQuality >= processingSegments.standard.minQuality ? 'standard' : 'economy');
-  const seg = processingSegments[segment];
+  // v3.5.1 §9: olive da mensa e patè non hanno segmenti (nessun malus di capacità, sovrapprezzo, soglia QC o
+  // perdita di qualità di segmento). Il packaging usa la fascia unica ex Standard.
+  const tableInput = lots.length > 0 && lots.every((l) => TABLE_BULKS.includes(l.product_code));
+  const segment: ProcessingSegment = tableInput ? 'standard' : r.segment ?? (minInputQuality >= processingSegments.standard.minQuality ? 'standard' : 'economy');
+  const seg = tableInput
+    ? { ...processingSegments.standard, name: 'Mensa', costFactor: '1', capacityFactor: '1', minQuality: harvestQuality.tableMinQuality, qualityDelta: 0 }
+    : processingSegments[segment];
+  if (tableInput) extra.noSegment = true;
   if (TRANSFORMING.includes(r.process) || isPacking(r.process)) {
     if (Math.round(minInputQuality) < seg.minQuality) {
       throw new DomainError('CONTRACT_INELIGIBLE', `Il segmento ${seg.name} richiede qualità ≥ ${seg.minQuality} in ingresso (lotto: ${Math.round(minInputQuality)})`);
@@ -1112,7 +1119,7 @@ async function continuousTick(
       const oilKg = ingLitres * Number(OIL_DENSITY_KG_PER_L);
       const outQty = op.type === 'pate' ? roundQty(olivesOut + oilKg) : olivesOut;
       const productCode = { crushing: 'olive_schiacciate', pitting: 'olive_pitted', pate: 'pate_base', seasoning: 'olive_condite' }[op.type];
-      const quality = segmentQuality(avgQuality, segment);
+      const quality = op.payload.noSegment ? avgQuality : segmentQuality(avgQuality, segment);
       const { calibreShares: _c, ...attrs } = first!.attributes;
       await addOutput(tx, { ...base, key: productCode, productCode, categoryCode: op.type === 'pate' ? null : first!.category_code, quantity: outQty,
         value: inValue.plus(ingValue).plus(cost), quality, attributes: { ...attrs, ...certs, segment, conforming: true, process: op.type,

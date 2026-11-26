@@ -63,7 +63,7 @@ export function Contracts({ revision, timezone, serverNow, onChanged }: { revisi
                 <header>
                   <div>
                     <h2>{o.client}</h2>
-                    <span className="small muted">{o.channelName}, segmento {SEGMENT_LABELS[o.segment] ?? o.segment}{o.regionName ? `, ${o.regionName}` : ''}</span>
+                    <span className="small muted">{o.channelName}, {o.family && o.family !== 'oil' ? o.segmentName.toLowerCase() : `segmento ${SEGMENT_LABELS[o.segment] ?? o.segment}`}{o.regionName ? `, ${o.regionName}` : ''}</span>
                   </div>
                   <div className="commission-value">
                     <b className="num">{formatEuro(o.gross, { cents: true })}</b>

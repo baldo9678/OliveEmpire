@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { networkLevels, processes } from '@olive/balance';
 import {
-  administrationCost, awarenessAfter, commissionUnitPrice, D, draftCommission, fundamentalPrice, marketFee, oilGrade, penaltyRateFor, referencePrice,
+  administrationCost, awarenessAfter, commercialClassOf, commissionUnitPrice, tableCommissionUnitPrice, tableQualityFactor, D, draftCommission, fundamentalPrice, marketFee, oilGrade, penaltyRateFor, referencePrice,
   reliabilityAfter, specKeyOf, volumeDiscount,
 } from '@olive/simulation';
 
@@ -58,12 +58,32 @@ describe('marketing e commesse (§14, §15, v2.9 §5–§6)', () => {
       expect(d.quantity).toBeGreaterThanOrEqual(range[0]!);
       expect(d.contentQty).toBeLessThanOrEqual(5000 + 1e-6);
       expect(d.unitPrice.gt(0)).toBe(true);
-      expect(d.categories.length).toBe(2);
-      expect(d.minQuality).toBe(65);
-      expect(d.minReputation).toBe(15);
+      // v3.5.1 §9.3 (T14): solo classi producibili dalla sivigliana (Medie o Piccole), nessun requisito di segmento.
+      expect(['medie', 'piccole']).toContain(d.commercialClass);
+      expect(d.categories).toEqual(d.commercialClass === 'medie' ? ['extra_jumbo', 'jumbo', 'extra_large'] : ['large']);
+      expect([50, 65, 76, 86, 93]).toContain(d.minQuality);
+      expect(d.minReputation).toBe(0);
+      expect(d.minDesign).toBe(0);
     }
     expect(n).toBeGreaterThan(0);
     expect(draftCommission('seed:x', 'oil', 'standard', 0.5, 100, levels)).toBeNull(); // budget sotto il minimo
+  });
+  it('v3.5.1 §9 (T15, T17): DO → Grandi only; patè without class; one class and one quality factor, list prices by channel', () => {
+    const levels = networkLevels as unknown as Array<{ level: number; quantity: number[] }>;
+    for (let i = 0; i < 100; i++) {
+      const d = draftCommission(`do:${i}`, 'dolcificata', 'standard', 1e6, 100, levels);
+      if (d) expect(d.commercialClass).toBe('grandi');
+      const p = draftCommission(`pt:${i}`, 'pate', 'standard', 1e6, 100, levels);
+      if (p) { expect(p.commercialClass).toBeNull(); expect(p.categories).toEqual([]); }
+    }
+    // Ho.Re.Ca. sfuso DO intere, Grandi, qualità 86, nessuna certificazione, mercato 1, 100 kg: 5,00 × 1,25 × 1,20.
+    const u = tableCommissionUnitPrice({ family: 'dolcificata', product: 'olive_dolcificata', channel: 'horeca', classCode: 'grandi', minQuality: 86,
+      certification: null, marketFactor: 1, totalContent: 100 });
+    expect(u.unitPrice.toFixed(4)).toBe('7.5000');
+    expect(tableQualityFactor(49).toString()).toBe('0');
+    expect(tableQualityFactor(65).toString()).toBe('1');
+    expect(commercialClassOf('large')).toBe('piccole');
+    expect(commercialClassOf('medium')).toBeNull(); // Superior mai mensa
   });
   it('Luxury exists only for oil, in retail formats up to 0.75 l, with EVO ≥ 93', () => {
     const levels = networkLevels as unknown as Array<{ level: number; quantity: number[] }>;

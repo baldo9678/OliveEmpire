@@ -1,6 +1,6 @@
 import {
   bulkReferences, calibreFactor, certificationPremiums, commissionQualityFactors, families, listPrices, LUXURY_MIN_QUALITY, marketFactorRange, marketing,
-  npcDemand, packingFormats, penaltyTiers, PREMIUM_MIN_QUALITY, secondaryMarket, segments, volumeDiscountPoints, type FamilyCode, type SegmentCode,
+  npcDemand, packingFormats, penaltyTiers, PREMIUM_MIN_QUALITY, secondaryMarket, segments, tableCommerce, isTableFamily, volumeDiscountPoints, type FamilyCode, type SegmentCode,
 } from '@olive/balance';
 import { administration, fundamentalPricing } from '@olive/balance';
 import { clamp, D, roundCent, type Decimal } from './money';
@@ -80,7 +80,8 @@ export function fundamentalPrice(key: string): Decimal {
     const seg = spec === 'evo_exceptional' ? 'luxury' : spec === 'evo_premium' ? 'premium' : 'standard';
     perContent = D((spec === 'virgin' ? listPrices.virgin!.standard : listPrices.evo![seg])!);
   } else {
-    perContent = D(listPrices[fmt.family]!.standard!).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
+    // v3.5.1 §9.1–9.2: listino retail × riferimento di calibro per lo stock (un solo coefficiente).
+    perContent = D(tableCommerce.prices[fmt.family]!.retail).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
   }
   return perContent.times(fmt.perUnit).times(cert).toDecimalPlaces(2);
 }
@@ -146,6 +147,32 @@ export const segmentOf = (code: string) => segments.find((s) => s.code === code)
  * confezionati; per gli sfusi il riferimento Ho.Re.Ca. (olive, patè) o industriale (olio). Nessun
  * arrotondamento intermedio; il prezzo si congela alla generazione della commessa.
  */
+/** v3.5.1 §9.2: fattore qualità continuo della mensa (sulla qualità minima quotata). */
+export const tableQualityFactor = (minQuality: number) => D(tableCommerce.qualityFactors.find(([q]) => minQuality >= q)?.[1] ?? '0');
+/** v3.5.1 §9.2: classe commerciale di un calibro (null se non eleggibile alla mensa). */
+export const commercialClassOf = (calibre: string | null) =>
+  Object.entries(tableCommerce.classes).find(([, c]) => calibre && c.calibres.includes(calibre))?.[0] ?? null;
+
+/**
+ * v3.5.1 §9.1–9.3 — prezzo NPC delle olive da mensa e del patè: base del canale (retail per le confezioni al
+ * dettaglio, Ho.Re.Ca. per sfuso e ristorazione, stock per grossisti e formati industriali) × classe ×
+ * qualità × certificazione × mercato × (1 − sconto volume × 0,85). Nessun segmento.
+ */
+export function tableCommissionUnitPrice(i: {
+  family: FamilyCode; product: string; channel: string; classCode: string | null; minQuality: number;
+  certification: 'bio' | 'dop' | null; marketFactor: number; totalContent: number;
+}): { unitPrice: Decimal; discount: number } {
+  const prices = tableCommerce.prices[i.family]!;
+  const packed = packingFormats[i.product];
+  const base = packed ? (packed.channel === 'retail' ? prices.retail : packed.channel === 'foodservice' ? prices.horeca : prices.stock)
+    : (i.channel === 'grossisti' || i.channel === 'importatori' ? prices.stock : prices.horeca);
+  const cls = i.classCode ? D(tableCommerce.classes[i.classCode]!.factor) : D(1);
+  const discount = volumeDiscount(i.totalContent) * Number(tableCommerce.discountFactor);
+  const per = D(base).times(cls).times(tableQualityFactor(i.minQuality)).times(certificationMultiplier(i.certification === 'bio', i.certification === 'dop'))
+    .times(i.marketFactor).times(1 - discount);
+  return { unitPrice: per.times(packed ? packed.perUnit : 1).toDecimalPlaces(4), discount };
+}
+
 export function commissionUnitPrice(i: {
   family: FamilyCode; segment: SegmentCode; product: string; oilClass: 'evo' | 'virgin' | null; categories: string[]; minQuality: number;
   certification: 'bio' | 'dop' | null; marketFactor: number; totalContent: number;
@@ -179,6 +206,8 @@ export interface CommissionDraft {
   family: FamilyCode; product: string; segment: SegmentCode; channel: string; channelName: string; minNetwork: number;
   quantity: number; contentQty: number; unitPrice: Decimal; discount: number; paymentHours: number; deliveryHours: number; acceptHours: number;
   minQuality: number; oilClasses: string[]; categories: string[]; minDesign: number; minReputation: number; certification: 'bio' | 'dop' | null;
+  /** v3.5.1 §9.3: classe commerciale della riga (Grandi/Medie/Piccole), null per olio e patè. */
+  commercialClass: string | null;
 }
 
 const CAL_BANDS = [['mammouth', 'super_colossal'], ['colossal', 'giants'], ['giants', 'extra_jumbo'], ['extra_jumbo', 'jumbo'], ['jumbo', 'extra_large'], ['extra_large', 'large']];
@@ -193,6 +222,7 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   demandIndex: number, levels: ReadonlyArray<{ level: number; quantity: readonly [number, number] | readonly number[] }>): CommissionDraft | null {
   const seg = segmentOf(segment);
   if ('oilOnly' in seg && seg.oilOnly && family !== 'oil') return null;
+  const table = isTableFamily(family);
   const lvlItems = Object.entries(npcDemand.levelWeights).map(([l, w]) => ({ level: Number(l), weight: w })).filter((x) => x.weight > 0);
   const lvl = pickWeighted(`${key}:lvl`, lvlItems).level;
   const luxury = segment === 'luxury';
@@ -208,7 +238,7 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
     const allowed = (ch as { formats?: readonly string[] }).formats ?? ['retail'];
     let fmts = Object.entries(packingFormats).filter(([, f]) => f.family === family && allowed.includes(f.channel)
       // Le fasce Premium non si confezionano in secchielli, fusti o IBC (v2.9 §1.8).
-      && (f.channel === 'retail' || segment === 'economy' || segment === 'standard'));
+      && (table || f.channel === 'retail' || segment === 'economy' || segment === 'standard'));
     if (luxury) fmts = fmts.filter(([, f]) => ['0.25', '0.5', '0.75'].includes(f.perUnit));
     if (fmts.length === 0) {
       // Nessun formato della famiglia adatto al canale (es. patè dal grossista): commessa di sfuso.
@@ -228,21 +258,27 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   quantity = Math.min(maxUnits, Math.max(min, Math.round(quantity / round) * round));
   const contentQty = Number((quantity * perUnit).toFixed(6));
   const oilClass = family === 'oil' ? (segment === 'economy' && uniform(`${key}:virgin`) < 0.4 ? 'virgin' : 'evo') : null;
-  const categories = families[family].calibre ? [...CAL_BANDS[Math.floor(uniform(`${key}:cal`) * CAL_BANDS.length)]!] : [];
+  // v3.5.1 §9.3: classi aggregate realmente producibili per la famiglia (nessuna classe per il patè).
+  const classItems = table ? (tableCommerce.familyClasses[family] ?? []).map(([code, weight]) => ({ code, weight })) : [];
+  const classCode = classItems.length ? pickWeighted(`${key}:class`, classItems).code : null;
+  const categories = table ? (classCode ? [...tableCommerce.classes[classCode]!.calibres] : [])
+    : families[family].calibre ? [...CAL_BANDS[Math.floor(uniform(`${key}:cal`) * CAL_BANDS.length)]!] : [];
+  const minQuality = table ? pickWeighted(`${key}:q`, tableCommerce.minQualityWeights.map(([q, w]) => ({ q, weight: w }))).q : seg.minQuality;
   const cs = npcDemand.certificationShare;
   const u = uniform(`${key}:cert`);
   const certification = luxury ? null : u < Number(cs.bio) ? 'bio' : u < Number(cs.bio) + Number(cs.dop) ? 'dop' : null;
   const [mLo, mHi] = marketFactorRange;
   const marketFactor = (Number(mLo) + uniform(`${key}:mkt`) * (Number(mHi) - Number(mLo))) * demandIndex / 100;
-  const { unitPrice, discount } = commissionUnitPrice({ family, segment, product, oilClass, categories, minQuality: seg.minQuality, certification,
-    marketFactor, totalContent: contentQty });
+  const { unitPrice, discount } = table
+    ? tableCommissionUnitPrice({ family, product, channel: ch.code, classCode, minQuality, certification, marketFactor, totalContent: contentQty })
+    : commissionUnitPrice({ family, segment, product, oilClass, categories, minQuality: seg.minQuality, certification, marketFactor, totalContent: contentQty });
   const pay = ch.paymentHours[0] === ch.paymentHours[1] ? ch.paymentHours[0] : Math.round(uniformBetween(`${key}:pay`, ch.paymentHours[0], ch.paymentHours[1]));
   return {
     family, product, segment, channel: ch.code, channelName: ch.name, minNetwork: lvl, quantity, contentQty, unitPrice, discount, paymentHours: pay,
     deliveryHours: Math.round(uniformBetween(`${key}:del`, npcDemand.deliveryHours[0], npcDemand.deliveryHours[1])),
     acceptHours: Math.round(uniformBetween(`${key}:acc`, npcDemand.acceptHours[0], npcDemand.acceptHours[1])),
-    minQuality: seg.minQuality, oilClasses: oilClass === 'virgin' ? ['virgin', 'evo'] : oilClass ? ['evo'] : [], categories,
-    minDesign: bulkForm ? 0 : seg.minDesign, minReputation: seg.minReputation, certification,
+    minQuality, oilClasses: oilClass === 'virgin' ? ['virgin', 'evo'] : oilClass ? ['evo'] : [], categories, commercialClass: classCode,
+    minDesign: bulkForm || table ? 0 : seg.minDesign, minReputation: table ? 0 : seg.minReputation, certification,
   };
 }
 

@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.11.0';
+export const BALANCE_VERSION = '2.12.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -1279,27 +1279,61 @@ export const segments = [
 ] as const;
 export type SegmentCode = (typeof segments)[number]['code'];
 
+/**
+ * v3.5.1 §9 (B: listino da testare) — olive da mensa e patè senza segmenti commerciali. Prezzo per kg
+ * sgocciolato (patè netto) per canale: stock (grossisti, industria), Ho.Re.Ca. (sfuso e ristorazione),
+ * retail (confezioni al dettaglio). Prezzo = base canale × classe × qualità × certificazione × mercato ×
+ * (1 − sconto volume × 0,85). Un solo coefficiente di classe e uno di qualità; nessun premio di segmento,
+ * nessun requisito di design o reputazione. Le classi distribuiscono la domanda solo dove ammissibili.
+ */
+export const tableCommerce = {
+  prices: {
+    dolcificata: { stock: '3.80', horeca: '5.00', retail: '8.50' },
+    schiacciate: { stock: '4.30', horeca: '5.80', retail: '10.00' },
+    sivigliana: { stock: '3.60', horeca: '4.80', retail: '8.00' },
+    denocciolate: { stock: '5.20', horeca: '6.50', retail: '12.00' },
+    condite: { stock: '6.20', horeca: '7.80', retail: '14.00' },
+    pate: { stock: '8.50', horeca: '11.00', retail: '19.00' },
+  } as Record<string, { stock: string; horeca: string; retail: string }>,
+  classes: {
+    grandi: { name: 'Grandi', factor: '1.25', calibres: ['super_mammouth', 'mammouth', 'super_colossal', 'colossal', 'giants'] },
+    medie: { name: 'Medie', factor: '1.00', calibres: ['extra_jumbo', 'jumbo', 'extra_large'] },
+    piccole: { name: 'Piccole', factor: '0.80', calibres: ['large'] },
+  } as Record<string, { name: string; factor: string; calibres: string[] }>,
+  /** Classi realmente producibili per famiglia, con la quota di domanda (SV 75% medie / 25% piccole). */
+  familyClasses: {
+    dolcificata: [['grandi', 1]], schiacciate: [['grandi', 1]],
+    sivigliana: [['medie', 0.75], ['piccole', 0.25]], denocciolate: [['medie', 0.75], ['piccole', 0.25]], condite: [['medie', 0.75], ['piccole', 0.25]],
+    pate: [],
+  } as Record<string, Array<[string, number]>>,
+  /** Qualità continua (I: si prezza la qualità minima richiesta): <50 inidoneo. */
+  qualityFactors: [[93, '1.35'], [86, '1.20'], [76, '1.05'], [65, '1.00'], [50, '0.80']] as ReadonlyArray<readonly [number, string]>,
+  /** I — distribuzione della qualità minima richiesta dalle commesse. */
+  minQualityWeights: [[50, 15], [65, 35], [76, 30], [86, 15], [93, 5]] as ReadonlyArray<readonly [number, number]>,
+  /** Unico fattore di sconto volume per la mensa (ex Standard). */
+  discountFactor: '0.85',
+  /** Costi commerciali in % dei ricavi (ex Standard). */
+  commercial: { marketing: '0.03', distribution: '0.04' },
+} as const;
+export const isTableFamily = (f: string) => f in tableCommerce.prices;
+
 /** Catalogo v3.0 §2 (B) — listino base incassato dal produttore: €/l olio, €/kg sgocciolato olive, €/kg netto patè. */
 export const listPrices: Record<string, Partial<Record<SegmentCode, string>>> = {
   virgin: { economy: '6', standard: '7' },
   evo: { economy: '8', standard: '11', premium: '19', luxury: '38' },
   evo_mono: { economy: '9', standard: '13', premium: '23', luxury: '45' },
-  /** v3.5.1 §9.1 (B): retail DO intere 8,50 €/kg (provvisorio fino ai listini per classe di M1b). */ dolcificata: { standard: '8.50' },
-  sivigliana: { economy: '5', standard: '8', premium: '13' },
-  schiacciate: { economy: '6', standard: '10', premium: '16' },
-  denocciolate: { economy: '7', standard: '11', premium: '18' },
-  condite: { economy: '7.50', standard: '12', premium: '20' },
-  pate: { economy: '12', standard: '18', premium: '28' },
+  // v3.5.1 §9: olive da mensa e patè non hanno più listini per segmento (vedi tableCommerce).
 };
 /** Catalogo v3.0 §2 — sfusi: riferimento industriale libero (secondario) e base NPC Ho.Re.Ca. (€/kg o €/l). */
 export const bulkReferences = {
   oil_bulk: { virgin: '4.80', evo: '6.20', evo_premium: '7.44', evo_exceptional: '8.37' },
-  /** v3.5.1 §9.1 (B): stock 3,80, Ho.Re.Ca. 5,00 per kg sgocciolato. */ olive_dolcificata: { industrial: '3.80', horeca: '5.00' },
-  olive_sivigliana: { industrial: '2.80', horeca: '4.00' },
-  olive_schiacciate: { industrial: '3.40', horeca: '4.80' },
-  olive_pitted: { industrial: '4.20', horeca: '5.60' },
-  olive_condite: { industrial: '4.80', horeca: '6.00' },
-  pate_base: { industrial: '7.50', horeca: '9.50' },
+  // v3.5.1 §9.1 (B): stock (industrial) e Ho.Re.Ca. per kg sgocciolato, classe media e qualità base.
+  olive_dolcificata: { industrial: '3.80', horeca: '5.00' },
+  olive_sivigliana: { industrial: '3.60', horeca: '4.80' },
+  olive_schiacciate: { industrial: '4.30', horeca: '5.80' },
+  olive_pitted: { industrial: '5.20', horeca: '6.50' },
+  olive_condite: { industrial: '6.20', horeca: '7.80' },
+  pate_base: { industrial: '8.50', horeca: '11.00' },
   /** I: semilavorato senza listino; 85% della sivigliana. */ olive_debittered: { industrial: '2.40', horeca: '2.40' },
 } as const;
 /** Catalogo v3.0 §2 — maggiorazioni di certificazione (non si moltiplicano fra loro). */
@@ -1416,13 +1450,13 @@ export const marketing = {
 export const npcDemand = {
   per1000: {
     oil: { economy: 1260000, standard: 1120000, premium: 392000, luxury: 28000 },
-    /** v3.5.1 §9.4 (B): DO intere 1.900 t per 1.000 attivi; i segmenti mensa spariscono in M1b (listini per classe). */
+    /** v3.5.1 §9.4 (B), kg per 1.000 attivi: nessun segmento per mensa e patè (la chiave «standard» è solo il contenitore del budget). Totale 6.100 t. */
     dolcificata: { standard: 1900000 },
-    sivigliana: { economy: 1350000, standard: 1200000, premium: 450000 },
-    schiacciate: { economy: 540000, standard: 480000, premium: 180000 },
-    denocciolate: { economy: 450000, standard: 400000, premium: 150000 },
-    condite: { economy: 270000, standard: 240000, premium: 90000 },
-    pate: { economy: 135000, standard: 120000, premium: 45000 },
+    sivigliana: { standard: 500000 },
+    schiacciate: { standard: 1200000 },
+    denocciolate: { standard: 1600000 },
+    condite: { standard: 600000 },
+    pate: { standard: 300000 },
   } as Record<FamilyCode, Partial<Record<SegmentCode, number>>>,
   /** B (proposta) — frazione delle commesse che chiede una certificazione (prezzo maggiorato). */
   certificationShare: { bio: '0.08', dop: '0.05' },

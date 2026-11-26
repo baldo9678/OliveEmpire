@@ -1,6 +1,6 @@
-import { families, networkLevels, npcDemand, packingFormats, penaltyTiers, products, segments, type FamilyCode, type SegmentCode } from '@olive/balance';
+import { families, isTableFamily, networkLevels, npcDemand, packingFormats, penaltyTiers, products, segments, tableCommerce, type FamilyCode, type SegmentCode } from '@olive/balance';
 import { DomainError } from '@olive/shared';
-import { D, draftCommission, oilGrade, penaltyRateFor, reliabilityAfter, roundCent, roundQty, toMoneyString, tradable } from '@olive/simulation';
+import { D, commercialClassOf, draftCommission, oilGrade, penaltyRateFor, reliabilityAfter, roundCent, roundQty, toMoneyString, tradable } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, loadWorldCtx, lockAvailableCash, seasonOf } from './context';
 import { recordRevenue } from './finance';
@@ -150,7 +150,11 @@ function toDto(o: PoRow) {
     productCode: o.product_code, productName: productOf(o.product_code).name, unit: o.unit, oilClasses: o.oil_classes, categories: o.categories,
     minQuality: Number(o.min_quality), minDesign: o.min_design, minAwareness: Number(o.min_awareness), minNetwork: o.min_network,
     family: o.family, contentQty: Number(o.content_qty ?? o.quantity), volumeDiscount: Number(o.volume_discount), minReputation: o.min_reputation,
-    segmentName: segments.find((x) => x.code === o.segment)?.name ?? o.segment,
+    // v3.5.1 §9: per olive da mensa e patè nessun segmento: si mostra la classe commerciale della riga.
+    commercialClass: o.family && isTableFamily(o.family) ? commercialClassOf(o.categories[0] ?? null) : null,
+    segmentName: o.family && isTableFamily(o.family)
+      ? (o.categories.length ? `Classe ${tableCommerce.classes[commercialClassOf(o.categories[0]!) ?? '']?.name ?? ''}` : 'Senza calibro')
+      : segments.find((x) => x.code === o.segment)?.name ?? o.segment,
     quantity: Number(o.quantity), unitPrice: D(o.unit_price).toFixed(4), gross: roundCent(D(o.unit_price).times(o.quantity)).toFixed(2),
     paymentHours: o.payment_hours, deliveryHours: o.delivery_hours, penaltyRate: Number(o.penalty_rate),
     /** v2.9 §5.3: penale per quota consegnata (quota minima, aliquota sul valore mancante). */

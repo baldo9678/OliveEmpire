@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.11.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.12.0`
 
 ## Milestone
 
@@ -210,6 +210,17 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - `upgradeWorldsToCurrentBalance`: all'avvio di API, worker e demo ogni mondo su una versione di catalogo precedente passa alla versione del codice in una transazione. I riferimenti ai cataloghi versionati (regioni, cultivar, sistemi d'impianto, vivaio, terreni, categorie, tariffe) vengono riportati alle righe equivalenti per chiave naturale; le voci senza equivalente restano sulla riga storica. Cassa, ledger, scorte, contenitori e lavorazioni non cambiano. Registro immutabile `world_balance_upgrades`; operazione idempotente.
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
+
+## M1b.2 — commerciale della mensa senza segmenti, listini e classi (26/11/2026, catalogo 2.12.0)
+
+- **Listino §9.1 (B)** in `tableCommerce`: stock / Ho.Re.Ca. / retail per kg sgocciolato — DO intere 3,80/5,00/8,50; DO schiacciate 4,30/5,80/10,00; SV intere 3,60/4,80/8,00; SV denocciolate 5,20/6,50/12,00; SV condite 6,20/7,80/14,00; patè 8,50/11,00/19,00. Riferimenti del secondario (stock e Ho.Re.Ca.) riallineati; i confezionati al dettaglio usano il retail × riferimento di calibro dello stock.
+- **Prezzo commessa (§9.2–9.3)**: base del canale (retail per le confezioni al dettaglio; Ho.Re.Ca. per sfuso e ristorazione; stock per grossisti, importatori e formati industriali) × **una sola** classe (Grandi 1,25, Medie 1,00, Piccole 0,80, patè 1) × **un solo** fattore qualità continuo (50–64 0,80; 65–75 1; 76–85 1,05; 86–92 1,20; 93+ 1,35; sotto 50 inidoneo) × certificazione × mercato × (1 − sconto volume × 0,85).
+- **Commesse per classe (T13–T15)**: righe con classe aggregata e tutti i calibri della classe (più lotti per ordine, qualità minima verificata su ogni lotto come prima); DO solo Grandi, SV Medie 75% / Piccole 25%, patè senza classe; Superior/Small mai. Nessun requisito di design o reputazione per la mensa; qualità minima quotata estratta (I: 50/65/76/86/93 con pesi 15/35/30/15/5).
+- **Domanda §9.4 (B)**: 1.900 + 1.200 + 500 + 1.600 + 600 + 300 = 6.100 t per 1.000 attivi, nessun segmento (la chiave interna «standard» è solo il contenitore del budget). Le commesse già pubblicate restano alle condizioni originali.
+- **Lavorazioni (T17)**: per olive trattate e patè nessun segmento di lavorazione (nessun malus di capacità o sovrapprezzo, nessuna perdita di qualità di segmento); il packaging usa la fascia unica ex Standard. Le fasce dell'olio restano.
+- Interfaccia commesse: la riga mostra «Classe Grandi/Medie/Piccole» o «Senza calibro» al posto del segmento.
+- Test: commerce unit riscritti (classi ammesse, prezzo 5,00 × 1,25 × 1,20 = 7,50, fattori qualità, Superior escluso). 248 test verdi. Mondo demo 2.11.0 → 2.12.0 senza reset, nuove commesse per classe verificate.
+- Ancora legacy: i formati di packaging delle olive mantengono i codici per fascia (Economy/Premium acquistabili) per non invalidare scorte e referenze esistenti; da restringere alla fascia unica con migrazione delle referenze.
 
 ## M1b.1 — basi DO/SV in un solo avvio, contenitore obbligatorio e whitelist dei calibri (26/11/2026, catalogo 2.11.0, migrazione `0016`)
 
