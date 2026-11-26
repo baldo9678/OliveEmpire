@@ -748,3 +748,10 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .flowbar li[data-active] > * { background: #e3ecd5; border-color: #8fb35a; box-shadow: 0 0 0 2px rgba(143, 179, 90, 0.45); }
 .flowbar li[data-active] small { color: var(--ok); font-weight: 600; }
 @media (max-width: 860px) { .flow-row { grid-template-columns: 1fr; } }
+
+/* Ordini di produzione (v3.5.1 §8.4) */
+.step-chip { display: inline-block; margin: 0 0.3rem 0.2rem 0; padding: 0.05rem 0.5rem; border-radius: 999px; background: #ece7d8; color: var(--ink-soft); font-size: var(--t-xs); }
+.step-chip.running { background: #e3ecd5; color: var(--ok); font-weight: 600; }
+.step-chip.completed { background: var(--olive); color: #fff; }
+.order-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; font-size: var(--t-sm); }
+.check { display: flex; gap: 0.5rem; align-items: center; font-size: var(--t-sm); }

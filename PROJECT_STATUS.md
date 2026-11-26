@@ -211,6 +211,19 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
+## M1b.3 — ordine commerciale di produzione, confezionamento facoltativo (26/11/2026, migrazione `0017`)
+
+- **Un solo avvio dalla base matura (§8.3–8.4)**: `production_orders` con le sottofasi tecniche; ricette DO intere / DO schiacciate / SV intere / SV denocciolate / SV denocciolate condite / patè SV. Il server avvia ogni fase come operazione ordinaria (stessi costi, capacità, tick, contabilità e scheduler) sull'**output effettivo** della fase precedente, alla fine della fase precedente. Nessuna nuova maturazione, nessun autorepeat; le fasi tecniche non sono ordini Premium.
+- **Confezionamento facoltativo** (decisione del proprietario): integrato nell'ordine oppure no; senza, il prodotto resta sfuso e si confeziona poi con un ordine autonomo (T11). Le intere senza confezionamento non generano un ordine (sono già vendibili sfuse).
+- **T09**: 100 secchielli da 15 kg di DO schiacciate → base calcolata a ritroso 1.530,613 kg (resa 0,98), schiacciatura e confezionamento a mano concatenati, 100 unità, la base non usata resta in magazzino.
+- **Pausa e ripresa**: se una fase non può partire (macchina mancante o guasta, cassa, packaging) l'ordine va in pausa con il motivo e notifica; «Riprendi» riparte dall'output già prodotto. Un savepoint impedisce che un avvio fallito annulli il tick che ha prodotto l'output. Interrompere una fase mette in pausa l'ordine.
+- Macchine scelte per fase o, in mancanza, la migliore pronta dello stabilimento; errore esplicito se manca la macchina.
+- API: `POST /production-orders/quote` (preventivo reale della prima fase e rese delle successive), `POST /production-orders`, `GET /production-orders`, `POST /production-orders/:id/resume`. Interfaccia: pannello «Ordini di produzione» in Stabilimento con fasi e stato, dialogo con base, prodotto, kg, confezionamento facoltativo (formato, linea/banco/contoterzi, numero di confezioni).
+- Limiti: fasi sequenziali (nessuna sovrapposizione in pipeline); il preventivo delle fasi successive è una stima dalle rese (costo definitivo all'avvio della fase); un ordine per una sola base alla volta.
+- Test: T09 e T11 nel file v3.1/v3.5.1; 251 test verdi; verifica nel browser del dialogo senza errori JavaScript; mondo demo 2.12.0 → 2.13.0 senza reset.
+
+**Prossima milestone: M1c** (rete di agricoltori NPC, conferimento del sabato, due categorie intere, credito commerciale e scadenzario).
+
 ## Decisione del proprietario (26/11/2026, catalogo 2.13.0): calibri consigliati, non obbligatori
 
 - I calibri per dolcificata e sivigliana sono una **raccomandazione** per la resa migliore, non un vincolo: si può fare la dolcificata con calibri più piccoli e la sivigliana con calibri più grandi. Fuori raccomandazione la resa del trattamento è ridotta: × 0,94 (proposta B da confermare) → DO 0,846, SV 0,799. Il preventivo avvisa e indica la resa; il calibro d'origine resta tracciato.

@@ -19,6 +19,7 @@ import { notify, writeOutbox } from './outbox';
 import { scheduleEvent, type ScheduledEventRow } from './scheduler';
 import { consignmentPayment, settleConsignmentIfDone } from './growers';
 import { addOutput, consumeReserved, outputCertifications, productOf } from './lot-ops';
+import { advanceProductionOrder } from './production-orders';
 import {
   cleanDrumsAvailable, completeContainerJobs, consumeCleanDrums, distributeLoad, isContainerBatch, listContainers, loadRoomLeft, planContainerBatch, planTableLoad,
   releaseContainers, startContainerJobs,
@@ -252,6 +253,8 @@ export interface ProcessRequest {
   mode?: 'machine' | 'manual' | 'contractor';
   /** v3.1 §3.4: selezione ottica finale della denocciolatura (€0,020/kg), se adottata. */
   opticalSelection?: boolean;
+  /** v3.5.1 §8.4: fase di un ordine commerciale di produzione (impostata dal server, non dal client). */
+  productionOrder?: { id: string; step: number };
 }
 
 interface Plan {
@@ -809,7 +812,7 @@ export async function startProcess(tx: Tx, i: ProcessRequest & { worldId: string
      RETURNING id, world_id, company_id, anchor_at, expected_end_at, anchor_interval`,
     [id, i.worldId, i.companyId, plan.process, season, plan.unit, plan.quantity, plan.capacityPerHour || 1, plan.setupSeconds, plan.unitCost.toFixed(6),
      toMoneyString(plan.estimate), i.at, new Date(i.at.getTime() + plan.setupSeconds * 1000), expectedEnd,
-     JSON.stringify({ process: plan.process, batchHours: plan.batchHours, regionId: plan.regionId, ...plan.extra }), i.userId, plan.facilityId, plan.machine?.id ?? null,
+     JSON.stringify({ process: plan.process, batchHours: plan.batchHours, regionId: plan.regionId, ...plan.extra, ...(i.productionOrder ? { productionOrder: i.productionOrder } : {}) }), i.userId, plan.facilityId, plan.machine?.id ?? null,
      plan.outputLocationId, plan.byContractor],
   ).catch((e: { code?: string }) => {
     if (e.code === '23505') throw new DomainError('RESOURCE_BUSY', 'La macchina sta già lavorando un’altra operazione');
@@ -963,7 +966,11 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
     await tx.query(`UPDATE operations SET processed_quantity = $2, cost_accrued = $3, work_from = $4, status = $5::operation_status, blocked_reason = $6,
                       next_interval = next_interval + 1, ended_at = CASE WHEN $5 = 'completed' THEN $7::timestamptz ELSE NULL END, version = version + 1 WHERE id = $1`,
       [op.id, totalProcessed, toMoneyString(accrued), workFrom, status, reason, at]);
-    if (status === 'completed') await finishIndustrial(tx, op, at, 'completed');
+    if (status === 'completed') {
+      await finishIndustrial(tx, op, at, 'completed');
+      // v3.5.1 §8.4: la fase successiva dell'ordine commerciale parte sull'output effettivo.
+      await advanceProductionOrder(tx, op as unknown as { id: string; payload: Record<string, unknown> }, at, 'completed');
+    }
     else if (reason !== 'MACHINE_BREAKDOWN') await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_BLOCKED',
       message: `${processes[op.type as ProcessCode].name} ferma: ${reason === 'NO_STOCK' ? 'packaging vuoto esaurito' : 'spazio di uscita pieno'}. Libera spazio o rifornisci e riprendi.` });
   }
@@ -1242,6 +1249,7 @@ export async function stopIndustrial(tx: Tx, op: IndustrialOpRow, at: Date) {
   if (processes[op.type as ProcessCode].kind === 'batch') throw new DomainError('RESOURCE_BUSY', 'Un ciclo in vasca non si può interrompere: attendi la fine');
   await tx.query(`UPDATE operations SET status = 'cancelled', ended_at = $2, version = version + 1 WHERE id = $1`, [op.id, at]);
   await finishIndustrial(tx, op, at, 'cancelled');
+  await advanceProductionOrder(tx, op as unknown as { id: string; payload: Record<string, unknown> }, at, 'cancelled');
   return { status: 'cancelled', processed: op.processed_quantity, costAccrued: op.cost_accrued };
 }
 

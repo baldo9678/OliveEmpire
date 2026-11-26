@@ -6,7 +6,7 @@ import { PlantView } from '../components/PlantView';
 import { YardScene } from '../art/YardScene';
 import {
   commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
-  type ProcessCode, type ProcessQuote, type ProcessRequest,
+  type ProcessCode, type ProcessQuote, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
 
@@ -156,6 +156,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
       {notice && <div className="notice" role="status">{notice}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
       <FlowBar facilities={facilities} lots={lots} onLaunch={(process) => setLaunch({ process })} />
+      <OrdersPanel lots={lots} catalog={catalog} revision={revision} onDone={done} onError={setError} />
       <RecipeBook catalog={catalog} />
       <div className="industry">
         <div className="facility-list">
@@ -933,5 +934,113 @@ function FlowBar({ facilities, lots, onLaunch }: { facilities: FacilityDto[]; lo
         </div>
       ))}
     </section>
+  );
+}
+
+/**
+ * v3.5.1 §8.3–8.4 — ordini commerciali di produzione: dalla base matura al prodotto scelto con un solo
+ * avvio. Il confezionamento è facoltativo (decisione del proprietario): senza, resta sfuso e si confeziona
+ * poi con un ordine autonomo. Anteprima del server: preventivo reale della prima fase e rese delle successive.
+ */
+const ORDER_OPTIONS: Array<{ code: string; base: string; label: string; output: string }> = [
+  { code: 'do_whole', base: 'olive_dolcificata', label: 'Dolcificate intere (solo confezionamento)', output: 'olive_dolcificata' },
+  { code: 'do_crushed', base: 'olive_dolcificata', label: 'Dolcificate schiacciate', output: 'olive_schiacciate' },
+  { code: 'sv_whole', base: 'olive_sivigliana', label: 'Sivigliana intera (solo confezionamento)', output: 'olive_sivigliana' },
+  { code: 'sv_pitted', base: 'olive_sivigliana', label: 'Sivigliana denocciolata', output: 'olive_pitted' },
+  { code: 'sv_seasoned', base: 'olive_sivigliana', label: 'Sivigliana denocciolata condita', output: 'olive_condite' },
+  { code: 'sv_pate', base: 'olive_sivigliana', label: 'Patè di sivigliana', output: 'pate_base' },
+];
+function OrdersPanel({ lots, catalog, revision, onDone, onError }: { lots: LotDto[]; catalog: IndustryCatalog; revision: number; onDone: (m: string) => void; onError: (m: string) => void }) {
+  const [orders, setOrders] = useState<ProductionOrderDto[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { industryApi.orders().then((r) => setOrders(r.orders)).catch(() => setOrders([])); }, [revision]);
+  const bases = lots.filter((l) => (l.productCode === 'olive_dolcificata' || l.productCode === 'olive_sivigliana') && Number(l.quantityKg) - Number(l.reservedKg) > 0.001);
+  const STATUS: Record<string, string> = { running: 'In corso', paused: 'In pausa', completed: 'Completato', cancelled: 'Annullato' };
+  return (
+    <section className="panel" aria-labelledby="orders-h">
+      <div className="page-head"><h2 id="orders-h">Ordini di produzione</h2>
+        <button className="btn btn-small" disabled={bases.length === 0} onClick={() => setOpen(true)} title={bases.length === 0 ? 'Serve una base dolcificata o sivigliana matura' : undefined}>Nuovo ordine</button></div>
+      <p className="small muted">Un solo avvio dalla base matura al prodotto: il server concatena schiacciatura o denocciolatura, condimento o patè ed eventuale confezionamento. Il confezionamento si può anche scegliere dopo.</p>
+      {orders.length > 0 && (
+        <div className="table-wrap flat"><table>
+          <thead><tr><th scope="col">Ordine</th><th scope="col">Fasi</th><th scope="col">Stato</th><th scope="col" /></tr></thead>
+          <tbody>{orders.slice(0, 8).map((o) => (
+            <tr key={o.id}>
+              <td>{o.name}</td>
+              <td className="small">{o.steps.map((st, k) => <span key={k} className={`step-chip ${st.status}`}>{st.name}</span>)}</td>
+              <td><span className={`status ${o.status === 'completed' ? 'ok' : o.status === 'paused' ? 'warn' : ''}`}>{STATUS[o.status]}</span>{o.pauseReason && <div className="hint warn">{o.pauseReason}</div>}</td>
+              <td>{o.status === 'paused' && <button className="btn btn-quiet btn-small" onClick={async () => {
+                try { await industryApi.resumeOrder(o.id, newIdempotencyKey()); onDone('Ordine ripreso'); } catch (e) { onError(errorText(e)); }
+              }}>Riprendi</button>}</td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+      {open && <OrderDialog bases={bases} catalog={catalog} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); onDone(m); }} />}
+    </section>
+  );
+}
+
+function OrderDialog({ bases, catalog, onClose, onDone }: { bases: LotDto[]; catalog: IndustryCatalog; onClose: () => void; onDone: (m: string) => void }) {
+  const [lotId, setLotId] = useState(bases[0]?.id ?? '');
+  const lot = bases.find((l) => l.id === lotId);
+  const options = ORDER_OPTIONS.filter((o) => o.base === lot?.productCode);
+  const [recipe, setRecipe] = useState(options.find((o) => !o.code.endsWith('whole'))?.code ?? options[0]?.code ?? '');
+  const opt = ORDER_OPTIONS.find((o) => o.code === recipe) ?? options[0];
+  const [withPack, setWithPack] = useState(false);
+  const formats = Object.entries(catalog.packingFormats).filter(([, f]) => f.input === opt?.output);
+  const [format, setFormat] = useState('');
+  const [mode, setMode] = useState<'machine' | 'manual' | 'contractor'>('machine');
+  const [units, setUnits] = useState('');
+  const [kg, setKg] = useState('');
+  const [quote, setQuote] = useState<ProductionOrderQuote | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const mustPack = !!opt?.code.endsWith('whole');
+  const packing = withPack || mustPack;
+  const fmt = format || formats[0]?.[0] || '';
+  const body = useMemo(() => ({ recipe: opt?.code, lotIds: lotId ? [lotId] : [], ...(kg ? { quantity: Number(kg.replace(',', '.')) } : {}),
+    pack: packing && fmt ? { format: fmt, mode, ...(units ? { quantity: Number(units) } : {}) } : null }), [opt?.code, lotId, kg, packing, fmt, mode, units]);
+  const key = useMemo(() => newIdempotencyKey(), [body]);
+  useEffect(() => {
+    if (!body.recipe || !lotId) return;
+    const t = setTimeout(() => { industryApi.orderQuote(body).then((q) => { setQuote(q); setErr(null); }).catch((e) => { setQuote(null); setErr(errorText(e)); }); }, 250);
+    return () => clearTimeout(t);
+  }, [body, lotId]);
+  return (
+    <Dialog title="Nuovo ordine di produzione" onClose={() => !busy && onClose()} footer={<>
+      <button className="btn btn-quiet" onClick={onClose} disabled={busy}>Annulla</button>
+      <button className="btn" disabled={busy || !quote} onClick={async () => {
+        setBusy(true); setErr(null);
+        try { await industryApi.startOrder(body, key); onDone(`Ordine avviato: ${opt?.label}${packing ? ', con confezionamento' : ', sfuso'}.`); }
+        catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
+      }}>{busy ? 'Avvio…' : 'Avvia ordine'}</button></>}>
+      <div className="field"><label htmlFor="o-lot">Base matura</label>
+        <select id="o-lot" value={lotId} onChange={(e) => setLotId(e.target.value)}>
+          {bases.map((l) => <option key={l.id} value={l.id}>{l.productCode === 'olive_dolcificata' ? 'Dolcificata' : 'Sivigliana'}{l.categoryCode ? `, ${CATEGORY_SHORT[l.categoryCode] ?? l.categoryCode}` : ''}: {formatQty(Number(l.quantityKg) - Number(l.reservedKg), 'kg')}</option>)}
+        </select></div>
+      <div className="field"><label htmlFor="o-rec">Prodotto</label>
+        <select id="o-rec" value={opt?.code ?? ''} onChange={(e) => setRecipe(e.target.value)}>{options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></div>
+      <div className="field"><label htmlFor="o-kg">Base da usare (kg, vuoto = tutta o calcolata dalle confezioni)</label>
+        <input id="o-kg" inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /></div>
+      {!mustPack && <label className="check"><input type="checkbox" checked={withPack} onChange={(e) => setWithPack(e.target.checked)} /> Confeziona nello stesso ordine (facoltativo)</label>}
+      {packing && (
+        <div className="controls">
+          <div className="field"><label htmlFor="o-fmt">Formato</label>
+            <select id="o-fmt" value={fmt} onChange={(e) => setFormat(e.target.value)}>{formats.map(([c, f]) => <option key={c} value={c}>{f.format}</option>)}</select></div>
+          <div className="field"><label htmlFor="o-mode">Come</label>
+            <select id="o-mode" value={mode} onChange={(e) => setMode(e.target.value as 'machine')}><option value="machine">Linea propria</option><option value="manual">Banco manuale</option><option value="contractor">Contoterzi</option></select></div>
+          <div className="field"><label htmlFor="o-units">Confezioni (vuoto = tutto)</label><input id="o-units" inputMode="numeric" value={units} onChange={(e) => setUnits(e.target.value.replace(/\D/g, ''))} /></div>
+        </div>
+      )}
+      {quote && (
+        <ol className="order-steps">
+          {quote.steps.map((st, k) => (
+            <li key={k}><b>{st.name}</b> <span className="muted small">{formatQty(st.inputQuantity, k === quote.steps.length - 1 && packing ? 'kg' : 'kg')} in ingresso{st.expectedOutput !== null ? ` → ${formatQty(st.expectedOutput, 'kg')} attesi` : ''}{st.quoted ? `, preventivo ${formatEuro(quote.firstStep.estimate, { cents: true })}` : ''}</span></li>
+          ))}
+        </ol>
+      )}
+      {quote && <p className="hint">{quote.note}</p>}
+      {err && <div className="error-box" role="alert">{err}</div>}
+    </Dialog>
   );
 }

@@ -1,8 +1,9 @@
 import {
   buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
+  listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
 } from '@olive/database';
-import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
+import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -110,6 +111,22 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = ProcessRequestSchema.parse(req.body);
     return command(req, reply, 'process.start', body, (tx, c) => startProcess(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
   });
+
+  // v3.5.1 §8.4: ordini commerciali di produzione (un avvio, sottofasi orchestrate dal server).
+  app.post('/api/v1/production-orders/quote', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return quoteProductionOrder(pool, companyId, ProductionOrderSchema.parse(req.body), clock.now());
+  });
+  app.post('/api/v1/production-orders', async (req, reply) => {
+    const body = ProductionOrderSchema.parse(req.body);
+    return command(req, reply, 'production_order.start', body, (tx, c) => startProductionOrder(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+  });
+  app.get('/api/v1/production-orders', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return { orders: await listProductionOrders(pool, companyId) };
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/production-orders/:id/resume', async (req, reply) =>
+    command(req, reply, 'production_order.resume', { id: req.params.id }, (tx, c) => resumeProductionOrder(tx, { companyId: c.companyId, orderId: req.params.id, at: c.at })));
 
   /** Ubicazioni dell'azienda con spazio libero (destinazioni di trasporto e uscite). */
   app.get('/api/v1/storage-locations', async (req) => {

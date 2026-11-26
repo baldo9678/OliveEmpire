@@ -428,3 +428,66 @@ describe('v3.1 §9 — test di accettazione', () => {
     expect(dead.n).toBe('0');
   });
 });
+
+describe('v3.5.1 §8.3–8.4 — ordine commerciale di produzione', () => {
+  /** Base dolcificata matura nel magazzino dello stabilimento, a valore (1210). */
+  async function doLot(kg: number) {
+    const f = await facility();
+    return withTx(pool, async (tx) => {
+      const lot = await one<{ id: string }>(tx,
+        `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at,
+           decay_per_hour, attributes, produced_at, cultivar_code) VALUES ($1,$2,$3,'olive_dolcificata','giants','kg',$4,$5,85,$6,0,$7,$6,'nocellara') RETURNING id`,
+        [worldId, P.companyId, f.warehouse.id, kg, (kg * 2).toFixed(2), clock.now(), JSON.stringify({ method: 'do', conforming: true, sourceCaliber: 'giants' })]);
+      const eventId = `test-do:${lot.id}`;
+      await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
+                      VALUES ($1,$2,$3,$4,'purchase',$5,$6,85,$7)`, [worldId, P.companyId, eventId, lot.id, kg, (kg * 2).toFixed(2), clock.now()]);
+      await postEntry(tx, { companyId: P.companyId, eventId, postingKey: 'purchase', effectiveAt: clock.now(), description: 'Base dolcificata di prova',
+        lines: [{ accountCode: '1210', debit: (kg * 2).toFixed(2) }, { accountCode: '1000', credit: (kg * 2).toFixed(2) }] });
+      return lot.id;
+    });
+  }
+
+  it('T09: one order → DO crushed into 100 buckets of 15 kg; base computed backwards (≈1.530,612 kg); sub-phases chain on the actual output', async () => {
+    const lot = await doLot(1600);
+    const f = await facility();
+    const pk = await call(P, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_olive_bucket_15_economy', units: 100 });
+    expect(pk.statusCode, pk.body).toBe(201);
+    const body = { recipe: 'do_crushed', lotIds: [lot], pack: { format: 'schiacciate_bucket_15', mode: 'manual', machineId: await machine('manual_bulk_station'), quantity: 100 } };
+    const q = await call(P, 'POST', '/api/v1/production-orders/quote', body);
+    expect(q.statusCode, q.body).toBe(200);
+    expect(q.json().steps.map((s: { process: string }) => s.process)).toEqual(['crushing', 'bucketing']);
+    expect(q.json().firstStep.quantity).toBeCloseTo(1530.613, 3);
+    const r = await call(P, 'POST', '/api/v1/production-orders', body);
+    expect(r.statusCode, r.body).toBe(201);
+    const orderId = r.json().orderId as string;
+    await advance(10);
+    const orders = (await call(P, 'GET', '/api/v1/production-orders')).json().orders as Array<{ id: string; status: string; steps: Array<{ status: string }> }>;
+    const o = orders.find((x) => x.id === orderId)!;
+    expect(o.status, JSON.stringify(o)).toBe('completed');
+    expect(o.steps.every((s) => s.status === 'completed')).toBe(true);
+    const buckets = (await lots()).filter((l) => l.productCode === 'schiacciate_bucket_15');
+    expect(buckets.reduce((a, l) => a + Number(l.quantityKg), 0)).toBe(100);
+    // La base non usata resta a magazzino; nessuna nuova dolcificazione.
+    const rest = (await lots()).find((l) => l.id === lot)!;
+    expect(Number(rest.quantityKg)).toBeCloseTo(1600 - 1530.613, 3);
+    const ops = await many<{ type: string }>(pool, `SELECT type FROM operations WHERE payload->'productionOrder'->>'id' = $1 ORDER BY started_at`, [orderId]);
+    expect(ops.map((x) => x.type)).toEqual(['crushing', 'bucketing']);
+  });
+
+  it('T11 / owner decision: packaging is optional — the order ends with bulk product, packed later by an independent order without new treatment', async () => {
+    const lot = await doLot(500);
+    const r = await call(P, 'POST', '/api/v1/production-orders', { recipe: 'do_crushed', lotIds: [lot], pack: null });
+    expect(r.statusCode, r.body).toBe(201);
+    const pkgBefore = (await lots()).filter((l) => l.productCode.startsWith('pkg_')).reduce((a, l) => a + Number(l.quantityKg), 0);
+    await advance(4);
+    const o = ((await call(P, 'GET', '/api/v1/production-orders')).json().orders as Array<{ id: string; status: string }>).find((x) => x.id === r.json().orderId)!;
+    expect(o.status).toBe('completed');
+    const crushed = (await lots()).filter((l) => l.productCode === 'olive_schiacciate' && Number(l.quantityKg) > 489);
+    expect(crushed.length).toBeGreaterThan(0);
+    expect((await lots()).filter((l) => l.productCode.startsWith('pkg_')).reduce((a, l) => a + Number(l.quantityKg), 0)).toBe(pkgBefore); // nessun packaging consumato
+    // Ordine «intero» senza confezionamento: nulla da produrre (la base è già vendibile sfusa).
+    const none = await call(P, 'POST', '/api/v1/production-orders/quote', { recipe: 'do_whole', lotIds: [lot] });
+    expect(none.statusCode).toBe(422);
+    for (const who of [P, B]) expect((await reconcile(pool, who.companyId)).ok).toBe(true);
+  });
+});

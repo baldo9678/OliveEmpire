@@ -281,6 +281,10 @@ export const industryApi = {
   startProcess: (b: ProcessRequest, key: string) => request<{ operationId: string; quote: ProcessQuote }>('POST', '/processes', b, { 'idempotency-key': key }),
   locations: () => request<{ locations: LocationDto[] }>('GET', '/storage-locations'),
   growerOffer: () => request<GrowerOffer>('GET', '/growers/offer'),
+  orders: () => request<{ orders: ProductionOrderDto[] }>('GET', '/production-orders'),
+  orderQuote: (b: Record<string, unknown>) => request<ProductionOrderQuote>('POST', '/production-orders/quote', b),
+  startOrder: (b: Record<string, unknown>, key: string) => request<{ orderId: string }>('POST', '/production-orders', b, { 'idempotency-key': key }),
+  resumeOrder: (id: string, key: string) => request<unknown>('POST', `/production-orders/${id}/resume`, {}, { 'idempotency-key': key }),
   growerDelivery: (facilityId: string, quantityKg: number, key: string) =>
     request<{ lotId: string; kg: number; estimate: string }>('POST', '/growers/deliveries', { facilityId, quantityKg }, { 'idempotency-key': key }),
   growerReturn: (lotId: string, key: string) => request<{ returnedKg: number }>('POST', `/growers/deliveries/${lotId}/return`, {}, { 'idempotency-key': key }),
@@ -417,3 +421,13 @@ export const demoApi = {
   advance: (b: { minutes?: number; until?: string }) => request<DemoStateDto>('POST', '/demo/advance', b),
   premium: (premium: boolean) => request<{ premium: boolean }>('POST', '/demo/premium', { premium }),
 };
+
+/** v3.5.1 §8.4 — ordine commerciale di produzione. */
+export interface ProductionOrderDto {
+  id: string; recipe: string; name: string; status: 'running' | 'paused' | 'completed' | 'cancelled'; currentStep: number; pauseReason: string | null;
+  createdAt: string; completedAt: string | null; steps: Array<{ process: string; name: string; status: string; operationId: string | null; outputProduct: string }>;
+}
+export interface ProductionOrderQuote {
+  recipe: string; name: string; note: string; firstStep: ProcessQuote;
+  steps: Array<{ process: string; name: string; inputQuantity: number; expectedOutput: number | null; outputProduct: string; quoted: boolean }>;
+}

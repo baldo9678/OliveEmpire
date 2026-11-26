@@ -226,6 +226,18 @@ export const PackagingRequest = z.object({ code: z.string().min(2).max(40), unit
 export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'treatment_do', 'treatment_sv', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
   'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
 
+/** v3.5.1 §8.4 — ordine commerciale di produzione dalla base matura; confezionamento facoltativo. */
+export const ProductionOrderSchema = z.object({
+  recipe: z.enum(['do_whole', 'do_crushed', 'sv_whole', 'sv_pitted', 'sv_seasoned', 'sv_pate']),
+  lotIds: z.array(z.string().uuid()).min(1).max(20),
+  quantity: z.coerce.number().positive().optional(),
+  machines: z.record(z.string(), z.string().uuid()).optional(),
+  oilLotId: z.string().uuid().optional(),
+  pack: z.object({
+    format: z.string().min(3).max(60), machineId: z.string().uuid().optional(), mode: z.enum(['machine', 'manual', 'contractor']).optional(),
+    skuId: z.string().uuid().optional(), cartonSize: z.enum(['S', 'M', 'L']).optional(), quantity: z.coerce.number().int().positive().optional(),
+  }).nullable().optional(),
+});
 export const ProcessRequestSchema = z.object({
   process: z.enum(PROCESS_CODES),
   /** Lotti in ingresso; le fasi in contenitore (deamarizzazione, maturazione, pulizia) lavorano i contenitori scelti. */
