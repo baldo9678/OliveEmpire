@@ -484,3 +484,83 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .growers h3 { margin: 0 0 .4rem; }
 .consigned { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-direction: column; gap: .4rem; }
 .consigned li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
+
+/* Schema animato dell'impianto (26/11/2026) */
+.plant { display: grid; gap: .6rem; }
+.plant-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: #fbfaf5; }
+.plant svg { display: block; font-family: var(--font-ui); }
+.plant-label, .plant-line-label { font-size: 12px; font-weight: 600; fill: var(--ink-soft); }
+.plant-line-label { letter-spacing: .02em; }
+.plant-small { font-size: 10.5px; fill: var(--ink-soft); }
+.wh-body { fill: #efe8d6; stroke: var(--ink-soft); stroke-width: 1.2; }
+.wh-fill { fill: var(--gold); opacity: .55; }
+.crate { fill: #c9a56d; stroke: #7d6236; stroke-width: 1; }
+.pipe-body { stroke: #b9b2a0; stroke-width: 8; stroke-linecap: round; }
+.pipe-flow { stroke: transparent; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 3 9; }
+.pipe.flowing .pipe-flow { stroke: var(--olive); animation: plant-flow .9s linear infinite; }
+.pipe-arrow { fill: none; stroke: #8c8676; stroke-width: 1.6; }
+.pipe.flowing .pipe-arrow { stroke: var(--olive-dark); }
+.station { cursor: pointer; outline: none; }
+.station-hit { fill: transparent; }
+.station-pad { fill: var(--paper); stroke: var(--line); stroke-width: 1.5; transition: stroke .2s; }
+.station:hover .station-pad, .station:focus-visible .station-pad { stroke: var(--olive); }
+.station.selected .station-pad { stroke: var(--olive-dark); stroke-width: 2.5; }
+.st-run .station-pad { fill: #f2f5e8; stroke: var(--olive); }
+.st-setup .station-pad { stroke: var(--gold); stroke-dasharray: 5 4; }
+.st-bad .station-pad { fill: #f8ebe5; stroke: var(--danger); }
+.station-name { font-size: 11.5px; font-weight: 600; fill: var(--ink); }
+.station-sub { font-size: 10.5px; fill: var(--ink-soft); }
+.badge-bad { font-size: 15px; font-weight: 800; fill: var(--danger); }
+.wrench path { fill: none; stroke: var(--warn); stroke-width: 2; stroke-linecap: round; }
+.bar-bg { fill: #e6e1d2; }
+.bar-fg { fill: var(--olive); transition: width .8s ease; }
+.cond { fill: var(--ok); opacity: .7; }
+.cond.mid { fill: var(--warn); }
+.cond.low { fill: var(--danger); }
+.glyph .g-body { fill: #e9e4d5; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linejoin: round; }
+.glyph .g-line { fill: none; stroke: var(--ink-soft); stroke-width: 2; stroke-linecap: round; }
+.glyph .g-line.thin { stroke-width: 1.2; }
+.glyph .g-gear { fill: #d9d2bf; stroke: var(--ink-soft); stroke-width: 1.5; }
+.glyph .g-ring { fill: none; stroke: var(--ink-soft); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.glyph .g-olive { fill: #6e7d3d; stroke: #3f4a20; stroke-width: 1; }
+.glyph .g-hole { fill: #e9e4d5; }
+.glyph .g-oil { fill: #b8a43a; }
+.glyph .g-oil.evo { fill: #9aa83a; }
+.glyph .g-oil.virgin { fill: #c2a23f; }
+.glyph .g-oil.lampante { fill: #8a6d3b; }
+.glyph .g-brine { fill: #c9d6cf; }
+.glyph .g-ferment { fill: #b9c08c; }
+.glyph .g-water { fill: none; stroke: #7aa0b0; stroke-width: 1.6; }
+.glyph .g-bottle { fill: #8ea35a; stroke: #3f4a20; stroke-width: 1; }
+.glyph .g-jar { fill: #d8d0b6; stroke: var(--ink-soft); stroke-width: 1; }
+.glyph .g-heat { fill: none; stroke: var(--terracotta); stroke-width: 1.8; stroke-linecap: round; }
+.glyph .bubbles circle { fill: #ffffffaa; opacity: 0; }
+.glyph .spin, .glyph .spin-fast, .glyph .press, .glyph .shake { transform-box: fill-box; transform-origin: center; }
+.running .glyph .spin { animation: plant-spin 2.4s linear infinite; }
+.running .glyph .spin.rev { animation-direction: reverse; }
+.running .glyph .spin-fast { animation: plant-spin .8s linear infinite; }
+.running .glyph .shake { animation: plant-shake .25s ease-in-out infinite alternate; }
+.running .glyph .press { animation: plant-press .9s ease-in-out infinite; }
+.running .glyph .conveyor { animation: plant-conveyor 1.6s linear infinite; }
+.running .glyph .bubbles circle { animation: plant-bubble 2s ease-in infinite; }
+.running .glyph .bubbles circle:nth-child(2) { animation-delay: .6s; }
+.running .glyph .bubbles circle:nth-child(3) { animation-delay: 1.2s; }
+.running .glyph .heat { animation: plant-heat 1.4s ease-in-out infinite; }
+.running .glyph .drip { animation: plant-drip 1.2s ease-in infinite; }
+@keyframes plant-flow { to { stroke-dashoffset: -24; } }
+@keyframes plant-spin { to { transform: rotate(360deg); } }
+@keyframes plant-shake { from { transform: translateX(-1.5px); } to { transform: translateX(1.5px); } }
+@keyframes plant-press { 50% { transform: translateY(5px); } }
+@keyframes plant-conveyor { from { transform: translateX(0); } to { transform: translateX(16px); } }
+@keyframes plant-bubble { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }
+@keyframes plant-heat { 50% { transform: translateY(-3px); opacity: .5; } }
+@keyframes plant-drip { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .plant *, .plant *::before { animation: none !important; transition: none !important; }
+  .pipe.flowing .pipe-flow { stroke-dasharray: none; }
+}
+.plant-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
+.plant-legend .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .3rem; vertical-align: middle; }
+.dot.run { background: var(--olive); } .dot.idle { background: var(--line); border: 1px solid var(--ink-soft); }
+.dot.setup { background: var(--gold); } .dot.bad { background: var(--danger); }
+.plant-detail { border: 1px solid var(--line); border-radius: var(--r-md); padding: .8rem 1rem; background: var(--paper); display: grid; gap: .5rem; }

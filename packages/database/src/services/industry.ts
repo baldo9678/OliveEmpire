@@ -1162,8 +1162,11 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
   const out = [];
   for (const f of rows) {
     const assets = await many<AssetRow>(q, `${assetSelect} WHERE facility_id = $1 AND status = 'installed' ORDER BY acquired_at`, [f.id]);
-    const busy = await many<{ machine_id: string; id: string; type: string; status: string; expected_end_at: Date }>(q,
-      `SELECT machine_id, id, type, status, expected_end_at FROM operations WHERE facility_id = $1 AND status IN ('running','blocked')`, [f.id]);
+    // Operazioni in corso con avanzamento, per la vista animata dell'impianto (anche le macchine di linea).
+    const busy = await many<{ machine_id: string; id: string; type: string; status: string; expected_end_at: Date; started_at: Date; anchor_at: Date;
+      authorized_quantity: string; processed_quantity: string; unit: string; blocked_reason: string | null; payload: Record<string, unknown> }>(q,
+      `SELECT machine_id, id, type, status, expected_end_at, started_at, anchor_at, authorized_quantity, processed_quantity, unit, blocked_reason, payload
+         FROM operations WHERE facility_id = $1 AND status IN ('running','blocked')`, [f.id]);
     const silos = await many<{ id: string; asset_id: string; name: string; capacity: string }>(q,
       `SELECT id, asset_id, name, capacity FROM storage_locations WHERE facility_id = $1 AND type = 'silo' ORDER BY name`, [f.id]);
     const wh = await warehouseOf(q, f.id);
@@ -1175,15 +1178,18 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
       grid: { x: f.grid_x, y: f.grid_y, w: f.grid_w, h: f.grid_h },
       machines: assets.map((a) => {
         const m = machineOf(a.asset_code, a.size);
-        const op = busy.find((b) => b.machine_id === a.id);
+        const op = busy.find((b) => b.machine_id === a.id)
+          ?? busy.find((b) => ((b.payload.lineMachineIds as string[] | undefined) ?? []).includes(a.id));
         return { id: a.id, code: a.asset_code, size: a.size, name: m.name, kind: m.kind, capacity: m.capacity, capacityUnit: m.capacityUnit,
           processes: m.processes, state: effectiveState(a, at), availableAt: a.available_at && !isAvailable(a, at) ? new Date(a.available_at).toISOString() : null,
           condition: Number(a.condition), capacityFactor: Number(machineFactor(Number(a.condition)).toFixed(3)), workHours: Number(Number(a.work_hours).toFixed(1)),
-          installationCost: a.installation_cost, activeOperation: op ? { id: op.id, type: op.type, status: op.status, expectedEndAt: new Date(op.expected_end_at).toISOString() } : null };
+          installationCost: a.installation_cost, activeOperation: op ? { id: op.id, type: op.type, status: op.status, expectedEndAt: new Date(op.expected_end_at).toISOString(),
+            startedAt: new Date(op.anchor_at).toISOString(), authorized: Number(op.authorized_quantity), processed: Number(op.processed_quantity), unit: op.unit,
+            blockedReason: op.blocked_reason, batch: processes[op.type as ProcessCode]?.kind === 'batch', role: op.machine_id === a.id ? 'main' : 'line' } : null };
       }),
       silos: await Promise.all(silos.map(async (s) => {
         const lot = await maybeOne<LotRow>(q, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'available' LIMIT 1`, [s.id]);
-        return { id: s.id, name: s.name, capacityL: Number(s.capacity), usedL: lot ? Number(lot.quantity) : 0,
+        return { id: s.id, assetId: s.asset_id, name: s.name, capacityL: Number(s.capacity), usedL: lot ? Number(lot.quantity) : 0,
           lot: lot ? { id: lot.id, oilClass: lot.attributes.oilClass, acidityPct: lot.attributes.acidityPct, quality: Math.round(currentQuality(lot, at) * 10) / 10 } : null };
       })),
       warehouse: wh ? { id: wh.id, capacityKg: Number(wh.capacity), usedKg: Math.round((await locationUsageKg(q, wh.id)) * 10) / 10 } : null,

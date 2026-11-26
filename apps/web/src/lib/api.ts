@@ -188,8 +188,9 @@ export interface FacilityDto {
   machines: Array<{ id: string; code: string; size: string; name: string; kind: string; capacity: number; capacityUnit: string; processes: string[];
     /** Catalogo v3.0 §5 / manuale §8: stato operativo, condizione 0–100 e fattore di capacità. */
     state: 'installing' | 'ready' | 'maintenance' | 'broken'; availableAt: string | null; condition: number; capacityFactor: number; workHours: number; installationCost: string;
-    activeOperation: { id: string; type: string; status: string; expectedEndAt: string } | null }>;
-  silos: Array<{ id: string; name: string; capacityL: number; usedL: number; lot: null | { id: string; oilClass: string; acidityPct: string; quality: number } }>;
+    activeOperation: { id: string; type: string; status: string; expectedEndAt: string; startedAt: string; authorized: number; processed: number; unit: string;
+      blockedReason: string | null; batch: boolean; role: 'main' | 'line' } | null }>;
+  silos: Array<{ id: string; assetId: string; name: string; capacityL: number; usedL: number; lot: null | { id: string; oilClass: string; acidityPct: string; quality: number } }>;
   warehouse: { id: string; capacityKg: number; usedKg: number } | null;
 }
 

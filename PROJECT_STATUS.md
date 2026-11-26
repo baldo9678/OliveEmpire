@@ -201,6 +201,14 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
 - Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
 
+## Schema animato dell'impianto (26/11/2026, richiesta del proprietario)
+
+- In ogni stabilimento l'elenco delle macchine è sostituito da uno **schema dell'impianto** (SVG, `apps/web/src/components/PlantView.tsx`): magazzino di ricevimento a sinistra con il livello di riempimento e le macchine installate lungo la **linea olio** (lavatrice, frangitore, gramola, decanter, separatore, microfrantoio, silos, imbottigliatrice, tappatrice) e la **linea mensa** (calibratrice, schiacciatrice, vasche, denocciolatrice, trituratore, miscelatore, dosatrice, tappatrice vasetti, pastorizzatore).
+- Ogni macchina ha un disegno proprio che **si anima quando lavora** (ingranaggi e rulli che girano, vagli che vibrano, bottiglie sul nastro, bolle nelle vasche, calore nel pastorizzatore); nelle condotte il prodotto scorre fra le macchine della stessa lavorazione, dal frantoio al silos e dal silos all'imbottigliatrice.
+- Su ogni stazione: barra di avanzamento della lavorazione (quantità lavorata per le continue, tempo del ciclo per le vasche), percentuale, barretta dello stato d'usura, contorno tratteggiato in installazione o manutenzione, rosso se guasta o bloccata. I silos mostrano il livello e il colore della classe dell'olio.
+- Clic (o Invio) su una macchina: dettaglio con stato, usura e capacità, lavorazione in corso con kg lavorati e fine prevista, contenuto del silos, e le azioni «Avvia …» e «Manutenzione».
+- Le macchine di linea (per esempio la tappatrice dell'imbottigliatrice) risultano occupate dalla lavorazione che le usa. Animazioni disattivate con «riduci movimento» del sistema.
+
 ## Decisioni del proprietario applicate (26/11/2026): ricettario e conferimento dai produttori della zona
 
 **Ricettario** in testa alla sezione Industria (pieghevole): per ogni lavorazione cosa entra, con quali macchine (anche le linee alternative e il contoterzista), cosa esce, rese, tempi di ciclo, qualità minima, olio come ingrediente e costo per kg o unità dal catalogo. I numeri vengono dal server, quindi seguono ogni modifica del catalogo.

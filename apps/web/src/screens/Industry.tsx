@@ -1,6 +1,7 @@
 import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
+import { PlantView } from '../components/PlantView';
 import {
   commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest,
@@ -388,45 +389,34 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
         <figcaption className="small muted"><b className="num">{f.usedM2.toLocaleString('it-IT')}</b> di {f.coveredM2.toLocaleString('it-IT')} m² occupati; <b className="num">{f.usedKw.toLocaleString('it-IT', { maximumFractionDigits: 1 })}</b> di {f.powerKw.toLocaleString('it-IT')} kW impegnati</figcaption>
       </figure>
 
-      {f.machines.length > 0 && (
-        <ul className="machines">
-          {f.machines.map((m) => (
-            <li key={m.id}>
-              <span>{m.name} <span className="muted small">{m.size}</span></span>
-              <span className="muted small num">{m.capacity.toLocaleString('it-IT')} {m.capacityUnit}</span>
-              {m.kind !== 'storage' && <span className={`small num ${m.condition < 40 ? 'bad' : m.condition < 60 ? 'warn' : 'muted'}`} title={`Capacità al ${Math.round(m.capacityFactor * 100)}%, ${m.workHours.toLocaleString('it-IT')} ore di lavoro`}>stato {Math.round(m.condition)}%</span>}
-              {m.state !== 'ready'
-                ? <span className="status small">{MACHINE_STATE[m.state]}{m.availableAt ? `, pronta ${formatDateTime(m.availableAt, timezone)}` : ''}</span>
-                : m.activeOperation
-                ? <span className="status ok small">{PROCESS_LABELS[m.activeOperation.type as ProcessCode] ?? m.activeOperation.type}, fine {formatDateTime(m.activeOperation.expectedEndAt, timezone)}</span>
-                : m.kind === 'storage' ? <span className="muted small">stoccaggio</span>
-                : m.processes.length === 0 ? <span className="muted small">{SUPPORT_OF[m.code] ?? 'macchina di linea'}</span>
-                : <button className="btn btn-quiet btn-small" disabled={!operational || m.condition < 20} onClick={() => onLaunch(m.processes[0] as ProcessCode)}>{PROCESS_LABELS[m.processes[0] as ProcessCode] ?? 'Linea'}</button>}
-              {m.kind !== 'storage' && m.state === 'ready' && !m.activeOperation && m.condition < 100 &&
-                <MaintenanceControl assetId={m.id} disabled={busy} onDone={onDone} onError={onError} />}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {(f.silos.length > 0 || f.warehouse) && (
-        <div className="tanks">
-          {f.silos.map((s) => (
-            <div key={s.id} className="silo" aria-label={`${s.name}: ${Math.round(s.usedL)} litri su ${s.capacityL}`}>
-              <div className="silo-body"><span style={{ height: `${Math.min(100, (s.usedL / s.capacityL) * 100)}%` }} data-class={s.lot?.oilClass} /></div>
-              <b className="small">{s.name}</b>
-              <span className="small num">{formatQty(s.usedL, 'l')} / {s.capacityL.toLocaleString('it-IT')} l</span>
-              <span className="small muted">{s.lot ? `${OIL_CLASS[s.lot.oilClass] ?? s.lot.oilClass}, acidità ${String(s.lot.acidityPct).replace('.', ',')}%, Q ${s.lot.quality.toLocaleString('it-IT')}` : 'Vuoto'}</span>
-            </div>
-          ))}
-          {f.warehouse && (
-            <div className="wh">
-              <Meter label="Magazzino" value={f.warehouse.usedKg} max={f.warehouse.capacityKg} unit=" kg" />
-              <span className="small muted">Capacità {formatQty(f.warehouse.capacityKg, 'kg')}; packaging vuoto: <b className="num">{packUnits.toLocaleString('it-IT')}</b></span>
-            </div>
-          )}
-        </div>
-      )}
+      {f.machines.length > 0 ? (
+        <PlantView f={f} serverNow={serverNow} renderDetail={({ machine: m, silo, progress, blocked }) => {
+          const op = m.activeOperation;
+          const unit = op?.unit === 'unit' ? 'unità' : op?.unit ?? '';
+          return (
+            <>
+              <header><b>{m.name}</b> <span className="muted small">taglia {m.size}, {m.capacity.toLocaleString('it-IT')} {m.capacityUnit}</span></header>
+              <dl className="kv">
+                <dt>Stato</dt><dd>{m.state !== 'ready' ? `${MACHINE_STATE[m.state]}${m.availableAt ? `, pronta ${formatDateTime(m.availableAt, timezone)}` : ''}`
+                  : op ? (blocked ? `Ferma: ${op.blockedReason === 'MACHINE_BREAKDOWN' ? 'guasto' : op.blockedReason === 'NO_STOCK' ? 'manca materiale' : 'spazio di uscita pieno'}` : 'In lavorazione') : 'Pronta'}</dd>
+                {m.kind !== 'storage' && <><dt>Usura</dt><dd className={m.condition < 40 ? 'bad' : m.condition < 60 ? 'warn' : ''}>stato {Math.round(m.condition)}%, capacità al {Math.round(m.capacityFactor * 100)}%, {m.workHours.toLocaleString('it-IT')} ore di lavoro</dd></>}
+                {op && <><dt>Lavorazione</dt><dd>{PROCESS_LABELS[op.type as ProcessCode] ?? op.type}{op.role === 'line' ? ' (macchina di linea)' : ''}</dd>
+                  <dt>Avanzamento</dt><dd className="num">{Math.round((progress ?? 0) * 100)}%{!op.batch && op.authorized > 0 ? `, ${op.processed.toLocaleString('it-IT', { maximumFractionDigits: 1 })} di ${op.authorized.toLocaleString('it-IT', { maximumFractionDigits: 1 })} ${unit}` : ''}</dd>
+                  <dt>Fine prevista</dt><dd>{formatDateTime(op.expectedEndAt, timezone)}</dd></>}
+                {silo && <><dt>Contenuto</dt><dd>{formatQty(silo.usedL, 'l')} su {silo.capacityL.toLocaleString('it-IT')} l{silo.lot ? `: ${OIL_CLASS[silo.lot.oilClass] ?? silo.lot.oilClass}, acidità ${String(silo.lot.acidityPct).replace('.', ',')}%, qualità ${silo.lot.quality.toLocaleString('it-IT')}` : ', vuoto'}</dd></>}
+                {m.processes.length === 0 && m.kind !== 'storage' && <><dt>Ruolo</dt><dd>{SUPPORT_OF[m.code] ?? 'macchina di linea'}</dd></>}
+              </dl>
+              <div className="inline-action">
+                {m.state === 'ready' && !op && m.processes.length > 0 &&
+                  <button className="btn btn-small" disabled={!operational || m.condition < 20} onClick={() => onLaunch(m.processes[0] as ProcessCode)}>Avvia {PROCESS_LABELS[m.processes[0] as ProcessCode]?.toLowerCase() ?? 'lavorazione'}</button>}
+                {m.kind !== 'storage' && m.state === 'ready' && !op && m.condition < 100 &&
+                  <MaintenanceControl assetId={m.id} disabled={busy} onDone={onDone} onError={onError} />}
+              </div>
+            </>
+          );
+        }} />
+      ) : <p className="small muted">Nessuna macchina installata: scegline una qui sotto.</p>}
+      {f.warehouse && <p className="small muted">Magazzino {formatQty(f.warehouse.usedKg, 'kg')} su {formatQty(f.warehouse.capacityKg, 'kg')}; packaging vuoto: <b className="num">{packUnits.toLocaleString('it-IT')}</b> confezioni.</p>}
 
       <div className="facility-actions">
         <div className="inline-action">
