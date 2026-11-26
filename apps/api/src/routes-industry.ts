@@ -1,8 +1,8 @@
 import {
-  buildFacility, buyPackaging, companyForUser, industryCatalog, installMachine, listFacilities, many, quoteProcess, runIdempotent, startProcess, withTx,
+  buildFacility, buyPackaging, companyForUser, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
 } from '@olive/database';
-import { DomainError, FacilityRequest, InstallMachineRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
+import { DomainError, FacilityRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -52,6 +52,20 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const facilityId = req.params.id;
     return command(req, reply, 'facility.machine', { ...body, facilityId }, (tx, c) =>
       installMachine(tx, { worldId, companyId: c.companyId, facilityId, machineCode: body.machineCode, size: body.size, at: c.at }));
+  });
+
+  // Manutenzione delle macchine (manuale v1.2 §8, catalogo v3.0 §5): opzioni con costo e stato risultante.
+  app.get<{ Params: { id: string } }>('/api/v1/machines/:id/maintenance', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const r = await maintenanceOptions(pool, companyId, req.params.id, clock.now());
+    return { assetId: r.asset.id, condition: r.condition, ageSeasons: r.age, structuralLimit: r.structuralLimit, options: r.options };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/machines/:id/maintenance', async (req, reply) => {
+    const body = MaintenanceRequest.parse(req.body);
+    const assetId = req.params.id;
+    return command(req, reply, 'machine.maintenance', { ...body, assetId }, (tx, c) =>
+      maintainMachine(tx, { worldId, companyId: c.companyId, assetId, code: body.code, at: c.at }));
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/packaging', async (req, reply) => {

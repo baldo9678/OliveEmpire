@@ -42,8 +42,9 @@ async function depreciableAssets(q: Queryable, companyId: string, season: number
   const buildings = await many<{ id: string; name: string; building_cost: string; created_at: Date }>(q,
     `SELECT f.id, f.name, f.building_cost, f.created_at FROM facilities f WHERE f.company_id = $1`, [companyId]);
   for (const b of buildings) items.push({ kind: 'building', ref: b.id, account: '1520', basis: D(b.building_cost), life: depreciation.buildingSeasons, label: `Fabbricato ${b.name}` });
+  // Base ammortizzabile = prezzo + installazione capitalizzata (catalogo v3.0 §5).
   const assets = await many<{ id: string; asset_code: string; acquisition_cost: string }>(q,
-    `SELECT id, asset_code, acquisition_cost FROM company_assets WHERE company_id = $1 AND status = 'installed'`, [companyId]);
+    `SELECT id, asset_code, (acquisition_cost + installation_cost)::text AS acquisition_cost FROM company_assets WHERE company_id = $1 AND status = 'installed'`, [companyId]);
   for (const a of assets) {
     const m = machines.find((x) => x.code === a.asset_code);
     items.push({ kind: 'machine', ref: a.id, account: '1530', basis: D(a.acquisition_cost), life: m?.lifespanSeasons ?? 12, label: m?.name ?? a.asset_code });

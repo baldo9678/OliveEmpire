@@ -52,13 +52,13 @@ describe('M5 — chiusura d’annata e imposte al 20% (§17)', () => {
     await advanceTo(t(7));
     const ca = await one<{ revenue: string; depreciation: string; pretax: string; tax_rate: string; tax: string; net_income: string }>(pool,
       'SELECT * FROM season_closings WHERE company_id = $1 AND season_no = 1', [A.companyId]);
-    // Fabbricato €45.000 / 30 annate = €1.500; microfrantoio €40.000 / 12 = €3.333,33.
-    expect(Number(ca.depreciation)).toBeCloseTo(1500 + 3333.33, 2);
+    // Fabbricato €45.000 / 30 annate = €1.500; microfrantoio €40.000 + installazione 10% (v3.0 §5) = €44.000 / 12 = €3.666,67.
+    expect(Number(ca.depreciation)).toBeCloseTo(1500 + 3666.67, 2);
     expect(Number(ca.revenue)).toBe(50000);
     expect(ca.tax_rate).toBe('0.200000');
     expect(Number(ca.tax)).toBeCloseTo(Number(ca.pretax) * 0.2, 2);
     expect(Number(ca.net_income)).toBeCloseTo(Number(ca.pretax) - Number(ca.tax), 2);
-    expect(await bal(A, '1590')).toBeCloseTo(4833.33, 2);
+    expect(await bal(A, '1590')).toBeCloseTo(5166.67, 2);
     expect(await bal(A, '2200')).toBeCloseTo(Number(ca.tax), 2);
     // I conti economici sono chiusi a utili portati a nuovo.
     for (const code of ['4100', '5600', '5800']) expect(await bal(A, code)).toBe(0);
@@ -115,7 +115,7 @@ describe('M5 — credito, rating e crisi (§17)', () => {
     expect(q.provisional).toBe(false);
     expect(q.blocking).toEqual([]);
     expect(Number(q.rate)).toBeCloseTo(Number(q.baseRate) + Number(q.spread), 6);
-    expect(q.limit).toBe(Math.floor((45000 + 40000) * 0.8));
+    expect(q.limit).toBe(Math.floor((45000 + 44000) * 0.8)); // macchinario a valore con l'installazione capitalizzata
     const big = await call(A, 'POST', '/api/v1/loans/apply', { product: 'industrial', amount: 90000, seasons: 5 });
     expect(big.json().error.code).toBe('CONTRACT_INELIGIBLE');
     const r = await call(A, 'POST', '/api/v1/loans/apply', { product: 'industrial', amount: 30000, seasons: 5 });

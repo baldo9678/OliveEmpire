@@ -9,7 +9,7 @@ import { currentQuality } from './inventory';
 import { ensureChartOfAccounts, postEntry } from './ledger';
 import { ensureSeasonMarket } from './market';
 import { writeOutbox } from './outbox';
-import { cancelOrder, placeOrder } from './secondary';
+import { amendOrder, cancelOrder, placeOrder } from './secondary';
 
 /**
  * NPC commerciali (§16): aziende con bilancio, stock e cassa reali, regole deterministiche.
@@ -128,13 +128,23 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
   const { nEffective } = await ensureSeasonMarket(tx, ctx, season);
   const scale = (nEffective / 100) * (await regionShare(tx, worldId));
   const npcRows = await npcs(tx, worldId);
-  for (const key of npcSpecs()) {
-    const prev = await maybeOne<{ price: string }>(tx, `SELECT price FROM npc_reference_prices WHERE world_id = $1 AND spec_key = $2 ORDER BY quote_time DESC LIMIT 1`, [worldId, key]);
-    // Domanda e offerta dei giocatori (gli ordini NPC non spingono il proprio prezzo di riferimento).
-    const book = await one<{ d: string; s: string }>(tx,
-      `SELECT coalesce(sum(o.remaining_quantity) FILTER (WHERE o.side = 'buy'),0)::text AS d, coalesce(sum(o.remaining_quantity) FILTER (WHERE o.side = 'sell'),0)::text AS s
-         FROM market_orders o JOIN companies c ON c.id = o.company_id
-        WHERE o.world_id = $1 AND o.spec_key = $2 AND o.status IN ('open','partially_filled') AND o.expires_at > $3 AND NOT c.is_npc`, [worldId, key, at]);
+  // Una lettura per tutte le specifiche (ultimo riferimento e book dei giocatori), non due per specifica.
+  const specs = npcSpecs();
+  const prevRows = await many<{ spec_key: string; price: string }>(tx,
+    `SELECT DISTINCT ON (spec_key) spec_key, price FROM npc_reference_prices WHERE world_id = $1 AND spec_key = ANY($2::text[])
+      ORDER BY spec_key, quote_time DESC`, [worldId, specs]);
+  const prevBy = new Map(prevRows.map((r) => [r.spec_key, r.price]));
+  // Domanda e offerta dei giocatori (gli ordini NPC non spingono il proprio prezzo di riferimento).
+  const bookRows = await many<{ spec_key: string; d: string; s: string }>(tx,
+    `SELECT o.spec_key, coalesce(sum(o.remaining_quantity) FILTER (WHERE o.side = 'buy'),0)::text AS d,
+            coalesce(sum(o.remaining_quantity) FILTER (WHERE o.side = 'sell'),0)::text AS s
+       FROM market_orders o JOIN companies c ON c.id = o.company_id
+      WHERE o.world_id = $1 AND o.spec_key = ANY($2::text[]) AND o.status IN ('open','partially_filled') AND o.expires_at > $3 AND NOT c.is_npc
+      GROUP BY o.spec_key`, [worldId, specs, at]);
+  const bookBy = new Map(bookRows.map((r) => [r.spec_key, r]));
+  for (const key of specs) {
+    const prev = prevBy.has(key) ? { price: prevBy.get(key)! } : null;
+    const book = bookBy.get(key) ?? { d: '0', s: '0' };
     const fund = fundamentalPrice(key);
     // Scala di ε: volume NPC di una finestra per questa specifica (I).
     const window = npcRows.reduce((s, n) => {
@@ -149,40 +159,64 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
   const windowEnd = 3 * 3600 + 300; // fino al prossimo aggiornamento, con 5 minuti di sovrapposizione
   for (const n of await npcs(tx, worldId)) {
     const actor = npcActors.find((a) => a.role === n.role)!;
-    // Ritira gli ordini della finestra precedente (rilascia merce e cassa).
-    const open = await many<{ id: string }>(tx, `SELECT id FROM market_orders WHERE company_id = $1 AND status IN ('open','partially_filled')`, [n.company_id]);
-    for (const o of open) await cancelOrder(tx, { companyId: n.company_id, orderId: o.id, at });
+    // Ordini della finestra precedente: aggiornati in place (prezzo, quantità, scadenza) quando la
+    // stessa offerta resta valida; ritirati gli altri (rilascio di merce e cassa).
+    const open = await many<{ id: string; side: string; lot_id: string | null; spec_key: string; remaining_quantity: string }>(tx,
+      `SELECT id, side, lot_id, spec_key, remaining_quantity FROM market_orders WHERE company_id = $1 AND status IN ('open','partially_filled') AND expires_at > $2 ORDER BY seq`, [n.company_id, at]);
+    const existing = new Map<string, string>();
+    const ownReserved = new Map<string, number>();
+    for (const o of open) {
+      const k = o.side === 'sell' ? `sell:${o.lot_id}` : `buy:${o.spec_key}`;
+      if (existing.has(k)) { await cancelOrder(tx, { companyId: n.company_id, orderId: o.id, at }); continue; }
+      existing.set(k, o.id);
+      if (o.side === 'sell' && o.lot_id) ownReserved.set(o.lot_id, Number(o.remaining_quantity));
+    }
+    const plannedRows = await many<{ spec_key: string; planned: string }>(tx,
+      'SELECT spec_key, planned FROM npc_season_volumes WHERE company_id = $1 AND season_no = $2', [n.company_id, season]);
+    const plannedBy = new Map(plannedRows.map((r) => [r.spec_key, r.planned]));
+    const upsert = async (k: string, place: () => Promise<unknown>, amend: { quantity: number; limitPrice: string }) => {
+      const id = existing.get(k);
+      existing.delete(k);
+      if (id) {
+        const r = await amendOrder(tx, { companyId: n.company_id, orderId: id, ...amend, expiresInHours: windowEnd / 3600, at, actor: 'system:npc' });
+        if (r) return;
+        await cancelOrder(tx, { companyId: n.company_id, orderId: id, at });
+      }
+      await place();
+    };
     if (n.role === 'supplier') {
-      const lots = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE company_id = $1 AND status = 'available' AND quantity > reserved_quantity ORDER BY produced_at`, [n.company_id]);
+      const lots = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE company_id = $1 AND status = 'available'
+        AND (quantity > reserved_quantity OR id = ANY($2::uuid[])) ORDER BY produced_at`, [n.company_id, [...ownReserved.keys()]]);
       for (const lot of lots) {
         const key = specKeyOf(lot, currentQuality(lot, at));
         if (!key || !refs.has(key)) continue;
-        const planned = await maybeOne<{ planned: string }>(tx, 'SELECT planned FROM npc_season_volumes WHERE company_id = $1 AND season_no = $2 AND spec_key = $3', [n.company_id, season, key]);
-        const window = Math.max(1, Number(planned?.planned ?? lot.quantity) * Number(actor.windowShare));
-        const free = Number(lot.quantity) - Number(lot.reserved_quantity);
+        const window = Math.max(1, Number(plannedBy.get(key) ?? lot.quantity) * Number(actor.windowShare));
+        const free = Number(lot.quantity) - Number(lot.reserved_quantity) + (ownReserved.get(lot.id) ?? 0);
         let qty = Math.min(free, window);
         qty = lot.unit === 'unit' ? Math.floor(qty) : roundQty(qty);
         if (qty <= 0) continue;
         const ask = D(refs.get(key)!).times(D(1).plus((actor as { askMarkup?: string }).askMarkup ?? '0')).toDecimalPlaces(2);
-        await placeOrder(tx, { worldId, companyId: n.company_id, side: 'sell', lotId: lot.id, quantity: qty, limitPrice: ask.toFixed(2),
-          expiresInHours: windowEnd / 3600, at, actor: 'system:npc' });
+        // La merce già impegnata nell'ordine aperto torna disponibile per l'aggiornamento.
+        await upsert(`sell:${lot.id}`, () => placeOrder(tx, { worldId, companyId: n.company_id, side: 'sell', lotId: lot.id, quantity: qty, limitPrice: ask.toFixed(2),
+          expiresInHours: windowEnd / 3600, at, actor: 'system:npc' }), { quantity: qty, limitPrice: ask.toFixed(2) });
       }
     } else {
       await wholesalerResell(tx, n, refs, at);
+      const boughtRows = await many<{ spec_key: string; q: string }>(tx,
+        `SELECT t.spec_key, coalesce(sum(t.quantity),0)::text AS q FROM market_trades t JOIN seasons s ON s.world_id = t.world_id AND s.season_no = $2
+          WHERE t.buyer_company_id = $1 AND t.executed_at >= s.starts_at AND t.executed_at < s.ends_at GROUP BY t.spec_key`, [n.company_id, season]);
+      const boughtBy = new Map(boughtRows.map((r) => [r.spec_key, Number(r.q)]));
       for (const [key, base] of Object.entries(actor.volumes)) {
-        const plan = await maybeOne<{ planned: string }>(tx, 'SELECT planned FROM npc_season_volumes WHERE company_id = $1 AND season_no = $2 AND spec_key = $3', [n.company_id, season, key]);
-        const planned = Number(plan?.planned ?? base);
-        const bought = await one<{ q: string }>(tx,
-          `SELECT coalesce(sum(t.quantity),0)::text AS q FROM market_trades t JOIN seasons s ON s.world_id = t.world_id AND s.season_no = $3
-            WHERE t.buyer_company_id = $1 AND t.spec_key = $2 AND t.executed_at >= s.starts_at AND t.executed_at < s.ends_at`, [n.company_id, key, season]);
-        let qty = Math.min(planned - Number(bought.q), planned * Number(actor.windowShare));
+        const planned = Number(plannedBy.get(key) ?? base);
+        let qty = Math.min(planned - (boughtBy.get(key) ?? 0), planned * Number(actor.windowShare));
         qty = productOf(splitSpec(key).product).unit === 'unit' ? Math.floor(qty) : roundQty(qty);
         if (qty <= 0 || !refs.has(key)) continue;
         const bid = D(refs.get(key)!).times(D(1).minus((actor as { bidDiscount?: string }).bidDiscount ?? '0')).toDecimalPlaces(2);
-        await placeOrder(tx, { worldId, companyId: n.company_id, side: 'buy', specKey: key, quantity: qty, limitPrice: bid.toFixed(2),
-          destinationLocationId: n.depot_id, minQuality: 60, expiresInHours: windowEnd / 3600, at, actor: 'system:npc' });
+        await upsert(`buy:${key}`, () => placeOrder(tx, { worldId, companyId: n.company_id, side: 'buy', specKey: key, quantity: qty, limitPrice: bid.toFixed(2),
+          destinationLocationId: n.depot_id, minQuality: 60, expiresInHours: windowEnd / 3600, at, actor: 'system:npc' }), { quantity: qty, limitPrice: bid.toFixed(2) });
       }
     }
+    for (const id of existing.values()) await cancelOrder(tx, { companyId: n.company_id, orderId: id, at });
   }
   await writeOutbox(tx, { worldId, type: 'NPC_REFERENCE_PRICES', aggregateType: 'world', aggregateId: worldId,
     payload: Object.fromEntries(refs), actor: 'system:npc' });

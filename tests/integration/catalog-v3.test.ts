@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BuiltApp } from '@olive/api/src/app';
 import { drainDue, many, one, plotDop, reconcile, recordRevenue, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
+import { treatmentEfficacy } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
 /**
@@ -74,6 +75,52 @@ describe('certificazione DOP (catalogo v3.0)', () => {
     expect((await call('POST', '/api/v1/certifications', { scope: 'plot', targetId: plotId, scheme: 'bio' })).statusCode).toBe(201);
     expect((await call('POST', '/api/v1/certifications', { scope: 'plot', targetId: plotId, scheme: 'dop' })).statusCode).toBe(409);
     expect(await withTx(pool, (tx) => plotDop(tx, plotId, 'nocellara'))).toBe(false); // ancora in conversione
+  });
+});
+
+describe('concimi e fitofarmaci a dose variabile (v3.0 §7)', () => {
+  it('prices product × dose + mode tariff, accumulates exposure, revokes BIO for mineral, safety limits', async () => {
+    const o = await one<{ id: string; tree_count: number; area_ha: string }>(pool,
+      'SELECT o.id, o.tree_count, p.area_ha FROM orchards o JOIN land_plots p ON p.id = o.plot_id WHERE o.plot_id = $1', [plotId]);
+    const tph = o.tree_count / Number(o.area_ha);
+    const base = { orchardId: o.id, type: 'fertilization' };
+    // Mezzi propri non ancora disponibili; dose oltre il limite di sicurezza.
+    expect((await call('POST', '/api/v1/farm/tasks/quote', { ...base, productCode: 'organic', mode: 'own' })).json().blocking.code).toBe('VALIDATION_ERROR');
+    expect((await call('POST', '/api/v1/farm/tasks/quote', { ...base, productCode: 'mineral', dosePerTree: 10 })).json().blocking.code).toBe('VALIDATION_ERROR');
+    const q = (await call('POST', '/api/v1/farm/tasks/quote', { ...base, productCode: 'mineral', dosePerTree: 2, mode: 'contractor' })).json();
+    expect(q.blocking).toBeNull();
+    expect(Number(q.estimate)).toBeCloseTo(Number(o.area_ha) * (tph * 2 * 0.8 + 70), 1);
+    expect(q.params.dosing).toMatchObject({ productCode: 'mineral', mode: 'contractor', productUnit: 'kg' });
+    expect(q.params.dosing.productQuantity).toBeCloseTo(o.tree_count * 2, 1);
+    expect(q.warnings.join(' ')).toContain('biologica');
+    const r = await call('POST', '/api/v1/farm/tasks', { ...base, productCode: 'mineral', dosePerTree: 2, mode: 'contractor' });
+    expect(r.statusCode, r.body).toBe(201);
+    await advanceTo(t(0.2));
+    const st = await one<{ fert_exposure: Record<string, number> }>(pool, 'SELECT fert_exposure FROM crop_states WHERE orchard_id = $1 AND season_no = 1', [o.id]);
+    expect(Number(st.fert_exposure.mineral)).toBeCloseTo((2 * tph) / 150, 4);
+    const bio = await one<{ status: string }>(pool, `SELECT status FROM certifications WHERE plot_id = $1 AND scheme = 'bio'`, [plotId]);
+    expect(bio.status).toBe('revoked');
+    // Secondo apporto: oltre 3 kg/pianta l'eccesso riduce la resa dell'annata.
+    const more = (await call('POST', '/api/v1/farm/tasks/quote', { ...base, productCode: 'mineral', dosePerTree: 3 })).json();
+    const eTot = (5 * tph) / 150;
+    expect(more.params.dosing.excessFactor).toBeCloseTo(Math.max(0.5, 1 - 0.025 * Math.max(0, eTot - 3) ** 2), 3);
+  });
+
+  it('treatment efficacy follows the dose; overdose leaves residues on the harvest', async () => {
+    const o = await one<{ id: string; tree_count: number; area_ha: string }>(pool,
+      'SELECT o.id, o.tree_count, p.area_ha FROM orchards o JOIN land_plots p ON p.id = o.plot_id WHERE o.plot_id = $1', [plotId]);
+    const tph = o.tree_count / Number(o.area_ha);
+    await advanceTo(t(1.05));
+    const dose = (0.024 * 150) / tph; // 2× la dose di riferimento
+    const r = await call('POST', '/api/v1/farm/tasks', { orchardId: o.id, type: 'treatment', treatmentCode: 'copper', dosePerTree: dose, mode: 'manual' });
+    expect(r.statusCode, r.body).toBe(201);
+    await advanceTo(t(1.3));
+    const st = await one<{ prevention: Record<string, { efficacy: number }>; treatment_residue: string }>(pool,
+      'SELECT prevention, treatment_residue FROM crop_states WHERE orchard_id = $1 AND season_no = 1', [o.id]);
+    expect(st.prevention.peacock_spot!.efficacy).toBeCloseTo(treatmentEfficacy('copper', 0.024), 3);
+    expect(Number(st.treatment_residue)).toBeCloseTo(3, 3);
+    const over = (await call('POST', '/api/v1/farm/tasks/quote', { orchardId: o.id, type: 'treatment', treatmentCode: 'copper', dosePerTree: (0.04 * 150) / tph })).json();
+    expect(over.blocking.code).toBe('VALIDATION_ERROR');
   });
 });
 

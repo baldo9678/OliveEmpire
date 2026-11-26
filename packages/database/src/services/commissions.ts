@@ -108,8 +108,11 @@ export async function demandUpdate(tx: Tx, worldId: string, at: Date): Promise<n
       released += d.contentQty;
       created++;
     }
-    await tx.query(`UPDATE npc_demand_budgets SET released = $5 WHERE world_id = $1 AND season_no = $2 AND region_id = $3 AND product_code = $4`,
-      [worldId, season, b.region_id, b.product_code, released]);
+    // Nessuna scrittura se l'ora non ha rilasciato commesse per questo budget.
+    if (released !== Number(b.released)) {
+      await tx.query(`UPDATE npc_demand_budgets SET released = $5 WHERE world_id = $1 AND season_no = $2 AND region_id = $3 AND product_code = $4`,
+        [worldId, season, b.region_id, b.product_code, released]);
+    }
   }
   if (created > 0) {
     await writeOutbox(tx, { worldId, type: 'COMMISSIONS_PUBLISHED', aggregateType: 'world', aggregateId: worldId, payload: { created }, actor: 'system:npc' });

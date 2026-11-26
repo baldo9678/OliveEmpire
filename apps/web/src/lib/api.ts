@@ -69,7 +69,10 @@ export interface FarmCatalog {
   nurseryAges: Array<{ age: number; pricePerTree: string; traditionalProductivityPct: number }>;
   rootedAges: number[];
   pruningTypes: Array<{ code: string; name: string; costHa: string; factorCurrent: string; factorNext: string }>;
-  treatments: Array<{ code: string; name: string; targets: string[]; efficacy: string; durationHours: number; materialsHa: string }>;
+  treatments: Array<{ code: string; name: string; targets: string[]; efficacy: string; durationHours: number; pricePerUnit: string; labelDose: string; bio: boolean; maxDoseFactor: string; residueFrom: string }>;
+  fertilizers: Array<{ code: string; name: string; pricePerKg: string; nutritionMax: number; window: string[]; bio: boolean; organic: boolean }>;
+  fertilizerLimits: { referenceTreesPerHa: number; excessThresholdKg: string; maxDosePerApplication: string; standardDose: string };
+  applicationModes: Record<'fertilization' | 'treatment', Array<{ code: string; name: string; costHa: string; capacityPerHour: string; available: boolean }>>;
   harvestMethods: Array<{ code: string; name: string; capacityKgH: number; costPerKg: string; systems: string[]; maxSlope: string }>;
   risks: Array<{ code: string; name: string; kind: string; scope: string }>;
   water: { requirementM3PerHa: Record<string, number>; accountingWindow: string[]; costPerM3: string };
@@ -100,10 +103,17 @@ export interface PlotDto {
 export interface TaskQuote {
   type: string; unit: 'ha' | 'kg'; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
   breakdown: { labor: string; materials: string; machinery: string }; capacityPerHour: number; setupSeconds: number; durationSeconds: number;
-  expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number }; blocking: { code: string; message: string } | null; warnings: string[];
+  expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number; dosing?: DosingParams }; blocking: { code: string; message: string } | null; warnings: string[];
 }
 
-export interface TaskRequest { orchardId: string; type: string; quantity?: number; pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil' }
+export interface DosingParams {
+  productCode: string; dosePerTree: number; suggestedDose: number; maxDose: number; equivalentDose: number; mode: string; trees: number;
+  productQuantity: number; productUnit: 'kg' | 'unità'; productCostHa: string; applicationCostHa: string;
+  nutritionNow?: number; nutritionGain?: number; excessFactor?: number; efficacy?: number; residuePenalty?: number;
+}
+
+export interface TaskRequest { orchardId: string; type: string; quantity?: number; pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil';
+  productCode?: string; dosePerTree?: number; mode?: string }
 
 export interface OperationDto {
   id: string; type: string; status: string; blockedReason: string | null; orchardId: string; plotName: string; unit: string;
@@ -160,6 +170,8 @@ export interface IndustryCatalog {
   packingFormats: Record<string, { input: string; perUnit: string; perUnitLabel: string; format: string; process: string; packaging: string[]; pasteurize?: boolean }>;
   processes: Record<string, { name: string; kind: string; machine: string | null; requires: string[] }>;
   products: Array<{ code: string; name: string; unit: string }>;
+  installation: { classes: Record<string, { name: string; pct: string; hours: number[] }>; machineClass: Record<string, string>; sizeShare: Record<string, number> };
+  maintenance: Array<{ code: string; name: string; pct: string; gain: number; hours: number }>;
 }
 
 export interface FacilityQuote { landM2: number; buildingCost: string; landCost: string; total: string; powerKw: number; storageCapacityKg: number; constructionHours: number }
@@ -169,9 +181,16 @@ export interface FacilityDto {
   powerKw: number; status: 'under_construction' | 'operational'; readyAt: string; usedM2: number; usedKw: number;
   grid: { x: number; y: number; w: number; h: number };
   machines: Array<{ id: string; code: string; size: string; name: string; kind: string; capacity: number; capacityUnit: string; processes: string[];
+    /** Catalogo v3.0 §5 / manuale §8: stato operativo, condizione 0–100 e fattore di capacità. */
+    state: 'installing' | 'ready' | 'maintenance' | 'broken'; availableAt: string | null; condition: number; capacityFactor: number; workHours: number; installationCost: string;
     activeOperation: { id: string; type: string; status: string; expectedEndAt: string } | null }>;
   silos: Array<{ id: string; name: string; capacityL: number; usedL: number; lot: null | { id: string; oilClass: string; acidityPct: string; quality: number } }>;
   warehouse: { id: string; capacityKg: number; usedKg: number } | null;
+}
+
+export interface MaintenanceOptions {
+  assetId: string; condition: number; ageSeasons: number; structuralLimit: number;
+  options: Array<{ code: string; name: string; cost: string; hours: number; conditionAfter: number; gain: number }>;
 }
 
 export type ProcessCode = 'calibration' | 'milling' | 'debittering' | 'fermentation' | 'bottling' | 'transfer' | 'crushing' | 'pitting' | 'pate' | 'seasoning' | 'jarring';
@@ -192,7 +211,10 @@ export const industryApi = {
   build: (b: { regionCode: string; buildingCode: string; coveredM2: number; storageM2: number; name?: string }, key: string) =>
     request<{ facilityId: string; total: string; readyAt: string }>('POST', '/facilities', b, { 'idempotency-key': key }),
   install: (facilityId: string, machineCode: string, size: string, key: string) =>
-    request<{ assetId: string; cost: string; requiredM2: number }>('POST', `/facilities/${facilityId}/machines`, { machineCode, size }, { 'idempotency-key': key }),
+    request<{ assetId: string; cost: string; requiredM2: number; installationCost: string; installationHours: number; readyAt: string }>('POST', `/facilities/${facilityId}/machines`, { machineCode, size }, { 'idempotency-key': key }),
+  maintenanceOptions: (assetId: string) => request<MaintenanceOptions>('GET', `/machines/${assetId}/maintenance`),
+  maintain: (assetId: string, code: string, key: string) =>
+    request<{ cost: string; conditionAfter: number; availableAt: string }>('POST', `/machines/${assetId}/maintenance`, { code }, { 'idempotency-key': key }),
   packaging: (facilityId: string, b: { code: string; units: number }, key: string) =>
     request<{ units: number; cost: string }>('POST', `/facilities/${facilityId}/packaging`, b, { 'idempotency-key': key }),
   quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),

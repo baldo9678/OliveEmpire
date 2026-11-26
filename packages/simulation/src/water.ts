@@ -1,4 +1,5 @@
-import { catalogCare, cropDynamics, farmOperations, regionClimate, treatments, water } from '@olive/balance';
+import { catalogCare, cropDynamics, farmOperations, regionClimate, standardCare, treatments, water } from '@olive/balance';
+import { applicationCostPerHa, fertilizerGain, fertilizerOf, treatmentEfficacy } from './dosing';
 import { D, type Decimal } from './money';
 
 /**
@@ -78,22 +79,28 @@ export function waterTerm(ratio: number, droughtTolerance: number): number {
 
 export type CareOp = (typeof catalogCare)[number];
 
-/** Costo per ettaro di una lavorazione standard a tariffa contoterzi della regione. */
-export function careCostPerHa(op: CareOp, wageIndex: number | string): Decimal {
-  const w = (labor: string) => D(labor).times(wageIndex).div(100);
+/**
+ * Costo per ettaro di una lavorazione standard degli uliveti di catalogo (v3.0 §7): prodotto alla
+ * dose di riferimento + tariffa contoterzi. Con dose equivalente il costo del prodotto per ettaro
+ * non dipende dal sesto. Le tariffe di catalogo sono €/ha nazionali: `_wageIndex` resta per
+ * compatibilità ma non modifica il costo.
+ */
+export function careCostPerHa(op: CareOp, _wageIndex?: number | string): Decimal {
+  const ref = 150;
   switch (op.code) {
     case 'fertilization': {
-      const f = farmOperations.fertilization;
-      return w(f.labor).plus(f.materials).plus(f.machinery);
+      const f = fertilizerOf(standardCare.fertilizer);
+      return applicationCostPerHa({ kind: 'fertilization', mode: standardCare.mode, treesPerHa: ref,
+        dosePerTree: Number(standardCare.doseKgPerTraditionalTree), unitPrice: f.pricePerKg }).total;
     }
     case 'mulching': {
       const f = farmOperations.mulching;
-      return w(f.labor).plus(f.materials).plus(f.machinery);
+      return D(f.labor).times(_wageIndex ?? 100).div(100).plus(f.materials).plus(f.machinery);
     }
     case 'treatment': {
-      const f = farmOperations.treatment;
       const t = treatments.find((x) => x.code === op.treatmentCode)!;
-      return w(f.labor).plus(t.materialsHa).plus(f.machinery);
+      return applicationCostPerHa({ kind: 'treatment', mode: standardCare.mode, treesPerHa: ref,
+        dosePerTree: Number(t.labelDose), unitPrice: t.pricePerUnit }).total;
     }
   }
 }
@@ -107,6 +114,8 @@ export interface CatalogCareState {
   formationHours: number;
   /** Prevenzione attiva: scadenza espressa in giorni dall'inizio annata. */
   prevention: Record<string, { efficacy: number; untilDay: number }>;
+  /** Esposizione cumulata ai concimi (kg/pianta equivalente tradizionale). */
+  fertExposure: Record<string, number>;
 }
 
 /**
@@ -122,6 +131,7 @@ export function catalogCareState(dayFraction: number): CatalogCareState {
   let vInt = 0;
   let fh = 0;
   const prevention: CatalogCareState['prevention'] = {};
+  const fertExposure: Record<string, number> = {};
   const step = 1 / 24;
   const applied = new Set<CareOp>();
   for (let t = 0; t < dayFraction - 1e-9; t += step) {
@@ -129,11 +139,18 @@ export function catalogCareState(dayFraction: number): CatalogCareState {
     for (const op of done) {
       if (!applied.has(op) && Number(op.day) < next) {
         applied.add(op);
-        if (op.code === 'fertilization') nutrition = Math.min(100, nutrition + farmOperations.fertilization.nutritionGain);
+        if (op.code === 'fertilization') {
+          const code = standardCare.fertilizer;
+          const before = fertExposure[code] ?? 0;
+          const after = before + Number(standardCare.doseKgPerTraditionalTree);
+          fertExposure[code] = after;
+          nutrition = Math.min(100, nutrition + fertilizerGain(code, before, after, Number(op.day)));
+        }
         if (op.code === 'mulching') vegetative = Math.min(100, vegetative + farmOperations.mulching.vegetativeGain);
         if (op.code === 'treatment') {
           const tr = treatments.find((x) => x.code === op.treatmentCode)!;
-          for (const target of tr.targets) prevention[target] = { efficacy: Number(tr.efficacy), untilDay: Number(op.day) + tr.durationHours / 24 };
+          const eff = treatmentEfficacy(tr.code, Number(tr.labelDose));
+          for (const target of tr.targets) prevention[target] = { efficacy: Number(eff.toFixed(4)), untilDay: Number(op.day) + tr.durationHours / 24 };
         }
       }
     }
@@ -150,5 +167,5 @@ export function catalogCareState(dayFraction: number): CatalogCareState {
       vegetative = Math.max(0, vegetative - Number(cropDynamics.vegetativeDecayPerHour) * hours);
     }
   }
-  return { done: [...done], nutrition, vegetativeBalance: vegetative, nutritionIntegral: nInt, vegetativeIntegral: vInt, formationHours: fh, prevention };
+  return { done: [...done], nutrition, vegetativeBalance: vegetative, nutritionIntegral: nInt, vegetativeIntegral: vInt, formationHours: fh, prevention, fertExposure };
 }

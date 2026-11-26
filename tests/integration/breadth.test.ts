@@ -189,6 +189,10 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(noPast.statusCode).toBe(422);
     expect(noPast.json().error.message).toContain('Pastorizzatore');
     expect((await call(P, 'POST', `/api/v1/facilities/${facility.id}/machines`, { machineCode: 'pasteurizer' })).statusCode).toBe(201);
+    // Catalogo v3.0 §5: macchina complessa M, installazione 3–8 h → 4 h 40′; fino ad allora la linea è ferma.
+    const installing = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
+    expect(installing.json().error.message).toContain('in installazione');
+    await advanceTo(new Date(clock.now().getTime() + 5 * 3600_000));
 
     const q = await call(P, 'POST', '/api/v1/processes/quote', { process: 'jarring', lotIds: [base.id], machineId: machine('jar_filler') });
     expect(q.statusCode, q.body).toBe(200);

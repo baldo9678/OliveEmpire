@@ -2,7 +2,7 @@ import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
 import {
-  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type LocationDto, type LotDto,
+  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
@@ -25,6 +25,41 @@ const JARRABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'oliv
 const WITH_OIL: ProcessCode[] = ['pate', 'seasoning'];
 const PACK_LABEL: Record<string, string> = { bottling: 'bottiglie', jarring: 'vasetti' };
 /** Macchine senza processo proprio: a quale linea servono (§10). */
+/** Installazione (catalogo v3.0 §5): costo % e ore secondo classe e taglia, come il server. */
+function installationOf(cat: IndustryCatalog, code: string, kind: string, size: string, price: string) {
+  const cls = cat.installation.machineClass[code] ?? (kind === 'storage' || kind === 'batch' ? 'tank' : 'simple');
+  const c = cat.installation.classes[cls]!;
+  const share = cat.installation.sizeShare[size] ?? 1 / 3;
+  return { name: c.name, cost: (Number(price) * Number(c.pct)).toFixed(2), hours: c.hours[0]! + (c.hours[1]! - c.hours[0]!) * share };
+}
+const fmtHours = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${h.toLocaleString('it-IT', { maximumFractionDigits: 1 })} h`);
+const MACHINE_STATE: Record<string, string> = { installing: 'In installazione', maintenance: 'In manutenzione', broken: 'Guasta, in riparazione' };
+
+/** Manutenzione di una macchina ferma: opzioni dal server con costo, ore e stato risultante. */
+function MaintenanceControl({ assetId, disabled, onDone, onError }: { assetId: string; disabled: boolean; onDone: (m: string) => void; onError: (m: string) => void }) {
+  const [opts, setOpts] = useState<MaintenanceOptions | null>(null);
+  const [code, setCode] = useState('ordinary');
+  const [busy, setBusy] = useState(false);
+  if (!opts) {
+    return <button className="btn btn-quiet btn-small" disabled={disabled} onClick={() => industryApi.maintenanceOptions(assetId).then(setOpts).catch((e) => onError(errorText(e)))}>Manutenzione</button>;
+  }
+  const o = opts.options.find((x) => x.code === code) ?? opts.options[0]!;
+  return (
+    <span className="inline-action">
+      <label htmlFor={`mt-${assetId}`} className="sr-only">Tipo di manutenzione</label>
+      <select id={`mt-${assetId}`} value={o.code} onChange={(e) => setCode(e.target.value)}>
+        {opts.options.map((x) => <option key={x.code} value={x.code} disabled={x.gain <= 0}>{x.name}: {formatEuro(x.cost)}, {fmtHours(x.hours)}, stato {Math.round(x.conditionAfter)}%</option>)}
+      </select>
+      <button className="btn btn-small" disabled={busy || o.gain <= 0} onClick={async () => {
+        setBusy(true);
+        try { const r = await industryApi.maintain(assetId, o.code, newIdempotencyKey()); setOpts(null); onDone(`${o.name} avviata: ${formatEuro(r.cost, { cents: true })}, stato ${Math.round(r.conditionAfter)}%.`); }
+        catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+      }}>Esegui</button>
+      {opts.structuralLimit < 100 && <span className="small muted">Limite per l’età ({opts.ageSeasons} annate): {opts.structuralLimit}%</span>}
+    </span>
+  );
+}
+
 const SUPPORT_OF: Record<string, string> = {
   capper_labeler: 'lavora con l’imbottigliatrice', mixer: 'lavora con il trituratore (patè)', jar_capper: 'lavora con la dosatrice vasetti',
   pasteurizer: 'pastorizza i vasetti di patè',
@@ -236,11 +271,16 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
             <li key={m.id}>
               <span>{m.name} <span className="muted small">{m.size}</span></span>
               <span className="muted small num">{m.capacity.toLocaleString('it-IT')} {m.capacityUnit}</span>
-              {m.activeOperation
+              {m.kind !== 'storage' && <span className={`small num ${m.condition < 40 ? 'bad' : m.condition < 60 ? 'warn' : 'muted'}`} title={`Capacità al ${Math.round(m.capacityFactor * 100)}%, ${m.workHours.toLocaleString('it-IT')} ore di lavoro`}>stato {Math.round(m.condition)}%</span>}
+              {m.state !== 'ready'
+                ? <span className="status small">{MACHINE_STATE[m.state]}{m.availableAt ? `, pronta ${formatDateTime(m.availableAt, timezone)}` : ''}</span>
+                : m.activeOperation
                 ? <span className="status ok small">{PROCESS_LABELS[m.activeOperation.type as ProcessCode] ?? m.activeOperation.type}, fine {formatDateTime(m.activeOperation.expectedEndAt, timezone)}</span>
                 : m.kind === 'storage' ? <span className="muted small">stoccaggio</span>
                 : m.processes.length === 0 ? <span className="muted small">{SUPPORT_OF[m.code] ?? 'macchina di linea'}</span>
-                : <button className="btn btn-quiet btn-small" disabled={!operational} onClick={() => onLaunch(m.processes[0] as ProcessCode)}>{PROCESS_LABELS[m.processes[0] as ProcessCode] ?? 'Linea'}</button>}
+                : <button className="btn btn-quiet btn-small" disabled={!operational || m.condition < 20} onClick={() => onLaunch(m.processes[0] as ProcessCode)}>{PROCESS_LABELS[m.processes[0] as ProcessCode] ?? 'Linea'}</button>}
+              {m.kind !== 'storage' && m.state === 'ready' && !m.activeOperation && m.condition < 100 &&
+                <MaintenanceControl assetId={m.id} disabled={busy} onDone={onDone} onError={onError} />}
             </li>
           ))}
         </ul>
@@ -284,9 +324,11 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
           <button className="btn btn-small" disabled={!pick || !variant || busy || !fits} onClick={() => run(async () => {
             const r = await industryApi.install(f.id, pick!.code, variant!.size, newIdempotencyKey());
             setMachine('');
-            return `${pick!.name} ${variant!.size} installata: ${formatEuro(r.cost, { cents: true })}.`;
+            return `${pick!.name} ${variant!.size} acquistata: ${formatEuro(r.cost, { cents: true })} con l’installazione, pronta ${formatDateTime(r.readyAt, timezone)}.`;
           })}>Installa</button>
         </div>
+        {pick && variant && (() => { const inst = installationOf(catalog, pick.code, pick.kind, variant.size, variant.price);
+          return <p className="small muted">Installazione {inst.name.toLowerCase()}: {formatEuro(inst.cost, { cents: true })} in più, {fmtHours(inst.hours)} prima che la macchina possa lavorare.</p>; })()}
         {pick && variant && <p className={`small ${fits ? 'muted' : 'bad'}`}>Costo di avvio linea {formatEuro(variant.startupCost, { cents: true })} per lavorazione. Dopo l’installazione: {afterM2} di {f.coveredM2} m², {afterKw.toLocaleString('it-IT', { maximumFractionDigits: 1 })} di {f.powerKw} kW{fits ? '' : '. Non entra: amplia con un nuovo fabbricato o scegli un’altra macchina.'}</p>}
         {f.warehouse && buyable.length > 0 && (
           <div className="inline-action">
@@ -359,7 +401,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
 
   // Sceglie in automatico la macchina se ce n'è una sola (o quella dello stabilimento di partenza).
   useEffect(() => {
-    const free = machineOptions.filter((m) => !m.activeOperation);
+    const free = machineOptions.filter((m) => !m.activeOperation && m.state === 'ready' && m.condition >= 20);
     const holds = (m: (typeof free)[number]) => (initial.lotIds ?? []).some((id) => {
       const l = lots.find((x) => x.id === id);
       return !!l && (l.locationId === m.facility.warehouse?.id || m.facility.silos.some((s) => s.id === l.locationId));
@@ -413,7 +455,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
           <select id="p-mach" value={machineId} onChange={(e) => setMachineId(e.target.value)}>
             {process === 'calibration' && <option value="">Contoterzista in loco (tariffa e capacità nel preventivo)</option>}
             {process !== 'calibration' && machineOptions.length === 0 && <option value="">Nessuna macchina installata</option>}
-            {machineOptions.map((m) => <option key={m.id} value={m.id} disabled={!!m.activeOperation}>{m.name} — {m.facility.name}{m.activeOperation ? ' (occupata)' : ''}</option>)}
+            {machineOptions.map((m) => <option key={m.id} value={m.id} disabled={!!m.activeOperation || m.state !== 'ready' || m.condition < 20}>{m.name} — {m.facility.name}{m.activeOperation ? ' (occupata)' : m.state !== 'ready' ? ` (${MACHINE_STATE[m.state]?.toLowerCase()})` : m.condition < 20 ? ' (da manutenere)' : ` (stato ${Math.round(m.condition)}%)`}</option>)}
           </select></div>
       )}
 

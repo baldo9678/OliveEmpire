@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.0.0';
+export const BALANCE_VERSION = '2.1.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -24,6 +24,7 @@ export const BALANCE_CHANGELOG = [
   { version: '1.6.0', notes: 'Milestone 5 (ampiezza): perimetro Beta con sei regioni e otto cultivar (volumi NPC e budget di domanda ripartiti sulle regioni); famiglie schiacciate, denocciolate e patè con schiacciatrice, denocciolatrice, trituratore, miscelatore, dosatrice e tappatrice vasetti, pastorizzatore; vasetti 300 g e 180 g; certificazione BIO con conversione, mantenimento e segmento BIO nelle commesse; conto 5350.' },
   { version: '1.2.0', notes: 'Decisione del proprietario (25/11/2026): fabbisogno idrico stagionale per ettaro; pioggia e irrigazione si sommano mm per mm fino al fabbisogno; il giocatore sceglie quanto irrigare. Uliveti comprati a stagione avanzata: fruttificano nell’annata e pagano le lavorazioni standard già eseguite.' },
   { version: '2.0.0', notes: 'Integrazione aggiornamenti v2.1, v2.9 e catalogo prezzi v3.0: classi di calibro nominali, qualità per cultivar con fattori sul fresco, macchine S/M/L/XL, ricette e tempi ritarati, condite, formati al dettaglio parametrici, listino per segmento, sconti volume, domanda per 1.000 attivi, BIO/DOP, logistica a tariffa, costi strutturali e amministrazione progressiva.' },
+  { version: '2.1.0', notes: 'Catalogo v3.0 §5 e §7: concimi e fitofarmaci a dose variabile per pianta con risposta a saturazione sull\'esposizione dell\'annata, eccesso e residui, modalità di somministrazione €/ha; installazione delle macchine (3–10%, ore per classe e taglia), usura per ora di lavoro, manutenzione (leggera/ordinaria/straordinaria/rigenerazione) e guasti con RNG persistente.' },
 ] as const;
 
 export const worldRules = {
@@ -68,6 +69,8 @@ export const eventPriorities = {
   OPERATION_OUTPUT_TICK: 100,
   OPERATION_COMPLETE: 110,
   FACILITY_READY: 105,
+  /** Fine installazione, manutenzione o riparazione: prima dei tick allo stesso istante. */
+  MACHINE_AVAILABLE: 95,
   FERMENTATION_COMPLETE: 120,
   INVOICE_DUE: 130,
   LOAN_PAYMENT: 140,
@@ -451,11 +454,71 @@ export const cultivarTraits: Record<string, { susceptibility: Partial<Record<Cro
 };
 
 /** B §7 — trattamenti specifici: nessun trattamento universale. */
+/**
+ * Catalogo v3.0 §7 (R principio, B prezzi): fitofarmaci in unità equivalenti simulate per pianta
+ * (non dosi agronomiche reali). `labelDose` = dose di riferimento per pianta tradizionale;
+ * `efficacy` = efficacia alla dose di riferimento; risposta a saturazione
+ * efficacia(d) = efficacyMax × (1 − e^(−k·d/labelDose)) con k tale che efficacia(label) = efficacy.
+ * Oltre `residueFrom` × label il raccolto perde qualità (residui); oltre `maxDoseFactor` × label la
+ * dose è rifiutata (limite di sicurezza di gioco). bio: compatibile con l'agricoltura biologica.
+ */
 export const treatments = [
-  { code: 'copper', name: 'Trattamento rameico', targets: ['peacock_spot', 'olive_knot'], efficacy: '0.70', durationHours: 48, materialsHa: '40' },
-  { code: 'fly_control', name: 'Trattamento antimosca', targets: ['olive_fly'], efficacy: '0.75', durationHours: 36, materialsHa: '60' },
-  { code: 'systemic_fungicide', name: 'Antifungino sistemico', targets: ['anthracnose', 'peacock_spot'], efficacy: '0.65', durationHours: 48, materialsHa: '70' },
+  { code: 'copper', name: 'Fitosanitario BIO (rameico)', targets: ['peacock_spot', 'olive_knot'], efficacy: '0.70', durationHours: 48, pricePerUnit: '22', labelDose: '0.012', bio: true },
+  { code: 'fly_control', name: 'Contro mosca', targets: ['olive_fly'], efficacy: '0.75', durationHours: 36, pricePerUnit: '18', labelDose: '0.022', bio: true },
+  { code: 'systemic_fungicide', name: 'Fungicida sistemico', targets: ['anthracnose', 'peacock_spot'], efficacy: '0.65', durationHours: 48, pricePerUnit: '15', labelDose: '0.031', bio: false },
 ] as const;
+export const treatmentDosing = {
+  /** I: efficacia massima raggiungibile con qualsiasi dose. */ efficacyMax: '0.90',
+  /** B: da questa frazione della dose di riferimento in su, residui → penalità qualità. */ residueFrom: '1.5',
+  /** B: punti di qualità persi per ogni dose di riferimento oltre la soglia dei residui. */ residueQualityPerLabel: 6,
+  /** B: limite di sicurezza di gioco. */ maxDoseFactor: '2.5',
+} as const;
+
+/**
+ * Catalogo v3.0 §7 / v2.1 §7 — concimi scelti dal giocatore: prezzo €/kg, dose in kg per pianta.
+ * Risposta biologica sull'esposizione cumulativa dell'annata (mai per singola somministrazione:
+ * frazionare non dà vantaggi): guadagno di nutrizione G(E) = nutritionMax × (1 − e^(−k·E)) con E in
+ * kg per pianta equivalente tradizionale (dose × piante/ha ÷ 150). Il guadagno di un intervento è
+ * G(E_dopo) − G(E_prima), proporzionale alla superficie lavorata. `window`: giorni d'annata in cui
+ * il prodotto agisce pienamente; fuori finestra rende `offWindowShare`. L'effetto sui kg passa per la
+ * nutrizione in F_management, quindi in valore assoluto è maggiore in carica (F_alt) e minore in
+ * scarica, senza duplicare il fattore di alternanza. Organico: +riserve per l'annata successiva.
+ * Eccesso: F_eccesso = max(min, 1 − coeff × max(0, E_tot − soglia)²) sul raccolto (v2.1 §7).
+ */
+export const fertilizers = [
+  { code: 'organic', name: 'Concime organico', pricePerKg: '0.45', nutritionMax: 40, k: '0.7', window: ['0', '2'], bio: true, reservesPerKg: '2' },
+  { code: 'mineral', name: 'Concime minerale', pricePerKg: '0.80', nutritionMax: 60, k: '0.95', window: ['0', '3'], bio: false, reservesPerKg: '0' },
+  { code: 'flowering', name: 'Concime per fioritura', pricePerKg: '1.20', nutritionMax: 35, k: '1.2', window: ['1', '3.1'], bio: false, reservesPerKg: '0' },
+  { code: 'growth', name: 'Concime per accrescimento', pricePerKg: '1.40', nutritionMax: 70, k: '1.0', window: ['2', '5'], bio: false, reservesPerKg: '0' },
+] as const;
+export type FertilizerCode = (typeof fertilizers)[number]['code'];
+export const fertilizerResponse = {
+  /** Piante/ha del sesto tradizionale: base dell'esposizione equivalente. */ referenceTreesPerHa: 150,
+  offWindowShare: '0.5',
+  excessThresholdKg: '3', excessCoeff: '0.025', excessMinFactor: '0.5',
+  /** I: riserve aggiunte per kg/pianta di organico, al massimo. */ maxReservesBonus: 6,
+  /** Limite di sicurezza di gioco per singolo intervento (kg/pianta equivalente). */ maxDosePerApplication: '6',
+} as const;
+
+/**
+ * Catalogo v3.0 §7 (B) — modalità di somministrazione €/ha (lavoro, energia e mezzi inclusi;
+ * sostituiscono le vecchie tariffe fisse). `requires`: mezzo proprio necessario (non ancora
+ * acquistabile: modalità non disponibile finché non ci sono i mezzi agricoli propri).
+ */
+export const applicationModes = {
+  fertilization: [
+    { code: 'manual', name: 'Manuale', costHa: '90', capacityPerHour: '1', requires: null },
+    { code: 'contractor', name: 'Contoterzi', costHa: '70', capacityPerHour: '4', requires: null },
+    { code: 'own', name: 'Mezzi propri (spandiconcime)', costHa: '35', capacityPerHour: '4', requires: 'spreader' },
+  ],
+  treatment: [
+    { code: 'manual', name: 'Manuale', costHa: '75', capacityPerHour: '1', requires: null },
+    { code: 'contractor', name: 'Contoterzi', costHa: '65', capacityPerHour: '3', requires: null },
+    { code: 'own', name: 'Atomizzatore proprio', costHa: '40', capacityPerHour: '3', requires: 'atomizer' },
+  ],
+} as const;
+/** Intervento di riferimento degli uliveti di catalogo e delle simulazioni (equivalente alle vecchie tariffe). */
+export const standardCare = { fertilizer: 'mineral' as FertilizerCode, doseKgPerTraditionalTree: '1.5', mode: 'contractor' } as const;
 
 /**
  * B/I §8 — lavorazioni contoterzi (manodopera inclusa, nessuno stipendio fisso).
@@ -464,8 +527,9 @@ export const treatments = [
  */
 export const farmOperations = {
   pruning: { unit: 'ha', capacityPerHour: '0.5', setupSeconds: 900, window: ['0', '1'] },
-  fertilization: { unit: 'ha', capacityPerHour: '4', setupSeconds: 600, window: ['0', '2'], nutritionGain: 40, labor: '35', materials: '180', machinery: '35' },
-  treatment: { unit: 'ha', capacityPerHour: '3', setupSeconds: 600, window: ['1', '5.7'], labor: '25', machinery: '15' },
+  /** v3.0 §7: costo = piante × dose × prezzo + ha × tariffa della modalità; finestra generale 0–5 (ogni concime ha la sua). */
+  fertilization: { unit: 'ha', setupSeconds: 600, window: ['0', '5'] },
+  treatment: { unit: 'ha', setupSeconds: 600, window: ['1', '5.7'] },
   mulching: { unit: 'ha', capacityPerHour: '2', setupSeconds: 600, window: ['0', '5.5'], vegetativeGain: 25, labor: '35', materials: '5', machinery: '50' },
   irrigation: { unit: 'ha', capacityPerHour: '2', setupSeconds: 300, window: ['1', '5.5'], labor: '10', machinery: '15', minM3PerHa: 50, maxM3PerHa: 3000 },
   monitoring: { unit: 'ha', capacityPerHour: '10', setupSeconds: 300, window: ['0', '7'], labor: '20', materials: '0', machinery: '5' },
@@ -624,6 +688,65 @@ export const machines = [
     sizes: sized([1000, 3000, 10000, 25000], ['15000', '35000', '90000', '200000']) },
 ] as const;
 export type MachineCode = (typeof machines)[number]['code'];
+
+/**
+ * Catalogo v3.0 §5 / v2.1 — installazione (B: % del valore a nuovo e ore). La taglia sceglie le ore
+ * nell'intervallo (S minimo, XL massimo). Il costo d'installazione si capitalizza con la macchina.
+ * Classi (I): linea integrata = microfrantoio; complesse = macchine di linea con più funzioni;
+ * semplici = macchine a singola funzione; silos/vasche.
+ */
+export const machineInstallation = {
+  classes: {
+    simple: { name: 'Industriale semplice', pct: '0.05', hours: [1, 3] },
+    complex: { name: 'Industriale complessa', pct: '0.08', hours: [3, 8] },
+    line: { name: 'Linea integrata', pct: '0.10', hours: [6, 24] },
+    tank: { name: 'Silos e vasche', pct: '0.03', hours: [1, 4] },
+  },
+  /** I: classe di ogni macchina; le non elencate sono semplici (o silos/vasche se di stoccaggio o a lotti). */
+  machineClass: {
+    micro_mill: 'line', decanter: 'complex', separator: 'complex', malaxer: 'complex', pasteurizer: 'complex', bottler: 'complex',
+    jar_filler: 'complex', oil_silo: 'tank', treatment_tank: 'tank', fermentation_tank: 'tank',
+  } as Record<string, 'simple' | 'complex' | 'line' | 'tank'>,
+  sizeShare: { S: 0, M: 1 / 3, L: 2 / 3, XL: 1 } as Record<string, number>,
+} as const;
+
+/**
+ * Manuale v1.2 §8 / v2.1 — usura, manutenzione e guasti delle macchine.
+ * Stato 80–100 ordinario; 60–79 capacità ridotta; 40–59 più consumi e guasti; 20–39 alto rischio
+ * fermo; sotto 20 blocco. machine_factor = 0,6 + 0,4·stato/100 (≥ 20). RNG persistente per chiave.
+ * Manutenzione (B): % del valore a nuovo e recupero di stato, mai oltre il limite strutturale che
+ * scende con l'età (la manutenzione non azzera l'età). Guasti (B): costo % del valore a nuovo e
+ * fermo in ore, ricambi e lavoro inclusi; il costo matura come servizio da pagare a fine annata.
+ */
+export const machineWear = {
+  /** I: punti di stato persi per ora di lavoro effettivo. */
+  wearPerHour: { continuous: '0.25', batch: '0.05', storage: '0' },
+  minOperating: 20,
+  factorBase: '0.6', factorSpan: '0.4',
+  /** I: rischio di guasto per ora di lavoro per fascia di stato (soglia minima della fascia). */
+  hazardPerHour: [[80, '0.0005'], [60, '0.003'], [40, '0.01'], [20, '0.03']] as ReadonlyArray<readonly [number, string]>,
+  /** I: +5% di rischio per annata d'età. */
+  ageHazardPerSeason: '0.05',
+  /** I: maggiori consumi (costo operativo) per fascia di stato. */
+  extraCost: [[80, '0'], [60, '0'], [40, '0.10'], [20, '0.20']] as ReadonlyArray<readonly [number, string]>,
+  /** I: probabilità minore/moderato/grave/critico per fascia di stato. */
+  severityMix: [[80, [0.75, 0.2, 0.05, 0]], [60, [0.6, 0.28, 0.1, 0.02]], [40, [0.45, 0.33, 0.17, 0.05]], [20, [0.3, 0.35, 0.25, 0.1]]] as
+    ReadonlyArray<readonly [number, readonly [number, number, number, number]]>,
+  failures: [
+    { code: 'minor', name: 'Guasto minore', costPct: ['0.005', '0.02'], hours: [1 / 3, 1], conditionLoss: 2 },
+    { code: 'moderate', name: 'Guasto moderato', costPct: ['0.02', '0.05'], hours: [1, 3], conditionLoss: 5 },
+    { code: 'severe', name: 'Guasto grave', costPct: ['0.05', '0.15'], hours: [3, 8], conditionLoss: 10 },
+    { code: 'critical', name: 'Guasto critico', costPct: ['0.15', '0.30'], hours: [8, 24], conditionLoss: 20 },
+  ],
+  maintenance: [
+    { code: 'light', name: 'Manutenzione leggera', pct: '0.01', gain: 10, hours: 1 },
+    { code: 'ordinary', name: 'Manutenzione ordinaria', pct: '0.03', gain: 30, hours: 3 },
+    { code: 'extraordinary', name: 'Manutenzione straordinaria', pct: '0.08', gain: 60, hours: 8 },
+    { code: 'regeneration', name: 'Rigenerazione', pct: '0.20', gain: 100, hours: 24 },
+  ],
+  /** I: limite strutturale = max(floor, 100 − perSeason × età in annate). */
+  structuralLimit: { perSeason: '2.5', floor: 60 },
+} as const;
 export const machineSpec = (code: string, size: string = 'M') => {
   const m = machines.find((x) => x.code === code);
   if (!m) return null;
@@ -908,8 +1031,8 @@ export const certifications = {
     name: 'Biologico (BIO)',
     plot: { applicationBase: '1500', applicationPerHa: '80', maintenanceBase: '500', maintenancePerHa: '25', conversionSeasons: 3 },
     facility: { application: '2500', maintenance: '900', conversionSeasons: 1 },
-    /** I: i fitofarmaci di sintesi revocano la certificazione dell'appezzamento. */
-    forbiddenTreatments: ['systemic_fungicide'],
+    /** I: i prodotti non compatibili col biologico (fitofarmaci di sintesi, concimi minerali) revocano la certificazione dell'appezzamento. */
+    forbiddenTreatments: ['systemic_fungicide', 'mineral', 'flowering', 'growth'],
   },
   dop: {
     name: 'DOP (disciplinare simulato)',

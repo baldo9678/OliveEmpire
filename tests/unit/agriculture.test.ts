@@ -95,10 +95,12 @@ describe('mid-season purchase: standard care already done (owner decision 25/11/
     expect(thu.prevention.peacock_spot!.untilDay).toBeCloseTo(3.6, 9);
     expect(catalogCareState(6).done).toHaveLength(4);
   });
-  it('care is priced at regional contractor rates', () => {
+  it('care is priced as product at reference dose + contractor tariff (v3.0 §7)', () => {
+    // minerale 1,5 kg × 150 piante × € 0,80 + € 70/ha contoterzi
     expect(careCostPerHa({ code: 'fertilization', day: '0.5' }, 100).toFixed(2)).toBe('250.00');
-    expect(careCostPerHa({ code: 'fertilization', day: '0.5' }, 90).toFixed(2)).toBe('246.50');
-    expect(careCostPerHa({ code: 'treatment', treatmentCode: 'fly_control', day: '3.6' }, 100).toFixed(2)).toBe('100.00');
+    expect(careCostPerHa({ code: 'fertilization', day: '0.5' }, 90).toFixed(2)).toBe('250.00');
+    // contro mosca 0,022 × 150 × € 18 + € 65/ha
+    expect(careCostPerHa({ code: 'treatment', treatmentCode: 'fly_control', day: '3.6' }, 100).toFixed(2)).toBe('124.40');
   });
 });
 

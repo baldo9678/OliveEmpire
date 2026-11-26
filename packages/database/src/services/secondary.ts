@@ -4,7 +4,7 @@ import {
   D, baseSpec, fundamentalPrice, marketFee, roundCent, roundQty, splitSpec, specKeyOf, toMoneyString, tradable, type Decimal,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
-import { reserveCash, consumeReservation, releaseReservation } from './context';
+import { assertFunds, reserveCash, consumeReservation, releaseReservation } from './context';
 import { currentQuality, locationUsageKg, type LotRow } from './inventory';
 import { recordRevenue } from './finance';
 import { postEntry } from './ledger';
@@ -310,6 +310,58 @@ export async function cancelOrder(tx: Tx, i: { companyId: string; orderId: strin
   await writeOutbox(tx, { worldId: o.world_id, companyId: o.company_id, type: status === 'expired' ? 'MARKET_ORDER_EXPIRED' : 'MARKET_ORDER_CANCELLED',
     aggregateType: 'market_order', aggregateId: o.id, payload: { remaining: o.remaining_quantity }, actor: status === 'expired' ? 'system:market' : `company:${o.company_id}` });
   return { status };
+}
+
+/**
+ * Aggiorna in place un ordine aperto: prezzo, quantità residua e scadenza. Stessa semantica di un
+ * ritiro seguito da un nuovo ordine (perde la priorità temporale, si riabbina subito), ma senza
+ * creare un nuovo ordine, un nuovo evento di scadenza e nuove prenotazioni a ogni finestra.
+ * Usato dagli NPC (I: ottimizzazione di NPC_DECISION).
+ */
+export async function amendOrder(
+  tx: Tx, i: { companyId: string; orderId: string; quantity: number; limitPrice: string; expiresInHours: number; at: Date; actor: string },
+): Promise<{ orderId: string; status: string; trades: TradeResult[] } | null> {
+  const o = await maybeOne<OrderRow>(tx, 'SELECT * FROM market_orders WHERE id = $1 AND company_id = $2 FOR UPDATE', [i.orderId, i.companyId]);
+  if (!o || !isLive(o, i.at)) return null;
+  if (!(D(i.limitPrice).gt(0))) throw new DomainError('VALIDATION_ERROR', 'Il prezzo deve essere positivo');
+  let qty = roundQty(i.quantity);
+  const remaining = Number(o.remaining_quantity);
+  if (o.side === 'sell') {
+    const lot = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE id = $1 AND status = 'available' FOR UPDATE`, [o.lot_id]);
+    if (!lot) return null;
+    // Il lotto deve restare della stessa specifica (la qualità decade): altrimenti si ritira e si reinserisce.
+    if (specKeyOf(lot, currentQuality(lot, i.at)) !== o.spec_key) return null;
+    const free = Number(lot.quantity) - Number(lot.reserved_quantity);
+    qty = Math.min(qty, roundQty(remaining + free));
+    if (o.unit === 'unit') qty = Math.floor(qty + 1e-9);
+    if (qty <= 0) return null;
+    const delta = roundQty(qty - remaining);
+    if (delta !== 0) await tx.query('UPDATE inventory_lots SET reserved_quantity = GREATEST(0, reserved_quantity + $2) WHERE id = $1', [lot.id, delta]);
+  } else {
+    if (o.unit === 'unit') qty = Math.floor(qty + 1e-9);
+    if (qty <= 0) return null;
+    const need = buyReservation(o.spec_key, qty, i.limitPrice);
+    const res = await maybeOne<{ id: string; amount: string }>(tx,
+      `SELECT id, amount FROM cash_reservations WHERE company_id = $1 AND source_type = 'market_order' AND source_id = $2 AND state = 'active' FOR UPDATE`, [o.company_id, o.id]);
+    const have = D(res?.amount ?? 0);
+    if (need.gt(have)) await assertFunds(tx, o.company_id, need.minus(have));
+    if (res) await tx.query('UPDATE cash_reservations SET amount = $2 WHERE id = $1', [res.id, toMoneyString(need)]);
+    else await reserveCash(tx, { worldId: o.world_id, companyId: o.company_id, sourceType: 'market_order', sourceId: o.id, amount: need });
+  }
+  const hours = Math.min(secondaryMarket.maxOrderHours, Math.max(1, i.expiresInHours));
+  const expiresAt = new Date(i.at.getTime() + hours * 3600_000);
+  const filled = Number(o.original_quantity) - remaining;
+  await tx.query(
+    `UPDATE market_orders SET limit_price = $2, remaining_quantity = $3, original_quantity = $4, expires_at = $5,
+       seq = nextval(pg_get_serial_sequence('market_orders', 'seq')) WHERE id = $1`,
+    [o.id, D(i.limitPrice).toFixed(6), qty, roundQty(filled + qty), expiresAt]);
+  await tx.query(`UPDATE scheduled_events SET execute_at = $3 WHERE world_id = $1 AND idempotency_key = $2 AND status = 'pending'`,
+    [o.world_id, `order-expire:${o.id}`, expiresAt]);
+  await writeOutbox(tx, { worldId: o.world_id, companyId: o.company_id, type: 'MARKET_ORDER_AMENDED', aggregateType: 'market_order', aggregateId: o.id,
+    payload: { quantity: qty, limitPrice: i.limitPrice }, actor: i.actor });
+  const trades = await matchOrder(tx, o.id, i.at);
+  const final = await one<{ status: string }>(tx, 'SELECT status FROM market_orders WHERE id = $1', [o.id]);
+  return { orderId: o.id, status: final.status, trades };
 }
 
 /** Handler SECONDARY_MATCH: scadenza di un ordine (rilascio di merce e cassa). */

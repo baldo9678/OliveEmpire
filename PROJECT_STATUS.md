@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.0.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.1.0`
 
 ## Milestone
 
@@ -10,7 +10,7 @@ Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornament
 | 2 | Vertical slice agricola | **Completata** (vedi limiti) |
 | 3 | Vertical slice industriale | **Completata** (vedi limiti) |
 | 4 | Commerciale (mercati, NPC, commesse, premium 14 giorni) | **Completata** (vedi limiti) |
-| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); parte 2 da fare (mezzi propri, acquisizioni NPC, liquidazione, formati industriali) |
+| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC fatti; da fare mezzi propri, formati industriali e filtrazione, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
 | — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
 | 6 | Rifinitura UI | — |
@@ -197,9 +197,46 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
   - commit asincrono del database.
 - Il clock virtuale resta vietato in produzione.
 - All'avvio un database rimasto acceso da una chiusura brusca viene fermato. Guida per il proprietario in `DEMO.md`.
-- Ottimizzazione emersa dalla demo: il ritiro di un ordine del secondario annulla il suo evento di scadenza (nuovo stato `cancelled` degli eventi programmati). Gli eventi elaborati in un'annata sono scesi da circa 7.000 a meno di 500. Un giorno di gioco richiede circa 5 s, quasi tutti per le decisioni NPC (~0,5 s ciascuna, 8 al giorno).
+- Ottimizzazione emersa dalla demo: il ritiro di un ordine del secondario annulla il suo evento di scadenza (nuovo stato `cancelled` degli eventi programmati). Gli eventi elaborati in un'annata sono scesi da circa 7.000 a meno di 500. Un giorno di gioco richiedeva circa 5 s; con il catalogo 2.1.0 circa 3,2 s (vedi ottimizzazione NPC).
 - Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
 - Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
+
+## Milestone 5 — ampiezza, parte 2: primo blocco (26/11/2026, catalogo 2.1.0, migrazioni `0010`–`0011`)
+
+**Concimi e fitofarmaci a dose variabile (v3.0 §7, curve v2.1 §7)**
+- Il giocatore sceglie prodotto, **dose per pianta** e **modalità di somministrazione**. Costo = piante × dose × prezzo + ettari × tariffa della modalità.
+- Concimi (B prezzi, I curve):
+
+  | Concime | €/kg | Nutrizione max | k | Finestra (giorni) | BIO |
+  |---|---:|---:|---:|---|---|
+  | Organico | 0,45 | 40 | 0,7 | 0–2 | sì, + riserve dell'annata dopo |
+  | Minerale | 0,80 | 60 | 0,95 | 0–3 | no |
+  | Fioritura | 1,20 | 35 | 1,2 | 1–3,1 | no |
+  | Accrescimento | 1,40 | 70 | 1,0 | 2–5 | no |
+
+- Risposta a saturazione sull'**esposizione cumulata dell'annata**: G(E) = max × (1 − e^(−k·E)). Ogni intervento aggiunge G(E dopo) − G(E prima), quindi frazionare non dà vantaggi. Fuori dalla finestra del prodotto l'effetto è al 50%.
+- La dose si confronta in **kg per pianta equivalente tradizionale** (dose × piante/ha ÷ 150): un superintensivo usa dosi per pianta più basse e il costo per ettaro alla dose di riferimento non cambia col sesto.
+- **Eccesso** (v2.1): oltre 3 kg/pianta equivalenti nell'annata la resa si moltiplica per max(0,5; 1 − 0,025 × eccedenza²). Limite di sicurezza: 6 kg per intervento.
+- La nutrizione entra in F_management, quindi lo stesso concime rende più kg in un'annata di carica (F_alt): nessun fattore d'alternanza duplicato.
+- Fitofarmaci: prezzo per unità simulata e dose di riferimento per pianta tradizionale (rameico €22 × 0,012; contro mosca €18 × 0,022; fungicida sistemico €15 × 0,031). Alla dose di riferimento il costo dei materiali coincide con le vecchie tariffe. Efficacia = 0,90 × (1 − e^(−k·dose/riferimento)), tarata perché alla dose di riferimento valga l'efficacia di catalogo. Oltre 1,5 volte il riferimento il raccolto perde 6 punti di qualità per ogni dose di riferimento in più (residui); oltre 2,5 volte la dose è rifiutata.
+- Modalità (B, €/ha con lavoro e mezzi): concimazione manuale 90 (1 ha/h), contoterzi 70 (4 ha/h); trattamenti manuale 75 (1 ha/h), contoterzi 65 (3 ha/h). «Mezzi propri» (35 e 40 €/ha) è in catalogo ma disattivata finché non si possono comprare spandiconcime e atomizzatore.
+- BIO: minerale, fioritura e accrescimento revocano la certificazione dell'appezzamento come il fungicida sistemico; organico e rameico no.
+- Uliveti di catalogo: lavorazione standard = minerale 1,5 kg/pianta equivalente a contoterzi (€250/ha come prima). Il rameico standard costa ora €104,60/ha (prima €80) per la tariffa contoterzi del catalogo; le tariffe sono nazionali e non seguono più l'indice regionale dei salari.
+- Preventivo: quantità totale di prodotto, costo del prodotto e della somministrazione, nutrizione attuale e punti attesi, fattore di eccesso, protezione attesa, penalità per residui.
+
+**Macchine: installazione, usura, manutenzione, guasti (catalogo v3.0 §5, manuale v1.2 §8)**
+- **Installazione** (B): semplice 5% in 1–3 h, complessa 8% in 3–8 h, linea integrata (microfrantoio) 10% in 6–24 h, silos e vasche 3% in 1–4 h. La taglia sceglie il punto dell'intervallo (S minimo, XL massimo). Il costo si capitalizza con la macchina (1530) e si ammortizza con lei. Fino alla fine dell'installazione la macchina non lavora e il silos non esiste come ubicazione.
+- **Usura** (I): 0,25 punti di stato per ora di lavoro effettivo (vasche 0,05). Capacità = nominale × (0,6 + 0,4 × stato/100), fissata all'avvio della lavorazione. Sotto 60 il preventivo avvisa; 40–59 consumi +10%, 20–39 +20%; sotto 20 la macchina è ferma.
+- **Manutenzione** (B, % del valore a nuovo): leggera 1% (+10 punti, 1 h), ordinaria 3% (+30, 3 h), straordinaria 8% (+60, 8 h), rigenerazione 20% (fino al limite, 24 h). Pagata subito (D5500 / A1000), macchina ferma per le ore dell'intervento. Il **limite strutturale** scende con l'età: max(60, 100 − 2,5 × annate), perché la manutenzione non azzera l'età.
+- **Guasti** (B costi e fermi, I probabilità): rischio per ora di lavoro 0,05% sopra 80 di stato, 0,3% fra 60 e 79, 1% fra 40 e 59, 3% fra 20 e 39; +5% per annata d'età. Gravità più alta nelle fasce basse. Minore 0,5–2% del valore e 20–60 min; moderato 2–5% e 1–3 h; grave 5–15% e 3–8 h; critico 15–30% e 8–24 h; perdita di stato 2/5/10/20 punti. RNG persistente per tick e macchina: un retry non crea un secondo guasto.
+- Il guasto ferma la lavorazione (`MACHINE_BREAKDOWN`); la riparazione matura come servizio da pagare a fine annata (D5500 / A2300) e la lavorazione **riprende da sola** a riparazione finita, se le altre macchine della linea sono disponibili. Tutte le macchine della linea (per esempio imbottigliatrice e tappatrice) si usurano; le vasche a ciclo avviato non si guastano.
+- Nuovo evento `MACHINE_AVAILABLE` (priorità 95, prima dei tick allo stesso istante) e storico `machine_events` (installazioni, manutenzioni, guasti).
+- Interfaccia Industria: stato percentuale, «in installazione / in manutenzione / guasta» con l'ora in cui torna pronta, costo e ore d'installazione prima dell'acquisto, manutenzione con costo, ore e stato risultante. Le macchine ferme non sono selezionabili nel dialogo di avvio.
+
+**Ottimizzazione NPC**
+- A ogni finestra gli NPC **aggiornano in place** i propri ordini (prezzo, quantità, scadenza, nuova priorità temporale e riabbinamento) invece di ritirarli e ripubblicarli; l'evento di scadenza viene spostato, non ricreato. Letture raggruppate per riferimenti, book, programmi e acquisti dell'annata; nessuna scrittura dei budget di domanda nelle ore senza nuove commesse.
+- Demo: un giorno di gioco passa da circa 5 s a circa 3,2 s (NPC_DECISION da ~500 a ~220 ms).
+- La demo riconosce un catalogo cambiato dopo un aggiornamento del codice e riparte da zero con un avviso, invece di fermarsi.
 
 ## Milestone 5 — ampiezza, parte 1 (catalogo 1.6.0, migrazione `0007`)
 
@@ -425,7 +462,13 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **15 file, 174 test, 174 superati** (catalogo 2.0.0). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **18 file, 198 test, 198 superati** (catalogo 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
+
+Catalogo 2.1.0, nuovi controlli:
+- **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);
+- **integrazione**: concimazione con preventivo = prodotto + tariffa, modalità «mezzi propri» e dose oltre il limite rifiutate, esposizione salvata, BIO revocato dal minerale, fattore di eccesso; trattamento al doppio della dose con efficacia della curva e 3 punti di residui; calibratrice M €20.000 + €1.000 d'installazione in 1 h 40′, ferma fino ad allora; manutenzione ordinaria €600 (+30) con fermo di 3 h; guasto con riparazione a 2300, registrato una sola volta, ripresa automatica della lavorazione; sotto il 20% ferma; ordini NPC aggiornati in place con stessi id, un solo evento di scadenza e prenotazioni invariate. Test storici riallineati: lavorazioni standard del giovedì €441,10; installazioni nella filiera e nel patè; ammortamento del frantoio €3.666,67 e garanzie €71.200 con l'installazione capitalizzata.
+
+**Verifica nel browser (2.1.0)** (Chrome headless, 1440×1000, demo): modulo di concimazione con concime, dose consigliata, limite e modalità; Industria con calibratrice «in installazione» e ora di disponibilità. Nessun errore JavaScript.
 
 Catalogo 2.0.0: tutti i test storici sono stati riallineati ai nuovi codici, capacità e prezzi (le tabelle sotto riportano i valori originali delle milestone). Nuovi controlli:
 - **unitari**: calibri contigui, quote = 1, massa conservata; qualità per cultivar; prezzo fondamentale EVO €6,20, bottiglia 500 ml €5,50, BIO+DOP +30% una volta; Luxury solo olio in 250/500/750 ml con qualità 93; sconto volume interpolato e con tetto; prezzo Standard con fattore qualità 0,90; scaglioni della penale; amministrazione continua alle soglie (€1 milione → €21.500, €5 milioni → €206.500);
@@ -543,15 +586,19 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 17. (2.0.0) **Capitale iniziale e prezzi degli impianti**: con €250.000 un frantoio da 180 m² con macchine M lascia circa €32.000 di cassa; la linea mensa completa con patè supera il capitale. Da valutare insieme al credito d'avvio.
 18. (2.0.0) **Domanda NPC**: con N_effective 100 e due regioni nascono circa 300 commesse al giorno. È nei numeri del v3.0, ma va verificata in una simulazione economica (v2.1 §12.6).
 
+19. (2.1.0) **Dosi variabili, valori I/B proposti da me**: curve dei concimi (massimi 40/60/35/70, k), finestre per prodotto, metà effetto fuori finestra, soglia d'eccesso 3 kg e coefficiente 0,025, organico +2 riserve per kg (tetto 6), dosi di riferimento dei fitofarmaci, efficacia massima 0,90, residui da 1,5 volte e limite 2,5 volte la dose. Il v3.0 dà prezzi e principio, non le curve.
+20. (2.1.0) **Usura e guasti, valori I proposti da me**: 0,25 punti per ora, rischi per fascia (0,05% … 3% per ora), +5% per annata, mix delle gravità, perdita di stato per guasto, limite strutturale −2,5 punti per annata (minimo 60), ore delle manutenzioni (1/3/8/24). Classi d'installazione: ho messo frantoio = linea integrata; decanter, separatore, gramola, pastorizzatore, imbottigliatrice e dosatrice = complesse; il resto semplici.
+21. (2.1.0) **Tariffe nazionali delle lavorazioni**: concimazione e trattamenti seguono ora le tariffe €/ha del catalogo v3.0 senza l'indice regionale dei salari. Se vuoi differenze regionali le applico alla sola parte di lavoro.
+
 ## Limiti noti
 
 - (M5) **Salamoia e ingredienti diversi dall'olio** non sono scorte separate: il liquido di governo è incluso nel vasetto completo. L'olio EVO di patè e condite invece è un ingrediente reale (2.0.0).
 - (2.0.0) IGP e certificazioni industriali non presenti (BIO e DOP sì).
 - (2.0.0) **Commesse multi-prodotto** con bonus assortimento: non ancora implementate.
-- (2.0.0) **Trattamenti a dose variabile** (v3.0 §7: dose per pianta, risposta cumulata per fase) non ancora implementati: concimazione e fitofarmaci restano a tariffa per ettaro.
-- (2.0.0) **Formati industriali** (secchielli, fusti, IBC), filtrazione, tempi di installazione, manutenzione e guasti delle macchine, analisi di laboratorio: non ancora implementati.
-- (2.0.0) **Prestazioni**: un giorno di gioco costa circa 5 s nella demo; NPC_DECISION (~0,5 s, annulla e ripubblica tutti gli ordini NPC) è il collo di bottiglia. Da ottimizzare aggiornando gli ordini invece di ricrearli.
-- (M5) Con sei regioni l'aggiornamento NPC ogni 3 ore costa circa 0,3 s per mondo (12 NPC, 55 specifiche). Accettabile in produzione; da ottimizzare (aggiornamento degli ordini NPC invece di annulla-e-ripubblica) prima di mondi con molte regioni.
+- (2.0.0) **Formati industriali** (secchielli, fusti, IBC), filtrazione e analisi di laboratorio: non ancora implementati.
+- (2.1.0) La capacità ridotta dall'usura è fissata all'avvio della lavorazione: l'usura durante la lavorazione cambia stato e rischio, non la durata già stimata.
+- (2.1.0) Le macchine non si possono ancora vendere o sostituire; un guasto critico non distrugge la macchina.
+- (2.1.0) Prestazioni: un giorno di gioco costa circa 3,2 s nella demo (NPC_DECISION ~220 ms × 8, NPC_DEMAND_UPDATE ~50 ms × 24). Accettabile; il passo successivo sarebbe calcolare le commesse orarie in blocco.
 - (M5) **Liquidazione**: lo stato esiste ma la vendita degli asset al sistema e la ripartenza controllata non sono ancora implementate. Anche l'anticipo fatture e il leasing mancano.
 - (M5) Ammortamento degli uliveti sul valore di piante e impianto, senza la quota degli oneri d'acquisto; l'irrigazione si ammortizza al costo standard di catalogo.
 - (M5) Negli arretrati ristrutturati gli interessi della rata saltata non si capitalizzano.
@@ -572,7 +619,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Prossimi passi
 
-1. **Milestone 5 — ampiezza, parte 2**: trattamenti a dose variabile (v3.0 §7); mezzi agricoli propri (trattori, scuotitori, abbacchiatori) con usura; installazione, manutenzione e guasti delle macchine; formati industriali (fusti, IBC); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema.
+1. **Milestone 5 — ampiezza, parte 2 (resto)**: formati industriali (secchielli, fusti, IBC, taniche) e filtrazione; mezzi agricoli propri (trattori, spandiconcime, atomizzatore, scuotitori) con usura, che sbloccano la modalità «mezzi propri»; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
 2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.
 3. Commesse multi-prodotto con bonus assortimento; spedizioni con tempi di viaggio e deterioramento in transito.
 4. Milestone 6 (rifinitura UI) e 7 (QA e rilascio).

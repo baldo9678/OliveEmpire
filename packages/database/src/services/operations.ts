@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto';
 import {
   cropRisks, cultivarTraits, farmOperations, harvestMethods, harvestQuality, pruningCooldownSeasons, pruningCostSplit,
   certifications, pruningTypes, slopeOrder, treatments, waterCostPerM3, water as waterParams,
+  fertilizerResponse, standardCare,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   D, calibreMassShares, computeTick, estimatedDurationSeconds, fruitWeightModifier, harvestQualityScore,
   pruningAllowed, roundCent, roundQty, seasonAt, toMoneyString, waterTerm, type Decimal, type WaterBalance,
+  applicationCostPerHa, doseForDensity, equivalentDose, fertilizerExcessFactor, fertilizerGain, fertilizerOf, maxTreatmentDose,
+  modeOf, totalExposure, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { forecastFor, formationAverages, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
@@ -32,6 +35,36 @@ export interface FarmTaskInput {
   m3PerHa?: number;
   method?: string;
   destination?: 'table' | 'oil';
+  /** Concimazione: codice del concime (catalogo v3.0 §7). */
+  productCode?: string;
+  /** Concimazione (kg) e trattamento (unità equivalenti): dose per pianta. */
+  dosePerTree?: number;
+  /** Modalità di somministrazione: manual | contractor | own. */
+  mode?: string;
+}
+
+export interface DosingParams {
+  productCode: string;
+  dosePerTree: number;
+  /** Dose per pianta equivalente al riferimento di catalogo per il sesto dell'uliveto. */
+  suggestedDose: number;
+  maxDose: number;
+  /** Dose equivalente per pianta tradizionale (base della risposta biologica). */
+  equivalentDose: number;
+  mode: string;
+  trees: number;
+  /** Quantità totale di prodotto sulla superficie indicata (kg o unità). */
+  productQuantity: number;
+  productUnit: 'kg' | 'unità';
+  productCostHa: string;
+  applicationCostHa: string;
+  /** Concimazione: nutrizione attuale, punti attesi e fattore di eccesso dopo l'intervento. */
+  nutritionNow?: number;
+  nutritionGain?: number;
+  excessFactor?: number;
+  /** Trattamento: efficacia preventiva attesa e punti di qualità persi per residui. */
+  efficacy?: number;
+  residuePenalty?: number;
 }
 
 export interface FarmTaskQuote {
@@ -48,7 +81,7 @@ export interface FarmTaskQuote {
   expectedEndAt: string;
   windowLabel: string;
   /** Parametri risolti dal server (es. volume d'irrigazione calcolato sul fabbisogno). */
-  params: { m3PerHa?: number };
+  params: { m3PerHa?: number; dosing?: DosingParams };
   /** Motivo bloccante (codice errore §19) se l'avvio non è possibile adesso. */
   blocking: { code: string; message: string } | null;
   warnings: string[];
@@ -93,6 +126,16 @@ function windowCheck(day: number, w: readonly [string, string], label: string) {
   return { open: day >= a && day < b, text, endDay: b };
 }
 
+function resolveMode(kind: ApplicationKind, code: string | undefined, block: (c: string, m: string) => void) {
+  let m;
+  try { m = modeOf(kind, code ?? standardCare.mode); } catch { throw new DomainError('VALIDATION_ERROR', 'Modalità di somministrazione sconosciuta'); }
+  // I mezzi agricoli propri (spandiconcime, atomizzatore) non sono ancora acquistabili.
+  if (m.requires) block('VALIDATION_ERROR', `${m.name}: servono mezzi agricoli propri, non ancora disponibili. Scegli manuale o contoterzi.`);
+  return m;
+}
+
+const treesPerHaOf = (o: OrchardRow) => Number(o.tree_count) / Math.max(1e-9, Number(o.area_ha));
+
 /** Preventivo di una lavorazione (§8): costi già comprensivi di manodopera, nessuno stipendio fisso. */
 export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote {
   const area = Number(l.o.area_ha);
@@ -124,19 +167,60 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
     }
     case 'fertilization': {
       const f = farmOperations.fertilization;
-      labor = wage(f.labor, l.wageIndex); materials = D(f.materials); machinery = D(f.machinery);
-      capacity = Number(f.capacityPerHour); setup = f.setupSeconds;
+      let fert;
+      try { fert = fertilizerOf(i.productCode ?? standardCare.fertilizer); } catch { throw new DomainError('VALIDATION_ERROR', 'Concime sconosciuto'); }
+      const mode = resolveMode('fertilization', i.mode, block);
+      const tph = treesPerHaOf(l.o);
+      const suggested = doseForDensity(Number(standardCare.doseKgPerTraditionalTree), tph);
+      const maxDose = doseForDensity(Number(fertilizerResponse.maxDosePerApplication), tph);
+      const dose = i.dosePerTree ?? Number(suggested.toFixed(3));
+      if (!(dose > 0)) throw new DomainError('VALIDATION_ERROR', 'Dose non valida');
+      if (dose > maxDose + 1e-9) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(2)} kg per pianta`);
+      const c = applicationCostPerHa({ kind: 'fertilization', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: fert.pricePerKg });
+      labor = c.application; materials = c.product;
+      capacity = Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra concimazione');
+      const eq = equivalentDose(dose, tph);
+      const exp = l.s?.fert_exposure ?? {};
+      const before = Number(exp[fert.code] ?? 0);
+      const share = Math.min(1, (i.quantity ?? maxQuantity) / Math.max(1e-9, Number(l.o.area_ha)));
+      const gain = fertilizerGain(fert.code, before, before + eq * share, l.day);
+      const excess = fertilizerExcessFactor(totalExposure(exp) + eq * share);
+      params.dosing = { productCode: fert.code, dosePerTree: dose, suggestedDose: Number(suggested.toFixed(3)), maxDose: Number(maxDose.toFixed(3)),
+        equivalentDose: Number(eq.toFixed(3)), mode: mode.code, trees: Number(l.o.tree_count),
+        productQuantity: 0, productUnit: 'kg', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(c.application),
+        nutritionNow: l.s ? Number(Number(l.s.nutrition).toFixed(1)) : undefined, nutritionGain: Number(gain.toFixed(1)), excessFactor: Number(excess.toFixed(3)) };
+      const [wa, wb] = fert.window.map(Number) as [number, number];
+      if (l.day < wa || l.day > wb) warnings.push(`${fert.name} fuori dalla sua finestra ottimale: effetto ridotto al ${Math.round(Number(fertilizerResponse.offWindowShare) * 100)}%.`);
       if (l.s && Number(l.s.nutrition) >= 95) warnings.push('Nutrizione già al massimo: l’eccesso non aumenta la resa.');
+      if (excess < 0.999) warnings.push(`Concimazione eccessiva: la resa dell’annata scende al ${(excess * 100).toFixed(1)}%.`);
+      if (!fert.bio && l.bioActive) warnings.push('Concime non ammesso in agricoltura biologica: revoca la certificazione BIO dell’appezzamento.');
       break;
     }
     case 'treatment': {
       const f = farmOperations.treatment;
       const t = treatments.find((x) => x.code === i.treatmentCode);
       if (!t) throw new DomainError('VALIDATION_ERROR', 'Indicare un trattamento specifico');
-      labor = wage(f.labor, l.wageIndex); materials = D(t.materialsHa); machinery = D(f.machinery);
-      capacity = Number(f.capacityPerHour); setup = f.setupSeconds;
+      const mode = resolveMode('treatment', i.mode, block);
+      const tph = treesPerHaOf(l.o);
+      const suggested = doseForDensity(Number(t.labelDose), tph);
+      const maxDose = doseForDensity(maxTreatmentDose(t.code), tph);
+      const dose = i.dosePerTree ?? Number(suggested.toFixed(5));
+      if (!(dose > 0)) throw new DomainError('VALIDATION_ERROR', 'Dose non valida');
+      if (dose > maxDose * (1 + 1e-6)) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(4)} unità per pianta`);
+      const c = applicationCostPerHa({ kind: 'treatment', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: t.pricePerUnit });
+      labor = c.application; materials = c.product;
+      capacity = Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra trattamenti');
+      const eq = equivalentDose(dose, tph);
+      const efficacy = treatmentEfficacy(t.code, eq);
+      const residue = treatmentResiduePenalty(t.code, eq);
+      params.dosing = { productCode: t.code, dosePerTree: dose, suggestedDose: Number(suggested.toFixed(5)), maxDose: Number(maxDose.toFixed(5)),
+        equivalentDose: Number(eq.toFixed(5)), mode: mode.code, trees: Number(l.o.tree_count),
+        productQuantity: 0, productUnit: 'unità', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(c.application),
+        efficacy: Number(efficacy.toFixed(3)), residuePenalty: Number(residue.toFixed(2)) };
+      if (residue > 0) warnings.push(`Dose elevata: residui sul raccolto, qualità −${residue.toFixed(1)} punti.`);
+      if (eq < Number(t.labelDose) * 0.5) warnings.push(`Dose bassa: efficacia preventiva ${Math.round(efficacy * 100)}%.`);
       if ((certifications.bio.forbiddenTreatments as readonly string[]).includes(t.code) && l.bioActive) {
         warnings.push('Prodotto non ammesso in agricoltura biologica: il trattamento revoca la certificazione BIO dell’appezzamento.');
       }
@@ -205,6 +289,10 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
   if (quantity > maxQuantity + 1e-9) block(unit === 'kg' ? 'NO_STOCK' : 'VALIDATION_ERROR', `Massimo ${maxQuantity.toLocaleString('it-IT')} ${unit}`);
   const unitCost = labor.plus(materials).plus(machinery);
   const estimate = roundCent(unitCost.times(Math.max(0, quantity)));
+  if (params.dosing) {
+    const d = params.dosing;
+    d.productQuantity = Number((d.dosePerTree * treesPerHaOf(l.o) * Math.max(0, quantity)).toFixed(d.productUnit === 'kg' ? 1 : 3));
+  }
   const duration = quantity > 0 ? estimatedDurationSeconds(quantity, capacity, setup) : setup;
   const endDay = l.day + duration / 86400;
   if (win.open && endDay > win.endDay) warnings.push('La durata stimata supera la fine della finestra: valuta di suddividere il lavoro.');
@@ -236,6 +324,8 @@ export async function startFarmTask(tx: Tx, i: FarmTaskInput & { worldId: string
   const payload = {
     pruningType: i.type === 'pruning' ? (i.pruningType ?? 'ordinary') : undefined,
     treatmentCode: i.treatmentCode, m3PerHa: i.type === 'irrigation' ? q.params.m3PerHa : undefined,
+    productCode: q.params.dosing?.productCode, dosePerTree: q.params.dosing?.dosePerTree, mode: q.params.dosing?.mode,
+    equivalentDose: q.params.dosing?.equivalentDose,
     method: i.type === 'harvest' ? (i.method ?? 'manual') : undefined,
     destination: i.type === 'harvest' ? (i.destination ?? 'oil') : undefined,
     breakdown: q.breakdown,
@@ -279,7 +369,8 @@ interface OperationRow {
   next_interval: number;
   anchor_interval: number;
   expected_end_at: Date;
-  payload: { pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil' };
+  payload: { pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil';
+    productCode?: string; dosePerTree?: number; mode?: string; equivalentDose?: number };
 }
 
 /** Esegue un tick di output (§21 pseudocodice). Idempotente: (operazione, intervallo) unico. */
@@ -322,8 +413,20 @@ export async function executeOutputTick(tx: Tx, event: ScheduledEventRow, at: Da
   if (processed > 0 && op.type !== 'harvest' && s) {
     const share = processed / area;
     if (op.type === 'fertilization') {
-      await tx.query('UPDATE crop_states SET nutrition = LEAST(100, nutrition + $3) WHERE orchard_id = $1 AND season_no = $2',
-        [o.id, op.season_no, (farmOperations.fertilization.nutritionGain * share).toFixed(4)]);
+      // Risposta sull'esposizione cumulata dell'annata (v3.0 §7): G(E_dopo) − G(E_prima).
+      const code = op.payload.productCode ?? standardCare.fertilizer;
+      const eq = op.payload.equivalentDose ?? Number(standardCare.doseKgPerTraditionalTree);
+      const before = Number(s.fert_exposure?.[code] ?? 0);
+      const after = before + eq * share;
+      const ctx = await loadWorldCtx(tx, op.world_id);
+      const gain = fertilizerGain(code, before, after, seasonAt(ctx.epoch, at).dayFraction);
+      await tx.query(
+        `UPDATE crop_states SET nutrition = LEAST(100, nutrition + $3), fert_exposure = fert_exposure || jsonb_build_object($4::text, $5::numeric)
+          WHERE orchard_id = $1 AND season_no = $2`,
+        [o.id, op.season_no, gain.toFixed(4), code, after.toFixed(6)]);
+      s.fert_exposure = { ...(s.fert_exposure ?? {}), [code]: after };
+      if (!fertilizerOf(code).bio) await revokeForTreatment(tx, { plotId: o.plot_id, treatmentCode: code, at });
+      outputs.push({ nutritionGain: Number(gain.toFixed(2)) });
     } else if (op.type === 'mulching') {
       await tx.query('UPDATE crop_states SET vegetative_balance = LEAST(100, vegetative_balance + $3) WHERE orchard_id = $1 AND season_no = $2',
         [o.id, op.season_no, (farmOperations.mulching.vegetativeGain * share).toFixed(4)]);
@@ -415,8 +518,10 @@ async function harvestTick(
   });
   // Qualità per destinazione (v2.9 §7): mensa e olio hanno potenziali diversi per cultivar.
   const qualityInputs = { nutrition: avg.nutrition, water, health, vegetative: avg.vegetative, maturity, methodDelta: method.qualityDelta };
-  const tableQuality = harvestQualityScore({ ...qualityInputs, potential: traits.qualityTable, destination: 'table' });
-  const oilQuality = harvestQualityScore({ ...qualityInputs, potential: traits.qualityOil, destination: 'oil' });
+  // Residui di trattamenti sovradosati (v3.0 §7): penalità di qualità sul raccolto dell'annata.
+  const residue = Number(s.treatment_residue ?? 0);
+  const tableQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, potential: traits.qualityTable, destination: 'table' }) - residue);
+  const oilQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, potential: traits.qualityOil, destination: 'oil' }) - residue);
   // Classificazione al momento della raccolta, una sola volta per kg (§7).
   const tableOk = op.payload.destination === 'table' && traits.tableSuitable === true &&
     day < Number(farmOperations.harvest.windowTable[1]) && health >= harvestQuality.tableMinHealth && tableQuality >= harvestQuality.tableMinQuality;
@@ -505,9 +610,12 @@ async function finishOperation(tx: Tx, op: OperationRow, o: OrchardRow, at: Date
     const t = treatments.find((x) => x.code === op.payload.treatmentCode)!;
     await revokeForTreatment(tx, { plotId: o.plot_id, treatmentCode: t.code, at });
     const until = new Date(at.getTime() + t.durationHours * HOUR).toISOString();
-    const patch = Object.fromEntries(t.targets.map((code) => [code, { efficacy: Number(t.efficacy) * share, until }]));
-    await tx.query('UPDATE crop_states SET prevention = prevention || $3::jsonb WHERE orchard_id = $1 AND season_no = $2',
-      [o.id, op.season_no, JSON.stringify(patch)]);
+    const eq = op.payload.equivalentDose ?? Number(t.labelDose);
+    const efficacy = treatmentEfficacy(t.code, eq);
+    const patch = Object.fromEntries(t.targets.map((code) => [code, { efficacy: Number((efficacy * share).toFixed(4)), until }]));
+    await tx.query(
+      'UPDATE crop_states SET prevention = prevention || $3::jsonb, treatment_residue = treatment_residue + $4 WHERE orchard_id = $1 AND season_no = $2',
+      [o.id, op.season_no, JSON.stringify(patch), (treatmentResiduePenalty(t.code, eq) * share).toFixed(4)]);
     // Contenimento dei focolai in corso delle malattie bersaglio, se l'intera superficie è trattata.
     if (share >= 0.999) {
       await tx.query(

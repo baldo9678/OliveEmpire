@@ -3,6 +3,7 @@ import {
 } from '@olive/balance';
 import {
   alternanceFactor, clamp01, effectiveYieldKg, intervalProbability, isGrowthDay, isYieldFormationDay, lognormalMeanOne,
+  fertilizerExcessFactor, organicReservesBonus, totalExposure,
   managementFactor, maturityAt, nextReserves, potentialYieldKg, pruningFactor, roundQty, seasonAt, transplantFactor,
   uniform, uniformBetween, D, toMoneyString, rainBetween, waterBalance, waterTerm, waterWindow, type PruningTypeCode, type WaterBalance,
 } from '@olive/simulation';
@@ -67,6 +68,8 @@ export interface CropStateRow {
   lost_kg: string;
   crop_available: boolean;
   prevention: Record<string, { efficacy: number; until: string }>;
+  fert_exposure: Record<string, number>;
+  treatment_residue: string;
   last_monitoring_at: Date | null;
   last_update_at: Date;
   closed: boolean;
@@ -113,7 +116,7 @@ export interface Forecast {
   qPot: number;
   qEff: number;
   water: WaterBalance;
-  factors: { management: number; water: number; alternance: number; health: number; climate: number; pruning: number; transplant: number };
+  factors: { management: number; water: number; alternance: number; health: number; climate: number; pruning: number; transplant: number; excess: number };
 }
 
 /** Qeff dell'annata con lo stato attuale e l'acqua prevista a fine finestra (§7). */
@@ -130,6 +133,7 @@ export function forecastFor(o: OrchardRow, s: CropStateRow, season: number, wate
     climate: Number(s.f_climate),
     pruning: pruningFactor({ season, lastPruningSeason: o.last_pruning_season, lastPruningType: o.last_pruning_type as PruningTypeCode | null, prunedShare: Number(o.last_pruned_share) }),
     transplant: transplantFactor(season, o.transplant_season, Number(o.age_at_planting)),
+    excess: fertilizerExcessFactor(totalExposure(s.fert_exposure)),
   };
   const { water: _w, ...yieldFactors } = factors;
   const qEff = s.crop_available ? effectiveYieldKg({ qPot, ...yieldFactors }) : 0;
@@ -390,8 +394,8 @@ export async function closeAgricultureSeason(tx: Tx, worldId: string, season: nu
     const qPot = Number(s.q_pot_kg);
     const mult = await rainfallMultiplier(tx, worldId, season, o.region_id);
     const finalWater = waterTerm(waterBalanceFor(o, s, mult, 7).ratio, Number(cultivarTraits[o.cultivar_code]?.droughtTolerance ?? 0));
-    const reserves = nextReserves({ reserves: Number(s.energy_reserves), water: finalWater, nutrition: avg.nutrition,
-      health: Number(s.tree_health) / 100, harvestedKg: harvested, qPot });
+    const reserves = Math.min(100, nextReserves({ reserves: Number(s.energy_reserves), water: finalWater, nutrition: avg.nutrition,
+      health: Number(s.tree_health) / 100, harvestedKg: harvested, qPot }) + organicReservesBonus(s.fert_exposure));
     await tx.query('UPDATE crop_states SET closed = true, lost_kg = $3, last_update_at = $4 WHERE orchard_id = $1 AND season_no = $2',
       [o.id, season, roundQty(lost), at]);
 

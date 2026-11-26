@@ -146,6 +146,7 @@ async function initialCropState(
   const care = i.origin === 'rooted' ? catalogCareState(pos.dayFraction) : {
     nutrition: cropDynamics.initial.nutrition, vegetativeBalance: cropDynamics.initial.vegetativeBalance,
     nutritionIntegral: 0, vegetativeIntegral: 0, formationHours: 0, prevention: {} as Record<string, { efficacy: number; untilDay: number }>,
+    fertExposure: {} as Record<string, number>,
   };
   const rain = rainBetween(i.regionCode, mult, 0, pos.dayFraction);
   const prevention = Object.fromEntries(Object.entries(care.prevention)
@@ -153,11 +154,11 @@ async function initialCropState(
     .filter(([, v]) => new Date((v as { until: string }).until).getTime() > i.at.getTime()));
   await tx.query(
     `INSERT INTO crop_states(orchard_id, season_no, world_id, company_id, nutrition, tree_health, vegetative_balance, energy_reserves,
-       nutrition_integral, vegetative_integral, formation_hours, rain_mm, prevention, crop_available, last_update_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15,$14)`,
+       nutrition_integral, vegetative_integral, formation_hours, rain_mm, prevention, crop_available, last_update_at, fert_exposure)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15,$14,$16)`,
     [i.orchardId, pos.seasonNo, ctx.id, i.companyId, care.nutrition.toFixed(4), cropDynamics.initial.health, care.vegetativeBalance.toFixed(4),
      cropDynamics.initial.energyReserves, care.nutritionIntegral.toFixed(6), care.vegetativeIntegral.toFixed(6), care.formationHours.toFixed(4),
-     rain.toFixed(4), JSON.stringify(prevention), i.at, i.origin === 'rooted'],
+     rain.toFixed(4), JSON.stringify(prevention), i.at, i.origin === 'rooted', JSON.stringify(care.fertExposure)],
   );
   // Le lavorazioni pagate sono colture in corso: passeranno al raccolto (§17).
   await tx.query(`INSERT INTO crop_cost_pools(orchard_id, season_no, company_id, capitalized) VALUES ($1,$2,$3,$4)`,

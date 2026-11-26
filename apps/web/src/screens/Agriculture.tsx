@@ -174,6 +174,10 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
   // null = volume proposto dal server: quanto manca per coprire il fabbisogno.
   const [m3PerHa, setM3] = useState<number | null>(null);
   const [method, setMethod] = useState('manual');
+  const [productCode, setProduct] = useState('mineral');
+  // vuoto = dose di riferimento proposta dal server per il sesto dell'uliveto.
+  const [dose, setDose] = useState<string>('');
+  const [mode, setMode] = useState('contractor');
   const [destination, setDestination] = useState<'table' | 'oil'>('oil');
   const [quantity, setQuantity] = useState<string>('');
   const [quote, setQuote] = useState<TaskQuote | null>(null);
@@ -185,8 +189,12 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     orchardId: o.id, type,
     ...(quantity ? { quantity: Number(quantity) } : {}),
     ...(type === 'pruning' ? { pruningType } : {}), ...(type === 'treatment' ? { treatmentCode } : {}),
+    ...(type === 'fertilization' ? { productCode } : {}),
+    ...(type === 'fertilization' || type === 'treatment' ? { mode, ...(Number(dose) > 0 ? { dosePerTree: Number(dose) } : {}) } : {}),
     ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination } : {}),
-  }), [o.id, type, quantity, pruningType, treatmentCode, m3PerHa, method, destination]);
+  }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination]);
+  const dosing = quote?.params.dosing;
+  const dosed = type === 'fertilization' || type === 'treatment';
   const key = useMemo(() => newIdempotencyKey(), [req]);
 
   useEffect(() => {
@@ -202,13 +210,28 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     <aside className="task-box" aria-label="Avvia una lavorazione">
       <h3>Avvia una lavorazione</h3>
       <div className="field"><label htmlFor={`t-${o.id}`}>Lavorazione</label>
-        <select id={`t-${o.id}`} value={type} onChange={(e) => { setType(e.target.value); setQuantity(''); }}>
+        <select id={`t-${o.id}`} value={type} onChange={(e) => { setType(e.target.value); setQuantity(''); setDose(''); }}>
           {Object.entries(TASK_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select></div>
       {type === 'pruning' && <div className="field"><label htmlFor={`pt-${o.id}`}>Tipo</label>
         <select id={`pt-${o.id}`} value={pruningType} onChange={(e) => setPruningType(e.target.value)}>{catalog.pruningTypes.map((p) => <option key={p.code} value={p.code}>{p.name}: quest’annata × {p.factorCurrent.replace('.', ',')}, prossima × {p.factorNext.replace('.', ',')}</option>)}</select></div>}
       {type === 'treatment' && <div className="field"><label htmlFor={`tr-${o.id}`}>Prodotto</label>
-        <select id={`tr-${o.id}`} value={treatmentCode} onChange={(e) => setTreatment(e.target.value)}>{catalog.treatments.map((t) => <option key={t.code} value={t.code}>{t.name} ({t.targets.map((x) => catalog.risks.find((r) => r.code === x)?.name).join(', ')})</option>)}</select></div>}
+        <select id={`tr-${o.id}`} value={treatmentCode} onChange={(e) => { setTreatment(e.target.value); setDose(''); }}>{catalog.treatments.map((t) => <option key={t.code} value={t.code}>{t.name} ({t.targets.map((x) => catalog.risks.find((r) => r.code === x)?.name).join(', ')}), € {t.pricePerUnit.replace('.', ',')}/unità{t.bio ? ', ammesso BIO' : ''}</option>)}</select></div>}
+      {type === 'fertilization' && <div className="field"><label htmlFor={`fe-${o.id}`}>Concime</label>
+        <select id={`fe-${o.id}`} value={productCode} onChange={(e) => { setProduct(e.target.value); setDose(''); }}>{catalog.fertilizers.map((f) => <option key={f.code} value={f.code}>{f.name}, € {f.pricePerKg.replace('.', ',')}/kg{f.bio ? ', ammesso BIO' : ''}{f.organic ? ', migliora le riserve' : ''}</option>)}</select></div>}
+      {dosed && (
+        <>
+          <div className="field"><label htmlFor={`do-${o.id}`}>Dose per pianta ({type === 'fertilization' ? 'kg' : 'unità'})</label>
+            <input id={`do-${o.id}`} inputMode="decimal" placeholder={dosing ? `consigliata: ${dosing.suggestedDose.toLocaleString('it-IT', { maximumFractionDigits: 5 })}` : ''}
+              value={dose} onChange={(e) => setDose(e.target.value.replace(',', '.'))} />
+            {dosing && <span className="hint">{dosing.trees.toLocaleString('it-IT')} piante; massimo {dosing.maxDose.toLocaleString('it-IT', { maximumFractionDigits: 5 })} per pianta.
+              {dose !== '' && <> <button type="button" className="linkish" onClick={() => setDose('')}>usa la dose consigliata</button></>}</span>}</div>
+          <div className="field"><label htmlFor={`mo-${o.id}`}>Somministrazione</label>
+            <select id={`mo-${o.id}`} value={mode} onChange={(e) => setMode(e.target.value)}>
+              {catalog.applicationModes[type as 'fertilization' | 'treatment'].map((m) => <option key={m.code} value={m.code} disabled={!m.available}>{m.name}, € {m.costHa}/ha{m.available ? '' : ' (servono mezzi propri)'}</option>)}
+            </select></div>
+        </>
+      )}
       {type === 'irrigation' && (() => {
         const v = m3PerHa ?? quote?.params.m3PerHa ?? 500;
         const gap = o.state?.water.irrigationNeededM3PerHa ?? 0;
@@ -233,9 +256,22 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
         <input id={`q-${o.id}`} inputMode="decimal" placeholder={quote ? `tutto: ${quote.maxQuantity.toLocaleString('it-IT')}` : ''} value={quantity} onChange={(e) => setQuantity(e.target.value.replace(',', '.'))} /></div>
       {quote && (
         <dl className="kv">
-          <dt>Manodopera</dt><dd className="num">{formatEuro(quote.breakdown.labor, { cents: true })}</dd>
-          <dt>Materiali e acqua</dt><dd className="num">{formatEuro(quote.breakdown.materials, { cents: true })}</dd>
-          <dt>Mezzi ed energia</dt><dd className="num">{formatEuro(quote.breakdown.machinery, { cents: true })}</dd>
+          {dosing ? (
+            <>
+              <dt>Prodotto ({dosing.productQuantity.toLocaleString('it-IT')} {dosing.productUnit})</dt><dd className="num">{formatEuro(quote.breakdown.materials, { cents: true })}</dd>
+              <dt>Somministrazione</dt><dd className="num">{formatEuro(quote.breakdown.labor, { cents: true })}</dd>
+              {dosing.nutritionGain !== undefined && <><dt>Nutrizione</dt><dd className="num">{(dosing.nutritionNow ?? 0).toLocaleString('it-IT')} → +{dosing.nutritionGain.toLocaleString('it-IT')} punti</dd></>}
+              {dosing.excessFactor !== undefined && dosing.excessFactor < 0.999 && <><dt>Resa per eccesso</dt><dd className="num">× {dosing.excessFactor.toLocaleString('it-IT')}</dd></>}
+              {dosing.efficacy !== undefined && <><dt>Protezione attesa</dt><dd className="num">{Math.round(dosing.efficacy * 100)}%</dd></>}
+              {!!dosing.residuePenalty && <><dt>Residui (qualità)</dt><dd className="num">−{dosing.residuePenalty.toLocaleString('it-IT')} punti</dd></>}
+            </>
+          ) : (
+            <>
+              <dt>Manodopera</dt><dd className="num">{formatEuro(quote.breakdown.labor, { cents: true })}</dd>
+              <dt>Materiali e acqua</dt><dd className="num">{formatEuro(quote.breakdown.materials, { cents: true })}</dd>
+              <dt>Mezzi ed energia</dt><dd className="num">{formatEuro(quote.breakdown.machinery, { cents: true })}</dd>
+            </>
+          )}
           <dt className="total">Preventivo</dt><dd className="num total">{formatEuro(quote.estimate, { cents: true })}</dd>
           <dt>Durata stimata</dt><dd className="num">{formatDuration(quote.durationSeconds)}</dd>
         </dl>

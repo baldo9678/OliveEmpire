@@ -1,6 +1,6 @@
 import {
   catalogCare, cropRisks, enabledInPhase, cultivarTraits, cultivars, water, farmOperations, harvestMethods, monitoring, nurseryPrices, plantingSystems, pruningCooldownSeasons,
-  pruningTypes, rootedOrchards, treatments,
+  pruningTypes, rootedOrchards, treatments, treatmentDosing, fertilizers, fertilizerResponse, standardCare, applicationModes,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, type Decimal, pruningAllowed, quoteNursery, quoteRootedOrchard, seasonAt, toMoneyString, type WaterBalance } from '@olive/simulation';
@@ -142,7 +142,14 @@ export function farmCatalog() {
     nurseryAges: nurseryPrices.map((p) => ({ age: p.age, pricePerTree: p.pricePerTree, traditionalProductivityPct: p.traditionalProductivityPct })),
     rootedAges: rootedOrchards.ages,
     pruningTypes: pruningTypes.map((p) => ({ ...p })),
-    treatments: treatments.map((t) => ({ code: t.code, name: t.name, targets: t.targets, efficacy: t.efficacy, durationHours: t.durationHours, materialsHa: t.materialsHa })),
+    treatments: treatments.map((t) => ({ code: t.code, name: t.name, targets: t.targets, efficacy: t.efficacy, durationHours: t.durationHours,
+      pricePerUnit: t.pricePerUnit, labelDose: t.labelDose, bio: t.bio, maxDoseFactor: treatmentDosing.maxDoseFactor, residueFrom: treatmentDosing.residueFrom })),
+    fertilizers: fertilizers.map((f) => ({ code: f.code, name: f.name, pricePerKg: f.pricePerKg, nutritionMax: f.nutritionMax, window: f.window, bio: f.bio,
+      organic: Number(f.reservesPerKg) > 0 })),
+    fertilizerLimits: { referenceTreesPerHa: fertilizerResponse.referenceTreesPerHa, excessThresholdKg: fertilizerResponse.excessThresholdKg,
+      maxDosePerApplication: fertilizerResponse.maxDosePerApplication, standardDose: standardCare.doseKgPerTraditionalTree },
+    applicationModes: { fertilization: applicationModes.fertilization.map((m) => ({ ...m, available: m.requires === null })),
+      treatment: applicationModes.treatment.map((m) => ({ ...m, available: m.requires === null })) },
     harvestMethods: harvestMethods.map((m) => ({ code: m.code, name: m.name, capacityKgH: m.capacityKgH, costPerKg: D(m.labor).plus(m.materials).plus(m.machinery).toFixed(2),
       systems: m.systems, maxSlope: m.maxSlope })),
     windows: Object.fromEntries(Object.entries(farmOperations).map(([k, v]) => [k, v.window])),

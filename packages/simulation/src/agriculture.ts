@@ -113,13 +113,15 @@ export interface EffectiveYieldInput {
   climate: number;
   pruning: number;
   transplant: number;
+  /** F_eccesso di concimazione (v2.1 §7), 1 se assente. */
+  excess?: number;
 }
 
-/** Qeff = Qpot × F_mgmt × F_alt × F_health × F_climate × F_pruning × F_transplant, limitato a 1,5·Qpot (I §7). */
+/** Qeff = Qpot × F_mgmt × F_alt × F_health × F_climate × F_pruning × F_transplant × F_eccesso, limitato a 1,5·Qpot (I §7). */
 export function effectiveYieldKg(i: EffectiveYieldInput): number {
   if (i.qPot <= 0) return 0;
   const fClimate = clamp(i.climate, Number(cropDynamics.fClimateMin), Number(cropDynamics.fClimateMax));
-  const q = i.qPot * i.management * i.alternance * (clamp(i.health, 0, 100) / 100) * fClimate * i.pruning * i.transplant;
+  const q = i.qPot * i.management * i.alternance * (clamp(i.health, 0, 100) / 100) * fClimate * i.pruning * i.transplant * (i.excess ?? 1);
   return clamp(q, 0, Number(cropDynamics.maxQeffOverQpot) * i.qPot);
 }
 

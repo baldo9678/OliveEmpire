@@ -17,6 +17,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { buildApp, configFromEnv } from '@olive/api';
 import { createPool, drainDue, ensureWorld, migrate, seasonHandlers, simulationHandlers } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
+import { BALANCE_VERSION, balanceConfigHash } from '@olive/balance';
 
 if (process.env.NODE_ENV === 'production') throw new Error('La demo non gira in produzione');
 
@@ -31,9 +32,23 @@ const DAY = 86_400_000;
 /** Passi consentiti: al massimo una settimana (un'annata intera) per richiesta. */
 const MAX_ADVANCE_MS = 7 * DAY + 60_000;
 
-const reset = process.argv.includes('--reset');
-if (reset && existsSync(DATA)) rmSync(DATA, { recursive: true, force: true });
+const CATALOG_FILE = join(DATA, 'catalog.json');
+let reset = process.argv.includes('--reset');
+// Catalogo di bilanciamento cambiato dopo un aggiornamento del codice: il mondo di prova non è più
+// compatibile (il server rifiuta mondi su un'altra versione). La demo riparte da zero, con un avviso.
+if (!reset && existsSync(DATA)) {
+  const stored = existsSync(CATALOG_FILE) ? JSON.parse(readFileSync(CATALOG_FILE, 'utf8')) as { version: string; hash: string } : null;
+  if (!stored || stored.hash !== balanceConfigHash()) {
+    console.log(`[demo] Catalogo aggiornato (${stored?.version ?? 'precedente'} → ${BALANCE_VERSION}): la partita di prova riparte da zero.`);
+    reset = true;
+  }
+}
+if (reset && existsSync(DATA)) {
+  await stopStalePostgres(join(DATA, 'pg'));
+  rmSync(DATA, { recursive: true, force: true });
+}
 mkdirSync(DATA, { recursive: true });
+writeFileSync(CATALOG_FILE, JSON.stringify({ version: BALANCE_VERSION, hash: balanceConfigHash() }));
 // Da root PostgreSQL gira con un utente dedicato: la cartella dei dati deve essergli accessibile.
 if (process.getuid?.() === 0) chmodSync(DATA, 0o777);
 

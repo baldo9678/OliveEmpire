@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildingTypes, decayPerHour, harvestQuality, machineSpec, machines, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
+  buildingTypes, decayPerHour, harvestQuality, machineSpec, machines, machineInstallation, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
 import {
   D, classifyOil, computeTick, estimatedDurationSeconds, quoteFacility, requiredAreaM2, requiredPowerKw, segmentQuality,
-  roundCent, roundQty, seasonAt, toMoneyString, type Decimal,
+  roundCent, roundQty, seasonAt, toMoneyString, type Decimal, installationOf, machineFactor, extraCostShare,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { facilityBio } from './certifications';
@@ -17,6 +17,7 @@ import { postEntry } from './ledger';
 import { scheduleTick } from './op-schedule';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent, type ScheduledEventRow } from './scheduler';
+import { assetSelect, assertUsable, effectiveState, isAvailable, wearMachines, type AssetRow } from './machines';
 
 const HOUR = 3_600_000;
 /** Interpolazione lineare a tratti (sconti a scaglioni continui). */
@@ -61,10 +62,22 @@ async function installedCodes(q: Queryable, facilityId: string): Promise<string[
 }
 /** Riferimenti «codice:taglia» per ingombri e potenza. */
 const refsOf = (rows: Array<{ code: string; size: string }>) => rows.map((r) => `${r.code}:${r.size}`);
-/** Capacità della macchina più grande installata di quel tipo (macchine di linea, v2.9 §2). */
-async function bestCapacity(q: Queryable, facilityId: string, code: string): Promise<number | null> {
-  const rows = (await installedMachines(q, facilityId)).filter((r) => r.code === code);
-  return rows.length ? Math.max(...rows.map((r) => machineOf(r.code, r.size).capacity)) : null;
+/**
+ * Macchina di linea più capace di quel tipo fra quelle disponibili adesso (v2.9 §2), con la
+ * capacità ridotta dallo stato (machine_factor). null se nessuna è installata; errore se tutte sono
+ * ferme (installazione, manutenzione, guasto, usura sotto soglia).
+ */
+async function bestLineMachine(q: Queryable, facilityId: string, code: string, at: Date): Promise<{ id: string; capacity: number } | null> {
+  const rows = await many<AssetRow>(q, `${assetSelect} WHERE facility_id = $1 AND asset_code = $2 AND status = 'installed'`, [facilityId, code]);
+  if (!rows.length) return null;
+  const usable = rows.filter((r) => isAvailable(r, at) && machineFactor(Number(r.condition)) > 0);
+  if (!usable.length) {
+    const r = rows[0]!;
+    assertUsable(r, at, machineOf(r.asset_code, r.size).name);
+  }
+  const best = usable.map((r) => ({ id: r.id, capacity: machineOf(r.asset_code, r.size).capacity * machineFactor(Number(r.condition)) }))
+    .sort((a, b) => b.capacity - a.capacity)[0]!;
+  return best;
 }
 
 /**
@@ -146,22 +159,24 @@ export async function installMachine(tx: Tx, i: { worldId: string; companyId: st
   if (power > Number(f.power_kw)) {
     throw new DomainError('NO_CAPACITY', `Potenza insufficiente: servono ${power} kW su ${f.power_kw} kW disponibili`, { requiredKw: power });
   }
-  await assertFunds(tx, i.companyId, m.price);
+  // Installazione (catalogo v3.0 §5): costo % del prezzo, capitalizzato con la macchina; ore secondo classe e taglia.
+  const inst = installationOf(m.code, m.kind, m.size, m.price);
+  const total = D(m.price).plus(inst.cost);
+  await assertFunds(tx, i.companyId, total);
+  const readyAt = new Date(i.at.getTime() + Math.round(inst.hours * HOUR));
   const asset = await one<{ id: string }>(tx,
-    `INSERT INTO company_assets(world_id, company_id, facility_id, asset_code, size, acquisition_cost, acquired_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [i.worldId, i.companyId, f.id, m.code, m.size, m.price, i.at]);
-  if (m.kind === 'storage') {
-    const n = refs.filter((c) => c.startsWith(`${m.code}:`)).length;
-    await tx.query(
-      `INSERT INTO storage_locations(world_id, company_id, facility_id, asset_id, type, name, capacity, unit, decay_class)
-       VALUES ($1,$2,$3,$4,'silo',$5,$6,'l','oilSilosOrdinary')`,
-      [i.worldId, i.companyId, f.id, asset.id, `Silos ${n} (${m.capacity.toLocaleString('it-IT')} l)`, m.capacity],
-    );
-  }
+    `INSERT INTO company_assets(world_id, company_id, facility_id, asset_code, size, acquisition_cost, installation_cost, acquired_at, state, available_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'installing',$9) RETURNING id`,
+    [i.worldId, i.companyId, f.id, m.code, m.size, m.price, inst.cost, i.at, readyAt]);
+  await tx.query(`INSERT INTO machine_events(world_id, company_id, asset_id, kind, code, cost, condition_before, condition_after, started_at, ends_at)
+    VALUES ($1,$2,$3,'installation',$4,$5,100,100,$6,$7)`, [i.worldId, i.companyId, asset.id, inst.class, inst.cost, i.at, readyAt]);
   await postEntry(tx, { companyId: i.companyId, eventId: `machine-install:${asset.id}`, postingKey: 'install', effectiveAt: i.at,
-    description: `${m.name} ${m.size} in ${f.name}`,
-    lines: [{ accountCode: '1530', debit: toMoneyString(m.price) }, { accountCode: '1000', credit: toMoneyString(m.price) }] });
-  return { assetId: asset.id, size: m.size, requiredM2: area, coveredM2: f.covered_m2, powerKw: power, cost: toMoneyString(m.price) };
+    description: `${m.name} ${m.size} in ${f.name} (installazione ${inst.className.toLowerCase()} € ${inst.cost})`,
+    lines: [{ accountCode: '1530', debit: toMoneyString(total) }, { accountCode: '1000', credit: toMoneyString(total) }] });
+  await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'MACHINE_AVAILABLE', executeAt: readyAt,
+    payload: { assetId: asset.id }, idempotencyKey: `machine-installed:${asset.id}` });
+  return { assetId: asset.id, size: m.size, requiredM2: area, coveredM2: f.covered_m2, powerKw: power, cost: toMoneyString(total),
+    price: toMoneyString(m.price), installationCost: inst.cost, installationHours: inst.hours, readyAt: readyAt.toISOString() };
 }
 
 async function warehouseOf(q: Queryable, facilityId: string) {
@@ -232,7 +247,7 @@ interface Plan {
   quantity: number;
   maxQuantity: number;
   allocations: Array<{ lot: LotRow; quantity: number; role: 'main' | 'ingredient' }>;
-  machine: { id: string; code: string; size: string; facility: FacilityRow } | null;
+  machine: { id: string; code: string; size: string; facility: FacilityRow; condition: number } | null;
   byContractor: boolean;
   capacityPerHour: number;
   setupSeconds: number;
@@ -261,13 +276,13 @@ async function locationInfo(q: Queryable, id: string) {
        LEFT JOIN regions r ON r.id = coalesce(f.region_id, p.region_id) WHERE s.id = $1`, [id]);
 }
 
-async function loadMachine(q: Queryable, companyId: string, machineId: string, lock: boolean) {
-  const a = await maybeOne<{ id: string; asset_code: string; size: string; facility_id: string }>(q,
-    `SELECT id, asset_code, size, facility_id FROM company_assets WHERE id = $1 AND company_id = $2 AND status = 'installed'`, [machineId, companyId]);
+async function loadMachine(q: Queryable, companyId: string, machineId: string, lock: boolean, at: Date) {
+  const a = await maybeOne<AssetRow>(q, `${assetSelect} WHERE id = $1 AND company_id = $2 AND status = 'installed'`, [machineId, companyId]);
   if (!a) throw new DomainError('NOT_FOUND', 'Macchina inesistente');
   const facility = await lockFacility(q, companyId, a.facility_id, lock);
   if (facility.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Stabilimento ancora in costruzione');
-  return { id: a.id, code: a.asset_code, size: a.size, facility };
+  assertUsable(a, at, machineOf(a.asset_code, a.size).name);
+  return { id: a.id, code: a.asset_code, size: a.size, facility, condition: Number(a.condition) };
 }
 
 const free = (l: LotRow) => Number(l.quantity) - Number(l.reserved_quantity);
@@ -289,7 +304,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   if (!def) throw new DomainError('VALIDATION_ERROR', 'Processo sconosciuto');
   let machine: Plan['machine'] = null;
   if (r.machineId) {
-    machine = await loadMachine(q, companyId, r.machineId, lock);
+    machine = await loadMachine(q, companyId, r.machineId, lock, at);
     const allowed: readonly string[] = 'machines' in def ? def.machines : def.machine ? [def.machine] : [];
     if (!allowed.includes(machine.code)) throw new DomainError('VALIDATION_ERROR', `Serve una macchina di tipo ${machineOf(allowed[0]!).name}`);
   } else if (r.process !== 'calibration' && r.process !== 'transfer') {
@@ -304,12 +319,14 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     return loc.type === 'facility_warehouse' && loc.facility_id === machine?.facility.id;
   };
   const lotQuality = (l: LotRow) => currentQuality(l, at);
+  const lineMachineIds: string[] = [];
   const requireLine = async (codes: readonly string[]) => {
     const caps: number[] = [];
     for (const c of codes) {
-      const cap = await bestCapacity(q, machine!.facility.id, c);
-      if (cap === null) throw new DomainError('VALIDATION_ERROR', `Linea incompleta: serve anche ${machineOf(c).name}`);
-      caps.push(cap);
+      const best = await bestLineMachine(q, machine!.facility.id, c, at);
+      if (best === null) throw new DomainError('VALIDATION_ERROR', `Linea incompleta: serve anche ${machineOf(c).name}`);
+      caps.push(best.capacity);
+      lineMachineIds.push(best.id);
     }
     return caps;
   };
@@ -558,6 +575,20 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     }
   }
 
+  // Stato della macchina principale (manuale v1.2 §8): capacità × machine_factor (fissata all'avvio)
+  // e maggiori consumi nelle fasce basse. Le macchine di linea entrano già ridotte nel minimo.
+  if (machine && !byContractor) {
+    const f = machineFactor(machine.condition);
+    if (batchHours === null) capacity = capacity * f;
+    const extraCost = extraCostShare(machine.condition);
+    if (extraCost > 0) {
+      unitCost = unitCost.times(1 + extraCost);
+      warnings.push(`Macchina usurata (stato ${Math.round(machine.condition)}%): consumi +${Math.round(extraCost * 100)}% e più guasti. Valuta una manutenzione.`);
+    } else if (machine.condition < 80) {
+      warnings.push(`Stato macchina ${Math.round(machine.condition)}%: capacità al ${Math.round(f * 100)}%.`);
+    }
+    extra.lineMachineIds = lineMachineIds;
+  }
   // Quantità: esatta, percentuale o tutto il disponibile all'avvio (snapshot, v2.9 §3).
   const wanted = r.quantity ?? (r.percent !== undefined ? maxQuantity * r.percent / 100 : maxQuantity);
   const quantity = isPacking(r.process) ? Math.floor(Math.min(wanted, maxQuantity) + 1e-9) : roundQty(Math.min(wanted, maxQuantity));
@@ -787,6 +818,19 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
     if (processed > 0) await continuousTick(tx, op, inputs, ingredients, processed, cost, at, eventId, outputs);
   }
 
+  // Usura e guasti (manuale v1.2 §8): ore di lavoro effettivo del tick sulle macchine dell'operazione.
+  let breakdown: Awaited<ReturnType<typeof wearMachines>> = null;
+  if (op.machine_id && !op.by_contractor) {
+    const prevAt = Math.max(new Date(op.work_from).getTime(), new Date(op.anchor_at).getTime());
+    const hours = isBatch ? Math.max(0, Math.min(at.getTime(), new Date(op.expected_end_at).getTime()) - prevAt) / HOUR
+      : processed / Math.max(1e-9, Number(op.capacity_per_hour));
+    const ids = [op.machine_id, ...((op.payload.lineMachineIds as string[] | undefined) ?? [])];
+    // I vasconi a lotti non si guastano a ciclo avviato: solo usura. Nessun guasto all'ultimo tick.
+    const finishing = Number(op.processed_quantity) + processed >= Number(op.authorized_quantity) - 1e-6;
+    breakdown = await wearMachines(tx, { assetIds: [...new Set(ids)], operationId: op.id, hours, at, tickKey: eventId, failures: !isBatch && !finishing });
+    if (breakdown) outputs.push({ breakdown: breakdown.name, until: breakdown.until.toISOString() });
+  }
+
   await consumeReservation(tx, op.company_id, 'operation', op.id, cost);
   await tx.query(`INSERT INTO production_ticks(operation_id, interval_index, execute_at, work_hours, processed_quantity, cost, outputs, binding_limit)
                   VALUES ($1,$2,$3,0,$4,$5,$6,$7)`, [op.id, p.interval, at, processed, toMoneyString(cost), JSON.stringify(outputs), bindingLimit]);
@@ -800,6 +844,8 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
   } else if (totalProcessed >= Number(op.authorized_quantity) - 1e-6 || Number(inputLeftAfter.left) <= 1e-6 ||
              (isPacking(op.type) && Number(inputLeftAfter.left) < perUnitOf(op) - 1e-9)) {
     status = 'completed';
+  } else if (breakdown) {
+    status = 'blocked'; reason = 'MACHINE_BREAKDOWN';
   } else if (processed <= 0 && (bindingLimit === 'output' || bindingLimit === 'packaging')) {
     status = 'blocked'; reason = bindingLimit === 'packaging' ? 'NO_STOCK' : 'NO_CAPACITY';
   }
@@ -819,7 +865,7 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
                       next_interval = next_interval + 1, ended_at = CASE WHEN $5 = 'completed' THEN $7::timestamptz ELSE NULL END, version = version + 1 WHERE id = $1`,
       [op.id, totalProcessed, toMoneyString(accrued), workFrom, status, reason, at]);
     if (status === 'completed') await finishIndustrial(tx, op, at, 'completed');
-    else await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_BLOCKED',
+    else if (reason !== 'MACHINE_BREAKDOWN') await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_BLOCKED',
       message: `${processes[op.type as ProcessCode].name} ferma: ${reason === 'NO_STOCK' ? 'packaging vuoto esaurito' : 'spazio di uscita pieno'}. Libera spazio o rifornisci e riprendi.` });
   }
   await writeOutbox(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_TICK', aggregateType: 'operation', aggregateId: op.id,
@@ -1102,8 +1148,7 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
     `${FACILITY_SELECT} WHERE f.company_id = $1 ORDER BY f.created_at`, [companyId]);
   const out = [];
   for (const f of rows) {
-    const assets = await many<{ id: string; asset_code: string; size: string; acquired_at: Date }>(q,
-      `SELECT id, asset_code, size, acquired_at FROM company_assets WHERE facility_id = $1 AND status = 'installed' ORDER BY acquired_at`, [f.id]);
+    const assets = await many<AssetRow>(q, `${assetSelect} WHERE facility_id = $1 AND status = 'installed' ORDER BY acquired_at`, [f.id]);
     const busy = await many<{ machine_id: string; id: string; type: string; status: string; expected_end_at: Date }>(q,
       `SELECT machine_id, id, type, status, expected_end_at FROM operations WHERE facility_id = $1 AND status IN ('running','blocked')`, [f.id]);
     const silos = await many<{ id: string; asset_id: string; name: string; capacity: string }>(q,
@@ -1119,7 +1164,9 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
         const m = machineOf(a.asset_code, a.size);
         const op = busy.find((b) => b.machine_id === a.id);
         return { id: a.id, code: a.asset_code, size: a.size, name: m.name, kind: m.kind, capacity: m.capacity, capacityUnit: m.capacityUnit,
-          processes: m.processes, activeOperation: op ? { id: op.id, type: op.type, status: op.status, expectedEndAt: new Date(op.expected_end_at).toISOString() } : null };
+          processes: m.processes, state: effectiveState(a, at), availableAt: a.available_at && !isAvailable(a, at) ? new Date(a.available_at).toISOString() : null,
+          condition: Number(a.condition), capacityFactor: Number(machineFactor(Number(a.condition)).toFixed(3)), workHours: Number(Number(a.work_hours).toFixed(1)),
+          installationCost: a.installation_cost, activeOperation: op ? { id: op.id, type: op.type, status: op.status, expectedEndAt: new Date(op.expected_end_at).toISOString() } : null };
       }),
       silos: await Promise.all(silos.map(async (s) => {
         const lot = await maybeOne<LotRow>(q, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'available' LIMIT 1`, [s.id]);
@@ -1138,6 +1185,8 @@ export function industryCatalog() {
     machines: machines.map((m) => ({ ...m, variants: Object.keys(m.sizes).map((size) => machineSpec(m.code, size)!).map((v) => ({
       size: v.size, capacity: v.capacity, price: v.price, footprintM2: Number(v.footprintM2.toFixed(2)), powerKw: v.powerKw, costFactor: v.costFactor, startupCost: v.startupCost })) })),
     processingSegments,
+    installation: machineInstallation,
+    maintenance: machineWear.maintenance.map((m) => ({ ...m })),
     packaging: packagingCatalog.map((p) => ({ ...p, formats: Object.entries(packingFormats).filter(([, f]) => (f.packaging as readonly string[]).includes(p.code)).map(([k]) => k) })),
     packingFormats: Object.fromEntries(Object.entries(packingFormats).map(([k, f]) => [k, { ...f, packaging: [...f.packaging] }])),
     processes: Object.fromEntries(Object.entries(processes).map(([k, v]) => [k, { name: v.name, kind: v.kind, machine: v.machine,

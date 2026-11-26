@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BuiltApp } from '@olive/api/src/app';
-import { drainDue, many, one, reconcile, seasonHandlers, simulationHandlers, type Pool } from '@olive/database';
+import { drainDue, many, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { officialOliveCategories } from '@olive/balance';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
@@ -37,6 +37,9 @@ beforeAll(async () => {
   const c = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': 'ind-company-1' }),
     payload: { name: 'Oleificio Industriale', regionCode: 'sicilia' } });
   A = { token: p.token, companyId: c.json().id };
+  // Catalogo v3.0 §5: l'installazione delle macchine costa il 3–10% in più; conferimento di prova per il secondo capannone.
+  await withTx(pool, (tx) => postEntry(tx, { companyId: A.companyId, eventId: 'test-capital', postingKey: 'capital', effectiveAt: clock.now(),
+    description: 'Aumento di capitale di prova', lines: [{ accountCode: '1000', debit: '20000.00' }, { accountCode: '3000', credit: '20000.00' }] }));
 });
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
@@ -73,9 +76,15 @@ describe('M3 — filiera industriale', () => {
     expect(extra.json().error.details.requiredM2).toBe(195);
     const f = await facility();
     expect(f).toMatchObject({ usedM2: 175, coveredM2: 180, status: 'under_construction' });
-    expect(f.silos).toHaveLength(2);
-    expect(await balance('1530')).toBe(40000 + 2 * 7000 + 4000 + 5000 + 24000 + 16000);
+    // Catalogo v3.0 §5: in installazione; i silos diventano ubicazioni a installazione finita.
+    expect(f.silos).toHaveLength(0);
+    expect(f.machines.every((m: { state: string }) => m.state === 'installing')).toBe(true);
+    expect(f.machines.find((m: { code: string }) => m.code === 'micro_mill').availableAt)
+      .toBe(new Date(epoch.getTime() + 0.02 * DAY + (6 + 18 / 3) * 3600_000).toISOString()); // linea integrata M: 6–24 h → 12 h
+    // Prezzi + installazione capitalizzata: linea 10%, silos/vasche 3%, imbottigliatrice 8%, tappatrice 5%.
+    expect(await balance('1530')).toBe(40000 * 1.10 + 2 * 7000 * 1.03 + 4000 * 1.03 + 5000 * 1.03 + 24000 * 1.08 + 16000 * 1.05);
     const shed = await post('/api/v1/facilities', { regionCode: 'sicilia', buildingCode: 'agri_shed', coveredM2: 50, storageM2: 0 });
+    expect(shed.statusCode, shed.body).toBe(201);
     const mill2 = await post(`/api/v1/facilities/${shed.json().facilityId}/machines`, { machineCode: 'micro_mill' });
     expect(mill2.json().error.message).toMatch(/stabilimento alimentare/);
   });
@@ -84,7 +93,10 @@ describe('M3 — filiera industriale', () => {
     const early = await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_oil_500_standard', units: 400 });
     expect(early.json().error.code).toBe('RESOURCE_BUSY');
     await advanceTo(2.1);
-    expect((await facility()).status).toBe('operational');
+    const f = await facility();
+    expect(f.status).toBe('operational');
+    expect(f.silos).toHaveLength(2);
+    expect(f.machines.every((m: { state: string; condition: number }) => m.state === 'ready' && m.condition === 100)).toBe(true);
     const pk = await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_oil_500_standard', units: 400 });
     expect(pk.json()).toMatchObject({ units: 400, cost: '340.00' });
     expect(await balance('1230')).toBe(340);

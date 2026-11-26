@@ -4,7 +4,8 @@ import { many, maybeOne, withTx, type Queryable, type Tx } from '../db';
 import { agricultureUpdate, weatherUpdate } from './agriculture';
 import { loadWorldCtx } from './context';
 import { updateOfficialPrices } from './market';
-import { executeOutputTick } from './operations';
+import { executeOutputTick, resumeOperation } from './operations';
+import { machineAvailable } from './machines';
 import { completeFacility } from './industry';
 import { npcDecision } from './npc';
 import { demandUpdate, settleInvoice, contractDeadline } from './commissions';
@@ -76,6 +77,10 @@ export const simulationHandlers: HandlerRegistry = {
   },
   FACILITY_READY: async ({ tx, event }) => {
     await completeFacility(tx, String(event.payload.facilityId));
+  },
+  MACHINE_AVAILABLE: async ({ tx, event, logicalNow }) => {
+    await machineAvailable(tx, { assetId: String(event.payload.assetId),
+      resumeOperationId: event.payload.resumeOperationId ? String(event.payload.resumeOperationId) : undefined, at: logicalNow }, resumeOperation);
   },
   OPERATION_OUTPUT_TICK: async ({ tx, event, logicalNow }) => {
     await executeOutputTick(tx, event, logicalNow);

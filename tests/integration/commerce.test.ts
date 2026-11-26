@@ -95,6 +95,30 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
     expect(book.some((o: { side: string; isNpc: boolean }) => o.side === 'buy' && o.isNpc)).toBe(true);
   });
 
+  it('the next NPC window amends its orders in place: same ids, one expiry event each, reservations not doubled', async () => {
+    const npcOrders = () => many<{ id: string; remaining_quantity: string; expires_at: Date }>(pool,
+      `SELECT o.id, o.remaining_quantity, o.expires_at FROM market_orders o JOIN companies c ON c.id = o.company_id
+        WHERE o.world_id = $1 AND c.is_npc AND o.status IN ('open','partially_filled') ORDER BY o.id`, [worldId]);
+    const before = await npcOrders();
+    const reserved = async () => Number((await one<{ r: string }>(pool, `SELECT coalesce(sum(l.reserved_quantity),0)::text AS r FROM inventory_lots l
+      JOIN companies c ON c.id = l.company_id WHERE l.world_id = $1 AND c.is_npc`, [worldId])).r);
+    const r0 = await reserved();
+    const later = new Date(clock.now().getTime() + 60_000);
+    await withTx(pool, (tx) => npcDecision(tx, worldId, later));
+    const after = await npcOrders();
+    expect(after.map((o) => o.id)).toEqual(before.map((o) => o.id));
+    expect(await reserved()).toBeCloseTo(r0, 6);
+    for (const o of after) {
+      const ev = await many<{ execute_at: Date }>(pool, `SELECT execute_at FROM scheduled_events WHERE idempotency_key = $1 AND status = 'pending'`, [`order-expire:${o.id}`]);
+      expect(ev).toHaveLength(1);
+      expect(new Date(ev[0]!.execute_at).getTime()).toBe(new Date(o.expires_at).getTime());
+      expect(new Date(o.expires_at).getTime()).toBeGreaterThan(new Date(before[0]!.expires_at).getTime());
+    }
+    for (const x of await many<{ id: string }>(pool, 'SELECT id FROM companies WHERE world_id = $1 AND is_npc', [worldId])) {
+      expect((await reconcile(pool, x.id)).ok).toBe(true);
+    }
+  });
+
   let ask: number;
   it('a player buys EVO oil from the NPC: executed at the resting price, delivered into an empty silo, fees and transport capitalized', async () => {
     const f = await facilityOf(A);

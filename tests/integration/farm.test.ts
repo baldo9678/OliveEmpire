@@ -160,8 +160,10 @@ describe('M2 — vertical slice agricola', () => {
 
   it('seasonal windows are enforced server-side (INVALID_SEASON)', async () => {
     await advanceTo(3.2); // giovedì
-    const r = await post(A.token, '/api/v1/farm/tasks', { orchardId: orchardA, type: 'fertilization' });
-    expect(r.json().error.code).toBe('INVALID_SEASON');
+    // v3.0 §7: ogni concime ha la sua finestra; fuori finestra l'effetto è ridotto (avviso), non bloccato.
+    const r = await post(A.token, '/api/v1/farm/tasks/quote', { orchardId: orchardA, type: 'fertilization', productCode: 'organic' }, false);
+    expect(r.json().blocking).toBeNull();
+    expect(r.json().warnings.join(' ')).toContain('fuori dalla sua finestra');
     const harvestEarly = await post(A.token, '/api/v1/farm/tasks/quote', { orchardId: orchardA, type: 'harvest' }, false);
     expect(harvestEarly.json().blocking.code).toBe('INVALID_SEASON');
   });
@@ -175,13 +177,13 @@ describe('M2 — vertical slice agricola', () => {
     expect(r.statusCode, r.body).toBe(201);
     const body = r.json();
     // Giovedì: concimazione (lun), trinciatura (mar), rameico (mar) già eseguiti; antimosca (gio 14:24) non ancora.
-    // Andalusia indice manodopera 90: 246,50 + 86,50 + 77,50 = 410,50 €/ha.
+    // v3.0 §7: concime 1,5 kg × 150 × 0,80 + 70 = 250 (tariffa nazionale); trinciatura 86,50 (indice 90); rameico 0,012 × 150 × 22 + 65 = 104,60 → 441,10 €/ha.
     expect(body.careOps.map((o: { code: string }) => o.code)).toEqual(['fertilization', 'mulching', 'treatment']);
-    expect(body.careCost).toBe('410.50');
+    expect(body.careCost).toBe('441.10');
     expect(body.cropThisSeason).toBe(true);
-    expect(Number(body.total)).toBeCloseTo(Number(body.landAndTrees) + 410.5, 2);
+    expect(Number(body.total)).toBeCloseTo(Number(body.landAndTrees) + 441.1, 2);
     expect(cash0 - Number(await balance(B.companyId, '1000'))).toBeCloseTo(Number(body.total), 2);
-    expect(await balance(B.companyId, '1240')).toBe('410.50'); // colture in corso, passeranno al raccolto
+    expect(await balance(B.companyId, '1240')).toBe('441.10'); // colture in corso, passeranno al raccolto
     orchardB = body.orchardId;
     const st = await one<{ crop_available: boolean; rain_mm: string; nutrition: string }>(pool,
       'SELECT crop_available, rain_mm, nutrition FROM crop_states WHERE orchard_id = $1 AND season_no = 1', [orchardB]);

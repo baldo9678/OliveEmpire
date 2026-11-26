@@ -157,6 +157,9 @@ export const PlantOrchardRequest = z.object({
   age: z.coerce.number().int(),
 });
 
+export const MaintenanceRequest = z.object({ code: z.enum(['light', 'ordinary', 'extraordinary', 'regeneration']) });
+export type MaintenanceRequest = z.infer<typeof MaintenanceRequest>;
+
 export const FarmTaskRequest = z.object({
   orchardId: uuid,
   type: z.enum(['pruning', 'fertilization', 'treatment', 'mulching', 'irrigation', 'monitoring', 'harvest']),
@@ -166,6 +169,9 @@ export const FarmTaskRequest = z.object({
   m3PerHa: z.coerce.number().positive().optional(),
   method: z.enum(['manual', 'assisted', 'mechanical', 'straddle']).optional(),
   destination: z.enum(['table', 'oil']).optional(),
+  productCode: z.enum(['organic', 'mineral', 'flowering', 'growth']).optional(),
+  dosePerTree: z.coerce.number().positive().max(100).optional(),
+  mode: z.enum(['manual', 'contractor', 'own']).optional(),
 });
 export type FarmTaskRequest = z.infer<typeof FarmTaskRequest>;
 
