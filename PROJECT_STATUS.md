@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.9.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.9.0`
 
 ## Milestone
 
@@ -186,6 +186,30 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Reputazione = affidabilità commerciale della rete.
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## v3.5.1 — audit del repository e piano (26/11/2026)
+
+**Stato reale**: milestone 1–4 e finanza completate; ampiezza parte 2 parziale; v3.1 (contenitori, banco manuale) completata. Nessun lavoro presente su v3.2–v3.5 prima di questa sessione.
+
+| Area v3.5.1 | Codice prima di questa sessione | Esito |
+|---|---|---|
+| §1/§12 nessun reset | la demo azzerava la partita a ogni cambio di catalogo; API e worker rifiutavano mondi di versioni precedenti | **corretto** (M0, sotto) |
+| §5 doppia qualità | `tableQuality`/`oilQuality` negli attributi alla raccolta, ma metodo di raccolta applicato a entrambe | M1a |
+| §5.2 penalità raccolta | −2/−5/−4 su entrambe le qualità | M1a: −10/−25/−40 sola mensa |
+| §6.5 mercato fresco | 11 calibri + olio, prezzo × fattore qualità | M1a: due categorie, mensa €2,25 / olio €1,30 |
+| §7 crivellatura in stabilimento, sottocrivello a olio | crivellatura anche fuori stabilimento; Superior/Small restano calibri mensa | M1a |
+| naturale acqua e sale | assente nel codice | nulla da rimuovere |
+| §8 DO in fusti rossi / SV in silos PRFV, tre avvii | v3.1: un solo trattamento (deamarizzazione + maturazione) in qualunque contenitore | M1b |
+| §8.4 ordine commerciale integrato (DAG) | un avvio per macchina | M1b (da fare) |
+| §9 segmenti mensa, listino, commesse per classe | segmenti Economy…Luxury anche per olive e patè; commesse per calibro | M1b (da fare) |
+| §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
+| §11 tutorial isolato | assente | M21 (da fare) |
+
+## M0 — aggiornamento del catalogo senza reset (26/11/2026, migrazione `0015`)
+
+- `upgradeWorldsToCurrentBalance`: all'avvio di API, worker e demo ogni mondo su una versione di catalogo precedente passa alla versione del codice in una transazione. I riferimenti ai cataloghi versionati (regioni, cultivar, sistemi d'impianto, vivaio, terreni, categorie, tariffe) vengono riportati alle righe equivalenti per chiave naturale; le voci senza equivalente restano sulla riga storica. Cassa, ledger, scorte, contenitori e lavorazioni non cambiano. Registro immutabile `world_balance_upgrades`; operazione idempotente.
+- La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
+- Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
 ## Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa (26/11/2026, catalogo 2.9.0, migrazione `0014`)
 

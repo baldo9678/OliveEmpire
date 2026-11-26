@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
-  assertWorldsOnCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
+  assertWorldsOnCurrentBalance, upgradeWorldsToCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
   schedulerStats, withTx, worldState, type Pool,
 } from '@olive/database';
 import {
@@ -46,6 +46,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
   const { pool, clock, config } = deps;
   const app = Fastify({ logger: config.production ? { level: 'info' } : false, trustProxy: true });
 
+  await upgradeWorldsToCurrentBalance(pool, (m) => console.log(`[api] ${m}`));
   await assertWorldsOnCurrentBalance(pool);
   const world = await getWorldByName(pool, config.defaultWorldName);
   if (!world) throw new Error(`Mondo "${config.defaultWorldName}" inesistente: eseguire pnpm db:seed`);

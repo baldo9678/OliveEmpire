@@ -161,6 +161,63 @@ export async function ensureWorld(pool: pg.Pool, input: EnsureWorldInput): Promi
   });
 }
 
+/** Chiave naturale delle righe dei cataloghi versionati: serve a ritrovare l'equivalente nella nuova versione. */
+const CATALOG_KEYS: Record<string, string> = {
+  regions: `t.code`,
+  cultivars: `t.code`,
+  planting_systems: `t.code`,
+  official_olive_categories: `t.code`,
+  operation_costs: `t.operation_type`,
+  nursery_catalog: `(SELECT code FROM cultivars c WHERE c.id = t.cultivar_id) || '|' || (SELECT code FROM planting_systems p WHERE p.id = t.planting_system_id) || '|' || t.age`,
+  property_catalog: `(SELECT code FROM regions r WHERE r.id = t.region_id) || '|' || t.land_type || '|' || t.fertility || '|' || t.water_access || '|' || t.slope`,
+};
+
+/**
+ * v3.5.1 §1/§12 — aggiornamento dei mondi alla versione di catalogo del codice senza perdere i progressi.
+ * In una transazione per mondo: le colonne dei dati di gioco che puntano a righe di catalogo della versione
+ * precedente vengono riportate alle righe equivalenti (stessa chiave naturale) della versione corrente; le
+ * voci senza equivalente restano sulla riga storica (dati legacy leggibili, non riproducibili). Idempotente:
+ * un mondo già aggiornato non viene toccato. Cassa, ledger, scorte e lavorazioni non cambiano.
+ */
+export async function upgradeWorldsToCurrentBalance(pool: pg.Pool, log: (m: string) => void = () => undefined): Promise<number> {
+  const bv = await seedCatalog(pool);
+  const worlds = await pool.query<{ id: string; name: string; version: string; bv: string }>(
+    `SELECT w.id, w.name, b.version, w.balance_version_id AS bv FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.balance_version_id <> $1`, [bv]);
+  for (const w of worlds.rows) {
+    await withTx(pool, async (tx) => {
+      const locked = await one<{ bv: string }>(tx, 'SELECT balance_version_id AS bv FROM worlds WHERE id = $1 FOR UPDATE', [w.id]);
+      if (locked.bv === bv) return;
+      // Colonne dei dati che referenziano i cataloghi versionati (esclusi i cataloghi stessi).
+      const fks = (await tx.query<{ child: string; col: string; parent: string }>(
+        `SELECT c.conrelid::regclass::text AS child, a.attname AS col, c.confrelid::regclass::text AS parent
+           FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+          WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1 AND c.confrelid::regclass::text = ANY($1::text[])
+            AND NOT (c.conrelid::regclass::text = ANY($1::text[]))`, [Object.keys(CATALOG_KEYS)])).rows;
+      let remapped = 0;
+      for (const [table, key] of Object.entries(CATALOG_KEYS)) {
+        await tx.query(`CREATE TEMP TABLE IF NOT EXISTS catalog_remap(old_id uuid PRIMARY KEY, new_id uuid NOT NULL) ON COMMIT DROP`);
+        await tx.query('TRUNCATE catalog_remap');
+        await tx.query(`INSERT INTO catalog_remap(old_id, new_id)
+          SELECT o.id, n.id FROM (SELECT t.id, ${key} AS k FROM ${table} t WHERE t.balance_version_id = $1) o
+          JOIN (SELECT t.id, ${key} AS k FROM ${table} t WHERE t.balance_version_id = $2) n ON n.k = o.k`, [locked.bv, bv]);
+        for (const fk of fks.filter((f) => f.parent === table)) {
+          const r = await tx.query(`UPDATE ${fk.child} x SET ${fk.col} = m.new_id FROM catalog_remap m WHERE x.${fk.col} = m.old_id`);
+          remapped += r.rowCount ?? 0;
+        }
+      }
+      // Regioni del perimetro presenti solo nella nuova versione: aggiunte disabilitate (nessuna apertura implicita).
+      await tx.query(`INSERT INTO world_regions(world_id, region_id, enabled)
+        SELECT $1, r.id, false FROM regions r WHERE r.balance_version_id = $2
+          AND NOT EXISTS (SELECT 1 FROM world_regions wr WHERE wr.world_id = $1 AND wr.region_id = r.id)`, [w.id, bv]);
+      await tx.query('UPDATE worlds SET balance_version_id = $2 WHERE id = $1', [w.id, bv]);
+      await tx.query(`INSERT INTO world_balance_upgrades(world_id, from_version, to_version, remapped_rows) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (world_id, from_version, to_version) DO NOTHING`, [w.id, w.version, B.BALANCE_VERSION, remapped]);
+      log(`Mondo «${w.name}» aggiornato dal catalogo ${w.version} al ${B.BALANCE_VERSION} (${remapped} riferimenti), senza reset.`);
+    });
+  }
+  return worlds.rows.length;
+}
+
 /**
  * I mondi attivi devono usare la versione di bilanciamento del codice in esecuzione: i servizi
  * applicano i parametri della versione corrente. Un mondo su versione diversa va migrato con
@@ -173,6 +230,6 @@ export async function assertWorldsOnCurrentBalance(pool: pg.Pool): Promise<void>
   );
   if (r.rows.length) {
     throw new Error(`Mondi su versione di bilanciamento diversa da ${B.BALANCE_VERSION}: ${r.rows.map((x) => `${x.name} (${x.version})`).join(', ')}. ` +
-      'In sviluppo: pnpm db:reset && pnpm db:seed.');
+      'Esegui upgradeWorldsToCurrentBalance (avvio di API, worker e demo) per aggiornarli senza reset.');
   }
 }

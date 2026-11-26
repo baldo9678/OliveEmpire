@@ -52,3 +52,32 @@ describe('avanzamento della demo', () => {
     expect(dead.n).toBe('0');
   });
 });
+
+describe('aggiornamento del catalogo senza reset (v3.5.1 §1, §12)', () => {
+  it('a world on an older catalogue is moved to the current one: references remapped, cash, ledger and stock untouched, idempotent', async () => {
+    const { upgradeWorldsToCurrentBalance, reconcile } = await import('@olive/database');
+    const c = await one<{ id: string }>(pool, `SELECT id FROM companies WHERE world_id = $1 AND is_npc LIMIT 1`, [worldId]);
+    const cashBefore = await one<{ b: string }>(pool, `SELECT coalesce(sum(l.debit - l.credit),0)::text AS b FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE a.company_id = $1 AND a.code = '1000'`, [c.id]);
+    const stockBefore = await one<{ q: string }>(pool, `SELECT coalesce(sum(quantity),0)::text AS q FROM inventory_lots WHERE world_id = $1`, [worldId]);
+    // Simula un mondo creato con un catalogo precedente (stesse chiavi naturali, versione diversa).
+    const old = await one<{ id: string }>(pool, `UPDATE balance_versions SET version = '0.0.0-legacy', config_hash = 'legacy' WHERE id = (SELECT balance_version_id FROM worlds WHERE id = $1) RETURNING id`, [worldId]);
+    expect(await upgradeWorldsToCurrentBalance(pool)).toBe(1);
+    const w = await one<{ bv: string }>(pool, 'SELECT balance_version_id AS bv FROM worlds WHERE id = $1', [worldId]);
+    expect(w.bv).not.toBe(old.id);
+    const stale = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM world_regions wr JOIN regions r ON r.id = wr.region_id WHERE wr.world_id = $1 AND r.balance_version_id = $2`, [worldId, old.id]);
+    expect(stale.n).toBe('0');
+    const npcStale = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM npc_profiles p JOIN regions r ON r.id = p.region_id WHERE r.balance_version_id = $1`, [old.id]);
+    expect(npcStale.n).toBe('0');
+    const cashAfter = await one<{ b: string }>(pool, `SELECT coalesce(sum(l.debit - l.credit),0)::text AS b FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE a.company_id = $1 AND a.code = '1000'`, [c.id]);
+    expect(cashAfter.b).toBe(cashBefore.b);
+    expect((await one<{ q: string }>(pool, `SELECT coalesce(sum(quantity),0)::text AS q FROM inventory_lots WHERE world_id = $1`, [worldId])).q).toBe(stockBefore.q);
+    expect((await reconcile(pool, c.id)).ok).toBe(true);
+    const log = await one<{ from_version: string; remapped_rows: number }>(pool, 'SELECT from_version, remapped_rows FROM world_balance_upgrades WHERE world_id = $1', [worldId]);
+    expect(log.from_version).toBe('0.0.0-legacy');
+    expect(log.remapped_rows).toBeGreaterThan(0);
+    expect(await upgradeWorldsToCurrentBalance(pool)).toBe(0);
+    // Il mondo continua a girare sulla nuova versione.
+    const r = await drainDue(pool, handlers, { workerId: 'demo', now: new Date(epoch.getTime() + 29.5 * DAY), leaseSeconds: 600, maxEvents: 200_000 });
+    expect(r.results.dead).toBe(0);
+  });
+});
