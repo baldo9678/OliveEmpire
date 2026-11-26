@@ -84,7 +84,7 @@ export interface FarmTaskQuote {
   windowLabel: string;
   /** Parametri risolti dal server (es. volume d'irrigazione calcolato sul fabbisogno). */
   params: { m3PerHa?: number; dosing?: DosingParams;
-    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string } };
+    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string; adminCost: string } };
   /** Motivo bloccante (codice errore §19) se l'avvio non è possibile adesso. */
   blocking: { code: string; message: string } | null;
   warnings: string[];
@@ -268,23 +268,26 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (!m) throw new DomainError('VALIDATION_ERROR', 'Metodo di raccolta sconosciuto');
       labor = wage(m.labor, l.wageIndex); materials = D(m.materials); machinery = D(m.machinery);
       capacity = m.capacityKgH; setup = farmOperations.harvest.setupSeconds;
-      if (m.code === 'manual') {
-        // Squadra scelta dal giocatore: più persone = più veloce e più caro per kg.
-        const c = harvestCrew.manual;
-        const max = maxHarvestCrew(Number(l.o.area_ha));
-        const crew = i.crewSize ?? Math.min(c.standardCrew, max);
-        if (!Number.isInteger(crew) || crew < c.minCrew) throw new DomainError('VALIDATION_ERROR', `Squadra minima ${c.minCrew} persone`);
-        if (crew > max) block('VALIDATION_ERROR', `Al massimo ${max} persone su ${Number(l.o.area_ha).toLocaleString('it-IT')} ha (${c.maxPerHa} per ettaro)`);
-        const r = manualHarvestCrew(crew, m.labor);
-        labor = wage(r.laborPerKg.toFixed(6), l.wageIndex);
-        capacity = r.capacityKgH;
-        params.crew = { size: crew, min: c.minCrew, max, standard: c.standardCrew, capacityKgH: r.capacityKgH, laborPerKg: labor.toFixed(4) };
-      }
       win = windowCheck(l.day, farmOperations.harvest.window, 'Finestra raccolta');
       if (!(m.systems as readonly string[]).includes(l.o.system_code)) block('VALIDATION_ERROR', `${m.name} non compatibile con l’impianto`);
       if (slopeOrder.indexOf(l.o.slope as never) > slopeOrder.indexOf(m.maxSlope as never)) block('VALIDATION_ERROR', `${m.name} non utilizzabile su pendenza ${l.o.slope === 'steep' ? 'elevata' : 'moderata'}`);
       const available = l.s && l.s.crop_available && !l.s.closed ? Math.max(0, Number(l.s.crop_load_kg) - Number(l.s.harvested_kg)) : 0;
       maxQuantity = Math.floor(available * 1000) / 1000;
+      if (m.code === 'manual') {
+        // Squadra scelta dal giocatore: più addetti = più veloce, con un piccolo costo amministrativo per addetto.
+        const c = harvestCrew.manual;
+        const max = maxHarvestCrew(Number(l.o.area_ha));
+        const crew = i.crewSize ?? Math.min(c.standardCrew, max);
+        if (!Number.isInteger(crew) || crew < c.minCrew) throw new DomainError('VALIDATION_ERROR', `Squadra minima ${c.minCrew} addetto`);
+        if (crew > max) block('VALIDATION_ERROR', `Al massimo ${max} addetti su ${Number(l.o.area_ha).toLocaleString('it-IT')} ha (${c.maxPerHa} per ettaro)`);
+        const r = manualHarvestCrew(crew);
+        capacity = r.capacityKgH;
+        // Costi amministrativi per addetto, ripartiti sui kg autorizzati (addebitati con il lavoro svolto).
+        const qty = Math.max(1, i.quantity ?? maxQuantity);
+        params.crew = { size: crew, min: c.minCrew, max, standard: c.standardCrew, capacityKgH: r.capacityKgH, laborPerKg: labor.toFixed(4),
+          adminCost: r.adminCost.toFixed(2) };
+        labor = labor.plus(D(r.adminCost).div(qty));
+      }
       if (available <= 0) block('NO_STOCK', l.s && !l.s.crop_available ? 'Piante messe a dimora in quest’annata: il primo raccolto arriva dall’annata successiva' : 'Nessun frutto da raccogliere');
       if (i.destination === 'table') {
         const tw = windowCheck(l.day, farmOperations.harvest.windowTable, 'Raccolta da mensa');

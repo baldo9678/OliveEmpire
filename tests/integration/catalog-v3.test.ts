@@ -124,20 +124,21 @@ describe('concimi e fitofarmaci a dose variabile (v3.0 §7)', () => {
   });
 });
 
-describe('raccolta manuale a squadra variabile (decisione del proprietario 26/11/2026)', () => {
-  it('more people: faster and dearer per kg; capped at 15 per hectare', async () => {
+describe('raccolta manuale a squadra variabile (decisioni del proprietario 26/11/2026)', () => {
+  it('250 kg/h of game per worker; each extra worker adds only a small admin cost; capped at 15 per hectare', async () => {
     const o = await one<{ id: string }>(pool, 'SELECT id FROM orchards WHERE plot_id = $1', [plotId]);
-    const q = async (crewSize?: number) => (await call('POST', '/api/v1/farm/tasks/quote', { orchardId: o.id, type: 'harvest', method: 'manual', quantity: 1000, crewSize })).json();
+    const q = async (crewSize?: number) => (await call('POST', '/api/v1/farm/tasks/quote', { orchardId: o.id, type: 'harvest', method: 'manual', quantity: 10000, crewSize })).json();
     const std = await q();
-    expect(std.params.crew).toMatchObject({ size: 12, max: 30, capacityKgH: 300 });
+    expect(std.params.crew).toMatchObject({ size: 12, max: 30, capacityKgH: 3000, adminCost: '144.00' });
     const big = await q(30);
-    const small = await q(4);
-    expect(big.capacityPerHour).toBe(750);
-    expect(small.capacityPerHour).toBe(100);
+    const small = await q(2);
+    expect(big.capacityPerHour).toBe(7500);
+    expect(small.capacityPerHour).toBe(500);
     expect(big.durationSeconds).toBeLessThan(std.durationSeconds);
-    expect(Number(big.breakdown.labor)).toBeGreaterThan(Number(std.breakdown.labor));
-    expect(Number(small.breakdown.labor)).toBeLessThan(Number(std.breakdown.labor));
-    expect((await q(31)).blocking.message).toMatch(/Al massimo 30 persone/);
+    // 18 addetti in più = €216 di costi amministrativi in più su 10 t: meno del 10% della manodopera.
+    expect(Number(big.breakdown.labor) - Number(std.breakdown.labor)).toBeCloseTo(18 * 12, 1);
+    expect(Number(std.breakdown.labor) - Number(small.breakdown.labor)).toBeCloseTo(10 * 12, 1);
+    expect((await q(31)).blocking.message).toMatch(/Al massimo 30 addetti/);
   });
 });
 

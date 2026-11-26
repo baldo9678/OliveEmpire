@@ -256,9 +256,9 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
             const c = quote.params.crew;
             const n = crew ?? c.size;
             return (
-              <div className="field"><label htmlFor={`cr-${o.id}`}>Squadra: <span className="num">{n} persone, {c.capacityKgH.toLocaleString('it-IT')} kg/h, € {c.laborPerKg.replace('.', ',')}/kg di manodopera</span></label>
+              <div className="field"><label htmlFor={`cr-${o.id}`}>Squadra: <span className="num">{n} {n === 1 ? 'addetto' : 'addetti'}, {c.capacityKgH.toLocaleString('it-IT')} kg/h, € {c.laborPerKg.replace('.', ',')}/kg + {formatEuro(c.adminCost, { cents: true })} di costi amministrativi</span></label>
                 <input id={`cr-${o.id}`} type="range" min={c.min} max={c.max} step={1} value={Math.min(n, c.max)} onChange={(e) => setCrew(Number(e.target.value))} />
-                <span className="hint">Più persone: raccogli prima ma ogni kg costa di più. Meno persone: più tempo, meno spesa. Massimo {c.max} su questo uliveto.
+                <span className="hint">Ogni addetto raccoglie 25 kg/h reali; un’ora di gioco vale circa 10 ore di lavoro. Ogni addetto in più aggiunge un piccolo costo amministrativo. Massimo {c.max} su questo uliveto.
                   {crew !== null && <> <button type="button" className="linkish" onClick={() => setCrew(null)}>squadra standard ({c.standard})</button></>}</span>
               </div>
             );

@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.2.0';
+export const BALANCE_VERSION = '2.3.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -26,6 +26,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.0.0', notes: 'Integrazione aggiornamenti v2.1, v2.9 e catalogo prezzi v3.0: classi di calibro nominali, qualità per cultivar con fattori sul fresco, macchine S/M/L/XL, ricette e tempi ritarati, condite, formati al dettaglio parametrici, listino per segmento, sconti volume, domanda per 1.000 attivi, BIO/DOP, logistica a tariffa, costi strutturali e amministrazione progressiva.' },
   { version: '2.1.0', notes: 'Catalogo v3.0 §5 e §7: concimi e fitofarmaci a dose variabile per pianta con risposta a saturazione sull\'esposizione dell\'annata, eccesso e residui, modalità di somministrazione €/ha; installazione delle macchine (3–10%, ore per classe e taglia), usura per ora di lavoro, manutenzione (leggera/ordinaria/straordinaria/rigenerazione) e guasti con RNG persistente.' },
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
+  { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
 ] as const;
 
 export const worldRules = {
@@ -551,14 +552,18 @@ export const harvestMethods = [
   { code: 'straddle', name: 'Raccolta meccanica (scavallante)', capacityKgH: 24000, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 85, qualityDelta: -4, systems: ['superintensive'], maxSlope: 'moderate' },
 ] as const;
 /**
- * Decisione del proprietario (26/11/2026) — raccolta manuale modulare: il giocatore sceglie quante
- * persone impiegare. La capacità cresce linearmente con la squadra (300 kg/h del catalogo = squadra
- * standard di 12); la manodopera per kg cresce con la squadra per coordinamento e capisquadra:
- * labor(N) = labor standard × (N / 12)^elasticità. Squadra piccola = più tempo e meno costo per kg;
- * squadra grande = più veloce e più cara. Massimo 15 persone per ettaro (affollamento) e 150 in tutto.
+ * Decisioni del proprietario (26/11/2026) — raccolta manuale modulare: il giocatore sceglie quante
+ * persone impiegare.
+ * - Resa reale: 25 kg/h per addetto. Compressione del tempo: un giorno di gioco simula circa un mese
+ *   e mezzo, cioè ~30 giornate lavorative da 8 h = 240 ore di lavoro per 24 ore di gioco: ogni ora di
+ *   gioco vale 10 ore di lavoro reale. Capacità = addetti × 25 × 10 = 250 kg/h di gioco per addetto.
+ * - Costo: manodopera per kg invariata (€0,22, × indice salari) più un piccolo costo amministrativo
+ *   per ogni addetto assunto per la raccolta (contratto, assicurazione, buste paga): più persone
+ *   costano un po' di più, senza penalizzare le squadre grandi.
+ * - Limiti: da 1 addetto fino a 15 per ettaro (affollamento), al massimo 150.
  */
 export const harvestCrew = {
-  manual: { kgPerWorkerHour: 25, standardCrew: 12, minCrew: 2, maxPerHa: 15, maxCrew: 150, costElasticity: '0.2' },
+  manual: { realKgPerWorkerHour: 25, workHoursPerGameHour: 10, standardCrew: 12, minCrew: 1, maxPerHa: 15, maxCrew: 150, adminPerWorker: '12' },
 } as const;
 
 /** Ordine delle pendenze per i vincoli dei mezzi (dalla più dolce). */

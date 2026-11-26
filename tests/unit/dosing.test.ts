@@ -84,20 +84,14 @@ describe('variable-dose treatments (v3.0 §7)', () => {
   });
 });
 
-describe('manual harvest crew (owner decision 26/11/2026)', () => {
-  it('capacity is linear in people, labor per kg grows with the crew', async () => {
+describe('manual harvest crew (owner decisions 26/11/2026)', () => {
+  it('25 kg/h real per worker × 10 work hours per game hour; small admin cost per worker', async () => {
     const { manualHarvestCrew, maxHarvestCrew } = await import('@olive/simulation');
-    expect(manualHarvestCrew(12, '0.22')).toEqual({ capacityKgH: 300, laborPerKg: 0.22 });
-    const small = manualHarvestCrew(4, '0.22');
-    const big = manualHarvestCrew(60, '0.22');
-    expect(small.capacityKgH).toBe(100);
-    expect(big.capacityKgH).toBe(1500);
-    expect(small.laborPerKg).toBeCloseTo(0.22 * (4 / 12) ** 0.2, 9);
-    expect(big.laborPerKg).toBeCloseTo(0.22 * 5 ** 0.2, 9);
-    expect(small.laborPerKg).toBeLessThan(0.22);
-    expect(big.laborPerKg).toBeGreaterThan(0.22);
+    expect(manualHarvestCrew(1)).toEqual({ capacityKgH: 250, adminCost: 12 });
+    expect(manualHarvestCrew(12)).toEqual({ capacityKgH: 3000, adminCost: 144 });
+    expect(manualHarvestCrew(105)).toEqual({ capacityKgH: 26250, adminCost: 1260 });
     expect(maxHarvestCrew(7)).toBe(105);
     expect(maxHarvestCrew(20)).toBe(150);
-    expect(maxHarvestCrew(0.1)).toBe(2);
+    expect(maxHarvestCrew(0.05)).toBe(1);
   });
 });

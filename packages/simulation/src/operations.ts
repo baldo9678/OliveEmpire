@@ -66,14 +66,15 @@ export function nextTickAt(anchorMs: number, intervalIndex: number, expectedEndM
 }
 
 /**
- * Raccolta manuale a squadra variabile (decisione del proprietario 26/11/2026): capacità lineare
- * nelle persone, manodopera per kg che cresce con la squadra (elasticità del catalogo).
+ * Raccolta manuale a squadra variabile (decisioni del proprietario 26/11/2026): capacità lineare
+ * negli addetti con la compressione del tempo di gioco; manodopera per kg invariata più un costo
+ * amministrativo fisso per addetto assunto.
  */
-export function manualHarvestCrew(crew: number, laborPerKgStandard: string | number) {
+export function manualHarvestCrew(crew: number) {
   const c = harvestCrew.manual;
   return {
-    capacityKgH: crew * c.kgPerWorkerHour,
-    laborPerKg: Number(laborPerKgStandard) * Math.pow(crew / c.standardCrew, Number(c.costElasticity)),
+    capacityKgH: crew * c.realKgPerWorkerHour * c.workHoursPerGameHour,
+    adminCost: crew * Number(c.adminPerWorker),
   };
 }
 
