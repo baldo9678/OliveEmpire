@@ -138,11 +138,50 @@ const config = { ...configFromEnv({ NODE_ENV: 'development' }), port: PORT, host
 // Niente diffusione in tempo reale: dopo ogni avanzamento l'interfaccia ricarica lo stato dal server.
 const { app } = await buildApp({ pool, clock, config, disableOutboxPolling: true });
 
+// L'avanzamento gira in background: la richiesta torna subito e l'interfaccia segue l'avanzamento con GET /demo.
+// Così una simulazione lunga (database remoto, molti eventi) non viene interrotta dai timeout del browser o del proxy.
 let busy = false;
-const demoState = () => ({ demo: true, now: clock.now().toISOString(), epoch: worldEpoch.toISOString(), busy });
+let run: { from: string; target: string; current: string; events: number; startedAt: number } | null = null;
+let last: { from: string; to: string; events: number; seconds: number; error: string | null } | null = null;
+const demoState = () => ({ demo: true, now: clock.now().toISOString(), epoch: worldEpoch.toISOString(), busy, run, last });
 app.get('/api/v1/demo', async () => demoState());
+// Mentre il mondo avanza nessun comando può modificarlo (le letture restano libere).
+app.addHook('onRequest', async (req, reply) => {
+  if (busy && req.method !== 'GET' && !req.url.startsWith('/api/v1/demo') && !req.url.startsWith('/api/v1/auth')) {
+    return reply.code(409).send({ error: { code: 'RESOURCE_BUSY', message: 'Il mondo sta avanzando: attendi la fine della simulazione' } });
+  }
+});
+
+async function runAdvance(from: Date, target: Date) {
+  const t0 = Date.now();
+  let processed = 0;
+  let error: string | null = null;
+  run = { from: from.toISOString(), target: target.toISOString(), current: from.toISOString(), events: 0, startedAt: t0 };
+  try {
+    // A passi di 6 ore: stessa sequenza cronologica del worker, memoria contenuta.
+    for (let t = from.getTime(); t < target.getTime();) {
+      t = Math.min(target.getTime(), t + 6 * 3600_000);
+      clock.set(new Date(t));
+      const r = await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
+      processed += r.results.completed;
+      run = { ...run, current: clock.now().toISOString(), events: processed };
+      if (r.results.dead > 0) console.warn(`[demo] ${r.results.dead} eventi falliti: vedi scheduler_failures`);
+      await saveClock();
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+    console.error('[demo] avanzamento interrotto', e);
+  } finally {
+    await saveClock().catch((e) => console.error('[demo] salvataggio dell’istante di gioco non riuscito', e));
+    last = { from: from.toISOString(), to: clock.now().toISOString(), events: processed, seconds: Math.round((Date.now() - t0) / 100) / 10, error };
+    run = null;
+    busy = false;
+    if (process.env.DEMO_PROFILE) console.log('[demo] profilo', JSON.stringify(Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, `${v.n}× ${Math.round(v.ms / v.n)} ms`]))));
+  }
+}
+
 app.post<{ Body: { minutes?: number; until?: string } }>('/api/v1/demo/advance', async (req, reply) => {
-  if (busy) return reply.code(409).send({ error: { code: 'RESOURCE_BUSY', message: 'Simulazione già in corso' } });
+  if (busy) return reply.code(409).send({ error: { code: 'RESOURCE_BUSY', message: 'Simulazione già in corso: attendi che finisca' } });
   const from = clock.now();
   let target: Date;
   if (req.body?.until) {
@@ -153,26 +192,11 @@ app.post<{ Body: { minutes?: number; until?: string } }>('/api/v1/demo/advance',
     if (!(minutes > 0)) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Indica di quanti minuti avanzare' } });
     target = new Date(from.getTime() + minutes * 60_000);
   }
-  if (target.getTime() <= from.getTime()) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Il tempo di gioco non torna indietro' } });
+  if (target.getTime() <= from.getTime()) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Quell’istante è già passato: ricarica la pagina e riprova' } });
   if (target.getTime() - from.getTime() > MAX_ADVANCE_MS) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Al massimo un’annata (7 giorni) per volta' } });
   busy = true;
-  const t0 = Date.now();
-  let processed = 0;
-  try {
-    // A passi di 6 ore: stessa sequenza cronologica del worker, memoria contenuta.
-    for (let t = from.getTime(); t < target.getTime();) {
-      t = Math.min(target.getTime(), t + 6 * 3600_000);
-      clock.set(new Date(t));
-      const r = await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
-      processed += r.results.completed;
-      if (r.results.dead > 0) console.warn(`[demo] ${r.results.dead} eventi falliti: vedi scheduler_failures`);
-    }
-  } finally {
-    await saveClock().catch((e) => console.error('[demo] salvataggio dell’istante di gioco non riuscito', e));
-    busy = false;
-    if (process.env.DEMO_PROFILE) console.log('[demo] profilo', JSON.stringify(Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, `${v.n}× ${Math.round(v.ms / v.n)} ms`]))));
-  }
-  return { ...demoState(), from: from.toISOString(), events: processed, seconds: Math.round((Date.now() - t0) / 100) / 10 };
+  void runAdvance(from, target);
+  return reply.code(202).send(demoState());
 });
 
 // Solo demo: attiva o disattiva il premium dell'account (calendario a 14 giorni) senza un fornitore di pagamenti.

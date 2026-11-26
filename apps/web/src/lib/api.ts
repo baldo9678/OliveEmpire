@@ -359,12 +359,16 @@ export const certificationApi = {
 };
 
 // ---- Demo a turni (solo server demo locale)
-export interface DemoStateDto { demo: true; now: string; epoch: string; busy: boolean }
+export interface DemoStateDto {
+  demo: true; now: string; epoch: string; busy: boolean;
+  run: { from: string; target: string; current: string; events: number; startedAt: number } | null;
+  last: { from: string; to: string; events: number; seconds: number; error: string | null } | null;
+}
 export const demoApi = {
   /** null se il server non è in modalità demo. */
   state: async (): Promise<DemoStateDto | null> => {
     try { return await request<DemoStateDto>('GET', '/demo'); } catch { return null; }
   },
-  advance: (b: { minutes?: number; until?: string }) => request<DemoStateDto & { from: string; events: number; seconds: number }>('POST', '/demo/advance', b),
+  advance: (b: { minutes?: number; until?: string }) => request<DemoStateDto>('POST', '/demo/advance', b),
   premium: (premium: boolean) => request<{ premium: boolean }>('POST', '/demo/premium', { premium }),
 };

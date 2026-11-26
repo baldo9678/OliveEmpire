@@ -1,6 +1,6 @@
 import type { WorldStateDto } from '@olive/shared';
-import { useState } from 'react';
-import { demoApi } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { demoApi, type DemoStateDto } from '../lib/api';
 import { errorText } from './Ui';
 
 const DAY = 86_400_000;
@@ -24,15 +24,45 @@ export function DemoBar({ world, timezone, premium, onAdvanced }: {
   const nextPhase = start + (day + 1) * DAY;
   const fmt = (t: number) => new Intl.DateTimeFormat('it-IT', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(t);
 
-  const advance = async (label: string, body: { minutes?: number; until?: string }) => {
-    setBusy(label); setError(null);
+  const [progress, setProgress] = useState<DemoStateDto['run']>(null);
+  const polling = useRef(false);
+  // Il server avanza in background: si segue lo stato finché non ha finito, poi si ricarica il mondo.
+  const follow = async (label: string) => {
+    if (polling.current) return;
+    polling.current = true; setBusy(label);
     try {
-      const r = await demoApi.advance(body);
-      const hours = (new Date(r.now).getTime() - new Date(r.from).getTime()) / 3_600_000;
-      setResult(`Avanzato di ${hours.toLocaleString('it-IT', { maximumFractionDigits: 1 })} h: ${r.events.toLocaleString('it-IT')} eventi elaborati in ${r.seconds.toLocaleString('it-IT')} s.`);
-      onAdvanced();
-    } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const st = await demoApi.state();
+        if (!st) continue;
+        if (st.busy) { setProgress(st.run); continue; }
+        const l = st.last;
+        if (l?.error) setError(`Simulazione interrotta: ${l.error}. Il tempo è arrivato a ${fmt(new Date(l.to).getTime())}; puoi riprovare.`);
+        else if (l) {
+          const hours = (new Date(l.to).getTime() - new Date(l.from).getTime()) / 3_600_000;
+          setResult(`Avanzato di ${hours.toLocaleString('it-IT', { maximumFractionDigits: 1 })} h: ${l.events.toLocaleString('it-IT')} eventi elaborati in ${l.seconds.toLocaleString('it-IT')} s.`);
+        }
+        break;
+      }
+    } finally { polling.current = false; setBusy(null); setProgress(null); onAdvanced(); }
   };
+  // Una simulazione già in corso (per esempio dopo aver ricaricato la pagina) si riprende a seguire.
+  useEffect(() => { demoApi.state().then((st) => { if (st?.busy) void follow('in corso'); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const advance = async (label: string, body: { minutes?: number; until?: string }) => {
+    setBusy(label); setError(null); setResult(null);
+    try {
+      await demoApi.advance(body);
+      setBusy(null);
+      await follow(label);
+    } catch (e) {
+      setError(errorText(e)); setBusy(null);
+      // Se il server sta già simulando (altra scheda o richiesta interrotta), lo si segue.
+      const st = await demoApi.state();
+      if (st?.busy) void follow('in corso'); else onAdvanced();
+    }
+  };
+  const pct = progress ? Math.round(((new Date(progress.current).getTime() - new Date(progress.from).getTime())
+    / Math.max(1, new Date(progress.target).getTime() - new Date(progress.from).getTime())) * 100) : 0;
   const steps: Array<{ label: string; body: { minutes?: number; until?: string } }> = [
     { label: '+20 min', body: { minutes: 20 } },
     { label: '+1 ora', body: { minutes: 60 } },
@@ -61,7 +91,7 @@ export function DemoBar({ world, timezone, premium, onAdvanced }: {
       </div>
       {(busy || result || error) && (
         <p className={`demo-status small ${error ? 'bad' : ''}`} role="status">
-          {busy ? 'Il mondo avanza: lavorazioni, meteo, prezzi, NPC e commesse si aggiornano in ordine…' : error ?? result}
+          {busy ? `Il mondo avanza: lavorazioni, meteo, prezzi, NPC e commesse si aggiornano in ordine…${progress ? ` ${pct}% (fino a ${fmt(new Date(progress.target).getTime())}, ${progress.events.toLocaleString('it-IT')} eventi)` : ''}` : error ?? result}
         </p>
       )}
       {guide && (
