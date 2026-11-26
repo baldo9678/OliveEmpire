@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   cropRisks, cultivarTraits, farmOperations, harvestMethods, harvestQuality, pruningCooldownSeasons, pruningCostSplit,
   certifications, pruningTypes, slopeOrder, treatments, waterCostPerM3, water as waterParams,
-  fertilizerResponse, standardCare, harvestCrew, ownEquipmentMachineryShare,
+  fertilizerResponse, standardCare, harvestCrew, agriculturalDieselPerLitre, ownApplicationLaborHa,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
@@ -112,7 +112,7 @@ interface Loaded {
   water: WaterBalance | null;
   /** Certificazione BIO attiva o in conversione sull'appezzamento. */
   bioActive: boolean;
-  /** Mezzi agricoli dell'azienda nella regione dell'uliveto. */
+  /** Mezzi agricoli propri dell'azienda. */
   equipment: FarmEquipmentRow[];
 }
 
@@ -127,7 +127,8 @@ async function loadOrchard(q: Queryable, worldId: string, companyId: string, orc
   const s = await maybeOne<CropStateRow>(q, `SELECT * FROM crop_states WHERE orchard_id = $1 AND season_no = $2${lock ? ' FOR UPDATE' : ''}`, [o.id, pos.seasonNo]);
   const water = s ? waterBalanceFor(o, s, await rainfallMultiplier(q, worldId, pos.seasonNo, o.region_id), pos.dayFraction) : null;
   const bioActive = !!(await maybeOne(q, `SELECT 1 FROM certifications WHERE plot_id = $1 AND status IN ('converting','certified')`, [o.plot_id]));
-  const equipment = await farmEquipmentOf(q, companyId, o.region_id);
+  // Mezzi propri usabili su tutti gli uliveti dell'azienda (decisione del proprietario).
+  const equipment = await farmEquipmentOf(q, companyId);
   return { ctx, o, s, season: pos.seasonNo, day: pos.dayFraction, wageIndex: o.wage_index, water, bioActive, equipment };
 }
 
@@ -177,7 +178,8 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       }
     }
   }
-  const ownMachinery = (m: Decimal | string) => D(m).times(ownEquipmentMachineryShare);
+  // Mezzi propri: al posto della quota mezzi del contoterzista si paga solo il carburante per unità lavorata.
+  const ownFuel = () => (own && own.implement.capacity > 0 ? D(own.fuelLph).times(agriculturalDieselPerLitre).div(own.implement.capacity) : D(0));
 
   switch (i.type) {
     case 'pruning': {
@@ -188,7 +190,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       machinery = D(t.costHa).times(pruningCostSplit.machinery);
       capacity = Number(farmOperations.pruning.capacityPerHour);
       setup = farmOperations.pruning.setupSeconds;
-      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
+      if (own) { machinery = ownFuel(); capacity = own.implement.capacity; }
       win = windowCheck(l.day, farmOperations.pruning.window, 'Finestra potatura');
       if (!pruningAllowed(l.season, l.o.last_pruning_season)) {
         block('PRUNING_COOLDOWN', `Potatura possibile una volta ogni ${pruningCooldownSeasons} annate: prossima dall’annata ${(l.o.last_pruning_season ?? 0) + pruningCooldownSeasons}`);
@@ -208,6 +210,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (dose > maxDose + 1e-9) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(2)} kg per pianta`);
       const c = applicationCostPerHa({ kind: 'fertilization', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: fert.pricePerKg });
       labor = c.application; materials = c.product;
+      if (own) { labor = wage(ownApplicationLaborHa.fertilization, l.wageIndex); machinery = ownFuel(); }
       capacity = own ? own.implement.capacity : Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra concimazione');
       const eq = equivalentDose(dose, tph);
@@ -218,7 +221,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       const excess = fertilizerExcessFactor(totalExposure(exp) + eq * share);
       params.dosing = { productCode: fert.code, dosePerTree: dose, suggestedDose: Number(suggested.toFixed(3)), maxDose: Number(maxDose.toFixed(3)),
         equivalentDose: Number(eq.toFixed(3)), mode: mode.code, trees: Number(l.o.tree_count),
-        productQuantity: 0, productUnit: 'kg', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(c.application),
+        productQuantity: 0, productUnit: 'kg', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(own ? labor.plus(machinery) : c.application),
         nutritionNow: l.s ? Number(Number(l.s.nutrition).toFixed(1)) : undefined, nutritionGain: Number(gain.toFixed(1)), excessFactor: Number(excess.toFixed(3)) };
       const [wa, wb] = fert.window.map(Number) as [number, number];
       if (l.day < wa || l.day > wb) warnings.push(`${fert.name} fuori dalla sua finestra ottimale: effetto ridotto al ${Math.round(Number(fertilizerResponse.offWindowShare) * 100)}%.`);
@@ -240,6 +243,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (dose > maxDose * (1 + 1e-6)) block('VALIDATION_ERROR', `Dose oltre il limite di sicurezza: massimo ${maxDose.toFixed(4)} unità per pianta`);
       const c = applicationCostPerHa({ kind: 'treatment', mode: mode.code, treesPerHa: tph, dosePerTree: dose, unitPrice: t.pricePerUnit });
       labor = c.application; materials = c.product;
+      if (own) { labor = wage(ownApplicationLaborHa.treatment, l.wageIndex); machinery = ownFuel(); }
       capacity = own ? own.implement.capacity : Number(mode.capacityPerHour); setup = f.setupSeconds;
       win = windowCheck(l.day, f.window, 'Finestra trattamenti');
       const eq = equivalentDose(dose, tph);
@@ -247,7 +251,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       const residue = treatmentResiduePenalty(t.code, eq);
       params.dosing = { productCode: t.code, dosePerTree: dose, suggestedDose: Number(suggested.toFixed(5)), maxDose: Number(maxDose.toFixed(5)),
         equivalentDose: Number(eq.toFixed(5)), mode: mode.code, trees: Number(l.o.tree_count),
-        productQuantity: 0, productUnit: 'unità', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(c.application),
+        productQuantity: 0, productUnit: 'unità', productCostHa: toMoneyString(c.product), applicationCostHa: toMoneyString(own ? labor.plus(machinery) : c.application),
         efficacy: Number(efficacy.toFixed(3)), residuePenalty: Number(residue.toFixed(2)) };
       if (residue > 0) warnings.push(`Dose elevata: residui sul raccolto, qualità −${residue.toFixed(1)} punti.`);
       if (eq < Number(t.labelDose) * 0.5) warnings.push(`Dose bassa: efficacia preventiva ${Math.round(efficacy * 100)}%.`);
@@ -260,7 +264,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       const f = farmOperations.mulching;
       labor = wage(f.labor, l.wageIndex); materials = D(f.materials); machinery = D(f.machinery);
       capacity = Number(f.capacityPerHour); setup = f.setupSeconds;
-      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
+      if (own) { machinery = ownFuel(); capacity = own.implement.capacity; }
       win = windowCheck(l.day, f.window, 'Finestra trinciatura');
       break;
     }
@@ -296,7 +300,7 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (!m) throw new DomainError('VALIDATION_ERROR', 'Metodo di raccolta sconosciuto');
       labor = wage(m.labor, l.wageIndex); materials = D(m.materials); machinery = D(m.machinery);
       capacity = m.capacityKgH; setup = farmOperations.harvest.setupSeconds;
-      if (own) { machinery = ownMachinery(machinery); capacity = own.implement.capacity; }
+      if (own) { machinery = ownFuel(); capacity = own.implement.capacity; }
       win = windowCheck(l.day, farmOperations.harvest.window, 'Finestra raccolta');
       if (!(m.systems as readonly string[]).includes(l.o.system_code)) block('VALIDATION_ERROR', `${m.name} non compatibile con l’impianto`);
       if (slopeOrder.indexOf(l.o.slope as never) > slopeOrder.indexOf(m.maxSlope as never)) block('VALIDATION_ERROR', `${m.name} non utilizzabile su pendenza ${l.o.slope === 'steep' ? 'elevata' : 'moderata'}`);

@@ -242,15 +242,19 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | Scuotitore | €28.000 | 7.500 kg/h | 12 | raccolta meccanica | sì |
 | Raccoglitrice scavallante | €230.000 | 24.000 kg/h | 15 | raccolta superintensivo | no (semovente) |
 
-**Regole**
-- Si comprano in una regione, sono pronti subito e lavorano sugli uliveti della stessa regione.
+**Regole** (decisioni del proprietario del 26/11/2026 applicate)
+- Si comprano scegliendo una regione di ricovero, sono pronti subito e **si usano su tutti gli uliveti dell'azienda**, in qualsiasi regione.
 - Sono cespiti a 1530: si ammortizzano sulla vita del catalogo e fanno da garanzia per il finanziamento industriale.
 - **Uso**:
   - nel preventivo «Esegue: contoterzista / mezzi propri» per potatura, trinciatura e raccolta agevolata o meccanica;
-  - modalità «mezzi propri» per concimazione e trattamenti (tariffa B di €35 e €40 per ettaro).
-  - Il server sceglie l'attrezzo migliore libero e, per gli attrezzi trainati, un trattore libero. Un trattore traina un attrezzo alla volta.
+  - modalità «mezzi propri» per concimazione e trattamenti.
+  - Il server sceglie l'attrezzo libero con lo stato migliore e, per gli attrezzi trainati, il trattore libero con lo stato migliore. Un trattore traina un attrezzo alla volta.
+  - L'attrezzatura di potatura richiede il trattore (confermato).
   - Se manca qualcosa il preventivo spiega cosa serve.
-- **Costo con mezzi propri** (manuale v1.2 §8, proposta I): manodopera × indice salari + materiali + 70% della componente mezzi/energia/usura del contoterzista. Esempi: trinciatura €15/ha in meno, raccolta agevolata €0,012/kg in meno.
+- **Costo con mezzi propri**: manodopera × indice salari + materiali + **solo il carburante**. Al posto della quota mezzi del contoterzista si paga il gasolio a €1,10/l (v2.1 §5) per i litri/ora del mezzo che lavora (il trattore, o l'attrezzo se è semovente), maggiorato del 10–20% se il mezzo è usurato. Usura, manutenzione e ammortamento restano a parte.
+  - Concimazione e trattamenti: manodopera €35 e €25 per ettaro (manuale §8) × indice salari, più carburante.
+  - Esempio: trinciatura con trattore compatto, 7 l/h × €1,10 ÷ 2 ha/h = €3,85/ha invece di €50/ha di mezzi.
+- Il trattore usato arriva al 75% di stato (confermato).
 - La capacità è quella dell'attrezzo, ridotta dallo stato come per le macchine.
 - **Usura, manutenzione e guasti** come le macchine degli stabilimenti:
   - usura di 0,25 punti per ora di lavoro, su attrezzo e trattore;
@@ -259,14 +263,10 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
   - sotto il 20% il mezzo è fermo;
   - stesse manutenzioni a pagamento (percentuale del prezzo).
 - **Interfaccia**:
-  - in Agricoltura il pannello «Mezzi agricoli propri» mostra il parco per regione con capacità effettiva, stato, ore di lavoro, operazione in corso e manutenzione, e permette l'acquisto;
+  - in Agricoltura il pannello «Mezzi agricoli propri» mostra il parco con ricovero, capacità effettiva, stato, ore di lavoro, operazione in corso e manutenzione, e permette l'acquisto con i consumi di gasolio;
   - nel lancio delle lavorazioni c'è la scelta «Esegue».
 - Non ancora presenti: rimorchio (trasporto con mezzi propri), vendita dei mezzi, leasing.
-- Proposte mie da confermare:
-  - 70% della componente mezzi;
-  - trattore usato al 75% di stato;
-  - mezzi limitati alla regione d'acquisto;
-  - attrezzatura potatura trainata dal trattore (compressore).
+- Proposta mia da confermare: consumi orari (trattore usato 9 l/h, compatto 7, professionale 11, abbacchiatore 1, scavallante 25).
 
 ## Decisioni del proprietario applicate (26/11/2026, catalogo 2.7.0): cartoni, schiacciatura, interfaccia delle lavorazioni
 

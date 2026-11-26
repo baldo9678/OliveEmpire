@@ -280,7 +280,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
               {dose !== '' && <> <button type="button" className="linkish" onClick={() => setDose('')}>usa la dose consigliata</button></>}</span>}</div>
           <div className="field"><label htmlFor={`mo-${o.id}`}>Somministrazione</label>
             <select id={`mo-${o.id}`} value={mode} onChange={(e) => setMode(e.target.value)}>
-              {catalog.applicationModes[type as 'fertilization' | 'treatment'].map((m) => <option key={m.code} value={m.code} disabled={!m.available}>{m.name}, € {m.costHa}/ha</option>)}
+              {catalog.applicationModes[type as 'fertilization' | 'treatment'].map((m) => <option key={m.code} value={m.code} disabled={!m.available}>{m.code === 'own' ? `${m.name}: manodopera + carburante` : `${m.name}, € ${m.costHa}/ha`}</option>)}
             </select></div>
         </>
       )}
@@ -319,7 +319,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
         <div className="field"><label htmlFor={`ex-${o.id}`}>Esegue</label>
           <select id={`ex-${o.id}`} value={ownMode ? 'own' : 'contractor'} onChange={(e) => setOwnMode(e.target.value === 'own')}>
             <option value="contractor">Contoterzista (tariffa completa)</option>
-            <option value="own" disabled={quote?.params.own ? !quote.params.own.possible && !ownMode : false}>Mezzi propri (mezzi al 70%)</option>
+            <option value="own" disabled={quote?.params.own ? !quote.params.own.possible && !ownMode : false}>Mezzi propri (manodopera, materiali e carburante)</option>
           </select>
           {quote?.params.own && !quote.params.own.possible && <span className="hint">{quote.params.own.reason}</span>}
           {quote?.params.equipment && <span className="hint">{quote.params.equipment.implement}{quote.params.equipment.tractor ? ` con ${quote.params.equipment.tractor.toLowerCase()}` : ''}, stato {Math.round(quote.params.equipment.condition)}%</span>}
@@ -425,10 +425,10 @@ function EquipmentPanel({ regions, revision, timezone, onChanged }: { regions: s
   return (
     <section className="panel equipment" aria-labelledby="eq-h">
       <h2 id="eq-h"><WorkIcon code="mulching" size={20} /> Mezzi agricoli propri</h2>
-      <p className="small muted">Con i mezzi propri paghi manodopera e materiali, ma solo il 70% della quota mezzi del contoterzista; in cambio compri i mezzi, che si usurano, si ammortizzano e vanno manutenuti. Gli attrezzi trainati richiedono un trattore libero nella stessa regione dell’uliveto: un trattore traina un attrezzo alla volta.</p>
+      <p className="small muted">Con i mezzi propri paghi manodopera, materiali e il gasolio (€ 1,10/l) al posto della quota mezzi del contoterzista; in cambio compri i mezzi, che si usurano, si ammortizzano e vanno manutenuti. Si usano su tutti i tuoi uliveti. Gli attrezzi trainati richiedono un trattore libero: un trattore traina un attrezzo alla volta.</p>
       {data.equipment.length === 0 ? <p className="small">Nessun mezzo: per ora lavori solo con i contoterzisti.</p> : (
         <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Mezzo</th><th scope="col">Regione</th><th scope="col">Usa per</th><th scope="col" className="r">Capacità</th><th scope="col">Stato</th><th scope="col" className="r">Ore</th><th scope="col">Azioni</th></tr></thead>
+          <thead><tr><th scope="col">Mezzo</th><th scope="col">Ricovero</th><th scope="col">Usa per</th><th scope="col" className="r">Capacità</th><th scope="col">Stato</th><th scope="col" className="r">Ore</th><th scope="col">Azioni</th></tr></thead>
           <tbody>{data.equipment.map((e) => (
             <tr key={e.id}>
               <td>{e.name}</td><td>{regionLabel(e.regionCode)}</td>
@@ -444,9 +444,9 @@ function EquipmentPanel({ regions, revision, timezone, onChanged }: { regions: s
       <div className="inline-action">
         <label htmlFor="eq-code" className="sr-only">Mezzo da acquistare</label>
         <select id="eq-code" value={code} onChange={(e) => setCode(e.target.value)}>
-          {data.catalog.map((c) => <option key={c.code} value={c.code}>{c.name}, {formatEuro(c.price)}{c.capacity ? `, ${c.capacity.toLocaleString('it-IT')} ${c.unit}` : ''}, {c.lifespanSeasons} annate</option>)}
+          {data.catalog.map((c) => <option key={c.code} value={c.code}>{c.name}, {formatEuro(c.price)}{c.capacity ? `, ${c.capacity.toLocaleString('it-IT')} ${c.unit}` : ''}{c.fuelLph ? `, ${c.fuelLph} l/h di gasolio` : ''}, {c.lifespanSeasons} annate</option>)}
         </select>
-        <label htmlFor="eq-region" className="sr-only">Regione</label>
+        <label htmlFor="eq-region" className="sr-only">Ricovero (regione)</label>
         <select id="eq-region" value={region} onChange={(e) => setRegion(e.target.value)}>
           {regions.map((r) => <option key={r} value={r}>{regionLabel(r)}</option>)}
         </select>

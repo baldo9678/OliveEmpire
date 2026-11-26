@@ -41,39 +41,40 @@ beforeAll(async () => {
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
 describe('mezzi agricoli propri', () => {
-  it('own mode needs the implement and, for trailed tools, a tractor in the same region', async () => {
+  it('own mode needs the implement and, for trailed tools, a tractor; equipment works on every orchard of the company', async () => {
     const none = await quote({ type: 'mulching', mode: 'own' });
     expect(none.blocking.message).toContain('trincia');
     expect(none.params.own).toMatchObject({ possible: false });
     const b = await call('POST', '/api/v1/farm/equipment', { code: 'mulcher', regionCode: 'sicilia' });
     expect(b.statusCode, b.body).toBe(201);
     expect((await quote({ type: 'mulching', mode: 'own' })).blocking.message).toContain('trattore');
-    // Un trattore in un'altra regione non serve.
+    // Decisione del proprietario: i mezzi si usano su tutti gli uliveti, anche se ricoverati in un'altra regione.
     expect((await call('POST', '/api/v1/farm/equipment', { code: 'tractor_used', regionCode: 'andalusia' })).statusCode).toBe(201);
-    expect((await quote({ type: 'mulching', mode: 'own' })).blocking.message).toContain('trattore');
+    expect((await quote({ type: 'mulching', mode: 'own' })).params.equipment).toMatchObject({ tractor: 'Trattore usato' });
     expect((await call('POST', '/api/v1/farm/equipment', { code: 'tractor_compact', regionCode: 'sicilia' })).statusCode).toBe(201);
     expect(await bal('1530')).toBe(5000 + 15000 + 35000);
     const usedTractor = (await equipment()).find((e) => e.code === 'tractor_used')!;
     expect(usedTractor.condition).toBe(75); // trattore usato: stato iniziale 75% (I)
   });
 
-  it('with own equipment the machinery share drops to 70% and capacity is the implement’s', async () => {
+  it('with own equipment the machinery share is replaced by the fuel only; capacity is the implement’s', async () => {
     const contractor = await quote({ type: 'mulching' });
     const own = await quote({ type: 'mulching', mode: 'own' });
     expect(own.blocking).toBeNull();
     expect(own.capacityPerHour).toBe(2); // trincia 2 ha/h
-    // Trinciatura €50/ha di mezzi → €35/ha con mezzi propri: 10 ha × €15 in meno.
-    expect(Number(contractor.estimate) - Number(own.estimate)).toBeCloseTo(150, 2);
     expect(own.params.equipment).toMatchObject({ implement: 'Trincia', tractor: 'Trattore compatto' });
+    // Decisione del proprietario: al posto dei €50/ha di mezzi, solo il gasolio del trattore compatto: 7 l/h × €1,10 ÷ 2 ha/h = €3,85/ha.
+    expect(Number(own.breakdown.machinery)).toBeCloseTo(10 * 3.85, 2);
+    expect(Number(contractor.estimate) - Number(own.estimate)).toBeCloseTo(10 * (50 - 3.85), 2);
   });
 
   it('one tractor pulls one implement at a time; wear follows the hours worked', async () => {
     const r = await call('POST', '/api/v1/farm/tasks', { orchardId, type: 'mulching', mode: 'own' });
     expect(r.statusCode, r.body).toBe(201);
     expect((await call('POST', '/api/v1/farm/equipment', { code: 'atomizer', regionCode: 'sicilia' })).statusCode).toBe(201);
-    // L'uliveto ha già un'operazione; un secondo uliveto non serve: il trattore risulta occupato già nel preventivo.
+    // Il trattore compatto è al lavoro con la trincia: l'atomizzatore prende l'altro trattore libero (quello usato).
     const busy = await quote({ type: 'treatment', treatmentCode: 'copper', mode: 'own' });
-    expect(busy.blocking.message).toMatch(/trattore/i);
+    expect(busy.params.equipment).toMatchObject({ implement: 'Atomizzatore', tractor: 'Trattore usato' });
     await advanceTo(0.02 + 6 / 24);
     const op = await one<{ status: string }>(pool, 'SELECT status FROM operations WHERE id = $1', [r.json().operationId]);
     expect(op.status).toBe('completed');
@@ -92,7 +93,11 @@ describe('mezzi agricoli propri', () => {
     const q = await quote({ type: 'fertilization', productCode: 'mineral', mode: 'own' });
     expect(q.blocking).toBeNull();
     expect(q.capacityPerHour).toBe(4);
-    expect(Number(q.breakdown.labor)).toBeCloseTo(35 * 10, 2); // tariffa «mezzi propri» €35/ha
+    // Manodopera della concimazione (manuale §8: €35/ha × indice salari della Sicilia) + gasolio 7 × 1,10 ÷ 4 ha/h.
+    const contractorLaborHa = Number((await quote({ type: 'mulching' })).breakdown.labor) / 10 / 35; // indice salari
+    expect(Number(q.breakdown.labor)).toBeCloseTo(35 * contractorLaborHa * 10, 1);
+    const lph = q.params.equipment.tractor === 'Trattore compatto' ? 7 : 9; // il trattore libero con lo stato migliore
+    expect(Number(q.breakdown.machinery)).toBeCloseTo(10 * lph * 1.1 / 4, 2);
     const spreader = (await equipment()).find((e) => e.code === 'spreader')!;
     await pool.query('UPDATE company_assets SET condition = 15 WHERE id = $1', [spreader.id]);
     expect((await quote({ type: 'fertilization', productCode: 'mineral', mode: 'own' })).blocking.message).toContain('20%');
@@ -109,7 +114,8 @@ describe('mezzi agricoli propri', () => {
     expect(q.capacityPerHour).toBe(1050);
     expect(q.params.equipment).toMatchObject({ implement: 'Abbacchiatore', tractor: null });
     const contractor = await quote({ type: 'harvest', method: 'assisted', destination: 'oil', quantity: 2000 });
-    expect(Number(contractor.estimate) - Number(q.estimate)).toBeCloseTo(2000 * 0.04 * 0.3, 2);
+    // Mezzi del contoterzista €0,04/kg → gasolio dell'abbacchiatore 1 l/h × €1,10 ÷ 1.050 kg/h.
+    expect(Number(contractor.estimate) - Number(q.estimate)).toBeCloseTo(2000 * (0.04 - 1.1 / 1050), 1);
     const r = await call('POST', '/api/v1/farm/tasks', { orchardId, type: 'harvest', method: 'assisted', mode: 'own', destination: 'oil', quantity: 2000 });
     expect(r.statusCode, r.body).toBe(201);
     await advanceTo(5.05 + 3 / 24);

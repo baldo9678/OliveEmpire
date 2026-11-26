@@ -28,7 +28,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
   { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
-  { version: '2.8.0', notes: 'Milestone 5 parte 2: mezzi agricoli propri dal catalogo v3.0 «Farm Asset» (trattori usato/compatto/professionale, attrezzatura potatura, trincia, atomizzatore, spandiconcime, abbacchiatore, scuotitore, scavallante) con usura, manutenzione e guasti; sbloccano la modalità «mezzi propri» per potatura, trinciatura, concimazione, trattamenti e raccolta agevolata o meccanica. Costo d’uso: manodopera × salari + materiali + 70% della componente mezzi.' },
+  { version: '2.8.0', notes: 'Milestone 5 parte 2: mezzi agricoli propri dal catalogo v3.0 «Farm Asset» (trattori usato/compatto/professionale, attrezzatura potatura, trincia, atomizzatore, spandiconcime, abbacchiatore, scuotitore, scavallante) con usura, manutenzione e guasti; sbloccano la modalità «mezzi propri» per potatura, trinciatura, concimazione, trattamenti e raccolta agevolata o meccanica. Costo d’uso: manodopera × salari + materiali + carburante (decisione del proprietario); usabili su tutti gli uliveti; trattore usato al 75%.' },
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
@@ -748,25 +748,28 @@ export type MachineCode = (typeof machines)[number]['code'];
 /**
  * Catalogo v3.0 «Farm Asset» / manuale v1.2 §8 (B) — mezzi agricoli propri. Capacità operativa reale
  * (ha/h o kg/h già ritarate dal catalogo v3.0), vita utile in annate. Gli attrezzi trainati richiedono un
- * trattore libero; abbacchiatore e scavallante no. Costo d'uso (I, manuale §8): manodopera × indice
- * regionale + materiali + 70% della componente mezzi/energia/usura del servizio contoterzi; per concimi e
- * trattamenti vale la tariffa «mezzi propri» delle modalità. Usura, manutenzione e guasti come le macchine.
+ * trattore libero; abbacchiatore e scavallante no. Usabili su tutti gli uliveti dell'azienda.
+ * Costo d'uso (decisione del proprietario 26/11/2026): manodopera × indice regionale + materiali + solo
+ * il carburante (gasolio v2.1 €1,10/l × litri/ora del mezzo che lavora, trattore o semovente); usura,
+ * manutenzione e ammortamento restano a parte. fuelLph: consumi orari proposti da me (I).
  */
 export const farmEquipment = [
-  { code: 'tractor_used', name: 'Trattore usato', price: '15000', lifespanSeasons: 8, role: 'tractor', capacity: 0, unit: '', initialCondition: 75 },
-  { code: 'tractor_compact', name: 'Trattore compatto', price: '35000', lifespanSeasons: 20, role: 'tractor', capacity: 0, unit: '', initialCondition: 100 },
-  { code: 'tractor_pro', name: 'Trattore professionale', price: '75000', lifespanSeasons: 20, role: 'tractor', capacity: 0, unit: '', initialCondition: 100 },
-  { code: 'pruning_kit', name: 'Attrezzatura potatura', price: '2500', lifespanSeasons: 8, role: 'implement', task: 'pruning', capacity: 0.5, unit: 'ha/h', needsTractor: true, initialCondition: 100 },
-  { code: 'mulcher', name: 'Trincia', price: '5000', lifespanSeasons: 10, role: 'implement', task: 'mulching', capacity: 2, unit: 'ha/h', needsTractor: true, initialCondition: 100 },
-  { code: 'atomizer', name: 'Atomizzatore', price: '9000', lifespanSeasons: 12, role: 'implement', task: 'treatment', capacity: 3, unit: 'ha/h', needsTractor: true, initialCondition: 100 },
-  { code: 'spreader', name: 'Spandiconcime', price: '4000', lifespanSeasons: 12, role: 'implement', task: 'fertilization', capacity: 4, unit: 'ha/h', needsTractor: true, initialCondition: 100 },
-  { code: 'beater', name: 'Abbacchiatore', price: '1500', lifespanSeasons: 6, role: 'implement', task: 'harvest', method: 'assisted', capacity: 1050, unit: 'kg/h', needsTractor: false, initialCondition: 100 },
-  { code: 'shaker', name: 'Scuotitore', price: '28000', lifespanSeasons: 12, role: 'implement', task: 'harvest', method: 'mechanical', capacity: 7500, unit: 'kg/h', needsTractor: true, initialCondition: 100 },
-  { code: 'straddle_harvester', name: 'Raccoglitrice scavallante', price: '230000', lifespanSeasons: 15, role: 'implement', task: 'harvest', method: 'straddle', capacity: 24000, unit: 'kg/h', needsTractor: false, initialCondition: 100 },
+  { code: 'tractor_used', name: 'Trattore usato', price: '15000', lifespanSeasons: 8, role: 'tractor', capacity: 0, unit: '', initialCondition: 75, fuelLph: 9 },
+  { code: 'tractor_compact', name: 'Trattore compatto', price: '35000', lifespanSeasons: 20, role: 'tractor', capacity: 0, unit: '', initialCondition: 100, fuelLph: 7 },
+  { code: 'tractor_pro', name: 'Trattore professionale', price: '75000', lifespanSeasons: 20, role: 'tractor', capacity: 0, unit: '', initialCondition: 100, fuelLph: 11 },
+  { code: 'pruning_kit', name: 'Attrezzatura potatura', price: '2500', lifespanSeasons: 8, role: 'implement', task: 'pruning', capacity: 0.5, unit: 'ha/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
+  { code: 'mulcher', name: 'Trincia', price: '5000', lifespanSeasons: 10, role: 'implement', task: 'mulching', capacity: 2, unit: 'ha/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
+  { code: 'atomizer', name: 'Atomizzatore', price: '9000', lifespanSeasons: 12, role: 'implement', task: 'treatment', capacity: 3, unit: 'ha/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
+  { code: 'spreader', name: 'Spandiconcime', price: '4000', lifespanSeasons: 12, role: 'implement', task: 'fertilization', capacity: 4, unit: 'ha/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
+  { code: 'beater', name: 'Abbacchiatore', price: '1500', lifespanSeasons: 6, role: 'implement', task: 'harvest', method: 'assisted', capacity: 1050, unit: 'kg/h', needsTractor: false, initialCondition: 100, fuelLph: 1 },
+  { code: 'shaker', name: 'Scuotitore', price: '28000', lifespanSeasons: 12, role: 'implement', task: 'harvest', method: 'mechanical', capacity: 7500, unit: 'kg/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
+  { code: 'straddle_harvester', name: 'Raccoglitrice scavallante', price: '230000', lifespanSeasons: 15, role: 'implement', task: 'harvest', method: 'straddle', capacity: 24000, unit: 'kg/h', needsTractor: false, initialCondition: 100, fuelLph: 25 },
 ] as ReadonlyArray<{ code: string; name: string; price: string; lifespanSeasons: number; role: 'tractor' | 'implement'; task?: string; method?: string;
-  capacity: number; unit: string; needsTractor?: boolean; initialCondition: number }>;
-/** I (manuale v1.2 §8): quota della componente mezzi/energia/usura del servizio che resta a carico con mezzi propri. */
-export const ownEquipmentMachineryShare = '0.70';
+  capacity: number; unit: string; needsTractor?: boolean; initialCondition: number; fuelLph: number }>;
+/** v2.1 §5 (B) — gasolio agricolo €/l. */
+export const agriculturalDieselPerLitre = '1.10';
+/** Manuale v1.2 §8 (B) — manodopera per ettaro di concimazione e trattamento (componente «manodopera» del servizio). */
+export const ownApplicationLaborHa = { fertilization: '35', treatment: '25' } as const;
 /** Attrezzo che esegue una lavorazione in campagna (e il metodo, per la raccolta). */
 export const implementFor = (task: string, method?: string) =>
   farmEquipment.find((e) => e.role === 'implement' && e.task === task && (task !== 'harvest' || e.method === method)) ?? null;

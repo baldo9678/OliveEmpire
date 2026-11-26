@@ -1,6 +1,6 @@
 import { farmEquipment, implementFor, machineWear } from '@olive/balance';
 import { DomainError } from '@olive/shared';
-import { D, machineFactor, toMoneyString } from '@olive/simulation';
+import { D, extraCostShare, machineFactor, toMoneyString } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, loadWorldCtx } from './context';
 import { postEntry } from './ledger';
@@ -8,9 +8,9 @@ import { notify, writeOutbox } from './outbox';
 import { effectiveState, isAvailable, machineAge, type AssetRow } from './machines';
 
 /**
- * Mezzi agricoli propri (catalogo v3.0 «Farm Asset», manuale v1.2 §8). Cespiti dell'azienda in una
- * regione: lavorano sugli uliveti della stessa regione, si usurano, si manutengono e si guastano come
- * le macchine degli stabilimenti. Un trattore traina un attrezzo alla volta.
+ * Mezzi agricoli propri (catalogo v3.0 «Farm Asset», manuale v1.2 §8). Cespiti dell'azienda, con una
+ * regione di ricovero ma usabili su tutti i suoi uliveti (decisione del proprietario); si usurano, si
+ * manutengono e si guastano come le macchine degli stabilimenti. Un trattore traina un attrezzo alla volta.
  */
 
 export interface FarmEquipmentRow extends AssetRow { region_id: string; region_code: string; busy_op: string | null; busy_type: string | null }
@@ -34,6 +34,8 @@ export async function farmEquipmentOf(q: Queryable, companyId: string, regionId?
 export interface OwnEquipmentPick {
   implement: { id: string; code: string; name: string; capacity: number; condition: number };
   tractor: { id: string; code: string; name: string; condition: number } | null;
+  /** Litri di gasolio per ora di lavoro (trattore o mezzo semovente), maggiorati per l'usura. */
+  fuelLph: number;
 }
 
 /**
@@ -45,19 +47,22 @@ export function pickOwnEquipment(list: FarmEquipmentRow[], task: string, method:
   if (!spec) return { missing: 'Per questa lavorazione non esistono mezzi propri: scegli contoterzi o manuale' };
   const usable = (a: FarmEquipmentRow) => !a.busy_op && isAvailable(a, at) && Number(a.condition) >= machineWear.minOperating;
   const impls = list.filter((a) => a.asset_code === spec.code);
-  if (impls.length === 0) return { missing: `Serve ${spec.name.toLowerCase()} in questa regione: compralo in «Mezzi agricoli»` };
+  if (impls.length === 0) return { missing: `Serve ${spec.name.toLowerCase()} in azienda: compralo in «Mezzi agricoli propri»` };
   const impl = impls.filter(usable).sort((a, b) => Number(b.condition) - Number(a.condition))[0];
   if (!impl) return { missing: `${spec.name}: occupato, in manutenzione, guasto o sotto il ${machineWear.minOperating}% di stato` };
   let tractor: OwnEquipmentPick['tractor'] = null;
   if (spec.needsTractor) {
     const tr = list.filter((a) => equipOf(a.asset_code)?.role === 'tractor');
-    if (tr.length === 0) return { missing: `${spec.name} va trainato: serve un trattore in questa regione` };
+    if (tr.length === 0) return { missing: `${spec.name} va trainato: serve un trattore` };
     const t = tr.filter(usable).sort((a, b) => Number(b.condition) - Number(a.condition))[0];
     if (!t) return { missing: 'Nessun trattore libero e funzionante: attendi che finisca l’altra lavorazione o fai la manutenzione' };
     tractor = { id: t.id, code: t.asset_code, name: equipOf(t.asset_code)!.name, condition: Number(t.condition) };
   }
   // Capacità secondo lo stato dell'attrezzo (fattore delle macchine, v1.2 §8).
-  return { implement: { id: impl.id, code: impl.asset_code, name: spec.name, capacity: spec.capacity * machineFactor(Number(impl.condition)), condition: Number(impl.condition) }, tractor };
+  // Consumo del mezzo che lavora: il trattore per gli attrezzi trainati, altrimenti l'attrezzo semovente; più consumi se usurato.
+  const engine = tractor ? { code: tractor.code, condition: tractor.condition } : { code: impl.asset_code, condition: Number(impl.condition) };
+  const fuelLph = (equipOf(engine.code)?.fuelLph ?? 0) * (1 + extraCostShare(engine.condition));
+  return { implement: { id: impl.id, code: impl.asset_code, name: spec.name, capacity: spec.capacity * machineFactor(Number(impl.condition)), condition: Number(impl.condition) }, tractor, fuelLph };
 }
 
 /** Acquisto di un mezzo agricolo, consegnato subito nella regione scelta (D 1530 / A 1000). */

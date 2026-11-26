@@ -169,7 +169,7 @@ export interface FarmEquipmentList {
     capacity: number; unit: string; needsTractor: boolean; price: string; condition: number; capacityFactor: number; state: string; availableAt: string | null;
     workHours: number; ageSeasons: number; busy: { operationId: string; type: string } | null }>;
   catalog: Array<{ code: string; name: string; price: string; lifespanSeasons: number; role: 'tractor' | 'implement'; task?: string; method?: string;
-    capacity: number; unit: string; needsTractor?: boolean; initialCondition: number }>;
+    capacity: number; unit: string; needsTractor?: boolean; initialCondition: number; fuelLph: number }>;
 }
 
 // ---------------------------------------------------------------- Milestone 3
