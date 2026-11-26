@@ -2,8 +2,9 @@ import {
   buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
+  bookFarmer, cancelBooking, confermentSchedule, listFarmers, payPayable,
 } from '@olive/database';
-import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, type UserDto } from '@olive/shared';
+import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -111,6 +112,25 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = ProcessRequestSchema.parse(req.body);
     return command(req, reply, 'process.start', body, (tx, c) => startProcess(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
   });
+
+  // v3.5.1 §6: rete di agricoltori, conferimenti del sabato e scadenzario dei saldi.
+  app.get('/api/v1/farmers', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return withTx(pool, (tx) => listFarmers(tx, worldId, companyId, clock.now()));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/bookings', async (req, reply) => {
+    const body = FarmerBookingSchema.parse(req.body);
+    return command(req, reply, 'farmer.book', { ...body, farmerId: req.params.id }, (tx, c) =>
+      bookFarmer(tx, { ...body, farmerId: req.params.id, worldId, companyId: c.companyId, at: c.at }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/conferments/:id/cancel', async (req, reply) =>
+    command(req, reply, 'farmer.cancel', { id: req.params.id }, (tx, c) => cancelBooking(tx, { companyId: c.companyId, bookingId: req.params.id })));
+  app.get('/api/v1/conferments', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return confermentSchedule(pool, companyId);
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/payables/:id/pay', async (req, reply) =>
+    command(req, reply, 'payable.pay', { id: req.params.id }, (tx, c) => payPayable(tx, { companyId: c.companyId, payableId: req.params.id, at: c.at })));
 
   // v3.5.1 §8.4: ordini commerciali di produzione (un avvio, sottofasi orchestrate dal server).
   app.post('/api/v1/production-orders/quote', async (req) => {

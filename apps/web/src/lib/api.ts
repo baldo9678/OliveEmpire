@@ -431,3 +431,22 @@ export interface ProductionOrderQuote {
   recipe: string; name: string; note: string; firstStep: ProcessQuote;
   steps: Array<{ process: string; name: string; inputQuantity: number; expectedOutput: number | null; outputProduct: string; quoted: boolean }>;
 }
+
+/** v3.5.1 §6 — agricoltori, conferimenti e scadenzario. */
+export interface FarmersView {
+  season: number; deliveryAt: string; prices: { table: string | null; oil: string | null };
+  credit: { limit: string; exposure: string; available: string; reliability: number; standardAdvance: number };
+  farmers: Array<{ id: string; name: string; region: string; hectares: number; cultivarCode: string; cultivarName: string; harvestMethod: string; tableQuality: number; oilQuality: number;
+    tableKg: number; oilKg: number; undersizeKg: number; eligibleShare: number; table: { slot: string; estimate: string | null }; oil: { slot: string; estimate: string | null } }>;
+}
+export interface ConfermentSchedule {
+  bookings: Array<{ id: string; farmer: string; category: string; status: string; expectedKg: number; deliveredKg: number | null; price: string; advanceShare: number; deliverAt: string; invoice: string | null; estimate: string }>;
+  payables: Array<{ id: string; farmer: string; amount: string; residual: string; dueAt: string; status: 'open' | 'overdue' | 'paid' }>;
+}
+export const farmersApi = {
+  list: () => request<FarmersView>('GET', '/farmers'),
+  schedule: () => request<ConfermentSchedule>('GET', '/conferments'),
+  book: (farmerId: string, b: Record<string, unknown>, key: string) => request<unknown>('POST', `/farmers/${farmerId}/bookings`, b, { 'idempotency-key': key }),
+  cancel: (id: string, key: string) => request<unknown>('POST', `/conferments/${id}/cancel`, {}, { 'idempotency-key': key }),
+  pay: (id: string, key: string) => request<unknown>('POST', `/payables/${id}/pay`, {}, { 'idempotency-key': key }),
+};

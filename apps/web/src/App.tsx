@@ -9,6 +9,7 @@ import { useLive } from './lib/live';
 import { Agriculture } from './screens/Agriculture';
 import { Estate } from './screens/Estate';
 import { Finance } from './screens/Finance';
+import { Farmers } from './screens/Farmers';
 import { Certifications } from './screens/Certifications';
 import { Gate } from './screens/Gate';
 import { Industry } from './screens/Industry';
@@ -22,7 +23,7 @@ import { Onboarding } from './screens/Onboarding';
 import { Operations } from './screens/Operations';
 import { Warehouse } from './screens/Warehouse';
 
-type Screen = 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
+type Screen = 'farmers' | 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
 
 const EVENT_LABELS: Record<string, string> = {
   COMPANY_CREATED: 'azienda costituita',
@@ -75,6 +76,7 @@ const ICONS: Record<string, ReactElement> = {
   marketing: <path d="M4 10v4l12 5V5z M16 9h2a2 2 0 0 1 0 6h-2 M7 15l1 5" />,
   certifications: <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M8.5 12l2.5 2.5 4.5-5" />,
   finance: <path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2" />,
+  farmers: <path d="M8 7a3 3 0 1 0 0.01 0 M3 20c0-3 2.5-5 5-5s5 2 5 5 M16 9c2-2 5-2 5-2s0 3-2 5-5 2-5 2 0-3 2-5z M14 14l4-4" />,
 };
 
 /**
@@ -85,7 +87,7 @@ const ICONS: Record<string, ReactElement> = {
 const SECTIONS: Array<{ id: string; label: string; icon: string; items: Array<{ id: Screen; label: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: 'estate', items: [{ id: 'estate', label: 'Panoramica' }, { id: 'operations', label: 'Centro operativo' }, { id: 'calendar', label: 'Pianificazione' }] },
   { id: 'orchards', label: 'Uliveti', icon: 'agriculture', items: [{ id: 'agriculture', label: 'Cartella uliveti' }, { id: 'land', label: 'Terreni e impianti' }, { id: 'certifications', label: 'Certificazioni' }] },
-  { id: 'plant', label: 'Stabilimento', icon: 'industry', items: [{ id: 'industry', label: 'Impianti e lavorazioni' }] },
+  { id: 'plant', label: 'Stabilimento', icon: 'industry', items: [{ id: 'industry', label: 'Impianti e lavorazioni' }, { id: 'farmers', label: 'Agricoltori' }] },
   { id: 'stock', label: 'Magazzino', icon: 'warehouse', items: [{ id: 'warehouse', label: 'Lotti e giacenze' }] },
   { id: 'trade', label: 'Mercato', icon: 'market', items: [{ id: 'market', label: 'Mercato agricolo' }, { id: 'secondary', label: 'Mercato secondario' }, { id: 'contracts', label: 'Commesse' }, { id: 'marketing', label: 'Marketing e rete' }] },
   { id: 'money', label: 'Finanze', icon: 'finance', items: [{ id: 'finance', label: 'Conti e credito' }] },
@@ -235,6 +237,7 @@ export function App() {
         {screen === 'contracts' && <Contracts revision={revision} timezone={tz} serverNow={serverNow} onChanged={changed} />}
         {screen === 'marketing' && <Marketing revision={revision} timezone={tz} onChanged={changed} />}
         {screen === 'certifications' && <Certifications revision={revision} timezone={tz} seasonNo={world.clock.seasonNo} onChanged={changed} />}
+        {screen === 'farmers' && <Farmers revision={revision} timezone={tz} onChanged={changed} />}
         {screen === 'finance' && <Finance company={company} timezone={tz} revision={revision} onChanged={changed} />}
       </main>
 

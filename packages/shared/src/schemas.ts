@@ -226,6 +226,12 @@ export const PackagingRequest = z.object({ code: z.string().min(2).max(40), unit
 export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'treatment_do', 'treatment_sv', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
   'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
 
+/** v3.5.1 §6.1 — convocazione di un agricoltore: categorie intere (mai singoli calibri o frazioni). */
+export const FarmerBookingSchema = z.object({
+  facilityId: z.string().uuid(),
+  categories: z.enum(['table', 'oil', 'both']),
+  terms: z.enum(['immediate', 'credit']).default('credit'),
+}).strict();
 /** v3.5.1 §8.4 — ordine commerciale di produzione dalla base matura; confezionamento facoltativo. */
 export const ProductionOrderSchema = z.object({
   recipe: z.enum(['do_whole', 'do_crushed', 'sv_whole', 'sv_pitted', 'sv_seasoned', 'sv_pate']),

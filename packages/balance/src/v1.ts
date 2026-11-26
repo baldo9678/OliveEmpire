@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.13.0';
+export const BALANCE_VERSION = '2.14.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -1326,6 +1326,44 @@ export const tableCommerce = {
   commercial: { marketing: '0.03', distribution: '0.04' },
 } as const;
 export const isTableFamily = (f: string) => f in tableCommerce.prices;
+
+/**
+ * v3.5.1 §6 (I/B) — rete di agricoltori NPC e credito commerciale. Agricoltori persistenti per regione con
+ * produzione finita per annata; conferimento in stabilimento il sabato, senza trasporto a carico del
+ * compratore; categorie intere (mensa, olio o entrambe), un acquirente per categoria per annata. Anticipo
+ * alla consegna, saldo automatico mercoledì (+4 giorni) o giovedì (+5) secondo le condizioni.
+ */
+export const farmerNetwork = {
+  /** I: agricoltori per regione abilitata (non si creano NPC per ogni richiesta). */
+  perRegion: 24,
+  /** B §6.2: distribuzione delle superfici (ha) con le quote. */
+  sizeBands: [[0.5, 1, 25], [1, 3, 30], [3, 5, 20], [5, 10, 15], [10, 20, 7], [20, 50, 2], [50, 80, 1]] as ReadonlyArray<readonly [number, number, number]>,
+  /** I: variabilità annuale della resa rispetto alla resa di catalogo della cultivar. */
+  yieldRange: ['0.70', '1.10'],
+  /** I: quota del raccolto conferito come mensa (da classificare) per cultivar da mensa o miste (esempio §6.4: 80/20). */
+  tableShare: '0.80',
+  /** I: metodo di raccolta per superficie (fino a 3 ha a mano o agevolata, oltre meccanica). */
+  mechanicalFromHa: 3,
+  /** Consegna il sabato (giorno 5 dell'annata) alle 08:00. */
+  deliveryDay: 5, deliveryHour: 8,
+  names: ['Giuseppe Lo Bue', 'Rosa Ferrante', 'Antonino Russo', 'Maria Cusumano', 'Salvatore Pace', 'Francesca Bono', 'Vito Gentile', 'Caterina Leone',
+    'Pietro Marino', 'Anna Greco', 'Calogero Messina', 'Lucia Barone', 'Domenico Vitale', 'Giovanna Rizzo', 'Carmelo Sciortino', 'Teresa Amato',
+    'Michele Galati', 'Concetta Lombardo', 'Rosario Ferraro', 'Angela Parisi', 'Filippo Caruso', 'Grazia Morello', 'Gaetano Riccobono', 'Nunzia Palazzolo'],
+} as const;
+
+export const tradeCredit = {
+  /** B §6.3: affidabilità commerciale iniziale (distinta da rating bancario e brand). */
+  initialReliability: 65,
+  /** B §6.3: anticipo minimo per fascia di affidabilità (soglia minima → quota). */
+  advanceBands: [[90, '0.20'], [75, '0.30'], [60, '0.50'], [40, '0.70'], [0, '1.00']] as ReadonlyArray<readonly [number, string]>,
+  /** Saldo: mercoledì (+4 giorni dal sabato) con anticipo ≥ 50%, altrimenti giovedì (+5). */
+  wednesdayDays: 4, thursdayDays: 5,
+  /** B (prototipo): plafond = quota del patrimonio prudenziale (cassa disponibile + scorte − debiti verso fornitori aperti). */
+  creditLimitShare: '0.50',
+  /** B: penalità di affidabilità per un saldo scaduto (una volta per evento), premio per un saldo puntuale. */
+  overduePenalty: 10, onTimeBonus: 2,
+} as const;
+export const advanceFor = (reliability: number) => Number(tradeCredit.advanceBands.find(([min]) => reliability >= min)![1]);
 
 /** Catalogo v3.0 §2 (B) — listino base incassato dal produttore: €/l olio, €/kg sgocciolato olive, €/kg netto patè. */
 export const listPrices: Record<string, Partial<Record<SegmentCode, string>>> = {

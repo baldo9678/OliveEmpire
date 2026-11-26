@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.13.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.14.0`
 
 ## Milestone
 
@@ -211,6 +211,16 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
+## M1c — agricoltori NPC, conferimento del sabato e credito commerciale (26/11/2026, catalogo 2.14.0, migrazione `0018`)
+
+- **Rete di agricoltori (§6.2, I/B)**: 24 agricoltori persistenti per regione abilitata (superfici 0,5–80 ha secondo la distribuzione §6.2, cultivar della regione, metodo di raccolta per superficie). Produzione dell'annata generata una sola volta e salvata (`farmer_seasons`): kg da resa di catalogo × 0,70–1,10, Q mensa e Q olio con la penalità del metodo solo sulla mensa, 80% conferito come mensa per le cultivar idonee, distribuzione dei calibri dal peso del frutto. Nessuna rigenerazione per refresh o acquirente.
+- **Convocazione (§6.1)**: categorie intere mensa, olio o entrambe (mai calibri o frazioni, T31); vincolo univoco (agricoltore, annata, categoria) → un acquirente per categoria, massimo due distinti; «entrambe» atomica (T02). Prezzo congelato alla convocazione dalle quotazioni ufficiali; spazio di magazzino verificato prima, compresi gli arrivi già convocati; annullamento tracciato prima della consegna.
+- **Consegna del sabato** (08:00, o subito se convocato dopo, entro sabato) in stabilimento, senza trasporto: mensa = lotto da crivellare con i soli calibri idonei al prezzo mensa; olio = olio + sottocrivello al prezzo olio; il sottocrivello non convocato resta all'agricoltore (T29: 25,5 t × 2,25 = € 57.375, 4,5 t olio × 1,30 = € 5.850; entrambe € 63.225, T30).
+- **Credito (§6.3, B)**: affidabilità commerciale iniziale 65 (colonna `companies.commercial_reliability`); anticipo per fascia (≥90 20%, ≥75 30%, ≥60 50%, ≥40 70%, sotto 100%) o pagamento immediato; saldo mercoledì (+4 giorni) con anticipo ≥ 50%, altrimenti giovedì (+5). Registrazioni: D1200 fattura / A1000 anticipo / A2000 debito; saldo D2000 / A1000, nessun nuovo costo o ricavo (T32). Saldo automatico ogni ora anche offline, una sola volta (T33); scaduto persistente, −10 di affidabilità una sola volta, ritentato ogni ora, estinto senza duplicazioni al ritorno della cassa (T34); +2 per saldo puntuale. Plafond (prototipo B): 50% di (cassa disponibile + scorte − debiti aperti), contando anche l'esposizione delle convocazioni non ancora fatturate; oltre il plafond la convocazione a credito è rifiutata (T35).
+- API: `GET /farmers`, `POST /farmers/:id/bookings`, `POST /conferments/:id/cancel`, `GET /conferments`, `POST /payables/:id/pay`. Interfaccia «Agricoltori» (area Stabilimento): elenco con superficie, cultivar, metodo, Q mensa/olio, kg stimati per categoria e disponibilità; selettore non convocare / mensa / olio / entrambe; riepilogo con fattura stimata, anticipo e saldo; scadenzario con convocazioni, saldi e «Paga ora».
+- Test `farmers-v351.test.ts` (T02, T29–T35); 256 test verdi; mondo demo 2.13.0 → 2.14.0 senza reset; verifica nel browser senza errori.
+- Da completare: crivellatura/costo di classificazione a carico del primo stabilimento in fattura (oggi il lotto mensa arriva da crivellare e la crivellatura si paga come lavorazione); rosa personale 3–5 nominativi e rinnovo annuo dei rapporti; vecchio «conferimento dai produttori della zona» (per calibro) da ritirare dall'interfaccia; previsione di cassa fino al sabato successivo come grafico.
+
 ## M1b.3 — ordine commerciale di produzione, confezionamento facoltativo (26/11/2026, migrazione `0017`)
 
 - **Un solo avvio dalla base matura (§8.3–8.4)**: `production_orders` con le sottofasi tecniche; ricette DO intere / DO schiacciate / SV intere / SV denocciolate / SV denocciolate condite / patè SV. Il server avvia ogni fase come operazione ordinaria (stessi costi, capacità, tick, contabilità e scheduler) sull'**output effettivo** della fase precedente, alla fine della fase precedente. Nessuna nuova maturazione, nessun autorepeat; le fasi tecniche non sono ordini Premium.
@@ -222,7 +232,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Limiti: fasi sequenziali (nessuna sovrapposizione in pipeline); il preventivo delle fasi successive è una stima dalle rese (costo definitivo all'avvio della fase); un ordine per una sola base alla volta.
 - Test: T09 e T11 nel file v3.1/v3.5.1; 251 test verdi; verifica nel browser del dialogo senza errori JavaScript; mondo demo 2.12.0 → 2.13.0 senza reset.
 
-**Prossima milestone: M1c** (rete di agricoltori NPC, conferimento del sabato, due categorie intere, credito commerciale e scadenzario).
+
 
 ## Decisione del proprietario (26/11/2026, catalogo 2.13.0): calibri consigliati, non obbligatori
 

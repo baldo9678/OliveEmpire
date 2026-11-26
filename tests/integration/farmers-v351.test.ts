@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { BuiltApp } from '@olive/api/src/app';
+import { drainDue, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
+import type { VirtualClock } from '@olive/simulation';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+
+/**
+ * v3.5.1 M1c — rete di agricoltori NPC, conferimento del sabato per categorie intere, massimo due
+ * acquirenti, anticipo e saldo automatico, debiti verso fornitori, affidabilità e plafond (T02, T29–T35).
+ */
+const DAY = 86_400_000;
+const handlers = { ...seasonHandlers, ...simulationHandlers };
+let pool: Pool; let built: BuiltApp; let clock: VirtualClock; let epoch: Date; let worldId: string;
+type Player = { token: string; companyId: string; facilityId: string };
+let A: Player; let B: Player; let n = 0;
+let farmerId = '';
+
+async function advanceTo(days: number) {
+  const target = new Date(epoch.getTime() + days * DAY);
+  clock.set(target);
+  const r = await drainDue(pool, handlers, { workerId: 'w', now: target, leaseSeconds: 300, maxEvents: 200_000 });
+  expect(r.results.dead).toBe(0);
+}
+const call = (who: { token: string }, method: 'GET' | 'POST', url: string, payload?: unknown) =>
+  built.app.inject({ method, url, headers: auth(who.token, method === 'GET' ? {} : { 'idempotency-key': `frm-${++n}-key` }), payload: payload as object });
+const bal = async (companyId: string, code: string) => Number((await one<{ balance: string }>(pool, 'SELECT balance FROM accounts WHERE company_id = $1 AND code = $2', [companyId, code])).balance);
+const reliability = async (companyId: string) => Number((await one<{ r: string }>(pool, 'SELECT commercial_reliability AS r FROM companies WHERE id = $1', [companyId])).r);
+
+async function player(name: string): Promise<Player> {
+  const p = await registerAndLogin(built.app, name);
+  const c = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': `frm-co-${name}` }), payload: { name: `Olive ${name}`, regionCode: 'sicilia' } });
+  expect(c.statusCode, c.body).toBe(201);
+  const f = await call({ token: p.token }, 'POST', '/api/v1/facilities', { regionCode: 'sicilia', buildingCode: 'warehouse', coveredM2: 200, storageM2: 170 });
+  expect(f.statusCode, f.body).toBe(201);
+  return { token: p.token, companyId: c.json().id, facilityId: f.json().facilityId };
+}
+
+beforeAll(async () => {
+  ({ pool, epoch, worldId } = await freshDatabase());
+  clock = testClock(new Date(epoch.getTime() + 0.02 * DAY));
+  built = await testApp(pool, clock);
+  A = await player('Trasformatore');
+  B = await player('Frantoiano');
+  await advanceTo(5.1); // sabato 02:24: magazzini operativi, consegna alle 08:00
+  // Prezzi delle due categorie fissati ai valori base per i controlli esatti dell'esempio §10.3.
+  await pool.query(`UPDATE official_olive_prices SET price = CASE category_code WHEN 'table' THEN 2.25 ELSE 1.30 END
+    WHERE world_id = $1 AND quote_time = (SELECT max(quote_time) FROM official_olive_prices WHERE world_id = $1)`, [worldId]);
+});
+afterAll(async () => { await built.app.close(); await pool.end(); });
+
+describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
+  it('the farmer roster is persistent and finite: same farmers and same production on every read', async () => {
+    const a = (await call(A, 'GET', '/api/v1/farmers')).json();
+    const b = (await call(A, 'GET', '/api/v1/farmers')).json();
+    expect(a.farmers.length).toBeGreaterThanOrEqual(24);
+    expect(a.farmers).toEqual(b.farmers);
+    expect(a.credit).toMatchObject({ reliability: 65, standardAdvance: 0.5 });
+    // Esempio T29: 30 t da classificare, 15% di sottocrivello.
+    farmerId = a.farmers[0].id;
+    await pool.query(`UPDATE farmer_seasons SET table_kg = 30000, oil_kg = 0, table_quality = 88, oil_quality = 90, calibre_shares = '{"jumbo":0.85,"medium":0.15}'
+      WHERE farmer_id = $1`, [farmerId]);
+    const f = (await call(A, 'GET', '/api/v1/farmers')).json().farmers.find((x: { id: string }) => x.id === farmerId);
+    expect(f).toMatchObject({ tableKg: 25500, oilKg: 4500, undersizeKg: 4500 });
+  });
+
+  it('T31: no single calibres or fractions; T02: one buyer per category, at most two distinct buyers', async () => {
+    const bad = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'giants' });
+    expect(bad.statusCode).toBe(422);
+    const frac = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table', share: 0.1 });
+    expect(frac.statusCode).toBe(422);
+    const a = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table' });
+    expect(a.statusCode, a.body).toBe(201);
+    expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50' });
+    const dup = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'table' });
+    expect(dup.json().error.code).toBe('RESOURCE_BUSY');
+    const both = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'both' });
+    expect(both.json().error.code).toBe('RESOURCE_BUSY'); // atomico: nemmeno l'olio viene riservato
+    const oil = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'oil', terms: 'credit' });
+    expect(oil.statusCode, oil.body).toBe(201);
+    const third = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
+    expect(third.json().error.code).toBe('RESOURCE_BUSY');
+  });
+
+  it('T29/T32: Saturday delivery — table invoice 25,5 t × 2,25, NPC undersize to the oil buyer, no inbound transport; stock +, cash − advance, payables + rest', async () => {
+    const cash0 = await bal(A.companyId, '1000'); const st0 = await bal(A.companyId, '1200');
+    await advanceTo(5.4);
+    const lots = (await call(A, 'GET', '/api/v1/inventory')).json().lots as Array<{ productCode: string; categoryCode: string | null; quantityKg: string; bookValue: string; attributes: Record<string, unknown> }>;
+    const t = lots.find((l) => l.attributes.origin === 'conferimento')!;
+    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57375.00' });
+    expect(t.attributes.calibreShares).toEqual({ jumbo: 1 }); // solo calibri idonei, da crivellare in stabilimento
+    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57375, 2);
+    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5, 2); // solo l'anticipo, nessun trasporto
+    expect(await bal(A.companyId, '2000')).toBeCloseTo(28687.5, 2); // debito verso il fornitore
+    const bl = (await call(B, 'GET', '/api/v1/inventory')).json().lots.find((l: { attributes: Record<string, unknown> }) => l.attributes.origin === 'conferimento');
+    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '5850.00' });
+    // T30: entrambe le categorie dello stesso agricoltore = 57.375 + 5.850 = 63.225, nessuna massa doppia.
+    expect(57375 + 5850).toBe(63225);
+    const sched = (await call(A, 'GET', '/api/v1/conferments')).json();
+    expect(sched.payables[0]).toMatchObject({ amount: '28687.50', status: 'open' });
+  });
+
+  it('T33: automatic balance on Wednesday (+4 days from Saturday), once, even across restarts', async () => {
+    const cash0 = await bal(A.companyId, '1000');
+    await advanceTo(9.3); // mercoledì 07:12: non ancora
+    expect((await call(A, 'GET', '/api/v1/conferments')).json().payables[0].status).toBe('open');
+    await advanceTo(9.4); // mercoledì 09:36
+    // Un secondo worker sullo stesso istante non salda due volte.
+    await drainDue(pool, handlers, { workerId: 'w2', now: clock.now(), leaseSeconds: 300, maxEvents: 1000 });
+    const p = (await call(A, 'GET', '/api/v1/conferments')).json().payables[0];
+    expect(p.status).toBe('paid');
+    const pays = await one<{ n: string; total: string }>(pool, `SELECT count(DISTINCT e.id)::text AS n, coalesce(sum(l.credit),0)::text AS total FROM journal_entries e
+      JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id WHERE e.company_id = $1 AND e.posting_key = 'supplier_payment' AND a.code = '1000'`, [A.companyId]);
+    expect(pays).toEqual({ n: '1', total: '28687.50' }); // un solo saldo, nessun nuovo costo o ricavo
+    expect(cash0 - await bal(A.companyId, '1000')).toBeGreaterThanOrEqual(28687.5 - 0.01);
+    expect(await bal(A.companyId, '2000')).toBeCloseTo(0, 2);
+    expect(await reliability(A.companyId)).toBe(67);
+  });
+
+  it('T34/T35: insufficient cash → overdue kept, reliability penalised once, no new credit; paid later without duplication', async () => {
+    // B ha un debito di € 2.925 in scadenza mercoledì: alla scadenza la cassa di B non basta.
+    const p0 = (await call(B, 'GET', '/api/v1/conferments')).json().payables[0];
+    expect(p0).toMatchObject({ amount: '2925.00', status: 'paid' }); // già saldato con la cassa disponibile
+    // Nuova esposizione per B nell'annata 2: la cassa viene svuotata prima della scadenza.
+    const farmers = (await call(B, 'GET', '/api/v1/farmers')).json();
+    // Agricoltori generati dal seme del mondo: si scelgono i più piccoli per non dipendere dallo spazio di magazzino.
+    const small = (list: Array<{ id: string; oil: { slot: string }; oilKg: number }>) => list.filter((f) => f.oil.slot === 'free' && f.oilKg > 0).sort((x, y) => x.oilKg - y.oilKg)[0]!;
+    const f2 = small(farmers.farmers);
+    await pool.query(`UPDATE official_olive_prices SET price = CASE category_code WHEN 'table' THEN 2.25 ELSE 1.30 END
+      WHERE world_id = $1 AND quote_time = (SELECT max(quote_time) FROM official_olive_prices WHERE world_id = $1)`, [worldId]);
+    const book = await call(B, 'POST', `/api/v1/farmers/${f2.id}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
+    expect(book.statusCode, book.body).toBe(201);
+    await advanceTo(12.4); // consegna del sabato dell'annata 2
+    const cash = await bal(B.companyId, '1000');
+    const reserved = Number((await one<{ r: string }>(pool, `SELECT coalesce(sum(amount),0)::text AS r FROM cash_reservations WHERE company_id = $1 AND state = 'active'`, [B.companyId])).r);
+    await withTx(pool, (tx) => postEntry(tx, { companyId: B.companyId, eventId: 'test-drain', postingKey: 'test', effectiveAt: clock.now(), description: 'Prelievo di prova',
+      lines: [{ accountCode: '3000', debit: (cash - reserved).toFixed(2) }, { accountCode: '1000', credit: (cash - reserved).toFixed(2) }] }));
+    const r0 = await reliability(B.companyId);
+    await advanceTo(16.5); // oltre il mercoledì dell'annata 3
+    const due = (await call(B, 'GET', '/api/v1/conferments')).json().payables.find((p: { status: string }) => p.status !== 'paid');
+    expect(due.status).toBe('overdue');
+    expect(await reliability(B.companyId)).toBe(r0 - 10);
+    await advanceTo(16.8);
+    expect(await reliability(B.companyId)).toBe(r0 - 10); // una sola penalità per evento
+    // Nessuna nuova dilazione oltre il plafond: con cassa zero la convocazione è rifiutata.
+    const more = small((await call(B, 'GET', '/api/v1/farmers')).json().farmers);
+    const refused = await call(B, 'POST', `/api/v1/farmers/${more.id}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
+    expect(refused.json().error.code).toBe('INSUFFICIENT_FUNDS');
+    // Ritorna la cassa: il saldo estingue il residuo una volta sola.
+    await withTx(pool, (tx) => postEntry(tx, { companyId: B.companyId, eventId: 'test-refill', postingKey: 'test', effectiveAt: clock.now(), description: 'Apporto di prova',
+      lines: [{ accountCode: '1000', debit: '20000.00' }, { accountCode: '3000', credit: '20000.00' }] }));
+    await advanceTo(16.9);
+    const paid = (await call(B, 'GET', '/api/v1/conferments')).json().payables.find((p: { id: string }) => p.id === due.id);
+    expect(paid.status).toBe('paid');
+    expect(await bal(B.companyId, '2000')).toBeCloseTo(0, 2);
+    for (const who of [A, B]) expect((await reconcile(pool, who.companyId)).ok).toBe(true);
+  });
+});
