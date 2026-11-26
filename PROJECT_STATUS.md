@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.3.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.4.0`
 
 ## Milestone
 
@@ -207,7 +207,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - **Resa reale e compressione del tempo**: un addetto raccoglie 25 kg/h reali. Un giorno di gioco simula circa un mese e mezzo, cioè ~30 giornate lavorative da 8 h = 240 ore di lavoro in 24 ore di gioco: ogni ora di gioco vale 10 ore di lavoro. Capacità = addetti × 250 kg/h di gioco (squadra standard di 12 = 3.000 kg/h).
 - **Costo**: manodopera €0,22/kg invariata (× indice regionale dei salari) più €12 di costi amministrativi per addetto assunto (contratto, assicurazione, buste paga), ripartiti sui kg autorizzati. Ogni addetto in più costa poco: su 10 t, 30 addetti invece di 12 aggiungono €216.
 - Da 1 addetto fino a 15 per ettaro, al massimo 150. Esempio: 7 ha di Nocellara (fino a ~49 t) con 20 addetti raccolgono 5.000 kg/h, circa 10 ore di gioco.
-- I cassoni a bordo campo (1.500 kg/ha) diventano il vero limite: con queste velocità si riempiono in poche ore e vanno svuotati (vendita o trasporto) durante la raccolta.
+- **Cassoni a bordo campo a 2.000 kg/ha** (decisione del proprietario, catalogo 2.4.0; prima 1.500): restano il limite con le squadre grandi e vanno svuotati (vendita o trasporto) durante la raccolta. Vale per gli appezzamenti acquistati da ora; quelli già esistenti mantengono la capacità con cui sono nati.
 - Interfaccia: cursore della squadra con kg/h, manodopera per kg e costi amministrativi; durata e preventivo aggiornati subito.
 - Proposte mie (I/B) da confermare: 10 ore di lavoro per ora di gioco, €12 per addetto, 15 addetti per ettaro, tetto di 150. Agevolata e meccanica restano a capacità fissa.
 
@@ -472,7 +472,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **18 file, 200 test, 200 superati** (catalogo 2.3.0; 198 con il 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **18 file, 200 test, 200 superati** (catalogo 2.4.0; 198 con il 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);
@@ -540,7 +540,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 9. Fan-out dell'outbox con finestra di rilettura di 500 `seq`, per non perdere eventi di transazioni committate fuori ordine.
 
 10. (M2) Gli oneri di acquisizione sono capitalizzati nel costo del terreno o delle piante.
-11. (M2) Il buffer di campo vale 1.500 kg/ha (B): cassoni a bordo campo in attesa dei magazzini della M3.
+11. (M2) Il buffer di campo vale 2.000 kg/ha (decisione del proprietario, 2.4.0; prima 1.500 B): cassoni a bordo campo in attesa dei magazzini della M3.
 12. (M2) I produttori NPC sono, per ora, una produzione aggregata per categoria scalata su N_effective con fattore di annata: alimentano prezzo e stock del sistema. Le aziende NPC con bilanci propri arrivano con la M4.
 13. (M2) Il pool del sistema per annata vale il 15% del riferimento scalato in acquisto e il 5% in vendita (B). Pagamento immediato, conferimento €0,02/kg (B).
 14. (M2) Gli uliveti di catalogo sono consegnati in stato ordinario (fattore potatura 1,00, potabili subito); il vivaio ugualmente.

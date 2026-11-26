@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.3.0';
+export const BALANCE_VERSION = '2.4.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -27,6 +27,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.1.0', notes: 'Catalogo v3.0 §5 e §7: concimi e fitofarmaci a dose variabile per pianta con risposta a saturazione sull\'esposizione dell\'annata, eccesso e residui, modalità di somministrazione €/ha; installazione delle macchine (3–10%, ore per classe e taglia), usura per ora di lavoro, manutenzione (leggera/ordinaria/straordinaria/rigenerazione) e guasti con RNG persistente.' },
   { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
+  { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
 ] as const;
 
 export const worldRules = {
@@ -573,7 +574,8 @@ export const slopeOrder = ['flat', 'moderate', 'steep'] as const;
 export const monitoring = { forecastSpreadWithout: '0.30', forecastSpreadWith: '0.10', validityHours: 48 } as const;
 
 /** I §4/§11 — buffer di campo (cassoni a bordo campo): capacità finita per ettaro. */
-export const fieldBufferKgPerHa = 1500;
+/** Decisione del proprietario (26/11/2026): 2.000 kg/ha (prima 1.500) per reggere le squadre di raccolta grandi. */
+export const fieldBufferKgPerHa = 2000;
 
 /** B §11 — deterioramento Q(t) = Q0·exp(−k·h). */
 export const decayPerHour = {

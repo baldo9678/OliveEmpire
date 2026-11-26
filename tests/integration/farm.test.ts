@@ -249,6 +249,8 @@ describe('M2 — vertical slice agricola', () => {
     await advanceTo(4 + 1 / 1440); // venerdì 00:01, finestra mensa aperta
     const q = (await post(A.token, '/api/v1/farm/tasks/quote', { orchardId: orchardA, type: 'harvest', method: 'mechanical', destination: 'table' }, false)).json();
     expect(q.blocking).toBeNull();
+    // Scenario «cassoni pieni»: capacità del buffer fissata a 4.500 kg (dal catalogo 2.4.0 sarebbero 2.000 kg/ha × 3 ha).
+    await pool.query(`UPDATE storage_locations SET capacity = 4500 WHERE plot_id = (SELECT plot_id FROM orchards WHERE id = $1) AND type = 'field_buffer'`, [orchardA]);
     const start = await post(A.token, '/api/v1/farm/tasks', { orchardId: orchardA, type: 'harvest', method: 'mechanical', destination: 'table', quantity: 6000 });
     expect(start.statusCode, start.body).toBe(201);
     harvestOp = start.json().operationId;
