@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import EmbeddedPostgres from 'embedded-postgres';
 import { buildApp, configFromEnv } from '@olive/api';
-import { createPool, drainDue, ensureWorld, migrate, seasonHandlers, simulationHandlers } from '@olive/database';
+import { createPool, drainDue, ensureWorld, migrate, requeueOrphanedEvents, seasonHandlers, simulationHandlers } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
 import { BALANCE_VERSION, balanceConfigHash } from '@olive/balance';
 
@@ -43,6 +43,10 @@ const CLOCK_FILE = join(DATA, 'clock.json');
 const DAY = 86_400_000;
 /** Passi consentiti: al massimo una settimana (un'annata intera) per richiesta. */
 const MAX_ADVANCE_MS = 7 * DAY + 60_000;
+/** Timeout delle istruzioni e delle risposte del database nella demo (ms). */
+const DEMO_POOL = { statementTimeoutMs: 120_000, queryTimeoutMs: 180_000 };
+/** Un passo di 6 ore elabora poche centinaia di eventi: oltre questa soglia c'è un ciclo di eventi, non lavoro. */
+const MAX_EVENTS_PER_STEP = 25_000;
 
 // Prima di toccare i dati: se c'è già una demo accesa (per esempio quella avviata all'apertura del
 // Codespace) non si cancella nulla sotto i suoi piedi.
@@ -79,7 +83,8 @@ if (!existsSync(join(WEB_DIST, 'index.html'))) {
 let pg: EmbeddedPostgres | null = null;
 let pool: ReturnType<typeof createPool>;
 if (EXTERNAL_DB) {
-  pool = createPool(EXTERNAL_DB, 5);
+  // Database remoto: una connessione persa in silenzio (Neon in pausa, proxy) diventa un errore, mai un'attesa infinita.
+  pool = createPool(EXTERNAL_DB, 5, DEMO_POOL);
   await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
   const stored = (await pool.query<{ value: { version: string; hash: string } }>(`SELECT value FROM demo_meta WHERE key = 'catalog'`)).rows[0]?.value;
   const hasWorlds = (await pool.query<{ t: string | null }>(`SELECT to_regclass('public.worlds')::text AS t`)).rows[0]?.t;
@@ -103,10 +108,17 @@ if (EXTERNAL_DB) {
   }
   await pg.start();
   if (firstRun) await pg.createDatabase('olive_demo');
-  pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5);
+  pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5, DEMO_POOL);
   await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
 }
 await migrate(pool, () => undefined);
+// Una sola demo per database: gli eventi rimasti «in esecuzione» sono di una simulazione interrotta (riavvio di
+// Render, sospensione, chiusura brusca). Il loro lease scade solo a un istante di gioco futuro: tornano subito in coda,
+// altrimenti fermano le barriere (chiusura/apertura dell'annata) e il tempo sembra bloccato.
+{
+  const n = await requeueOrphanedEvents(pool);
+  if (n) console.log(`[demo] ${n} eventi di una simulazione interrotta rimessi in coda.`);
+}
 
 // ---------------------------------------------------------------- mondo e tempo di gioco
 // L'annata 1 si apre il lunedì 00:00 UTC della settimana corrente; il tempo di gioco parte da lì.
@@ -162,10 +174,16 @@ async function runAdvance(from: Date, target: Date) {
     for (let t = from.getTime(); t < target.getTime();) {
       t = Math.min(target.getTime(), t + 6 * 3600_000);
       clock.set(new Date(t));
-      const r = await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
+      const r = await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: MAX_EVENTS_PER_STEP });
       processed += r.results.completed;
       run = { ...run, current: clock.now().toISOString(), events: processed };
       if (r.results.dead > 0) console.warn(`[demo] ${r.results.dead} eventi falliti: vedi scheduler_failures`);
+      if (r.processed >= MAX_EVENTS_PER_STEP) {
+        // Ciclo di eventi: si ferma con un messaggio leggibile invece di girare all'infinito.
+        const top = (await pool.query<{ type: string; n: string }>(`SELECT type, count(*)::text AS n FROM scheduled_events WHERE status = 'completed'
+          AND execute_at > $1 AND execute_at <= $2 GROUP BY 1 ORDER BY 2 DESC LIMIT 3`, [new Date(t - 6 * 3600_000), clock.now()])).rows;
+        throw new Error(`troppi eventi in 6 ore di gioco (${r.processed}): ${top.map((x) => `${x.type} ${x.n}`).join(', ')}`);
+      }
       await saveClock();
     }
   } catch (e) {

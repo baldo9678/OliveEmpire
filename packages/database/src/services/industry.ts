@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildingTypes, decayPerHour, harvestQuality, machineSpec, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
+  buildingTypes, consumablePrices, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
 import {
   D, classifyOil, computeTick, estimatedDurationSeconds, quoteFacility, requiredAreaM2, requiredPowerKw, segmentQuality,
-  roundCent, roundQty, seasonAt, toMoneyString, type Decimal, installationOf, machineFactor, extraCostShare,
+  roundCent, roundQty, seasonAt, toMoneyString, type Decimal, installationOf, machineFactor, extraCostShare, manualPackingRate, operatorHourly,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { facilityBio } from './certifications';
@@ -18,6 +18,11 @@ import { scheduleTick } from './op-schedule';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent, type ScheduledEventRow } from './scheduler';
 import { consignmentPayment, settleConsignmentIfDone } from './growers';
+import { addOutput, consumeReserved, outputCertifications, productOf } from './lot-ops';
+import {
+  cleanDrumsAvailable, completeContainerJobs, consumeCleanDrums, distributeLoad, isContainerBatch, listContainers, loadRoomLeft, planContainerBatch, planTableLoad,
+  releaseContainers, startContainerJobs,
+} from './containers';
 import { assetSelect, assertUsable, effectiveState, isAvailable, wearMachines, type AssetRow } from './machines';
 
 const HOUR = 3_600_000;
@@ -30,11 +35,6 @@ export function interpolate(points: ReadonlyArray<readonly [number, number]>, x:
   }
   return points[points.length - 1]![1];
 }
-const productOf = (code: string) => {
-  const p = products.find((x) => x.code === code);
-  if (!p) throw new Error(`Prodotto sconosciuto ${code}`);
-  return p;
-};
 const machineOf = (code: string, size = 'M') => machineSpec(code, size) ?? machineSpec(code, Object.keys(machines.find((m) => m.code === code)!.sizes)[0]!)!;
 
 // =============================================================================================
@@ -219,7 +219,8 @@ export async function buyPackaging(tx: Tx, i: { worldId: string; companyId: stri
 // =============================================================================================
 
 export const PACKING_TYPES = ['bottling', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
-export const INDUSTRIAL_TYPES = ['calibration', 'milling', 'debittering', 'fermentation', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', ...PACKING_TYPES] as const;
+export const INDUSTRIAL_TYPES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'container_cleaning', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning',
+  ...PACKING_TYPES] as const;
 export type IndustrialType = (typeof INDUSTRIAL_TYPES)[number];
 export const isIndustrial = (t: string): t is IndustrialType => (INDUSTRIAL_TYPES as readonly string[]).includes(t);
 
@@ -243,6 +244,14 @@ export interface ProcessRequest {
   format?: string;
   /** Cartone S/M/L (16/32/48 pezzi) per i prodotti al dettaglio fino a 1 kg; default: il primo a magazzino. */
   cartonSize?: 'S' | 'M' | 'L';
+  /** v3.1: fusti o silos della lavorazione (carico: destinazione; fasi: contenitori trattati). */
+  containerIds?: string[];
+  /** v3.1 §3.1: operatori assegnati al carico manuale (600 kg/h ciascuno). */
+  operators?: number;
+  /** v3.1 §4: confezionamento a mano sul banco (solo fusti e secchielli non retail), a macchina o conto terzi (vaschette). */
+  mode?: 'machine' | 'manual' | 'contractor';
+  /** v3.1 §3.4: selezione ottica finale della denocciolatura (€0,020/kg), se adottata. */
+  opticalSelection?: boolean;
 }
 
 interface Plan {
@@ -313,6 +322,13 @@ const TRANSFORMING = ['milling', 'crushing', 'debittering', 'fermentation', 'pit
 
 /** Costruisce e valida il piano di un processo: input, macchina, capacità, costi, uscita. */
 async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, at: Date, lock: boolean): Promise<Plan> {
+  // v3.1: deamarizzazione, maturazione e pulizia lavorano i contenitori scelti (il lotto è quello contenuto).
+  if (isContainerBatch(r.process)) {
+    const cp = await planContainerBatch(q, companyId, { process: r.process, containerIds: r.containerIds ?? [], segment: r.segment }, at, lock);
+    return { process: r.process, unit: cp.unit, quantity: cp.quantity, maxQuantity: cp.maxQuantity, allocations: cp.allocations, machine: null, byContractor: false,
+      capacityPerHour: cp.capacityPerHour, setupSeconds: 0, batchHours: cp.batchHours, unitCost: cp.unitCost, estimate: cp.estimate, outputLocationId: cp.outputLocationId,
+      facilityId: cp.facilityId, regionId: cp.regionId, warnings: cp.warnings, extra: cp.extra };
+  }
   const lots = await loadLots(q, companyId, r.lotIds, lock);
   if (r.process !== 'calibration' && lots.some((l) => l.attributes.consignment)) {
     throw new DomainError('CONTRACT_INELIGIBLE', 'Olive in conferimento: prima crivellale (si pagano al produttore per calibro) oppure restituiscile');
@@ -323,9 +339,13 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   let machine: Plan['machine'] = null;
   if (r.machineId) {
     machine = await loadMachine(q, companyId, r.machineId, lock, at);
-    const allowed: readonly string[] = 'machines' in def ? def.machines : def.machine ? [def.machine] : [];
+    const manual = r.mode === 'manual';
+    if (manual && !['bucketing', 'olive_drumming'].includes(r.process)) {
+      throw new DomainError('VALIDATION_ERROR', 'Il confezionamento retail richiede macchine idonee (proprie o conto terzi): a mano si preparano solo fusti e secchielli non retail');
+    }
+    const allowed: readonly string[] = manual ? [manualWork.station] : 'machines' in def ? def.machines : def.machine ? [def.machine] : [];
     if (!allowed.includes(machine.code)) throw new DomainError('VALIDATION_ERROR', `Serve una macchina di tipo ${machineOf(allowed[0]!).name}`);
-  } else if (r.process !== 'calibration' && r.process !== 'transfer') {
+  } else if (r.process !== 'calibration' && r.process !== 'transfer' && r.process !== 'table_load' && !(r.process === 'traying' && r.mode === 'contractor')) {
     throw new DomainError('VALIDATION_ERROR', 'Seleziona la macchina che esegue il processo');
   }
   const wage = machine?.facility.wage_index ?? '100';
@@ -335,6 +355,11 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   const inFacilityWarehouse = async (lot: LotRow) => {
     const loc = await locationInfo(q, lot.location_id);
     return loc.type === 'facility_warehouse' && loc.facility_id === machine?.facility.id;
+  };
+  /** Magazzino o contenitori (fusti, silos in vetroresina) dello stabilimento della macchina: prelievo a fine ciclo (v3.1 §3.3). */
+  const inFacility = async (lot: LotRow) => {
+    const loc = await locationInfo(q, lot.location_id);
+    return (loc.type === 'facility_warehouse' || loc.type === 'container') && loc.facility_id === machine?.facility.id;
   };
   const lotQuality = (l: LotRow) => currentQuality(l, at);
   const lineMachineIds: string[] = [];
@@ -357,6 +382,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   let maxQuantity = 0;
   let byContractor = false;
   let regionId = '';
+  let facilityId: string | null = machine?.facility.id ?? null;
   let startupMachines: string[] = machine ? [machine.code] : [];
   let ingredient: { lot: LotRow; perInput: number } | null = null;
   const extra: Record<string, unknown> = {};
@@ -422,32 +448,12 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       regionId = machine!.facility.region_id;
       break;
     }
-    case 'debittering':
-    case 'fermentation': {
-      if (lots.length !== 1) throw new DomainError('VALIDATION_ERROR', 'Una vasca lavora un solo lotto alla volta');
-      const l = lots[0]!;
-      const p = processes[r.process];
-      if (r.process === 'debittering') {
-        if (l.product_code !== 'olive_fresh' || !isCalibre(l.category_code)) {
-          throw new DomainError('VALIDATION_ERROR', 'La deamarizzazione richiede olive da mensa fresche e calibrate (un calibro per vasca): è il primo passo di ogni lavorazione da mensa');
-        }
-      } else if (!['olive_debittered', 'olive_crushed_treated'].includes(l.product_code)) {
-        throw new DomainError('VALIDATION_ERROR', 'La fermentazione/maturazione richiede olive deamarizzate intere, o deamarizzate e poi schiacciate');
-      }
-      if (l.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', 'Lotto non conforme');
-      if (lotQuality(l) < p.minQuality) throw new DomainError('CONTRACT_INELIGIBLE', `Qualità sotto ${p.minQuality}: le olive non sono più idonee alla mensa`);
-      if (!(await inFacilityWarehouse(l))) throw new DomainError('VALIDATION_ERROR', 'Il lotto deve essere nel magazzino dello stabilimento della vasca');
-      batchHours = r.process === 'fermentation' && l.product_code === 'olive_crushed_treated' ? processes.fermentation.crushedBatchHours : p.batchHours;
-      const tankKg = Math.floor(main!.capacity * Number(seg.capacityFactor));
-      capacity = tankKg;
-      unitCost = ownCost(p.labor, p.other);
-      // Lavaggio/selezione alla prima lavorazione delle olive fresche intere (v2.9 §1.2).
-      if (l.product_code === 'olive_fresh') unitCost = unitCost.plus(D(washing.labor).times(wage).div(100).plus(washing.other));
-      maxQuantity = Math.min(free(l), tankKg);
-      if (free(l) > tankKg) warnings.push(`La vasca contiene ${tankKg.toLocaleString('it-IT')} kg: il resto del lotto rimane in magazzino.`);
-      const wh = await warehouseOf(q, machine!.facility.id);
-      outputLocationId = wh!.id;
-      regionId = machine!.facility.region_id;
+    case 'table_load': {
+      if (lots.length !== 1) throw new DomainError('VALIDATION_ERROR', 'Si carica un lotto alla volta (un calibro, una cultivar, una qualità)');
+      const tl = await planTableLoad(q, companyId, { lot: lots[0]!, containerIds: r.containerIds ?? [], operators: r.operators }, at, lock);
+      capacity = tl.capacityPerHour; unitCost = tl.unitCost; maxQuantity = tl.maxQuantity; outputLocationId = tl.outputLocationId;
+      regionId = tl.regionId; facilityId = tl.facilityId; warnings.push(...tl.warnings); Object.assign(extra, tl.extra);
+      startupMachines = [];
       break;
     }
     case 'crushing':
@@ -456,13 +462,14 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     case 'seasoning': {
       const p = processes[r.process];
       const accepted: Record<string, string[]> = {
-        crushing: ['olive_debittered'], pitting: ['olive_sivigliana'], pate: ['olive_pitted'], seasoning: ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'],
+        crushing: ['olive_sivigliana'], pitting: ['olive_sivigliana'], pate: ['olive_pitted'], seasoning: ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'],
       };
       const first = lots[0]!;
       for (const l of lots) {
         if (!accepted[r.process]!.includes(l.product_code)) {
           throw new DomainError('VALIDATION_ERROR', {
-            crushing: 'Si schiacciano olive già deamarizzate (la deamarizzazione viene prima)', pitting: 'Si denocciolano olive alla sivigliana (intere già trattate)',
+            crushing: 'Si schiacciano solo olive intere già trattate e maturate (fine del ciclo di trattamento): mai olive crude o solo deamarizzate',
+            pitting: 'Si denocciolano solo olive intere già trattate e maturate (fine del ciclo di trattamento): mai olive crude o solo deamarizzate',
             pate: 'Il patè si fa con olive denocciolate', seasoning: 'Si condiscono olive trattate: sivigliana, schiacciate o denocciolate',
           }[r.process]!);
         }
@@ -472,13 +479,18 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
         }
         if (l.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', 'Lotto non conforme');
         if (lotQuality(l) < p.minQuality) throw new DomainError('CONTRACT_INELIGIBLE', `Qualità sotto ${p.minQuality}: le olive non sono idonee alla mensa`);
-        if (!(await inFacilityWarehouse(l))) throw new DomainError('VALIDATION_ERROR', 'I lotti devono essere nel magazzino dello stabilimento della macchina');
+        if (!(await inFacility(l))) throw new DomainError('VALIDATION_ERROR', 'I lotti devono essere nel magazzino o nei contenitori dello stabilimento della macchina');
       }
       const req = 'requires' in p ? (p.requires as readonly string[]) : [];
       const caps = await requireLine(req);
       capacity = Math.min(main!.capacity, ...caps) * Number(seg.capacityFactor);
       startupMachines = [machine!.code, ...req];
       setup = p.setupSeconds; unitCost = ownCost(p.labor, p.other);
+      if (r.process === 'pitting' && r.opticalSelection) {
+        // Selezione ottica finale €0,020/kg sull'input della fase (v3.1 §3.4), solo se adottata.
+        unitCost = unitCost.plus(D(processes.pitting.opticalSelectionPerKg).times(main!.costFactor));
+        extra.opticalSelection = true;
+      }
       maxQuantity = lots.reduce((s, l) => s + free(l), 0);
       if ('oilLitresPerKg' in p) {
         // Ricetta multi-input: l'olio EVO è l'ingrediente limitante possibile (v2.9 §3).
@@ -501,60 +513,115 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       const oilProcess = ['bottling', 'oil_drumming', 'ibc_filling'].includes(r.process);
       if (lots.length !== 1) throw new DomainError('VALIDATION_ERROR', oilProcess ? 'Seleziona un lotto di olio sfuso' : 'Seleziona un lotto sfuso da confezionare');
       const l = lots[0]!;
+      const manual = r.mode === 'manual';
+      const contractor = r.mode === 'contractor';
+      if (contractor && r.process !== 'traying') throw new DomainError('VALIDATION_ERROR', 'Il confezionamento conto terzi è disponibile per le vaschette retail');
+      // Stabilimento: quello della macchina (o del banco); per il contoterzista quello dove si trova il lotto.
+      const lotLoc = await locationInfo(q, l.location_id);
+      const fac: FacilityRow = machine?.facility ?? (lotLoc.facility_id ? await lockFacility(q, companyId, lotLoc.facility_id, lock) : null as never);
+      if (!fac) throw new DomainError('VALIDATION_ERROR', 'Il lotto deve essere in uno stabilimento');
+      if (fac.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Stabilimento ancora in costruzione');
+      facilityId = fac.id;
       let sku: { id: string; name: string; packaging_code: string; product_code: string; min_quality: string; brand_id: string; brand_name: string } | null = null;
       if (r.skuId) {
         sku = await maybeOne(q, `SELECT s.id, s.name, s.packaging_code, s.product_code, s.min_quality, s.brand_id, b.name AS brand_name FROM skus s
           JOIN brands b ON b.id = s.brand_id WHERE s.id = $1 AND s.company_id = $2`, [r.skuId, companyId]);
         if (!sku) throw new DomainError('NOT_FOUND', 'Referenza (SKU) inesistente');
       }
+      const whStock = await warehouseOf(q, fac.id);
+      if (!whStock) throw new DomainError('NO_CAPACITY', 'Serve un’area di magazzino per confezioni e packaging');
       let wantedFormat = sku?.product_code ?? r.format;
-      if (!wantedFormat && machine) {
-        // Senza formato esplicito: il primo formato per cui c'è packaging in magazzino nello stabilimento.
-        const whStock = await warehouseOf(q, machine.facility.id);
-        const stocked = whStock ? await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots
-          WHERE location_id = $1 AND status = 'available' AND quantity > reserved_quantity`, [whStock.id]) : [];
+      if (!wantedFormat) {
+        // Senza formato esplicito: il primo formato per cui c'è packaging in magazzino (o fusti puliti) nello stabilimento.
+        const stocked = await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots
+          WHERE location_id = $1 AND status = 'available' AND quantity > reserved_quantity`, [whStock.id]);
         const codes = new Set(stocked.map((x) => x.product_code));
-        wantedFormat = Object.entries(packingFormats).find(([, f]) => f.process === r.process && f.input === l.product_code && f.packaging.some((c) => codes.has(c)))?.[0];
+        const candidates = Object.entries(packingFormats).filter(([, f]) => f.process === r.process && f.input === l.product_code && (!manual || f.manualAllowed));
+        for (const [code, f] of candidates) {
+          if (f.drumNominal ? (await cleanDrumsAvailable(q, fac.id, f.drumNominal)) > 0 : f.packaging.some((c) => codes.has(c))) { wantedFormat = code; break; }
+        }
       }
       const fmt = formatFor(r.process, l.product_code, wantedFormat);
       if (!fmt) throw new DomainError('VALIDATION_ERROR', sku ? 'La referenza è di un altro prodotto o formato' : PACK_NOUN[r.process]!);
       const [outputProduct, format] = fmt;
+      // v3.1 §5: nessuna scorciatoia manuale per il retail; un secchiello B2B non diventa una referenza retail.
+      if (manual && !format.manualAllowed) {
+        throw new DomainError('VALIDATION_ERROR', 'Il confezionamento retail richiede macchine idonee (proprie o conto terzi): a mano si preparano solo fusti e secchielli non retail');
+      }
       const isOil = format.family === 'oil';
       if (isOil && !['evo', 'virgin'].includes(String(l.attributes.oilClass))) throw new DomainError('CONTRACT_INELIGIBLE', 'L’olio lampante non è vendibile come alimento');
       if (segment === 'luxury' && (format.container !== 'bottle' || l.attributes.oilClass !== 'evo' || !['0.25', '0.5', '0.75'].includes(format.perUnit))) {
         throw new DomainError('VALIDATION_ERROR', 'Il Luxury esiste solo per EVO in bottiglie da 250, 500 o 750 ml');
       }
       if (l.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', 'Lotto non conforme: non si confeziona come alimento');
-      const loc = await locationInfo(q, l.location_id);
-      if (loc.facility_id !== machine!.facility.id) throw new DomainError('VALIDATION_ERROR', isOil ? 'L’olio deve essere in un silos dello stesso stabilimento'
-        : 'Il lotto deve essere nel magazzino dello stesso stabilimento');
+      if (lotLoc.facility_id !== fac.id) throw new DomainError('VALIDATION_ERROR', isOil ? 'L’olio deve essere in un silos dello stesso stabilimento'
+        : 'Il lotto deve essere nel magazzino o in un contenitore dello stesso stabilimento');
       const p = processes[r.process];
       // Cartone S/M/L (decisione del proprietario): quello scelto, altrimenti il primo a magazzino (M, L, S), altrimenti M.
       let carton: { code: string; per: number; size: string } | null = null;
       if (format.carton) {
         const order: CartonSize[] = r.cartonSize ? [r.cartonSize as CartonSize] : ['M', 'L', 'S'];
-        const whC = await warehouseOf(q, machine!.facility.id);
-        const inStock = whC ? new Set((await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots WHERE location_id = $1 AND status = 'available'
-          AND quantity > reserved_quantity AND product_code = ANY($2::text[])`, [whC.id, Object.values(cartonSizes).map((c) => c.code)])).map((x) => x.product_code)) : new Set<string>();
+        const inStock = new Set((await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots WHERE location_id = $1 AND status = 'available'
+          AND quantity > reserved_quantity AND product_code = ANY($2::text[])`, [whStock.id, Object.values(cartonSizes).map((c) => c.code)])).map((x) => x.product_code));
         const size = order.find((z) => inStock.has(cartonSizes[z].code)) ?? order[0]!;
         carton = { code: cartonSizes[size].code, per: cartonSizes[size].per, size };
       }
+      const per = Number(format.perUnit);
       // Linea: macchine della fase, pastorizzatore per il patè, incartonatrice a valle dei formati al dettaglio (v2.9 §1.8).
       // Senza incartonatrice si incartona a mano (postazione manuale: più lenta e più cara, nessuno spazio macchina).
-      const cartonerInstalled = carton ? (await bestLineMachine(q, machine!.facility.id, 'cartoner', at)) !== null : false;
-      const req: string[] = [...p.requires, ...(format.pasteurize ? [processes.jarring.pasteurizer] : []), ...(cartonerInstalled ? ['cartoner'] : [])];
-      const caps = await requireLine(req);
-      startupMachines = [machine!.code, ...req];
-      const wh = await warehouseOf(q, machine!.facility.id);
-      if (!wh) throw new DomainError('NO_CAPACITY', 'Serve un’area di magazzino per confezioni e packaging');
+      const cartonerInstalled = carton ? (await bestLineMachine(q, fac.id, 'cartoner', at)) !== null : false;
+      let req: string[] = [];
+      let caps: number[] = [];
+      if (manual) {
+        // v3.1 §4.1: un operatore per banco, portata per ciclo manuale completo; costo = ore × €20 × indice salari.
+        const rate = manualPackingRate(format.container === 'drum' ? 'drum' : 'bucket', format.container === 'drum' ? format.drumNominal! : per);
+        if (!rate) throw new DomainError('VALIDATION_ERROR', 'Formato non previsto per il banco manuale');
+        capacity = rate.unitsPerHour;
+        unitCost = operatorHourly(wage).div(rate.unitsPerHour);
+        setup = 0;
+        startupMachines = [];
+        Object.assign(extra, { mode: 'manual', unitsPerHour: rate.unitsPerHour, hourlyRate: operatorHourly(wage).toFixed(2) });
+      } else if (contractor) {
+        const c = processes.traying.contractor;
+        byContractor = true;
+        req = cartonerInstalled ? ['cartoner'] : [];
+        if (req.length) { const best = await bestLineMachine(q, fac.id, 'cartoner', at); caps = best ? [best.capacity] : []; }
+        capacity = Math.min(c.capacityUnitsH, ...caps.map((x) => unitsPerHour('cartoner', x, per, carton?.per ?? null)),
+          ...(carton && !cartonerInstalled ? [manualCartoning.cartonsPerHour * carton.per] : []));
+        setup = c.setupSeconds; unitCost = D(c.pricePerUnit);
+        startupMachines = [];
+        Object.assign(extra, { mode: 'contractor' });
+        warnings.push(`Vaschette conto terzi su linea industriale: € ${c.pricePerUnit} a vaschetta escluso il packaging, che resta tuo.`);
+      } else {
+        req = [...p.requires, ...(format.pasteurize ? [processes.jarring.pasteurizer] : []), ...(cartonerInstalled ? ['cartoner'] : [])];
+        caps = await requireLine(req);
+        startupMachines = [machine!.code, ...req];
+        const manualCartons = carton && !cartonerInstalled ? [manualCartoning.cartonsPerHour * carton.per] : [];
+        capacity = Math.min(unitsPerHour(machine!.code, main!.capacity, per, carton?.per ?? null),
+          ...caps.map((c, k) => unitsPerHour(req[k]!, c, per, carton?.per ?? null)), ...manualCartons) * Number(seg.capacityFactor);
+        setup = p.setupSeconds;
+        const tank = r.process === 'oil_drumming' && format.container === 'tank';
+        unitCost = tank ? ownCost(processes.oil_drumming.tankLabor, processes.oil_drumming.tankOther) : ownCost(p.labor, p.other);
+        if (format.pasteurize) unitCost = unitCost.plus(processes.jarring.pasteurizationPerUnit);
+        Object.assign(extra, { mode: 'machine' });
+      }
       const tierOrder = ['economy', 'standard', 'premium', 'luxury'];
-      // Senza referenza: la fascia del segmento se c'è in magazzino, altrimenti la fascia disponibile più vicina.
-      const stockedPack = new Set((await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots
-        WHERE location_id = $1 AND status = 'available' AND quantity > reserved_quantity AND product_code = ANY($2::text[])`, [wh.id, [...format.packaging]])).map((x) => x.product_code));
-      const bySegment = format.packaging.find((c) => c.endsWith(`_${segment}`));
-      const near = [...format.packaging].sort((a, b) => Math.abs(tierOrder.indexOf(a.split('_').pop()!) - tierOrder.indexOf(segment))
-        - Math.abs(tierOrder.indexOf(b.split('_').pop()!) - tierOrder.indexOf(segment))).find((c) => stockedPack.has(c));
-      let packagingCode = (bySegment && stockedPack.has(bySegment) ? bySegment : near) ?? bySegment ?? format.packaging[0]!;
+      let packagingCode: string;
+      let packUnits: number;
+      if (format.drumNominal) {
+        // v3.1 §2.2: il fusto di vendita è un fusto riutilizzabile pulito della stessa taglia, non un imballaggio a perdere.
+        packagingCode = format.packaging[0]!;
+        packUnits = await cleanDrumsAvailable(q, fac.id, format.drumNominal);
+      } else {
+        // Senza referenza: la fascia del segmento se c'è in magazzino, altrimenti la fascia disponibile più vicina.
+        const stockedPack = new Set((await many<{ product_code: string }>(q, `SELECT DISTINCT product_code FROM inventory_lots
+          WHERE location_id = $1 AND status = 'available' AND quantity > reserved_quantity AND product_code = ANY($2::text[])`, [whStock.id, [...format.packaging]])).map((x) => x.product_code));
+        const bySegment = format.packaging.find((c) => c.endsWith(`_${segment}`));
+        const near = [...format.packaging].sort((a, b) => Math.abs(tierOrder.indexOf(a.split('_').pop()!) - tierOrder.indexOf(segment))
+          - Math.abs(tierOrder.indexOf(b.split('_').pop()!) - tierOrder.indexOf(segment))).find((c) => stockedPack.has(c));
+        packagingCode = (bySegment && stockedPack.has(bySegment) ? bySegment : near) ?? bySegment ?? format.packaging[0]!;
+        packUnits = 0;
+      }
       if (sku) {
         if (!format.packaging.includes(sku.packaging_code)) throw new DomainError('VALIDATION_ERROR', 'La referenza è di un altro prodotto o formato');
         if (lotQuality(l) < Number(sku.min_quality)) throw new DomainError('CONTRACT_INELIGIBLE', `Qualità sotto il minimo della referenza (${Number(sku.min_quality)})`);
@@ -562,18 +629,11 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
         Object.assign(extra, { skuId: sku.id, skuName: sku.name, brandId: sku.brand_id, brandName: sku.brand_name });
       }
       Object.assign(extra, { packagingCode, outputProduct, perUnit: format.perUnit, format: format.format, family: format.family, container: format.container,
+        ...(format.drumNominal ? { drumNominal: format.drumNominal } : {}),
         ...(carton ? { cartonCode: carton.code, perCarton: carton.per, cartonSize: carton.size } : {}) });
       const stockOf = async (code: string) => Number((await one<{ units: string }>(q, `SELECT coalesce(sum(quantity - reserved_quantity),0)::text AS units FROM inventory_lots
-        WHERE location_id = $1 AND product_code = $2 AND status = 'available'`, [wh.id, code])).units);
-      const packUnits = await stockOf(packagingCode);
-      const per = Number(format.perUnit);
-      const manualCartons = carton && !cartonerInstalled ? [manualCartoning.cartonsPerHour * carton.per] : [];
-      capacity = Math.min(unitsPerHour(machine!.code, main!.capacity, per, carton?.per ?? null),
-        ...caps.map((c, k) => unitsPerHour(req[k]!, c, per, carton?.per ?? null)), ...manualCartons) * Number(seg.capacityFactor);
-      setup = p.setupSeconds;
-      const tank = r.process === 'oil_drumming' && format.container === 'tank';
-      unitCost = tank ? ownCost(processes.oil_drumming.tankLabor, processes.oil_drumming.tankOther) : ownCost(p.labor, p.other);
-      if (format.pasteurize) unitCost = unitCost.plus(processes.jarring.pasteurizationPerUnit);
+        WHERE location_id = $1 AND product_code = $2 AND status = 'available'`, [whStock.id, code])).units);
+      if (!format.drumNominal) packUnits = await stockOf(packagingCode);
       if (carton) {
         unitCost = unitCost.plus(cartonerInstalled ? D(cartoningCostPerCarton).div(carton.per)
           : D(manualCartoning.laborPerCarton).times(wage).div(100).div(carton.per));
@@ -581,14 +641,20 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
         if (!cartonerInstalled) warnings.push(`Incartonamento a mano: al massimo ${manualCartoning.cartonsPerHour} cartoni/h e € ${manualCartoning.laborPerCarton} di manodopera a cartone. Con l’incartonatrice si va più veloci e si spende € ${cartoningCostPerCarton} a cartone.`);
       }
       maxQuantity = Math.min(Math.floor(free(l) / per + 1e-9), Math.floor(packUnits));
-      if (packUnits <= 0) warnings.push(`Nessun «${packagingCatalog.find((x) => x.code === packagingCode)?.name}» in magazzino: acquista il packaging prima di avviare.`);
+      if (packUnits <= 0) {
+        warnings.push(format.drumNominal ? `Nessun fusto da ${format.drumNominal} kg vuoto e pulito nello stabilimento: acquistali o pulisci quelli svuotati.`
+          : `Nessun «${packagingCatalog.find((x) => x.code === packagingCode)?.name}» in magazzino: acquista il packaging prima di avviare.`);
+      }
       if (carton) {
         const cartons = await stockOf(carton.code);
         maxQuantity = Math.min(maxQuantity, Math.floor(cartons) * carton.per);
         if (cartons <= 0) warnings.push(`Nessun «${packagingCatalog.find((x) => x.code === carton.code)?.name}» in magazzino: acquista i cartoni prima di avviare.`);
       }
-      outputLocationId = wh.id;
-      regionId = machine!.facility.region_id;
+      if (manual) {
+        warnings.push(`Banco manuale: ${capacity} confezioni/h per operatore, € ${operatorHourly(wage).toFixed(2).replace(".", ",")} l’ora reale; un solo addebito di lavoro, packaging a parte.`);
+      }
+      outputLocationId = whStock.id;
+      regionId = fac.region_id;
       break;
     }
     case 'transfer': {
@@ -653,7 +719,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   }
   if (ingredient) allocations.push({ lot: ingredient.lot, quantity: roundQty(quantity * ingredient.perInput), role: 'ingredient' });
   // Avviamento per macchina (v2.9 §2.4), ripartito sul lotto: sostituisce la pulizia ordinaria.
-  if (machine) {
+  if (machine && extra.mode !== 'manual') {
     const rows = await installedMachines(q, machine.facility.id);
     const startup = startupMachines.reduce((s2, c) => {
       const size = c === machine!.code ? machine!.size : (rows.filter((x) => x.code === c).sort((a, b) => machineOf(b.code, b.size).capacity - machineOf(a.code, a.size).capacity)[0]?.size ?? 'M');
@@ -665,7 +731,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
   return {
     process: r.process, unit, quantity, maxQuantity: roundQty(maxQuantity), allocations, machine, byContractor, capacityPerHour: capacity,
     setupSeconds: setup, batchHours, unitCost, estimate: roundCent(unitCost.times(quantity)), outputLocationId,
-    facilityId: machine?.facility.id ?? null, regionId, warnings, extra,
+    facilityId, regionId, warnings, extra,
   };
 }
 
@@ -673,6 +739,36 @@ export interface ProcessQuoteDto {
   process: IndustrialType; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
   capacityPerHour: number; durationSeconds: number; batch: boolean; byContractor: boolean; warnings: string[];
   inputs: Array<{ lotId: string; quantity: number }>;
+  /** v3.1: dettaglio del costo (consumabili, lavoro attivo, energia), contenitori e modalità manuale/industriale. */
+  details: { mode?: string; containers?: number; operatorHours?: number; costBreakdown?: { consumables: string; labor: string; energy: string; laborHours: number;
+    items: Array<{ item: string; name: string; quantity: number; unit: string; cost: string }> } };
+}
+
+/** Somma i dettagli di costo dei contenitori di una fase (consumabili con quantità equivalenti, lavoro, energia). */
+function phaseDetails(p: Plan): ProcessQuoteDto['details'] {
+  const jobs = (p.extra.containerJobs as Array<{ breakdown: { consumables?: string; labor?: string; energy?: string; laborHours?: number; items?: Array<{ item: string; name: string; quantity: number; unit: string; cost: string }>;
+    detergent?: string; water?: string } }> | undefined) ?? [];
+  const containers = jobs.length || ((p.extra.containerIds as string[] | undefined)?.length ?? 0) || undefined;
+  const mode = p.extra.mode as string | undefined;
+  const operatorHours = mode === 'manual' ? Number((p.quantity / Math.max(1e-9, p.capacityPerHour)).toFixed(4)) : undefined;
+  if (!jobs.length) return { mode, containers, operatorHours };
+  const items = new Map<string, { item: string; name: string; quantity: number; unit: string; cost: Decimal }>();
+  let consumables = D(0); let labor = D(0); let energy = D(0); let laborHours = 0;
+  for (const j of jobs) {
+    const b = j.breakdown;
+    if (b.items) {
+      consumables = consumables.plus(b.consumables ?? 0); labor = labor.plus(b.labor ?? 0); energy = energy.plus(b.energy ?? 0); laborHours += b.laborHours ?? 0;
+      for (const it of b.items) {
+        const x = items.get(it.item) ?? { item: it.item, name: it.name, quantity: 0, unit: it.unit, cost: D(0) };
+        x.quantity += it.quantity; x.cost = x.cost.plus(it.cost); items.set(it.item, x);
+      }
+    } else {
+      // Pulizia: lavoro attivo, detergente e acqua.
+      consumables = consumables.plus(b.detergent ?? 0).plus(b.water ?? 0); labor = labor.plus(b.labor ?? 0); laborHours += b.laborHours ?? 0;
+    }
+  }
+  return { mode, containers, costBreakdown: { consumables: consumables.toFixed(2), labor: labor.toFixed(2), energy: energy.toFixed(2), laborHours: Number(laborHours.toFixed(3)),
+    items: [...items.values()].map((x) => ({ ...x, quantity: Number(x.quantity.toFixed(3)), cost: x.cost.toFixed(2) })) } };
 }
 
 function durationOf(p: Plan) {
@@ -686,67 +782,8 @@ export async function quoteProcess(q: Queryable, companyId: string, r: ProcessRe
     unitCost: p.unitCost.toFixed(4), estimate: toMoneyString(p.estimate), capacityPerHour: p.capacityPerHour, durationSeconds: durationOf(p),
     batch: p.batchHours !== null, byContractor: p.byContractor, warnings: p.warnings,
     inputs: p.allocations.map((a) => ({ lotId: a.lot.id, quantity: a.quantity })),
+    details: phaseDetails(p),
   };
-}
-
-/** Consuma quantità prenotata da un lotto: quantità e prenotazione scendono insieme, valore proporzionale. */
-async function consumeReserved(tx: Tx, lot: LotRow, qty: number, at: Date, eventId: string): Promise<{ value: Decimal; quality: number }> {
-  const fresh = await one<LotRow>(tx, 'SELECT * FROM inventory_lots WHERE id = $1 FOR UPDATE', [lot.id]);
-  const total = Number(fresh.quantity);
-  const remaining = roundQty(total - qty);
-  if (remaining < -1e-6 || qty > Number(fresh.reserved_quantity) + 1e-6) throw new DomainError('NO_STOCK', 'Quantità prenotata insufficiente');
-  const value = remaining <= 1e-9 ? D(fresh.book_value) : D(fresh.book_value).times(qty).div(total).toDecimalPlaces(2);
-  const quality = currentQuality(fresh, at);
-  await tx.query(
-    `UPDATE inventory_lots SET quantity = $2::numeric, reserved_quantity = GREATEST(0, reserved_quantity - $3::numeric), book_value = book_value - $4::numeric,
-       quality_score = $5, last_quality_at = $6, status = CASE WHEN round($2::numeric, 6) <= 0 THEN 'depleted'::lot_status ELSE status END WHERE id = $1`,
-    [lot.id, Math.max(0, remaining), qty, value.toFixed(4), quality.toFixed(4), at],
-  );
-  await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
-                  VALUES ($1,$2,$3,$4,'consume',$5,$6,$7,$8)`, [fresh.world_id, fresh.company_id, eventId, lot.id, -qty, value.negated().toFixed(4), quality.toFixed(4), at]);
-  return { value, quality };
-}
-
-/** Crea o incrementa il lotto di uscita (chiave = operazione + uscita), con qualità ponderata per quantità. */
-async function addOutput(
-  tx: Tx,
-  o: { worldId: string; companyId: string; locationId: string; operationId: string; key: string; eventId: string; productCode: string; categoryCode: string | null;
-    quantity: number; value: Decimal; quality: number; at: Date; attributes: Record<string, unknown>; parents: Array<{ lotId: string; quantity: number; unit: string }>;
-    origin: { regionId: string | null; cultivarCode: string | null; season: number | null } },
-): Promise<string> {
-  const p = productOf(o.productCode);
-  const outputKey = `${o.operationId}:${o.key}`;
-  const ex = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE output_key = $1 AND status = 'available' FOR UPDATE`, [outputKey]);
-  let lotId: string;
-  if (ex) {
-    const q0 = currentQuality(ex, o.at);
-    const qty = roundQty(Number(ex.quantity) + o.quantity);
-    const quality = (q0 * Number(ex.quantity) + o.quality * o.quantity) / qty;
-    const attributes = { ...ex.attributes, ...o.attributes };
-    if (o.productCode === 'oil_bulk') Object.assign(attributes, classifyOil(quality));
-    await tx.query(`UPDATE inventory_lots SET quantity = $2, book_value = book_value + $3, quality_score = $4, last_quality_at = $5, attributes = $6 WHERE id = $1`,
-      [ex.id, qty, o.value.toFixed(4), quality.toFixed(4), o.at, JSON.stringify(attributes)]);
-    lotId = ex.id;
-  } else {
-    const attributes = { ...o.attributes, ...(o.productCode === 'oil_bulk' ? classifyOil(o.quality) : {}) };
-    const lot = await one<{ id: string }>(tx,
-      `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at,
-         decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, source_operation_id, produced_at, output_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$10,$17) RETURNING id`,
-      [o.worldId, o.companyId, o.locationId, o.productCode, o.categoryCode, p.unit, roundQty(o.quantity), o.value.toFixed(4), o.quality.toFixed(4), o.at,
-       p.decay ? decayPerHour[p.decay as keyof typeof decayPerHour] : '0', JSON.stringify(attributes), o.origin.regionId, o.origin.cultivarCode, o.origin.season,
-       o.operationId, outputKey]);
-    lotId = lot.id;
-  }
-  await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
-                  VALUES ($1,$2,$3,$4,'produce',$5,$6,$7,$8)`, [o.worldId, o.companyId, `${o.eventId}:${o.key}`, lotId, roundQty(o.quantity), o.value.toFixed(4), o.quality.toFixed(4), o.at]);
-  for (const par of o.parents) {
-    if (par.quantity > 0) {
-      await tx.query(`INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit, operation_id) VALUES ($1,$2,$3,$4,$5)`,
-        [par.lotId, lotId, par.quantity, par.unit, o.operationId]);
-    }
-  }
-  return lotId;
 }
 
 /** Avvio manuale di un processo (base): prenota input e cassa; il batch consuma l'input all'avvio. */
@@ -775,18 +812,9 @@ export async function startProcess(tx: Tx, i: ProcessRequest & { worldId: string
     await tx.query(`INSERT INTO operation_inputs(operation_id, lot_id, authorized_quantity, role) VALUES ($1,$2,$3,$4)`, [id, a.lot.id, a.quantity, a.role]);
     await tx.query(`UPDATE inventory_lots SET reserved_quantity = reserved_quantity + $2 WHERE id = $1`, [a.lot.id, a.quantity]);
   }
-  if (plan.batchHours !== null) {
-    // Batch: l'input entra in vasca all'avvio (WIP) e il prodotto si rilascia solo a fine ciclo e se conforme.
-    const a = plan.allocations[0]!;
-    const c = await consumeReserved(tx, a.lot, a.quantity, i.at, `batch-load:${id}`);
-    await tx.query(`UPDATE operation_inputs SET consumed_quantity = $3 WHERE operation_id = $1 AND lot_id = $2`, [id, a.lot.id, a.quantity]);
-    await tx.query(`UPDATE operations SET wip_quantity = $2, wip_value = $3, payload = payload || $4::jsonb WHERE id = $1`,
-      [id, a.quantity, c.value.toFixed(4), JSON.stringify({ inputQuality: c.quality, inputCategory: a.lot.category_code, inputLot: a.lot.id })]);
-    if (c.value.gt(0)) {
-      await postEntry(tx, { companyId: i.companyId, eventId: `batch-load:${id}`, postingKey: 'wip', effectiveAt: i.at,
-        description: `${processes[plan.process].name}: carico vasca ${a.quantity} kg`,
-        lines: [{ accountCode: '1210', debit: c.value.toFixed(2) }, { accountCode: productOf(a.lot.product_code).account, credit: c.value.toFixed(2) }] });
-    }
+  if (isContainerBatch(plan.process) || plan.process === 'table_load') {
+    // v3.1: contenitori riservati e lavori per contenitore; il lotto resta nel contenitore (prenotato) fino a fine fase.
+    await startContainerJobs(tx, { id, type: plan.process, payload: plan.extra }, i.at, expectedEnd);
   }
   await scheduleTick(tx, op, 1);
   await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'OPERATION_STARTED', aggregateType: 'operation', aggregateId: id,
@@ -817,9 +845,9 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
   if (isBatch) {
     // Avanzamento visibile ogni 20 minuti; output solo a fine ciclo (§10).
     if (at.getTime() >= new Date(op.expected_end_at).getTime()) {
-      processed = Number(op.wip_quantity);
-      cost = roundCent(D(op.unit_cost).times(processed));
-      await releaseBatch(tx, op, at, eventId, cost, outputs);
+      // v3.1: fine della fase in ogni contenitore del lotto; costo della fase addebitato una sola volta.
+      processed = Number(op.authorized_quantity);
+      cost = await completeContainerJobs(tx, op, at, eventId, outputs);
     } else {
       outputs.push({ progress: Math.min(1, (at.getTime() - new Date(op.anchor_at).getTime()) / (new Date(op.expected_end_at).getTime() - new Date(op.anchor_at).getTime())) });
     }
@@ -844,7 +872,9 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
       limits.push({ code: 'output', max: y > 0 ? (outFree * Number(OIL_DENSITY_KG_PER_L)) / y : 0 });
     } else if (packing) {
       const packCode = String(op.payload.packagingCode);
-      const pack = await one<{ units: string }>(tx, `SELECT coalesce(sum(quantity - reserved_quantity),0)::text AS units FROM inventory_lots
+      const drumNominal = op.payload.drumNominal ? Number(op.payload.drumNominal) : null;
+      const pack = drumNominal ? { units: String(await cleanDrumsAvailable(tx, op.facility_id!, drumNominal)) }
+        : await one<{ units: string }>(tx, `SELECT coalesce(sum(quantity - reserved_quantity),0)::text AS units FROM inventory_lots
         WHERE location_id = $1 AND product_code = $2 AND status = 'available'`, [outLoc.id, packCode]);
       limits.push({ code: 'packaging', max: Math.floor(Number(pack.units)) });
       if (op.payload.cartonCode) {
@@ -857,10 +887,13 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
       }
       // Ogni confezione piena pesa più del packaging vuoto che sostituisce (e dello sfuso, se era nello stesso magazzino).
       const inputHere = await maybeOne(tx, 'SELECT 1 FROM inventory_lots WHERE id = $1 AND location_id = $2', [inputs[0]?.lot_id, outLoc.id]);
-      const delta = productOf(String(op.payload.outputProduct)).kgPerUnit - productOf(packCode).kgPerUnit - (inputHere ? perUnitOf(op) : 0);
+      const packKg = drumNominal ? drumSpec(drumNominal)!.tareKg : productOf(packCode).kgPerUnit;
+      const delta = productOf(String(op.payload.outputProduct)).kgPerUnit - packKg - (inputHere ? perUnitOf(op) : 0);
       limits.push({ code: 'output', max: delta > 0 ? Math.floor(outFree / delta) : Number.MAX_SAFE_INTEGER });
     } else if (op.type === 'transfer') {
       limits.push({ code: 'output', max: outFree });
+    } else if (op.type === 'table_load') {
+      limits.push({ code: 'output', max: await loadRoomLeft(tx, op.id) });
     }
     const tick = computeTick({ workFrom: Math.max(new Date(op.work_from).getTime(), new Date(op.anchor_at).getTime()), tickAt: at.getTime(),
       capacityPerHour: Number(op.capacity_per_hour), remainingAuthorized: remaining, limits });
@@ -874,7 +907,12 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
 
   // Usura e guasti (manuale v1.2 §8): ore di lavoro effettivo del tick sulle macchine dell'operazione.
   let breakdown: Awaited<ReturnType<typeof wearMachines>> = null;
-  if (op.machine_id && !op.by_contractor) {
+  if (isContainerBatch(op.type) && ((op.payload.containerAssetIds as string[] | undefined) ?? []).length) {
+    // Silos in vetroresina: usura per le ore di permanenza, nessun guasto a ciclo avviato.
+    const prevAt = Math.max(new Date(op.work_from).getTime(), new Date(op.anchor_at).getTime());
+    const hours = Math.max(0, Math.min(at.getTime(), new Date(op.expected_end_at).getTime()) - prevAt) / HOUR;
+    await wearMachines(tx, { assetIds: op.payload.containerAssetIds as string[], operationId: op.id, hours, at, tickKey: eventId, failures: false });
+  } else if (op.machine_id && !op.by_contractor && op.payload.mode !== 'manual') {
     const prevAt = Math.max(new Date(op.work_from).getTime(), new Date(op.anchor_at).getTime());
     const hours = isBatch ? Math.max(0, Math.min(at.getTime(), new Date(op.expected_end_at).getTime()) - prevAt) / HOUR
       : processed / Math.max(1e-9, Number(op.capacity_per_hour));
@@ -989,6 +1027,15 @@ async function continuousTick(
   const credit = (account: string, v: Decimal) => { if (v.gt(0)) lines.push({ accountCode: account, credit: v.toFixed(2) }); };
 
   switch (op.type) {
+    case 'table_load': {
+      // v3.1 §3.1: lavaggio/selezione e carico; i kg entrano nei contenitori riservati, uno per uno, senza miscelazioni.
+      const lot = first!;
+      const placed = await distributeLoad(tx, { op, lot, qty: inQty, value: inValue, cost, quality: avgQuality, at, eventId });
+      outputs.push({ loadedKg: inQty, containers: placed.length });
+      const acc = productOf(lot.product_code).account;
+      lines.push({ accountCode: acc, debit: cost.toFixed(2) }); credit('1000', cost);
+      break;
+    }
     case 'calibration': {
       // Separazione fisica secondo le quote fissate alla raccolta: massa e valore conservati.
       const total = inValue.plus(cost);
@@ -1048,11 +1095,12 @@ async function continuousTick(
       // Patè: alle olive si somma la massa dell'olio (1.000 kg → 960 + 91,5 kg). Condite: uscita in kg sgocciolati, olio come peso lordo.
       const oilKg = ingLitres * Number(OIL_DENSITY_KG_PER_L);
       const outQty = op.type === 'pate' ? roundQty(olivesOut + oilKg) : olivesOut;
-      const productCode = { crushing: 'olive_crushed_treated', pitting: 'olive_pitted', pate: 'pate_base', seasoning: 'olive_condite' }[op.type];
+      const productCode = { crushing: 'olive_schiacciate', pitting: 'olive_pitted', pate: 'pate_base', seasoning: 'olive_condite' }[op.type];
       const quality = segmentQuality(avgQuality, segment);
       const { calibreShares: _c, ...attrs } = first!.attributes;
       await addOutput(tx, { ...base, key: productCode, productCode, categoryCode: op.type === 'pate' ? null : first!.category_code, quantity: outQty,
         value: inValue.plus(ingValue).plus(cost), quality, attributes: { ...attrs, ...certs, segment, conforming: true, process: op.type,
+          freshPerKg: Number((Number(first!.attributes.freshPerKg ?? 1) / (op.type === 'pate' ? 1 : y)).toFixed(6)),
           ...(op.type === 'pitting' || op.type === 'seasoning' ? { base: first!.product_code } : {}),
           ...(op.type === 'seasoning' ? { oilKgPerKg: Number((oilKg / Math.max(inQty, 1e-9)).toFixed(4)) } : {}) }, parents });
       outputs.push({ productCode, kg: outQty, yieldLossKg: roundQty(inQty - olivesOut), oilLitres: ingLitres || undefined, quality: Number(quality.toFixed(2)) });
@@ -1067,9 +1115,14 @@ async function continuousTick(
       // Packaging FIFO dal magazzino.
       let packNeed = units; let packValue = D(0);
       const packCode = String(op.payload.packagingCode);
-      const pkInfo = packagingCatalog.find((x) => x.code === packCode)!;
-      const packs = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND product_code = $2 AND status = 'available'
-                                             ORDER BY produced_at FOR UPDATE`, [wh, packCode]);
+      // Fusti di olive: fusti riutilizzabili puliti (v3.1 §2.2), il loro valore passa alla confezione.
+      const pkInfo = packagingCatalog.find((x) => x.code === packCode) ?? { tier: 'economy', design: 20 };
+      if (op.payload.drumNominal) {
+        packValue = await consumeCleanDrums(tx, { facilityId: op.facility_id!, nominal: Number(op.payload.drumNominal), units, operationId: op.id, at });
+        packNeed = 0;
+      }
+      const packs = packNeed > 0 ? await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND product_code = $2 AND status = 'available'
+                                             ORDER BY produced_at FOR UPDATE`, [wh, packCode]) : [];
       for (const pk of packs) {
         if (packNeed <= 0) break;
         const take = Math.min(packNeed, Number(pk.quantity) - Number(pk.reserved_quantity));
@@ -1146,63 +1199,10 @@ async function continuousTick(
   }
 }
 
-/**
- * Fine ciclo di una vasca: verifica di conformità e rilascio del lotto (§10).
- * Deamarizzazione: olive fresche calibrate → deamarizzate (resa 0,95); poi intere in fermentazione o schiacciate (decisione del proprietario).
- * Fermentazione/maturazione: deamarizzate → sivigliana (24 h), schiacciate deamarizzate → schiacciate (12 h).
- */
-async function releaseBatch(tx: Tx, op: IndustrialOpRow, at: Date, eventId: string, cost: Decimal, outputs: Array<Record<string, unknown>>) {
-  const def = processes[op.type as 'debittering' | 'fermentation'];
-  const inputLot = String(op.payload.inputLot);
-  const parent = await one<LotRow>(tx, 'SELECT * FROM inventory_lots WHERE id = $1', [inputLot]);
-  const qtyIn = Number(op.wip_quantity);
-  let productCode: string; let y: number;
-  if (op.type === 'debittering') {
-    productCode = 'olive_debittered'; y = Number(processes.debittering.yield);
-  } else if (parent.product_code === 'olive_crushed_treated') {
-    productCode = 'olive_schiacciate'; y = Number(processes.fermentation.crushedYield);
-  } else {
-    productCode = 'olive_sivigliana'; y = Number(processes.fermentation.yield);
-  }
-  const qtyOut = roundQty(qtyIn * y);
-  const segment = (op.payload.segment as ProcessingSegment | undefined) ?? 'standard';
-  const quality = segmentQuality(Number(op.payload.inputQuality), segment);
-  const conforming = quality >= def.minQuality;
-  const value = D(op.wip_value).plus(cost);
-  const certs = await outputCertifications(tx, [parent], op.facility_id);
-  await addOutput(tx, { worldId: op.world_id, companyId: op.company_id, locationId: op.output_location_id, operationId: op.id, key: productCode, eventId,
-    productCode, categoryCode: (op.payload.inputCategory as string | null) ?? parent.category_code, quantity: qtyOut, value, quality, at,
-    attributes: { ...parent.attributes, ...certs, segment, conforming, process: op.type, ...(productCode === 'olive_sivigliana' ? { style: 'sivigliana' } : {}) },
-    parents: [{ lotId: inputLot, quantity: qtyIn, unit: 'kg' }],
-    origin: { regionId: parent.origin_region_id, cultivarCode: parent.cultivar_code, season: parent.harvest_season } });
-  const lines = [{ accountCode: '1210', debit: cost.toFixed(2) }, { accountCode: '1000', credit: cost.toFixed(2) }];
-  if (cost.gt(0)) await postEntry(tx, { companyId: op.company_id, eventId, postingKey: op.type, effectiveAt: at, description: `${def.name}: fine ciclo ${qtyIn} kg`, lines });
-  await tx.query('UPDATE operations SET wip_quantity = 0, wip_value = 0 WHERE id = $1', [op.id]);
-  outputs.push({ productCode, kg: qtyOut, quality: Number(quality.toFixed(2)), conforming, yieldLossKg: roundQty(qtyIn - qtyOut) });
-  if (!conforming) {
-    await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'BATCH_NON_CONFORMING',
-      message: `${def.name}: lotto non conforme (qualità ${quality.toFixed(0)}), non vendibile come alimento` });
-  }
-}
-
-/**
- * Certificazioni dell'uscita (separazione, catalogo v3.0): BIO se tutti gli input sono BIO e lo
- * stabilimento è certificato; DOP se tutti gli input sono DOP e la trasformazione avviene nella
- * regione d'origine (disciplinare simulato).
- */
-async function outputCertifications(tx: Tx, lots: LotRow[], facilityId: string | null): Promise<{ bio: boolean; dop: boolean }> {
-  const bio = lots.length > 0 && lots.every((l) => l.attributes.bio === true) && (await facilityBio(tx, facilityId));
-  let dop = lots.length > 0 && lots.every((l) => l.attributes.dop === true);
-  if (dop && facilityId) {
-    const f = await one<{ region_id: string }>(tx, 'SELECT region_id FROM facilities WHERE id = $1', [facilityId]);
-    dop = lots.every((l) => l.origin_region_id === f.region_id);
-  }
-  return { bio, dop };
-}
-
 /** Fine (o arresto) di un processo: rilascia input non consumati e cassa non usata. */
 async function finishIndustrial(tx: Tx, op: IndustrialOpRow, at: Date, how: 'completed' | 'cancelled') {
   await releaseReservation(tx, op.company_id, 'operation', op.id);
+  if (op.type === 'table_load' || isContainerBatch(op.type)) await releaseContainers(tx, op.id, at);
   const inputs = await many<{ lot_id: string; authorized_quantity: string; consumed_quantity: string }>(tx,
     'SELECT lot_id, authorized_quantity, consumed_quantity FROM operation_inputs WHERE operation_id = $1 AND NOT released', [op.id]);
   for (const x of inputs) {
@@ -1263,6 +1263,7 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
           lot: lot ? { id: lot.id, oilClass: lot.attributes.oilClass, acidityPct: lot.attributes.acidityPct, quality: Math.round(currentQuality(lot, at) * 10) / 10 } : null };
       })),
       warehouse: wh ? { id: wh.id, capacityKg: Number(wh.capacity), usedKg: Math.round((await locationUsageKg(q, wh.id)) * 10) / 10 } : null,
+      containers: await listContainers(q, f.id, at),
     });
   }
   return out;
@@ -1280,6 +1281,9 @@ export function industryCatalog() {
     packaging: packagingCatalog.map((p) => ({ ...p, formats: Object.entries(packingFormats).filter(([, f]) => (f.packaging as readonly string[]).includes(p.code)).map(([k]) => k) })),
     packingFormats: Object.fromEntries(Object.entries(packingFormats).map(([k, f]) => [k, { ...f, packaging: [...f.packaging] }])),
     cartonSizes,
+    // v3.1: contenitori multifunzione, lavoro manuale a ore e prezzi dei consumabili.
+    containers: { ...tableOliveContainers, drums: tableOliveContainers.drums.map((d) => drumSpec(d.nominal)!) },
+    manualWork, consumablePrices,
     processes: Object.fromEntries(Object.entries(processes).map(([k, v]) => [k, { ...v, name: v.name, kind: v.kind, machine: v.machine,
       machines: 'machines' in v ? [...v.machines] : v.machine ? [v.machine] : [],
       requires: 'requires' in v ? [...(v.requires as readonly string[])] : [] }])),

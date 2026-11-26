@@ -12,8 +12,10 @@ type Silo = FacilityDto['silos'][number];
 
 const LINES: Array<{ key: string; label: string; codes: string[] }> = [
   { key: 'oil', label: 'Linea olio', codes: ['washer', 'oil_crusher', 'malaxer', 'decanter', 'separator', 'micro_mill', 'oil_silo', 'bottler', 'capper_labeler'] },
-  { key: 'table', label: 'Linea mensa', codes: ['calibrator', 'crusher', 'treatment_tank', 'fermentation_tank', 'pitter', 'grinder', 'mixer', 'jar_filler', 'jar_capper', 'pasteurizer'] },
-  { key: 'pack', label: 'Confezionamento e imballaggio', codes: ['tray_sealer', 'bucket_filler', 'bucket_closer', 'olive_drum_filler', 'oil_drum_filler', 'ibc_filler', 'cartoner'] },
+  // v3.1: trattamento e maturazione nello stesso silo in vetroresina; schiacciatura e denocciolatura a fine ciclo.
+  { key: 'table', label: 'Linea mensa: silos e lavorazioni finali', codes: ['calibrator', 'fiberglass_tank', 'crusher', 'pitter', 'grinder', 'mixer', 'jar_filler', 'jar_capper', 'pasteurizer'] },
+  { key: 'artisan', label: 'Linea artigianale: banco manuale', codes: ['manual_bulk_station'] },
+  { key: 'pack', label: 'Linea industriale: confezionamento', codes: ['retail_tray_sealer', 'bucket_filler', 'bucket_closer', 'olive_drum_filler', 'oil_drum_filler', 'ibc_filler', 'cartoner'] },
 ];
 
 const STATION_W = 116;
@@ -23,7 +25,7 @@ const LEFT = 150; // spazio per il magazzino di ricevimento
 const ROW_H = 190;
 const TOP = 34;
 
-export interface StationInfo { machine: Machine; silo?: Silo; progress: number | null; running: boolean; blocked: boolean }
+export interface StationInfo { machine: Machine; silo?: Silo; tank?: FacilityDto['containers']['tanks'][number]; progress: number | null; running: boolean; blocked: boolean }
 
 export function PlantView({ f, serverNow, renderDetail }: {
   f: FacilityDto; serverNow: number; renderDetail: (s: StationInfo) => ReactNode;
@@ -47,7 +49,13 @@ export function PlantView({ f, serverNow, renderDetail }: {
       progress = Math.max(0, Math.min(1, op.batch ? byTime : Math.max(byQty, Math.min(byTime, 0.995))));
     }
     const silo = m.code === 'oil_silo' ? f.silos.find((s) => s.assetId === m.id) : undefined;
-    return { machine: m, silo, progress, running: op?.status === 'running' && m.state === 'ready', blocked: op?.status === 'blocked' || m.state === 'broken' };
+    // Silo in vetroresina: livello del contenuto e avanzamento della fase in corso (le fasi in contenitore non hanno una macchina).
+    const tank = m.code === 'fiberglass_tank' ? f.containers?.tanks.find((t) => t.assetId === m.id) : undefined;
+    if (tank?.job) {
+      const start = new Date(tank.job.startedAt).getTime(); const end = new Date(tank.job.endsAt).getTime();
+      progress = Math.max(0, Math.min(1, end > start ? (serverNow - start) / (end - start) : 0));
+    }
+    return { machine: m, silo, tank, progress, running: (op?.status === 'running' || !!tank?.job) && m.state === 'ready', blocked: op?.status === 'blocked' || m.state === 'broken' };
   };
 
   const width = LEFT + Math.max(1, ...rows.map((r) => r.machines.length)) * (STATION_W + GAP) + 10;
@@ -133,16 +141,16 @@ function Pipe({ x1, x2, y, active }: { x1: number; x2: number; y: number; active
 function Station({ x, y, s, selected, onSelect }: { x: number; y: number; s: StationInfo; selected: boolean; onSelect: () => void }) {
   const m = s.machine;
   const state = m.state !== 'ready' ? (m.state === 'broken' ? 'bad' : 'setup') : s.blocked ? 'bad' : s.running ? 'run' : 'idle';
-  const level = s.silo ? s.silo.usedL / Math.max(1, s.silo.capacityL) : s.progress ?? 0;
+  const level = s.silo ? s.silo.usedL / Math.max(1, s.silo.capacityL) : s.tank ? (s.tank.content?.kg ?? 0) / Math.max(1, s.tank.usefulKg) : s.progress ?? 0;
   const key = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } };
   const status = m.state === 'installing' ? 'installazione' : m.state === 'maintenance' ? 'manutenzione' : m.state === 'broken' ? 'guasta'
-    : s.blocked ? 'bloccata' : s.running ? `${Math.round((s.progress ?? 0) * 100)}%` : s.silo ? `${Math.round(level * 100)}%` : 'pronta';
+    : s.blocked ? 'bloccata' : s.running ? `${Math.round((s.progress ?? 0) * 100)}%` : s.silo || s.tank ? `${Math.round(level * 100)}%` : 'pronta';
   return (
     <g transform={`translate(${x} ${y})`} className={`station st-${state}${selected ? ' selected' : ''}${s.running ? ' running' : ''}`}
       role="button" tabIndex={0} aria-pressed={selected} aria-label={`${m.name} ${m.size}: ${status}`} onClick={onSelect} onKeyDown={key}>
       <rect className="station-hit" x="-6" y="-6" width={STATION_W + 12} height={STATION_H + 12} rx="10" />
       <rect className="station-pad" width={STATION_W} height="88" rx="8" />
-      <g transform={`translate(${(STATION_W - 64) / 2} 12)`}><Glyph code={m.code} level={level} oilClass={s.silo?.lot?.oilClass} /></g>
+      <g transform={`translate(${(STATION_W - 64) / 2} 12)`}><Glyph code={m.code} level={level} oilClass={s.silo?.lot?.oilClass} tankState={s.tank?.state} /></g>
       {m.state === 'broken' && <text x={STATION_W - 14} y="18" className="badge-bad" textAnchor="middle">!</text>}
       {(m.state === 'installing' || m.state === 'maintenance') && <g className="wrench" transform={`translate(${STATION_W - 22} 6)`}><path d="M4 12 L12 4 M10 2 a4 4 0 1 0 4 4" /></g>}
       <text x={STATION_W / 2} y="104" textAnchor="middle" className="station-name">{short(m.name)}</text>
@@ -160,11 +168,12 @@ function Station({ x, y, s, selected, onSelect }: { x: number; y: number; s: Sta
 }
 
 const SHORT: Record<string, string> = { 'Riempitrice secchielli': 'Riemp. secchielli', 'Chiuditrice secchielli': 'Chiud. secchielli',
-  'Riempitrice fusti olive': 'Fusti di olive', 'Riempitrice fusti e taniche olio': 'Fusti e taniche olio', 'Termosigillatrice vaschette': 'Vaschette' };
+  'Riempitrice fusti olive': 'Fusti di olive', 'Riempitrice fusti e taniche olio': 'Fusti e taniche olio', 'Termosigillatrice vaschette retail': 'Vaschette retail',
+  'Silo in vetroresina': 'Silo vetroresina', 'Banco manuale di confezionamento': 'Banco manuale' };
 const short = (name: string) => SHORT[name] ?? (name.length > 18 ? name.replace('integrato', '').replace('/defogliatrice', '').replace('/etichettatrice', '/etich.').trim().slice(0, 18) : name);
 
 /** Glifi delle macchine in un riquadro 64×64: le parti con classe «spin» girano quando la stazione lavora. */
-function Glyph({ code, level, oilClass }: { code: string; level: number; oilClass?: string }) {
+function Glyph({ code, level, oilClass, tankState }: { code: string; level: number; oilClass?: string; tankState?: string }) {
   const fillY = (top: number, h: number) => top + (1 - Math.max(0, Math.min(1, level))) * h;
   switch (code) {
     case 'oil_silo':
@@ -176,14 +185,26 @@ function Glyph({ code, level, oilClass }: { code: string; level: number; oilClas
           <path d="M22 52 V60 M42 52 V60" className="g-line" />
         </g>
       );
-    case 'treatment_tank':
-    case 'fermentation_tank':
+    case 'fiberglass_tank':
+      // Silo verticale in vetroresina: olive in salamoia (deamarizzazione chiara, maturazione ambrata), bolle mentre lavora.
       return (
         <g className="glyph">
-          <rect x="6" y="14" width="52" height="38" rx="6" className="g-body" />
-          <rect x="9" y={fillY(17, 32)} width="46" height={Math.max(0, 52 - 3 - fillY(17, 32))} rx="3" className={code === 'treatment_tank' ? 'g-brine' : 'g-ferment'} />
-          <g className="bubbles"><circle cx="20" cy="44" r="2" /><circle cx="32" cy="40" r="1.6" /><circle cx="44" cy="46" r="2.2" /></g>
-          <path d="M14 52 V60 M50 52 V60" className="g-line" />
+          <path d="M16 10 Q32 2 48 10 V50 Q32 56 16 50 Z" className="g-body" />
+          <clipPath id="ftank-clip"><path d="M16 10 Q32 2 48 10 V50 Q32 56 16 50 Z" /></clipPath>
+          <rect x="16" y={fillY(10, 42)} width="32" height="50" className={tankState === 'DEBITTERING' || tankState === 'DEBITTERED' ? 'g-brine' : 'g-ferment'} clipPath="url(#ftank-clip)" />
+          <g className="bubbles"><circle cx="25" cy="44" r="2" /><circle cx="32" cy="38" r="1.6" /><circle cx="40" cy="45" r="2.2" /></g>
+          <path d="M20 52 V60 M44 52 V60 M32 54 V60" className="g-line" />
+        </g>
+      );
+    case 'manual_bulk_station':
+      // Tramoggia con scarico inferiore, banco e bilancia; un secchiello sotto lo scarico.
+      return (
+        <g className="glyph">
+          <path d="M14 4 H50 L38 22 H26 Z" className="g-body" />
+          <g className="press"><path d="M32 22 V30" className="g-line" /></g>
+          <path d="M22 30 H42 L40 44 H24 Z" className="g-jar" />
+          <rect x="6" y="46" width="52" height="5" rx="2" className="g-body" />
+          <path d="M12 51 V60 M52 51 V60" className="g-line" /><rect x="20" y="44" width="24" height="2" className="g-line thin" />
         </g>
       );
     case 'calibrator':
@@ -279,7 +300,7 @@ function Glyph({ code, level, oilClass }: { code: string; level: number; oilClas
         </g>
       );
     }
-    case 'tray_sealer':
+    case 'retail_tray_sealer':
       return (
         <g className="glyph">
           <rect x="2" y="46" width="60" height="6" rx="3" className="g-body" />

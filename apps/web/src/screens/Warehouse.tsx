@@ -40,7 +40,9 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
       return l.categoryCode !== 'oil' && q >= 60 ? 'Mensa o olio' : 'Solo olio';
     }
     if (l.productCode === 'oil_bulk') return `${OIL_CLASS[String(l.attributes.oilClass)] ?? ''}, acidità ${String(l.attributes.acidityPct ?? '').replace('.', ',')}%`;
-    if (l.productCode === 'olive_debittered') return l.attributes.conforming === false ? 'Non conforme' : 'Pronte per la fermentazione';
+    if (l.productCode === 'olive_debittered') return l.attributes.conforming === false ? 'Non conforme'
+      : l.locationType === 'container' ? 'Nel contenitore: avvia salamoia e maturazione da Industria' : 'Da caricare in un fusto o silo per la maturazione';
+    if (l.locationType === 'container' && l.productCode === 'olive_fresh') return 'Crude nel contenitore: avvia la deamarizzazione da Industria';
     if (l.productCode.startsWith('packaging_')) return `Packaging per imbottigliamento, design ${String(l.attributes.design ?? '')}`;
     if (l.productCode === 'oil_bottle_500') return `${OIL_CLASS[String(l.attributes.oilClass)] ?? ''}${l.attributes.brandName ? `, ${String(l.attributes.brandName)}` : ', senza marchio'}, design ${String(l.attributes.design ?? 45)}`;
     return l.attributes.conforming === false ? 'Non conforme' : 'Vendibile sul secondario o con le commesse';
@@ -65,7 +67,7 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
                   <tr key={l.id}>
                     <td>{l.productName}{l.cultivarCode ? `, ${l.cultivarCode}` : ''}</td>
                     <td>{l.productCode.startsWith('oil') || l.productCode.startsWith('packaging') ? '—' : l.categoryCode ? CATEGORY_SHORT[l.categoryCode] ?? l.categoryCode : l.productCode === 'olive_fresh' ? 'Non crivellate' : '—'}</td>
-                    <td>{l.facilityName ? `${l.locationType === 'silo' ? l.locationName : 'Magazzino'}, ${l.facilityName}` : `Cassoni, ${l.plotName ?? l.locationName}`}{l.attributes.origin === 'mercato_ufficiale' ? ' (acquistate)' : ''}</td>
+                    <td>{l.facilityName ? `${l.locationType === 'silo' || l.locationType === 'container' ? l.locationName : 'Magazzino'}, ${l.facilityName}` : `Cassoni, ${l.plotName ?? l.locationName}`}{l.attributes.origin === 'mercato_ufficiale' ? ' (acquistate)' : ''}</td>
                     <td className="r num">{formatQty(l.quantityKg, l.unit)}{Number(l.reservedKg) > 0 && <span className="muted small"> ({formatQty(l.reservedKg, l.unit)} in lavorazione)</span>}</td>
                     <td className="r num">{l.productCode.startsWith('packaging_') ? '—' : <span className={q >= 60 ? 'q-ok' : q >= 20 ? 'q-mid' : 'q-bad'}>{q.toFixed(1)}</span>}</td>
                     <td className="r num">{formatEuro(l.bookValue, { cents: true })}</td>
@@ -91,7 +93,8 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
         onClose={() => setSelling(null)} onDone={(msg) => { setSelling(null); setNotice(msg); onChanged(); }} />}
       {listing && <SellOrderDialog lot={listing} refPrice={null} onClose={() => setListing(null)} onDone={(msg) => { setListing(null); setNotice(msg); onChanged(); }} />}
       {working && <ProcessDialog lots={lots} facilities={facilities} locations={locations}
-        initial={{ process: suggestedProcess(working), lotIds: [working.id], facilityId: facilities.find((f) => f.warehouse?.id === working.locationId)?.id }}
+        initial={{ process: suggestedProcess(working), lotIds: [working.id], facilityId: facilities.find((f) => f.warehouse?.id === working.locationId
+          || (f.containers?.tanks ?? []).some((t) => t.locationId === working.locationId) || (f.containers?.drums ?? []).some((d) => d.locationId === working.locationId))?.id }}
         onClose={() => setWorking(null)} onDone={(msg) => { setWorking(null); setNotice(msg); onChanged(); }} />}
     </div>
   );

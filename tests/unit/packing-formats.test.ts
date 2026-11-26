@@ -14,7 +14,8 @@ describe('formati di confezionamento (catalogo 2.6.0)', () => {
   it('every packaging code exists in the catalogue; only retail products up to 1 kg or 1 l go in S/M/L cartons', () => {
     const codes = new Set(packagingCatalog.map((p) => p.code));
     for (const [code, f] of Object.entries(packingFormats)) {
-      for (const p of f.packaging) expect(codes.has(p), `${code}: ${p}`).toBe(true);
+      // v3.1 §2.2: i fusti di olive si riempiono con fusti riutilizzabili (contenitori), non con imballaggi a perdere.
+      for (const p of f.packaging) expect(f.drumNominal ? p === `drum_${f.drumNominal}` : codes.has(p), `${code}: ${p}`).toBe(true);
       expect(f.carton, code).toBe(['bottle', 'jar', 'tray'].includes(f.container) && Number(f.perUnit) <= 1);
     }
     expect(Object.values(cartonSizes).map((c) => [c.per, c.price])).toEqual([[16, '0.35'], [32, '0.50'], [48, '0.60']]);
@@ -24,9 +25,14 @@ describe('formati di confezionamento (catalogo 2.6.0)', () => {
     expect(packingFormats.oil_ibc_1000000!.packaging).toEqual(['pkg_oil_ibc_1000_economy']);
   });
 
-  it('olive drums: drained content is 70% of the nominal weight', () => {
+  it('olive drums: drained content is 70% of the nominal weight; filled with reusable drums and also by hand (non-retail)', () => {
     expect(packingFormats.condite_drum_250!.perUnit).toBe('175');
     expect(packingFormats.condite_drum_50!.perUnit).toBe('35');
+    expect(packingFormats.sivigliana_drum_200!).toMatchObject({ packaging: ['drum_200'], drumNominal: 200, manualAllowed: true });
+    expect(packingFormats.sivigliana_bucket_15!.manualAllowed).toBe(true);
+    // v3.1 §5: retail solo industriale.
+    for (const f of Object.values(packingFormats)) if (f.channel === 'retail') expect(f.manualAllowed).toBe(false);
+    expect(packagingCatalog.some((p) => p.code.startsWith('pkg_olive_drum_'))).toBe(false);
   });
 
   it('foodservice and industrial formats are priced on the bulk references, not on the retail list', () => {

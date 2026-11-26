@@ -4,7 +4,7 @@ import { farmApi, newIdempotencyKey, type OperationDto } from '../lib/api';
 import { CATEGORY_SHORT, STATUS_LABELS, TASK_LABELS, formatDateTime, formatEuro, formatKg, formatQty } from '../lib/format';
 import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
 
-const BATCH = ['debittering', 'fermentation'];
+const BATCH = ['debittering', 'fermentation', 'container_cleaning'];
 const FARM = FIELD_TASKS as readonly string[];
 const BLOCKED: Record<string, string> = {
   NO_CAPACITY: 'Spazio esaurito a destinazione (cassoni, magazzino o silos pieni): libera spazio, poi riprendi.',

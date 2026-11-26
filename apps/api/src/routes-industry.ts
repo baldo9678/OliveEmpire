@@ -1,8 +1,8 @@
 import {
-  buildFacility, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
+  buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
 } from '@olive/database';
-import { DomainError, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
+import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -92,6 +92,14 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
       buyPackaging(tx, { worldId, companyId: c.companyId, facilityId, code: body.code, units: body.units, at: c.at }));
   });
 
+  // v3.1 §2.2: fusti alimentari riutilizzabili, acquistati in quantità (ognuno è un contenitore).
+  app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/drums', async (req, reply) => {
+    const body = DrumPurchaseRequest.parse(req.body);
+    const facilityId = req.params.id;
+    return command(req, reply, 'facility.drums', { ...body, facilityId }, (tx, c) =>
+      buyDrums(tx, { worldId, companyId: c.companyId, facilityId, nominal: body.nominal, count: body.count, at: c.at }));
+  });
+
   app.post('/api/v1/processes/quote', async (req) => {
     const { companyId } = await requireCompany(req);
     const body = ProcessRequestSchema.parse(req.body);
@@ -109,7 +117,7 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const rows = await many<{ id: string; type: string; name: string; capacity: string; unit: string; owner_name: string | null; status: string | null }>(pool,
       `SELECT s.id, s.type, s.name, s.capacity, s.unit, coalesce(f.name, p.name) AS owner_name, f.status::text AS status
          FROM storage_locations s LEFT JOIN facilities f ON f.id = s.facility_id LEFT JOIN land_plots p ON p.id = s.plot_id
-        WHERE s.company_id = $1 ORDER BY s.type, owner_name`, [companyId]);
+        WHERE s.company_id = $1 AND s.type <> 'container' ORDER BY s.type, owner_name`, [companyId]);
     return { locations: rows.map((r) => ({ id: r.id, type: r.type, name: r.name, ownerName: r.owner_name, capacity: Number(r.capacity), unit: r.unit,
       operational: r.status === null || r.status === 'operational' })) };
   });

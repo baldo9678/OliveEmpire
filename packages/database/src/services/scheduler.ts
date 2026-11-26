@@ -80,6 +80,17 @@ export async function reclaimExpiredLeases(pool: pg.Pool, now: Date): Promise<nu
 }
 
 /**
+ * Solo per un processo unico per database (demo a turni): gli eventi rimasti «in esecuzione» sono di una
+ * simulazione interrotta (riavvio, sospensione, chiusura brusca). Il loro lease scade a un istante di gioco
+ * futuro, quindi fermerebbero le barriere (prezzi, chiusura e apertura dell'annata): tornano subito in coda.
+ * L'handler e il completamento sono nella stessa transazione, quindi nessun effetto viene duplicato.
+ */
+export async function requeueOrphanedEvents(pool: pg.Pool): Promise<number> {
+  const r = await pool.query(`UPDATE scheduled_events SET status = 'pending', locked_by = NULL, locked_until = NULL WHERE status = 'running'`);
+  return r.rowCount ?? 0;
+}
+
+/**
  * Prende in carico il prossimo evento dovuto in ordine (execute_at, priority, id).
  * Barriere per mondo: un evento globale (chiusura/apertura annata, prezzi) non parte
  * finché esistono eventi precedenti dello stesso mondo non conclusi, e nessun evento

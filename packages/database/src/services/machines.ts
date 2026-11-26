@@ -9,6 +9,7 @@ import { assertFunds, loadWorldCtx } from './context';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent } from './scheduler';
+import { registerTank } from './containers';
 
 /**
  * Ciclo di vita delle macchine (catalogo v3.0 §5, manuale v1.2 §8): installazione con ore e costo,
@@ -170,6 +171,8 @@ export async function machineAvailable(
        VALUES ($1,$2,$3,$4,'silo',$5,$6,'l','oilSilosOrdinary') ON CONFLICT DO NOTHING`,
       [a.world_id, a.company_id, a.facility_id, a.id, `Silos ${Number(n.n) + 1} (${m.capacity.toLocaleString('it-IT')} l)`, m.capacity]);
   }
+  // v3.1 §2.1: il silo in vetroresina diventa un contenitore multifunzione a installazione finita.
+  if (was === 'installing' && m.kind === 'container') await registerTank(tx, a, i.at);
   const labels = { installing: 'installazione completata', maintenance: 'manutenzione completata', broken: 'riparazione completata' } as const;
   await notify(tx, { worldId: a.world_id, companyId: a.company_id, type: 'MACHINE_AVAILABLE', message: `${m.name} ${a.size}: ${labels[was as keyof typeof labels]}, macchina pronta` });
   if (i.resumeOperationId) {

@@ -40,11 +40,18 @@ export async function locationUsageKg(q: Queryable, locationId: string): Promise
   const rows = await many<{ product_code: string; unit: string; qty: string }>(
     q, `SELECT product_code, unit, sum(quantity)::text AS qty FROM inventory_lots WHERE location_id = $1 AND status = 'available' GROUP BY 1, 2`, [locationId],
   );
-  return rows.reduce((s, r) => {
+  const own = rows.reduce((s, r) => {
     if (r.unit === 'l') return s + Number(r.qty);
     const kgPerUnit = r.unit === 'unit' ? (products.find((p) => p.code === r.product_code)?.kgPerUnit ?? 1) : 1;
     return s + Number(r.qty) * kgPerUnit;
   }, 0);
+  // v3.1 §2.3: i fusti nel magazzino ne occupano lo spazio (tara + liquido + olive), nessuna capacità gratuita.
+  const drums = await maybeOne<{ kg: string }>(q,
+    `SELECT (coalesce((SELECT sum(c.tare_kg + c.liquid_l) FROM storage_locations s JOIN container_instances c ON c.location_id = s.id
+                        WHERE s.parent_location_id = $1 AND c.status = 'active'), 0)
+           + coalesce((SELECT sum(l.quantity) FROM storage_locations s JOIN inventory_lots l ON l.location_id = s.id
+                        WHERE s.parent_location_id = $1 AND l.status = 'available'), 0))::text AS kg`, [locationId]);
+  return own + Number(drums?.kg ?? 0);
 }
 
 export async function bufferForPlot(q: Queryable, plotId: string) {

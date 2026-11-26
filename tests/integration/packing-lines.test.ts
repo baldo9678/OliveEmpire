@@ -84,10 +84,10 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     expect(spec('oil_drum_filler').sizes.XL).toMatchObject({ capacity: 60000, price: '45000' });
     expect(spec('ibc_filler').sizes.M).toMatchObject({ capacity: 15000, price: '6000' });
     expect(spec('cartoner').sizes.M).toMatchObject({ capacity: 500, price: '10000' });
-    expect(spec('tray_sealer').sizes.M.capacity).toBe(4000);
+    expect(spec('retail_tray_sealer').sizes.M.capacity).toBe(2000); // v3.1 §5.1: RETAIL_TRAY_SEALER
     const f = await call('POST', '/api/v1/facilities', { regionCode: 'sicilia', buildingCode: 'food_plant', coveredM2: 220, storageM2: 60, name: 'Confezionamento' });
     expect(f.statusCode, f.body).toBe(201);
-    for (const m of ['tray_sealer', 'cartoner', 'bucket_filler', 'bucket_closer', 'olive_drum_filler', 'oil_drum_filler', 'ibc_filler', 'oil_silo']) {
+    for (const m of ['retail_tray_sealer', 'cartoner', 'bucket_filler', 'bucket_closer', 'olive_drum_filler', 'oil_drum_filler', 'ibc_filler', 'oil_silo']) {
       const r = await call('POST', `/api/v1/facilities/${f.json().facilityId}/machines`, { machineCode: m });
       expect(r.statusCode, `${m}: ${r.body}`).toBe(201);
     }
@@ -97,29 +97,29 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     oil = await stockLot({ product: 'oil_bulk', category: 'evo', qty: 3000, unit: 'l', value: '15000.00', quality: 80, silo: true, attributes: { oilClass: 'evo' } });
   });
 
-  it('300 g trays: tray sealer + cartoner, one M carton (32 pieces) every 32 trays, cartons valued into the lot', async () => {
-    await buy('pkg_olive_tray_300_standard', 1000);
+  it('250 g trays (v3.1): retail tray sealer + cartoner, one M carton (32 pieces) every 32 trays, cartons valued into the lot', async () => {
+    await buy('pkg_olive_tray_250_standard', 1000);
     expect((await buy('pkg_carton_m', 50)).cost).toBe('25.00');
     expect((await buy('pkg_carton_l', 5)).cost).toBe('3.00');
     // Il cartone S non c'è in magazzino: chiederlo blocca la lavorazione; senza scelta si usa il primo disponibile (M).
-    const noS = await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('tray_sealer'), format: 'sivigliana_tray_300', cartonSize: 'S' });
+    const noS = await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('retail_tray_sealer'), format: 'sivigliana_tray_250', cartonSize: 'S' });
     expect(noS.json().error.code).toBe('NO_STOCK');
-    const q = (await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('tray_sealer'), format: 'sivigliana_tray_300' })).json();
-    // Termosigillatrice M 4.000 vaschette/h; incartonatrice M 500 cartoni × 32 = 16.000/h.
-    expect(q.capacityPerHour).toBe(4000);
+    const q = (await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('retail_tray_sealer'), format: 'sivigliana_tray_250' })).json();
+    // Termosigillatrice retail M 2.000 vaschette/h; incartonatrice M 500 cartoni × 32 = 16.000/h.
+    expect(q.capacityPerHour).toBe(2000);
     expect(q.maxQuantity).toBe(1000);
     expect(q.warnings.join(' ')).not.toContain('a mano');
     const before = Number((await lots()).find((l) => l.id === siv)!.bookValue);
-    await run({ process: 'traying', lotIds: [siv], machineId: machine('tray_sealer'), format: 'sivigliana_tray_300' }, 0.6);
-    const trays = (await lots()).find((l) => l.productCode === 'sivigliana_tray_300')!;
+    await run({ process: 'traying', lotIds: [siv], machineId: machine('retail_tray_sealer'), format: 'sivigliana_tray_250' }, 0.8);
+    const trays = (await lots()).find((l) => l.productCode === 'sivigliana_tray_250')!;
     expect(Number(trays.quantityKg)).toBe(1000);
     expect(trays.categoryCode).toBe('giants');
-    expect(trays.attributes).toMatchObject({ format: 'vaschetta 300 g', packaging: 'standard' });
+    expect(trays.attributes).toMatchObject({ format: 'vaschetta 250 g', packaging: 'standard' });
     expect(await stockOf('pkg_carton_m')).toBe(50 - 32);
     expect(await stockOf('pkg_carton_l')).toBe(5);
-    expect(await stockOf('pkg_olive_tray_300_standard')).toBe(0);
-    // 300 kg di olive + 1.000 vaschette × €0,28 + 32 cartoni × €0,50 + (0,04 + 0,03 + 0,12 ÷ 32) × 1.000 + avvio € 15 × 2.
-    expect(Number(trays.bookValue)).toBeCloseTo(before * 300 / 2000 + 280 + 16 + 73.75 + 30, 1);
+    expect(await stockOf('pkg_olive_tray_250_standard')).toBe(0);
+    // 250 kg di olive + 1.000 vaschette × €0,45 + 32 cartoni × €0,50 + (€0,09 + 0,12 ÷ 32) × 1.000 + avvio € 15 × 2.
+    expect(Number(trays.bookValue)).toBeCloseTo(before * 250 / 2000 + 450 + 16 + 93.75 + 30, 1);
   });
 
   it('10 kg buckets: filler (kg/h) and closer (units/h), no carton, €0,35 a secchiello', async () => {
@@ -129,16 +129,19 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     await run({ process: 'bucketing', lotIds: [siv], machineId: machine('bucket_filler'), format: 'sivigliana_bucket_10' }, 0.5);
     const buckets = (await lots()).find((l) => l.productCode === 'sivigliana_bucket_10')!;
     expect(Number(buckets.quantityKg)).toBe(50);
-    expect(await stockOf('olive_sivigliana')).toBeCloseTo(2000 - 300 - 500, 6);
+    expect(await stockOf('olive_sivigliana')).toBeCloseTo(2000 - 250 - 500, 6);
   });
 
-  it('200 kg olive drums hold 140 kg drained (70%) and weigh 211 kg gross', async () => {
-    await buy('pkg_olive_drum_200_economy', 3);
+  it('200 kg olive drums hold 140 kg drained (70%) and weigh 211 kg gross; the drum filler fills clean reusable drums (v3.1)', async () => {
+    const d = await call('POST', `/api/v1/facilities/${facility.id}/drums`, { nominal: 200, count: 3 });
+    expect(d.statusCode, d.body).toBe(201);
+    expect(d.json().cost).toBe('96.00');
     const q = (await call('POST', '/api/v1/processes/quote', { process: 'olive_drumming', lotIds: [siv], machineId: machine('olive_drum_filler'), format: 'sivigliana_drum_200' })).json();
     expect(q.capacityPerHour).toBeCloseTo(10000 / 140, 6);
     await run({ process: 'olive_drumming', lotIds: [siv], machineId: machine('olive_drum_filler'), format: 'sivigliana_drum_200' }, 0.5);
     expect(await stockOf('sivigliana_drum_200')).toBe(3);
-    expect(await stockOf('olive_sivigliana')).toBeCloseTo(1200 - 420, 6);
+    expect(await stockOf('olive_sivigliana')).toBeCloseTo(1250 - 420, 6);
+    expect(await one(pool, `SELECT count(*)::int AS n FROM container_instances WHERE status = 'packed'`)).toEqual({ n: 3 });
     const cat = (await call('GET', '/api/v1/catalog/industry')).json();
     expect(cat.packingFormats.sivigliana_drum_200).toMatchObject({ perUnit: '140', grossKg: 211, channel: 'industrial' });
   });

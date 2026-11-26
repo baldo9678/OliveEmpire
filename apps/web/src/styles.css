@@ -607,3 +607,9 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .equipment h2 { display: flex; gap: 0.45rem; align-items: center; font-size: var(--t-lg); }
 .equipment td .bad { color: var(--danger); font-weight: 600; }
 .equipment td .warn { color: var(--warn); font-weight: 600; }
+
+/* v3.1 — fusti e silos in vetroresina per le olive da mensa */
+.containers { border: 1px solid var(--line); border-radius: var(--r-md); padding: .8rem 1rem; background: var(--paper); display: grid; gap: .6rem; }
+.containers h3 { margin: 0; font-size: 1rem; }
+.containers table { width: 100%; }
+.containers td, .containers th { vertical-align: top; }

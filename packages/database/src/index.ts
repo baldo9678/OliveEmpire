@@ -31,3 +31,5 @@ export * from './services/certifications';
 export * from './services/machines';
 export * from './services/growers';
 export * from './services/farm-equipment';
+export * from './services/containers';
+export * from './services/lot-ops';

@@ -83,7 +83,7 @@ export const CATEGORY_SHORT: Record<string, string> = {
 export const TASK_LABELS: Record<string, string> = {
   pruning: 'Potatura', fertilization: 'Concimazione', treatment: 'Trattamento', mulching: 'Trinciatura',
   irrigation: 'Irrigazione', monitoring: 'Sopralluogo', harvest: 'Raccolta',
-  calibration: 'Crivellatura', milling: 'Molitura', debittering: 'Deamarizzazione', fermentation: 'Fermentazione', bottling: 'Imbottigliamento', transfer: 'Trasporto',
+  calibration: 'Crivellatura', milling: 'Molitura', table_load: 'Carico nei contenitori', debittering: 'Deamarizzazione', fermentation: 'Salamoia e maturazione', container_cleaning: 'Pulizia contenitori', bottling: 'Imbottigliamento', transfer: 'Trasporto',
   crushing: 'Schiacciatura', pitting: 'Denocciolatura', pate: 'Patè', seasoning: 'Condimento', jarring: 'Invasettamento', traying: 'Vaschette', bucketing: 'Secchielli', olive_drumming: 'Fusti di olive', oil_drumming: 'Fusti e taniche d’olio', ibc_filling: 'IBC d’olio',
 };
 

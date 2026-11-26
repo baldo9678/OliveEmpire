@@ -77,6 +77,9 @@ export async function npcSeasonPlan(tx: Tx, worldId: string, season: number, at:
   const scale = (nEffective / 100) * (await regionShare(tx, worldId));
   for (const n of await npcs(tx, worldId)) {
     const actor = npcActors.find((a) => a.role === n.role)!;
+    if (n.role === 'supplier' && !(await maybeOne(tx, 'SELECT 1 FROM npc_season_volumes WHERE company_id = $1 AND season_no = $2 LIMIT 1', [n.company_id, season]))) {
+      await supplierCarryOver(tx, n, season, at);
+    }
     for (const [key, base] of Object.entries(actor.volumes)) {
       const planned = Math.round(base * scale);
       const ins = await maybeOne(tx, `INSERT INTO npc_season_volumes(company_id, season_no, spec_key, planned) VALUES ($1,$2,$3,$4)
@@ -220,6 +223,35 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
   }
   await writeOutbox(tx, { worldId, type: 'NPC_REFERENCE_PRICES', aggregateType: 'world', aggregateId: worldId,
     payload: Object.fromEntries(refs), actor: 'system:npc' });
+}
+
+/**
+ * Correzione (26/11/2026): il fornitore NPC ha uno stock finito per annata (§16). L'invenduto delle annate
+ * precedenti esce dal perimetro al costo (neutro sul risultato) prima della nuova
+ * produzione: prima si accumulava e veniva ripubblicato lotto per lotto ogni 3 ore, con offerta crescente di
+ * annata in annata e NPC_DECISION sempre più lento (avanzamento della demo apparentemente bloccato).
+ */
+async function supplierCarryOver(tx: Tx, n: NpcRow, season: number, at: Date) {
+  const open = await many<{ id: string }>(tx, `SELECT id FROM market_orders WHERE company_id = $1 AND status IN ('open','partially_filled')`, [n.company_id]);
+  for (const o of open) await cancelOrder(tx, { companyId: n.company_id, orderId: o.id, at });
+  const old = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE company_id = $1 AND status = 'available' AND quantity > 0
+    AND coalesce(harvest_season, 0) < $2 FOR UPDATE`, [n.company_id, season]);
+  if (!old.length) return;
+  for (const lot of old) {
+    // Uscita al costo (neutra sul risultato degli NPC: nessun ricavo, nessuna imposta, nessuna moneta creata).
+    const qty = Number(lot.quantity);
+    const eventId = `npc-carryover:${lot.id}:${season}`;
+    const value = D(lot.book_value);
+    const p = productOf(lot.product_code);
+    await tx.query(`UPDATE inventory_lots SET quantity = 0, reserved_quantity = 0, book_value = 0, status = 'depleted', quality_score = $2, last_quality_at = $3 WHERE id = $1`,
+      [lot.id, currentQuality(lot, at).toFixed(4), at]);
+    await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
+                    VALUES ($1,$2,$3,$4,'sale',$5,$6,$7,$8)`, [n.world_id, n.company_id, eventId, lot.id, -qty, value.negated().toFixed(4), lot.quality_score, at]);
+    if (value.gt(0)) {
+      await postEntry(tx, { companyId: n.company_id, eventId, postingKey: 'carryover', effectiveAt: at, description: `Invenduto dell'annata precedente ceduto al costo fuori dal perimetro: ${p.name}`,
+        lines: [{ accountCode: '1000', debit: value.toFixed(2) }, { accountCode: p.account, credit: value.toFixed(2) }] });
+    }
+  }
 }
 
 /** Il grossista rivende lo stock acquistato ai clienti esterni al prezzo di riferimento. */

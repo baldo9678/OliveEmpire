@@ -25,7 +25,7 @@ const post = (url: string, payload: unknown = {}, idem = true) =>
 const get = (url: string) => built.app.inject({ method: 'GET', url, headers: auth(A.token) });
 const balance = async (code: string) => Number((await one<{ balance: string }>(pool, `SELECT balance FROM accounts WHERE company_id = $1 AND code = $2`, [A.companyId, code])).balance);
 
-interface Lot { id: string; productCode: string; categoryCode: string | null; quantityKg: string; quality: number; locationType: string; attributes: Record<string, unknown>; bookValue: string }
+interface Lot { id: string; productCode: string; categoryCode: string | null; quantityKg: string; quality: number; locationType: string; locationId: string; attributes: Record<string, unknown>; bookValue: string }
 const lots = async () => (await get('/api/v1/inventory')).json().lots as Lot[];
 const fruitsOrder = (code: string) => officialOliveCategories.findIndex((c) => c.code === code);
 
@@ -66,23 +66,24 @@ describe('M3 — filiera industriale', () => {
   });
 
   it('machines are installed only if area and power fit; a non-food building cannot host food machines', async () => {
-    for (const code of ['micro_mill', 'oil_silo', 'oil_silo', 'treatment_tank', 'fermentation_tank', 'bottler', 'capper_labeler']) {
+    for (const code of ['micro_mill', 'oil_silo', 'oil_silo', 'fiberglass_tank', 'bottler', 'capper_labeler']) {
       const r = await post(`/api/v1/facilities/${facilityId}/machines`, { machineCode: code });
       expect(r.statusCode, `${code}: ${r.body}`).toBe(201);
     }
-    // 92 m² di macchine × 1,35 + 20 tecnici + 30 magazzino = 175 m² su 180: con la calibratrice (15 m²) servirebbero 195 m².
+    // v3.1: un solo silo in vetroresina M (8 m²) al posto delle due vasche. 86 m² di macchine × 1,35 + 20 tecnici + 30 magazzino = 167 m² su 180:
+    // con la calibratrice (15 m²) servirebbero 187 m².
     const extra = await post(`/api/v1/facilities/${facilityId}/machines`, { machineCode: 'calibrator' });
     expect(extra.json().error.code).toBe('NO_CAPACITY');
-    expect(extra.json().error.details.requiredM2).toBe(195);
+    expect(extra.json().error.details.requiredM2).toBe(187);
     const f = await facility();
-    expect(f).toMatchObject({ usedM2: 175, coveredM2: 180, status: 'under_construction' });
+    expect(f).toMatchObject({ usedM2: 167, coveredM2: 180, status: 'under_construction' });
     // Catalogo v3.0 §5: in installazione; i silos diventano ubicazioni a installazione finita.
     expect(f.silos).toHaveLength(0);
     expect(f.machines.every((m: { state: string }) => m.state === 'installing')).toBe(true);
     expect(f.machines.find((m: { code: string }) => m.code === 'micro_mill').availableAt)
       .toBe(new Date(epoch.getTime() + 0.02 * DAY + (6 + 18 / 3) * 3600_000).toISOString()); // linea integrata M: 6–24 h → 12 h
     // Prezzi + installazione capitalizzata: linea 10%, silos/vasche 3%, imbottigliatrice 8%, tappatrice 5%.
-    expect(await balance('1530')).toBe(40000 * 1.10 + 2 * 7000 * 1.03 + 4000 * 1.03 + 5000 * 1.03 + 24000 * 1.08 + 16000 * 1.05);
+    expect(await balance('1530')).toBe(40000 * 1.10 + 2 * 7000 * 1.03 + 5000 * 1.03 + 24000 * 1.08 + 16000 * 1.05);
     const shed = await post('/api/v1/facilities', { regionCode: 'sicilia', buildingCode: 'agri_shed', coveredM2: 50, storageM2: 0 });
     expect(shed.statusCode, shed.body).toBe(201);
     const mill2 = await post(`/api/v1/facilities/${shed.json().facilityId}/machines`, { machineCode: 'micro_mill' });
@@ -152,17 +153,22 @@ describe('M3 — filiera industriale', () => {
     expect(lineage.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('the largest calibre goes to table processing: debittering (batch 2 h) then fermentation (24 h) → 85% sivigliana', async () => {
+  it('the largest calibre goes to table processing in one fiberglass tank: load, debittering (2 h) and maturation (24 h) in place → 85% sivigliana', async () => {
     // Il resto va a mensa: si lavora il calibro grande più consistente.
     const big = calibreLots.slice(0, -2).sort((a, b) => Number(b.quantityKg) - Number(a.quantityKg))[0]!;
     const f = await facility();
+    const tankId = f.containers.tanks[0].id as string;
     const kg = Math.min(2000, Math.floor(Number(big.quantityKg))); // l'API mostra 3 decimali, il lotto ne ha di più
-    const d = await post('/api/v1/processes', { process: 'debittering', lotIds: [big.id], machineId: machine('treatment_tank', f), quantity: kg });
+    const load = await post('/api/v1/processes', { process: 'table_load', lotIds: [big.id], containerIds: [tankId], quantity: kg, operators: 4 });
+    expect(load.statusCode, load.body).toBe(201);
+    let t0 = clock.now().getTime() / DAY - epoch.getTime() / DAY;
+    await advanceTo(t0 + 1 / 24);
+    const d = await post('/api/v1/processes', { process: 'debittering', containerIds: [tankId] });
     expect(d.statusCode, d.body).toBe(201);
     const opId = d.json().operationId;
     const stop = await post(`/api/v1/operations/${opId}/stop`);
-    expect(stop.json().error.code).toBe('RESOURCE_BUSY'); // un ciclo in vasca non si interrompe
-    const t0 = clock.now().getTime() / DAY - epoch.getTime() / DAY;
+    expect(stop.json().error.code).toBe('RESOURCE_BUSY'); // un ciclo in contenitore non si interrompe
+    t0 = clock.now().getTime() / DAY - epoch.getTime() / DAY;
     await advanceTo(t0 + 1.5 / 24);
     expect((await lots()).some((l) => l.productCode === 'olive_debittered')).toBe(false); // nessun output prima della fine
     const progress = await many(pool, `SELECT 1 FROM production_ticks WHERE operation_id = $1`, [opId]);
@@ -171,12 +177,13 @@ describe('M3 — filiera industriale', () => {
     const deb = (await lots()).find((l) => l.productCode === 'olive_debittered')!;
     expect(Number(deb.quantityKg)).toBeCloseTo(kg * 0.95, 3);
     expect(deb.attributes.conforming).toBe(true);
-    const fe = await post('/api/v1/processes', { process: 'fermentation', lotIds: [deb.id], machineId: machine('fermentation_tank', f) });
+    const fe = await post('/api/v1/processes', { process: 'fermentation', containerIds: [tankId] });
     expect(fe.statusCode, fe.body).toBe(201);
     await advanceTo(t0 + 2.1 / 24 + 24.2 / 24);
     const siv = (await lots()).find((l) => l.productCode === 'olive_sivigliana')!;
     expect(Number(siv.quantityKg)).toBeCloseTo(kg * 0.85, 2);
     expect(siv.categoryCode).toBe(big.categoryCode); // il calibro resta tracciato
+    expect(siv.locationId).toBe(f.containers.tanks[0].locationId); // stesso contenitore, nessuna copia nel magazzino generico
   });
 
   it('bottling: oil + empty bottles → 500 ml bottles, residual oil stays in the silo (§10)', async () => {

@@ -217,11 +217,27 @@ export const FacilityRequest = z.object({
 
 export const InstallMachineRequest = z.object({ machineCode: z.string().min(2).max(40), size: z.enum(['S', 'M', 'L', 'XL']).default('M') });
 
+/** v3.1 §2.2: acquisto di fusti alimentari riutilizzabili in quantità. */
+export const DrumPurchaseRequest = z.object({ nominal: z.coerce.number().int().refine((n) => [50, 100, 150, 200, 250].includes(n), 'Taglia nominale 50, 100, 150, 200 o 250 kg'),
+  count: z.coerce.number().int().min(1).max(2000) });
+
 export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000) });
 
+export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
+  'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
+
 export const ProcessRequestSchema = z.object({
-  process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling']),
-  lotIds: z.array(z.string().uuid()).min(1).max(20),
+  process: z.enum(PROCESS_CODES),
+  /** Lotti in ingresso; le fasi in contenitore (deamarizzazione, maturazione, pulizia) lavorano i contenitori scelti. */
+  lotIds: z.array(z.string().uuid()).max(20).default([]),
+  /** v3.1: fusti o silos della lavorazione (destinazione del carico o contenitori trattati), gruppo omogeneo. */
+  containerIds: z.array(z.string().uuid()).max(2000).optional(),
+  /** v3.1 §3.1: operatori del carico manuale. */
+  operators: z.coerce.number().int().min(1).max(10).optional(),
+  /** v3.1 §4: banco manuale (fusti e secchielli non retail), macchina o conto terzi (vaschette). */
+  mode: z.enum(['machine', 'manual', 'contractor']).optional(),
+  /** v3.1 §3.4: selezione ottica finale della denocciolatura. */
+  opticalSelection: z.boolean().optional(),
   quantity: z.coerce.number().positive().optional(),
   /** v2.9 §3: quantità esatta, percentuale o tutte le scorte disponibili all'avvio (snapshot). */
   percent: z.coerce.number().positive().max(100).optional(),
@@ -257,11 +273,12 @@ const LotSelector = z.object({ locationId: uuid, productCode: z.string().min(2).
 export const CalendarRequest = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('farm_task'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: FarmTaskRequest }),
   z.object({ kind: z.literal('process'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: z.object({
-    process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling']),
-    lotIds: z.array(uuid).min(1).max(20).optional(), lotSelector: LotSelector.optional(),
+    process: z.enum(PROCESS_CODES),
+    lotIds: z.array(uuid).min(1).max(20).optional(), lotSelector: LotSelector.optional(), containerIds: z.array(uuid).min(1).max(2000).optional(),
+    operators: z.coerce.number().int().min(1).max(10).optional(), mode: z.enum(['machine', 'manual', 'contractor']).optional(), format: z.string().max(40).optional(),
     quantity: z.coerce.number().positive().optional(), machineId: uuid.optional(), outputLocationId: uuid.optional(),
     destinationLocationId: uuid.optional(), skuId: uuid.optional(),
-  }).refine((r) => (r.lotIds?.length ?? 0) > 0 || !!r.lotSelector, 'Indica i lotti o l’ubicazione') }),
+  }).refine((r) => (r.lotIds?.length ?? 0) > 0 || !!r.lotSelector || (r.containerIds?.length ?? 0) > 0, 'Indica i lotti, l’ubicazione o i contenitori') }),
 ]);
 
 // ---- Milestone 5: finanza ----

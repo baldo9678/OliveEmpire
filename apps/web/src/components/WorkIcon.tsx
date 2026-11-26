@@ -14,6 +14,8 @@ const PATHS: Record<string, string> = {
   // In azienda
   calibration: 'M3 6h18M5 6l2 4h10l2-4M7 10l2 4h6l2-4M9 14l1.5 4h3L15 14M8 4h0.01M12 4h0.01M16 4h0.01',
   milling: 'M12 3a9 9 0 1 0 0.01 0M12 7v10M7 12h10M8.5 8.5l7 7M15.5 8.5l-7 7',
+  table_load: 'M7 3h10v4H7zM9 7l-3 4h12l-3-4M6 11h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM9 15h6',
+  container_cleaning: 'M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM6 7h12M10 3h4v4M10 12c1 1 3 1 4 0M10 16c1 1 3 1 4 0',
   debittering: 'M4 8h16v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM4 12c3 1.5 5-1.5 8 0s5-1.5 8 0M9 4l1 2M14 4l1 2',
   fermentation: 'M6 4h12M7 4v14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V4M10 14h0.01M13 11h0.01M12 17h0.01M14 15h0.01',
   crushing: 'M4 6h16M8 6v4M16 6v4M6 10h12v3H6zM8 19a2.5 2.5 0 1 0 0.01 0M16 19a2.5 2.5 0 1 0 0.01 0',

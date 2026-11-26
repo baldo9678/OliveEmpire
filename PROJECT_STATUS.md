@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.8.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.9.0`
 
 ## Milestone
 
@@ -13,6 +13,7 @@ Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornament
 | 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); **parte 2 in corso**: dosi variabili, installazione/manutenzione/guasti e ottimizzazione NPC, formati industriali, vaschette e cartoni, mezzi agricoli propri fatti; da fare filtrazione e pallet, commesse multi-prodotto, acquisizioni NPC, liquidazione, contoterzi |
 | — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
+| — | Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa | **Completato** (catalogo 2.9.0, migrazione `0014`); vedi sotto |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
 
@@ -185,6 +186,44 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Reputazione = affidabilità commerciale della rete.
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa (26/11/2026, catalogo 2.9.0, migrazione `0014`)
+
+Precedenza: v3.1 prevale su v2.9 e sul catalogo v3.0 dove incompatibili; filiera olearia, prezzi commerciali e motore finanziario invariati. **Salvataggi non conservati** (decisione del proprietario): nessuna conversione delle vecchie vasche; la demo riparte da zero al cambio di catalogo. Il test 9 «migrazione su salvataggio preesistente» non si applica per questa scelta; il resto del test 9 è coperto.
+
+**Contenitori multifunzione (§2)**
+- `fiberglass_tank` (TABLE_OLIVE_FIBERGLASS_TANK) S/M/L/XL: 2 / 10 / 40 / 100 t utili, €1.500 / 5.000 / 16.000 / 35.000, ingombro M 8 m², installazione 3% (classe silos e vasche). Sostituisce vasche di trattamento e fermentazione (eliminate dal catalogo). Diventa un contenitore a installazione finita.
+- **Fusti alimentari riutilizzabili** 50–250 kg nominali, €12 / 19 / 26 / 32 / 38, utile 70% (35–175 kg). Si comprano in quantità (`POST /facilities/:id/drums`); ogni fusto è un contenitore fisico con ubicazione propria dentro il magazzino, di cui occupa lo spazio (tara + olive + liquido). Valore a 1230 una sola volta; il riuso non costa nulla.
+- Ogni contenitore registra tipo, taglia, capacità utile, volume lordo, tara, liquido, fattore operativo, stato e lavoro in corso (`container_instances`, `container_jobs`). Fattori sulla sola quota lavoro/energia: silos 1,10 / 1,00 / 0,85 / 0,70, fusti 1,30.
+- Stati: `EMPTY_CLEAN → RAW_STORED → DEBITTERING → DEBITTERED → CURING → CURED_STORED → EMPTY_DIRTY → CLEANING → EMPTY_CLEAN`. Un contenitore, un lotto: nessuna miscelazione e nessun secondo lotto nella capacità impegnata. Il prelievo parziale riduce la massa e lascia il contenitore occupato; svuotato (da qualunque percorso: lavorazione, vendita) torna sporco tramite trigger nello stesso commit.
+- **Fusto ceduto con la merce**: se una vendita (mercato ufficiale, secondario, commessa) svuota un fusto di lavorazione, il fusto esce dallo stock e il suo valore va al costo del venduto (5000 ↔ 1230). I silos non si cedono mai.
+- I fusti di vendita (formati «fusto … kg») si riempiono con fusti riutilizzabili puliti della stessa taglia, non con imballaggi a perdere: il valore del fusto passa alla confezione.
+
+**Nuova sequenza (§3)**
+- Crivellatura → **carico** (lavaggio e selezione €0,030/kg una sola volta + movimentazione manuale 600 kg/h per operatore × €20/h × indice salari × fattore del contenitore) → **deamarizzazione** 2 h (resa 95%) → **salamoia e maturazione** 24 h (resa 17/19 → 85%) nello stesso contenitore → conservazione fino al prelievo. Le fresche in attesa continuano a deteriorarsi.
+- Costi di fase sul budget aggregato riferito ai kg di olive fresche iniziali (attributo `freshPerKg` sul lotto): deamarizzazione €55/t (60% consumabili: soda equivalente 80%, acqua 20%; 40% lavoro ed energia), maturazione €60/t (65% consumabili: sale 70%, acqua 30%; 35% lavoro ed energia). Lavoro 75% / energia 25% della quota non consumabili. Fattore del contenitore solo su lavoro ed energia, indice salari solo sul lavoro. Quantità equivalenti mostrate nel preventivo (kg di soda, m³ d'acqua, kg di sale, kWh, ore di lavoro attivo). Nessun avviamento delle vecchie vasche, nessuna BOM sommata al budget. Su silo M a indice 100: 1.000 kg → €25 + 30 + 55 + 60 = **€170/t**.
+- **Schiacciatura** (€0,040/kg, resa 98% → 833 kg) e **denocciolatura** (€0,060/kg, selezione ottica facoltativa €0,020/kg, resa 82% → 697 kg) solo su olive intere già trattate e maturate, prelevate dai contenitori o dal magazzino. Rifiutate su fresche e su deamarizzate. Eliminati il prodotto «deamarizzate schiacciate da maturare» e la seconda maturazione di 12 h. Condite e patè invariati.
+- Pulizia: fusto 0,1 h, 0,05 l di detergente, 0,02 m³ d'acqua; silo S/M/L/XL 0,5/1/2/4 h, 1/2/5/10 l, 0,5/1,5/5/12 m³ (B). Costo a 5500.
+
+**Lavoro manuale e retail (§4–§5)**
+- `manual_bulk_station` (banco manuale): €750, 6 m², 12 annate, installazione inclusa; un operatore per banco. Secchielli 5/10/15 kg: 60/45/35 all'ora; fusti 50–250 kg: 12/8/6/5/4 all'ora. Costo = ore × €20 × indice salari, un solo addebito, packaging a parte; nessun avviamento e nessun fattore di segmento. Esempio verificato: 20 secchielli da 15 kg = 34,29 min, €11,43 + €64 di packaging.
+- Retail solo industriale: il backend rifiuta vasetti e vaschette a mano. **RETAIL_TRAY_SEALER** S/M/L/XL €8.000 / 22.000 / 55.000 / 120.000, 500 / 2.000 / 6.000 / 15.000 vaschette/h, 6 / 12 / 25 / 50 m², nessuna tappatrice vasetti. Vaschette 150/250/500 g (packaging €0,25–1,05), €0,09/unità; contoterzismo €0,20/unità escluso packaging. Le vaschette competono per la stessa domanda della famiglia.
+- Confezionamento industriale di secchielli e fusti invariato (€0,35 e €1,50).
+
+**Motore, API e interfaccia**
+- Nuovi processi `table_load`, `debittering`, `fermentation`, `container_cleaning` (questi tre lavorano i contenitori scelti: `containerIds`), parametri `operators`, `mode` (`manual` / `machine` / `contractor`), `opticalSelection`. Il preventivo restituisce `details` con la scomposizione del costo. Il calendario premium programma anche le fasi in contenitore.
+- Industria: nello stabilimento la tabella «Fusti e silos per olive da mensa» con batterie di silos e gruppi omogenei di fusti (stato, contenuto, cultivar, calibro, qualità, liquido, timer) e azioni contestuali (Carica, Deamarizza, Salamoia e maturazione, Pulisci, Preleva); acquisto dei fusti. Dialogo di avvio con stabilimento e gruppo di contenitori, operatori, banco manuale o macchina, contoterzista per le vaschette, selezione ottica, dettaglio dei costi. Schema dell'impianto con silo in vetroresina e linea artigianale (banco) distinta dalla linea industriale. Ricettario riscritto con la nuova sequenza.
+- Magazzino: i lotti nei contenitori compaiono con il nome del fusto o del silo.
+
+**Proposte mie (B/I) da validare**: tariffa e portate manuali (dal documento, B); liquido di processo 0,40 l/kg e volume lordo dei silos = utile ÷ 0,70; ripartizione interna dei consumabili (soda 80%, sale 70%) e lavoro/energia 75/25; costi e tempi di pulizia; un ciclo per contenitore al giorno nella simulazione economica; contoterzista vaschette 3.000/h con 1 h di preparazione; kW della termosigillatrice; nessun costo di preparazione alla spedizione per il fusto venduto intero (TBD).
+
+## Correzione: avanzamento della demo bloccato (26/11/2026, segnalazione del proprietario)
+
+- **Evento orfano dopo un riavvio**: se Render riavvia o sospende la demo durante un avanzamento, un evento restava «in esecuzione» con il lease a un istante di gioco futuro. Le barriere (prezzi ogni 3 ore, chiusura e apertura dell'annata) aspettavano quell'evento e il mondo sembrava fermo. All'avvio la demo rimette in coda gli eventi orfani (`requeueOrphanedEvents`); nessun effetto duplicato, perché handler e completamento stanno nella stessa transazione.
+- **Rallentamento di annata in annata**: lo stock invenduto dei fornitori NPC si accumulava e veniva ripubblicato lotto per lotto ogni 3 ore (NPC_DECISION da ~220 ms a 785 ms dopo 8 annate; un giorno di gioco da 2,5 a 7 s in locale, molto di più su Neon). Ora all'apertura dell'annata l'invenduto delle annate precedenti esce al costo (neutro sul risultato, nessuna imposta, nessuna moneta creata): l'offerta resta il programma dell'annata, come da §16. Dopo 11 annate un giorno di gioco torna a ~2,5–3 s.
+- **Connessioni remote**: pool con keep-alive TCP, timeout di connessione, `statement_timeout` e `query_timeout` nella demo; i client con la connessione persa vengono distrutti invece di tornare nel pool. Una connessione caduta diventa un errore leggibile, non un'attesa infinita.
+- **Ciclo di eventi**: oltre 25.000 eventi in un passo di 6 ore la demo si ferma con un messaggio che indica i tipi di evento, invece di girare all'infinito.
+- Nota: dopo `pnpm build:web` la demo va riavviata (i file statici sono indicizzati all'avvio).
 
 ## Demo a turni (26/11/2026, migrazione `0009`)
 
@@ -635,7 +674,23 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **23 file, 223 test, 223 superati** (catalogo 2.8.0, di cui 5 sui mezzi agricoli propri). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **26 file, 238 test, 238 superati** (catalogo 2.9.0). `pnpm typecheck` e typecheck del web → 0 errori.
+
+Aggiornamento v3.1 (`table-olives-v31.test.ts`, `table-olives-economics.test.ts`, `demo-advance.test.ts`), test di accettazione del §9:
+1. senza confezionatrici un produttore prepara fusti (5/h, €12 per 3 fusti) e secchielli sul banco; vasetti e vaschette a mano rifiutati (422);
+2. silo M da 10 t: carico, deamarizzazione (€550) e maturazione (€600) nello stesso silo → 8.500 kg; il silo resta occupato, un secondo carico è rifiutato (409);
+3. nessuna seconda crivellatura né secondo lavaggio; consumabili €330 e €390 dentro il budget, non in aggiunta; lavoro attivo 8,25 h equivalenti;
+4. 1.000 kg → 850 → schiacciate 833 kg (silo S) e denocciolate 697 kg (8 fusti da 200 kg, 140 kg ciascuno); schiacciatura e denocciolatura rifiutate su fresche e deamarizzate;
+5. fusti puliti e riusati senza nuovi acquisti; un fusto venduto intero sul secondario esce come contenitore (€32 da 1230 a 5000); il fusto prelevato in parte resta occupato;
+6. 20 secchielli da 15 kg: 34,29 min, €11,43 una sola volta, packaging €64 a parte; maturazione passiva senza 24 h di operatore;
+7. vaschette con termosigillatrice retail (nessuna tappatrice vasetti) o contoterzista €0,20; formati 150/250/500 g nella stessa domanda della famiglia;
+8. base: nessuna fase parte da sola, programmazione rifiutata (403); premium: deamarizzazione programmata con costo e durata identici; un acquisto successivo resta in magazzino;
+9. due worker sullo stesso istante di fine ciclo → un solo lotto e nessun tick doppio; saturazione dei contenitori; silo in manutenzione non caricabile; riconciliazione di tutte le aziende, nessuna giacenza negativa, stati dei contenitori coerenti, zero eventi in dead-letter;
+10. modello di costo su 20 annate con 10 artigiani manuali (5 t), un trasformatore industriale (400 t) e un integratore (200 t) su domanda condivisa (600 t): investimento iniziale €942 contro €37.160 e €44.440; costo di trasformazione €0,327/kg contro €0,249 e €0,262; il manuale costa meno a 5 t, l'industriale meno a 400 t. Nessun bilanciamento dichiarato: con il prezzo fondamentale della sivigliana i margini risultano molto ampi, da verificare con la simulazione economica completa.
+
+Regressioni della demo: evento orfano che blocca le barriere e requeue; scorte dei fornitori NPC stabili su tre annate.
+
+**Verifica nel browser (2.9.0)** (Chrome headless, 1440×1000, demo ospitata in locale con PostgreSQL esterno): tabella dei fusti e silos con stati e timer, dialogo di deamarizzazione dei fusti con soda, acqua, lavoro ed energia, carico con operatori, banco manuale per 20 secchielli (€11,43), ricettario, schema dell'impianto con linea artigianale. Nessun errore JavaScript. Demo guidata per 11 annate senza blocchi.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);
@@ -765,6 +820,10 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Limiti noti
 
+- (2.9.0) Le schiacciate e le denocciolate escono nel magazzino (sfuse): non ancora in un contenitore di destinazione scelto dal giocatore.
+- (2.9.0) Soluzioni ibride (riempimento a macchina e chiusura a mano) non previste, come da MVP del v3.1.
+- (2.9.0) Le fasi in contenitore non vanno mai in pausa (il prodotto resta nel contenitore); lo stato PAUSED esiste solo nello schema.
+
 - (M5) **Salamoia e ingredienti diversi dall'olio** non sono scorte separate: il liquido di governo è incluso nel vasetto completo. L'olio EVO di patè e condite invece è un ingrediente reale (2.0.0).
 - (2.0.0) IGP e certificazioni industriali non presenti (BIO e DOP sì).
 - (2.0.0) **Commesse multi-prodotto** con bonus assortimento: non ancora implementate.
@@ -791,6 +850,8 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 - Healthcheck Docker e backup non ancora testati; `docker compose` mai eseguito in questo ambiente.
 
 ## Prossimi passi
+
+0. Validare i valori B/TBD del v3.1 (tariffa e portate manuali, banco, fattori dei contenitori, capienze dei fusti, consumabili, resa delle schiacciate, vaschette) e decidere il costo di preparazione alla spedizione dei fusti venduti interi.
 
 1. **Milestone 5 — ampiezza, parte 2 (resto)**: filtrazione e pallet; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
 2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.

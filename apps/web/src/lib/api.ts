@@ -129,7 +129,7 @@ export interface LotDto {
   id: string; productCode: string; categoryCode: string | null; quantityKg: string; reservedKg: string; bookValue: string; quality: number;
   decayPerHour: string; cultivarCode: string | null; harvestSeason: number | null; locationName: string; plotName: string | null;
   attributes: Record<string, unknown>; producedAt: string; tableEligible: boolean; oilEligible: boolean;
-  productName: string; unit: 'kg' | 'l' | 'unit'; locationId: string; locationType: 'field_buffer' | 'facility_warehouse' | 'silo'; facilityName: string | null;
+  productName: string; unit: 'kg' | 'l' | 'unit'; locationId: string; locationType: 'field_buffer' | 'facility_warehouse' | 'silo' | 'container'; facilityName: string | null;
 }
 
 export interface QuoteDto {
@@ -177,17 +177,23 @@ export interface FarmEquipmentList {
 export interface IndustryCatalog {
   buildingTypes: Array<{ code: string; name: string; costM2: string; constructionHours: number; food: boolean }>;
   /** Catalogo v3.0: ogni macchina in taglie S/M/L/XL con capacità, prezzo, ingombro, potenza e costo di avvio propri. */
-  machines: Array<{ code: string; name: string; kind: 'continuous' | 'batch' | 'storage'; capacityUnit: string; batchHours?: number;
+  machines: Array<{ code: string; name: string; kind: 'continuous' | 'batch' | 'storage' | 'container' | 'workstation'; capacityUnit: string; batchHours?: number;
     food: boolean; lifespanSeasons: number; processes: string[];
     variants: Array<{ size: string; capacity: number; price: string; footprintM2: number; powerKw: number; startupCost: string }> }>;
   processingSegments: Record<string, { name: string; costFactor: string; capacityFactor: string; minQuality: number; qualityDelta: number }>;
   packaging: Array<{ code: string; name: string; price: string; design: number; tier: string; formats: string[] }>;
   packingFormats: Record<string, { input: string; perUnit: string; perUnitLabel: string; format: string; process: string; packaging: string[]; pasteurize?: boolean;
-    container?: string; channel?: string; carton?: boolean }>;
+    container?: string; channel?: string; carton?: boolean; family?: string; drumNominal?: number | null; manualAllowed?: boolean }>;
   cartonSizes: Record<'S' | 'M' | 'L', { code: string; name: string; per: number; price: string }>;
   processes: Record<string, { name: string; kind: string; machine: string | null; machines: string[]; requires: string[]; inputUnit?: string; labor?: string; other?: string;
-    yield?: string; batchHours?: number; crushedBatchHours?: number; crushedYield?: string; minQuality?: number; oilLitresPerKg?: string; pasteurizationPerUnit?: string;
-    contractor?: { capacityKgH: number; pricePerKg: string; setupSeconds: number }; capacityKgH?: number; lineRequires?: Record<string, string[]> }>;
+    yield?: string; batchHours?: number; minQuality?: number; oilLitresPerKg?: string; pasteurizationPerUnit?: string;
+    budgetPerFreshKg?: string; consumablesShare?: string; opticalSelectionPerKg?: string; kgPerOperatorHour?: number; maxOperators?: number;
+    contractor?: { capacityKgH?: number; pricePerKg?: string; pricePerUnit?: string; capacityUnitsH?: number; setupSeconds: number }; capacityKgH?: number; lineRequires?: Record<string, string[]> }>;
+  /** v3.1: contenitori multifunzione, lavoro manuale e consumabili. */
+  containers: { drumOperatingFactor: string; tankOperatingFactor: Record<string, string>;
+    drums: Array<{ nominal: number; price: string; tareKg: number; code: string; name: string; usefulKg: number; grossVolumeL: number }> };
+  manualWork: { hourlyRate: string; transferKgPerHour: number; units: { bucket: Record<string, number>; drum: Record<string, number> }; station: string };
+  consumablePrices: Record<string, { name: string; unit: string; price: string }>;
   washing: { labor: string; other: string };
   products: Array<{ code: string; name: string; unit: string }>;
   installation: { classes: Record<string, { name: string; pct: string; hours: number[] }>; machineClass: Record<string, string>; sizeShare: Record<string, number> };
@@ -207,6 +213,19 @@ export interface FacilityDto {
       blockedReason: string | null; batch: boolean; role: 'main' | 'line' } | null }>;
   silos: Array<{ id: string; assetId: string; name: string; capacityL: number; usedL: number; lot: null | { id: string; oilClass: string; acidityPct: string; quality: number } }>;
   warehouse: { id: string; capacityKg: number; usedKg: number } | null;
+  /** v3.1: batterie di silos in vetroresina e gruppi omogenei di fusti, con stato, contenuto e lavoro in corso. */
+  containers: { tanks: ContainerDto[]; drums: ContainerDto[]; drumGroups: DrumGroupDto[] };
+}
+export type ContainerState = 'EMPTY_CLEAN' | 'RAW_STORED' | 'DEBITTERING' | 'DEBITTERED' | 'CURING' | 'CURED_STORED' | 'EMPTY_DIRTY' | 'CLEANING';
+export interface ContainerDto {
+  id: string; kind: 'tank' | 'drum'; variant: string; seq: number; name: string; state: ContainerState; stateLabel: string; usefulKg: number; grossVolumeL: number;
+  tareKg: number; liquidL: number; operatingFactor: number; reservedBy: string | null; locationId: string; assetId: string | null;
+  content: { lotId: string; productCode: string; categoryCode: string | null; kg: number; reservedKg: number; quality: number; cultivarCode: string | null; bio: boolean; dop: boolean } | null;
+  job: { phase: string; startedAt: string; endsAt: string } | null;
+}
+export interface DrumGroupDto {
+  key: string; variant: string; state: ContainerState; stateLabel: string; productCode: string | null; categoryCode: string | null; cultivarCode: string | null;
+  count: number; kg: number; usefulKg: number; minQuality: number | null; ids: string[]; jobEndsAt: string | null; reserved: number;
 }
 
 export interface MaintenanceOptions {
@@ -220,15 +239,19 @@ export interface GrowerOffer {
   calibres: Array<{ code: string; name: string; share: number; availableKg: number; quotation: string; price: string }>;
 }
 
-export type ProcessCode = 'calibration' | 'milling' | 'debittering' | 'fermentation' | 'bottling' | 'transfer' | 'crushing' | 'pitting' | 'pate' | 'seasoning' | 'jarring'
-  | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
+export type ProcessCode = 'calibration' | 'milling' | 'table_load' | 'debittering' | 'fermentation' | 'container_cleaning' | 'bottling' | 'transfer' | 'crushing' | 'pitting'
+  | 'pate' | 'seasoning' | 'jarring' | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
 export interface ProcessRequest {
   process: ProcessCode; lotIds: string[]; quantity?: number; machineId?: string; outputLocationId?: string; destinationLocationId?: string; skuId?: string;
   segment?: string; format?: string; oilLotId?: string; cartonSize?: 'S' | 'M' | 'L';
+  /** v3.1: contenitori della lavorazione, operatori del carico, modalità manuale/macchina/conto terzi, selezione ottica. */
+  containerIds?: string[]; operators?: number; mode?: 'machine' | 'manual' | 'contractor'; opticalSelection?: boolean;
 }
 export interface ProcessQuote {
   process: ProcessCode; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string; capacityPerHour: number;
   durationSeconds: number; batch: boolean; byContractor: boolean; warnings: string[]; inputs: Array<{ lotId: string; quantity: number }>;
+  details?: { mode?: string; containers?: number; operatorHours?: number; costBreakdown?: { consumables: string; labor: string; energy: string; laborHours: number;
+    items: Array<{ item: string; name: string; quantity: number; unit: string; cost: string }> } };
 }
 export interface LocationDto { id: string; type: string; name: string; ownerName: string | null; capacity: number; unit: string; operational: boolean }
 
@@ -243,6 +266,8 @@ export const industryApi = {
   maintenanceOptions: (assetId: string) => request<MaintenanceOptions>('GET', `/machines/${assetId}/maintenance`),
   maintain: (assetId: string, code: string, key: string) =>
     request<{ cost: string; conditionAfter: number; availableAt: string }>('POST', `/machines/${assetId}/maintenance`, { code }, { 'idempotency-key': key }),
+  drums: (facilityId: string, b: { nominal: number; count: number }, key: string) =>
+    request<{ count: number; nominal: number; cost: string; usefulKgEach: number }>('POST', `/facilities/${facilityId}/drums`, b, { 'idempotency-key': key }),
   packaging: (facilityId: string, b: { code: string; units: number }, key: string) =>
     request<{ units: number; cost: string }>('POST', `/facilities/${facilityId}/packaging`, b, { 'idempotency-key': key }),
   quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),

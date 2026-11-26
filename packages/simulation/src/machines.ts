@@ -7,10 +7,10 @@ function band<T>(table: ReadonlyArray<readonly [number, T]>, condition: number):
   return table[table.length - 1]![1];
 }
 
-export type InstallClass = 'simple' | 'complex' | 'line' | 'tank';
+export type InstallClass = 'simple' | 'complex' | 'line' | 'tank' | 'included';
 
 export function installClassOf(code: string, kind: string): InstallClass {
-  return machineInstallation.machineClass[code] ?? (kind === 'storage' || kind === 'batch' ? 'tank' : 'simple');
+  return machineInstallation.machineClass[code] ?? (kind === 'storage' || kind === 'batch' || kind === 'container' ? 'tank' : 'simple');
 }
 
 /** Installazione (v3.0 §5): % del prezzo e ore secondo la classe; la taglia sceglie il punto nell'intervallo. */

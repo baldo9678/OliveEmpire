@@ -10,8 +10,8 @@ import { PROCESS_LABELS } from './Industry';
 const SCHED_STATUS: Record<string, string> = { scheduled: 'Programmata', started: 'Avviata', blocked: 'Bloccata', cancelled: 'Annullata', suspended: 'Sospesa' };
 /** Prodotto prelevato da ogni processo quando si programma "quello che c'è" in un'ubicazione. */
 const INPUT_PRODUCT: Record<ProcessCode, string> = {
-  calibration: 'olive_fresh', milling: 'olive_fresh', debittering: 'olive_fresh', fermentation: 'olive_debittered', bottling: 'oil_bulk', transfer: 'olive_fresh',
-  crushing: 'olive_fresh', pitting: 'olive_sivigliana', pate: 'olive_pitted', seasoning: 'olive_sivigliana', jarring: 'olive_sivigliana',
+  calibration: 'olive_fresh', milling: 'olive_fresh', table_load: 'olive_fresh', debittering: 'olive_fresh', fermentation: 'olive_debittered', container_cleaning: '',
+  bottling: 'oil_bulk', transfer: 'olive_fresh', crushing: 'olive_sivigliana', pitting: 'olive_sivigliana', pate: 'olive_pitted', seasoning: 'olive_sivigliana', jarring: 'olive_sivigliana',
   traying: 'olive_sivigliana', bucketing: 'olive_sivigliana', olive_drumming: 'olive_sivigliana', oil_drumming: 'oil_bulk', ibc_filling: 'oil_bulk',
 };
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -1,5 +1,5 @@
 import type { CompanyDto, WorldStateDto } from '@olive/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
 import { WorkIcon } from '../components/WorkIcon';
 import { PlantView } from '../components/PlantView';
@@ -17,7 +17,8 @@ const areaOf = (cat: IndustryCatalog, refs: Array<{ code: string; size: string }
   Math.ceil(refs.reduce((s, r) => s + (variantOf(cat, r.code, r.size)?.footprintM2 ?? 0), 0) * FOOTPRINT + TECH_M2 + storageM2);
 
 export const PROCESS_LABELS: Record<ProcessCode, string> = {
-  calibration: 'Crivellatura', milling: 'Molitura', crushing: 'Schiacciatura', debittering: 'Deamarizzazione', fermentation: 'Fermentazione',
+  calibration: 'Crivellatura', milling: 'Molitura', table_load: 'Carico nei contenitori', debittering: 'Deamarizzazione', fermentation: 'Salamoia e maturazione',
+  container_cleaning: 'Pulizia contenitori', crushing: 'Schiacciatura',
   pitting: 'Denocciolatura', pate: 'Patè', seasoning: 'Condimento', bottling: 'Imbottigliamento', jarring: 'Invasettamento', transfer: 'Trasporto',
   traying: 'Vaschette', bucketing: 'Secchielli', olive_drumming: 'Fusti di olive', oil_drumming: 'Fusti e taniche d’olio', ibc_filling: 'IBC d’olio',
 };
@@ -26,6 +27,11 @@ export const PACKING: ProcessCode[] = ['bottling', 'jarring', 'traying', 'bucket
 const OLIVE_PACKABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'];
 
 const TABLE_CAL = (l: LotDto) => !!l.categoryCode && l.categoryCode !== 'oil';
+/** v3.1: fasi nei fusti e nei silos in vetroresina (lavorano i contenitori, non i lotti sfusi). */
+export const CONTAINER_PHASES: ProcessCode[] = ['table_load', 'debittering', 'fermentation', 'container_cleaning'];
+const PHASE_STATE: Record<string, string> = { table_load: 'EMPTY_CLEAN', debittering: 'RAW_STORED', fermentation: 'DEBITTERED', container_cleaning: 'EMPTY_DIRTY' };
+/** Magazzino o contenitore di uno stabilimento: da qui si preleva a fine ciclo. */
+const IN_PLANT = (l: LotDto) => l.locationType === 'facility_warehouse' || l.locationType === 'container';
 const JARRABLE = ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite', 'pate_base'];
 /** Processi con olio EVO come ingrediente (v2.9 §3). */
 const WITH_OIL: ProcessCode[] = ['pate', 'seasoning'];
@@ -82,26 +88,30 @@ export function eligibleFor(process: ProcessCode, l: LotDto): boolean {
   switch (process) {
     case 'calibration': return l.productCode === 'olive_fresh' && l.categoryCode === null && !!l.attributes.calibreShares;
     case 'milling': return l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse';
-    case 'debittering': return l.productCode === 'olive_fresh' && TABLE_CAL(l) && l.locationType === 'facility_warehouse';
-    case 'fermentation': return ['olive_debittered', 'olive_crushed_treated'].includes(l.productCode) && l.attributes.conforming !== false;
-    case 'crushing': return l.productCode === 'olive_debittered' && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
-    case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
-    case 'pate': return l.productCode === 'olive_pitted' && l.locationType === 'facility_warehouse';
-    case 'seasoning': return ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'].includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
+    // v3.1: si caricano nei contenitori le fresche calibrate (o deamarizzate acquistate); le fasi lavorano i contenitori.
+    case 'table_load': return ((l.productCode === 'olive_fresh' && TABLE_CAL(l)) || l.productCode === 'olive_debittered') && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
+    case 'debittering': case 'fermentation': case 'container_cleaning': return false;
+    // Schiacciatura e denocciolatura solo a fine ciclo, sulle intere trattate (nel contenitore o in magazzino).
+    case 'crushing': case 'pitting': return l.productCode === 'olive_sivigliana' && l.attributes.conforming !== false && IN_PLANT(l);
+    case 'pate': return l.productCode === 'olive_pitted' && IN_PLANT(l);
+    case 'seasoning': return ['olive_sivigliana', 'olive_schiacciate', 'olive_pitted'].includes(l.productCode) && l.attributes.conforming !== false && IN_PLANT(l);
     case 'bottling': case 'oil_drumming': case 'ibc_filling': return l.productCode === 'oil_bulk' && ['evo', 'virgin'].includes(String(l.attributes.oilClass));
-    case 'jarring': return JARRABLE.includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
+    case 'jarring': return JARRABLE.includes(l.productCode) && l.attributes.conforming !== false && IN_PLANT(l);
     case 'traying': case 'bucketing': case 'olive_drumming':
-      return OLIVE_PACKABLE.includes(l.productCode) && l.attributes.conforming !== false && l.locationType === 'facility_warehouse';
-    case 'transfer': return l.unit === 'kg';
+      return OLIVE_PACKABLE.includes(l.productCode) && l.attributes.conforming !== false && IN_PLANT(l);
+    case 'transfer': return l.unit === 'kg' && l.locationType !== 'container';
   }
+  return false;
 }
 
 /** Processo suggerito per un lotto (il giocatore può sempre cambiarlo). */
 export function suggestedProcess(l: LotDto): ProcessCode {
   if (l.productCode === 'olive_fresh' && l.categoryCode === null) return 'calibration';
   if (l.productCode === 'olive_fresh' && l.locationType === 'field_buffer') return 'transfer';
+  if (l.productCode === 'olive_fresh' && TABLE_CAL(l) && l.locationType === 'facility_warehouse') return 'table_load';
   if (l.productCode === 'olive_fresh') return 'milling';
-  if (l.productCode === 'olive_debittered' || l.productCode === 'olive_crushed_treated') return 'fermentation';
+  if (l.productCode === 'olive_debittered' && l.locationType === 'facility_warehouse') return 'table_load';
+  if (l.productCode === 'olive_sivigliana' && l.locationType === 'container') return 'bucketing';
   if (l.productCode === 'olive_pitted') return 'pate';
   if (JARRABLE.includes(l.productCode)) return 'jarring';
   if (l.productCode === 'oil_bulk') return 'bottling';
@@ -123,7 +133,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
   const [locations, setLocations] = useState<LocationDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [launch, setLaunch] = useState<{ facilityId?: string; process?: ProcessCode } | null>(null);
+  const [launch, setLaunch] = useState<LaunchInit | null>(null);
   useEffect(() => { industryApi.catalog().then(setCatalog).catch(() => setError('Impossibile caricare il catalogo industriale.')); }, []);
   useEffect(() => {
     Promise.all([industryApi.facilities(), farmApi.inventory(), industryApi.locations()]).then(([f, i, l]) => {
@@ -150,7 +160,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
           )}
           {facilities.map((f) => (
             <FacilityCard key={f.id} f={f} catalog={catalog} lots={lots} serverNow={serverNow} timezone={timezone}
-              onLaunch={(process) => setLaunch({ facilityId: f.id, process })} onDone={done} onError={setError} />
+              onLaunch={(process, more) => setLaunch({ facilityId: f.id, process, ...more })} onDone={done} onError={setError} />
           ))}
         </div>
         <div className="industry-side">
@@ -173,16 +183,17 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
  */
 const PRODUCT_RECIPES: Array<{ key: string; product: string; start: string; steps: ProcessCode[]; extra?: string; yieldText: string; packs: ProcessCode[]; note?: string }> = [
   { key: 'oil', product: 'Olio extravergine o vergine', start: 'Olive da olio (o da mensa) dei tuoi uliveti, del mercato agricolo o dei produttori', steps: ['transfer', 'milling'],
-    yieldText: '131–240 l ogni 1.000 kg, secondo la cultivar; EVO da qualità 65', packs: ['bottling', 'oil_drumming', 'ibc_filling'], note: 'serve un silos vuoto per ogni lotto d’olio' },
-  { key: 'sivigliana', product: 'Olive alla sivigliana', start: 'Olive da mensa raccolte per mensa o dai produttori della zona', steps: ['calibration', 'debittering', 'fermentation'],
-    yieldText: '850 kg ogni 1.000 kg di fresche', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
-  { key: 'schiacciate', product: 'Olive schiacciate', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'crushing', 'fermentation'],
-    yieldText: '880 kg ogni 1.000 kg di fresche (maturazione 12 h)', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
-  { key: 'denocciolate', product: 'Olive denocciolate', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'fermentation', 'pitting'],
-    yieldText: 'circa 697 kg ogni 1.000 kg di fresche (850 × 82%)', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
-  { key: 'condite', product: 'Olive condite', start: 'Sivigliana, schiacciate o denocciolate già pronte', steps: ['seasoning'], extra: '+ 20 l di olio EVO ogni 1.000 kg',
-    yieldText: 'stessa massa sgocciolata in ingresso', packs: ['jarring', 'traying', 'bucketing', 'olive_drumming'] },
-  { key: 'pate', product: 'Patè di olive', start: 'Olive da mensa', steps: ['calibration', 'debittering', 'fermentation', 'pitting', 'pate'], extra: '+ 100 l di olio EVO ogni 1.000 kg di denocciolate',
+    yieldText: '131–240 l ogni 1.000 kg, secondo la cultivar; EVO da qualità 65', packs: ['bottling', 'oil_drumming', 'ibc_filling'], note: 'serve un silos inox vuoto per ogni lotto d’olio (filiera olearia invariata)' },
+  { key: 'sivigliana', product: 'Olive intere alla sivigliana', start: 'Olive da mensa raccolte per mensa o dai produttori della zona', steps: ['calibration', 'table_load', 'debittering', 'fermentation'],
+    yieldText: '850 kg ogni 1.000 kg di fresche', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'],
+    note: 'trattamento e maturazione nello stesso fusto o silo in vetroresina: si vendono anche i fusti interi; secchielli e fusti a mano sul banco' },
+  { key: 'schiacciate', product: 'Olive schiacciate', start: 'Olive intere già trattate e maturate', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'crushing'],
+    yieldText: '833 kg ogni 1.000 kg di fresche (850 × 98%)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'], note: 'la schiacciatura è l’ultima lavorazione meccanica: nessuna seconda fermentazione' },
+  { key: 'denocciolate', product: 'Olive denocciolate', start: 'Olive intere già trattate e maturate', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'pitting'],
+    yieldText: 'circa 697 kg ogni 1.000 kg di fresche (850 × 82%)', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'], note: 'selezione ottica finale facoltativa (€ 0,020/kg)' },
+  { key: 'condite', product: 'Olive condite', start: 'Intere, schiacciate o denocciolate già trattate', steps: ['seasoning'], extra: '+ 20 l di olio EVO ogni 1.000 kg',
+    yieldText: 'stessa massa sgocciolata in ingresso', packs: ['bucketing', 'olive_drumming', 'jarring', 'traying'] },
+  { key: 'pate', product: 'Patè di olive', start: 'Olive da mensa', steps: ['calibration', 'table_load', 'debittering', 'fermentation', 'pitting', 'pate'], extra: '+ 100 l di olio EVO ogni 1.000 kg di denocciolate',
     yieldText: 'circa 669 kg di olive nella base ogni 1.000 kg di fresche, più l’olio', packs: ['jarring'], note: 'i vasetti di patè passano dal pastorizzatore' },
 ];
 
@@ -193,6 +204,10 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
     if (!p) return '';
     if (code === 'transfer') return 'trasporto contoterzi';
     if (code === 'calibration') return `${machineName('calibrator')} o contoterzista`;
+    if (code === 'table_load') return 'fusti alimentari o silo in vetroresina, operatori a 600 kg/h';
+    if (code === 'debittering' || code === 'fermentation') return 'nello stesso fusto o silo in vetroresina';
+    if (code === 'bucketing' || code === 'olive_drumming') return `${machineName('manual_bulk_station')} (a ore) oppure ${[p.machine, ...p.requires].filter(Boolean).map((m) => machineName(m!)).join(' + ')}`;
+    if (code === 'traying') return `${machineName('retail_tray_sealer')} o contoterzista`;
     if (p.machines.length > 1) return p.machines.map((m) => [machineName(m), ...(p.lineRequires?.[m] ?? []).map(machineName)].join(' + ')).join(', oppure ');
     return [p.machine, ...p.requires].filter(Boolean).map((m) => machineName(m!)).join(' + ');
   };
@@ -233,7 +248,7 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
           );
         })}
       </div>
-      <p className="small muted">La deamarizzazione è il primo passo di ogni prodotto da mensa. Le olive fresche alla prima lavorazione pagano anche il lavaggio. Costi e tempi di ogni passaggio compaiono nel preventivo prima dell’avvio.</p>
+      <p className="small muted">Dopo crivellatura, lavaggio e selezione le olive si caricano in fusti o silos in vetroresina: deamarizzazione, salamoia, maturazione e conservazione avvengono nello stesso contenitore. Schiacciatura e denocciolatura chiudono il ciclo. Fusti e secchielli non retail si preparano anche a mano sul banco, pagando le ore dell’operatore; vasetti e vaschette retail richiedono macchine idonee, proprie o conto terzi. Costi e tempi di ogni passaggio compaiono nel preventivo prima dell’avvio.</p>
     </details>
   );
 }
@@ -321,7 +336,7 @@ function BuildPanel({ catalog, company, world, onDone }: { catalog: IndustryCata
   }, [regionCode, buildingCode, covered, storage]); // eslint-disable-line react-hooks/exhaustive-deps
   const type = catalog.buildingTypes.find((b) => b.code === buildingCode)!;
   // Esempio di dimensionamento della linea completa olio + mensa (§9), utile come riferimento.
-  const fullLine = areaOf(catalog, ['micro_mill', 'oil_silo', 'oil_silo', 'calibrator', 'treatment_tank', 'fermentation_tank', 'bottler', 'capper_labeler']
+  const fullLine = areaOf(catalog, ['micro_mill', 'oil_silo', 'oil_silo', 'calibrator', 'fiberglass_tank', 'bottler', 'capper_labeler']
     .map((code) => ({ code, size: 'M' })), storage);
   return (
     <aside className="panel build-panel" aria-labelledby="build-h">
@@ -354,7 +369,7 @@ function BuildPanel({ catalog, company, world, onDone }: { catalog: IndustryCata
       )}
       <p className="hint">
         Lo spazio richiesto è l’ingombro delle macchine × 1,35 più 20 m² tecnici più il magazzino.
-        {type.food ? ` Una linea completa olio e mensa in taglia M (microfrantoio, 2 silos, calibratrice, 2 vasche, imbottigliatrice e tappatrice) con ${storage} m² di magazzino richiede ${fullLine} m².` : ' Questo fabbricato non può ospitare macchine a contatto con alimenti.'}
+        {type.food ? ` Una linea completa olio e mensa in taglia M (microfrantoio, 2 silos inox, calibratrice, silo in vetroresina, imbottigliatrice e tappatrice) con ${storage} m² di magazzino richiede ${fullLine} m².` : ' Questo fabbricato non può ospitare macchine a contatto con alimenti.'}
       </p>
       {error && <div className="error-box" role="alert">{error}</div>}
       <button className="btn" disabled={!quote || busy} onClick={async () => {
@@ -368,7 +383,7 @@ function BuildPanel({ catalog, company, world, onDone }: { catalog: IndustryCata
 
 function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone, onError }: {
   f: FacilityDto; catalog: IndustryCatalog; lots: LotDto[]; serverNow: number; timezone: string;
-  onLaunch: (p?: ProcessCode) => void; onDone: (m: string) => void; onError: (m: string) => void;
+  onLaunch: (p?: ProcessCode, more?: { containerIds?: string[]; lotIds?: string[] }) => void; onDone: (m: string) => void; onError: (m: string) => void;
 }) {
   const [machineCode, setMachine] = useState('');
   const [size, setSize] = useState('M');
@@ -442,7 +457,8 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
           );
         }} />
       ) : <p className="small muted">Nessuna macchina installata: scegline una qui sotto.</p>}
-      {f.warehouse && <p className="small muted">Magazzino {formatQty(f.warehouse.usedKg, 'kg')} su {formatQty(f.warehouse.capacityKg, 'kg')}; packaging vuoto: <b className="num">{packUnits.toLocaleString('it-IT')}</b> confezioni.</p>}
+      {f.warehouse && <p className="small muted">Magazzino {formatQty(f.warehouse.usedKg, 'kg')} su {formatQty(f.warehouse.capacityKg, 'kg')} (fusti compresi); packaging vuoto: <b className="num">{packUnits.toLocaleString('it-IT')}</b> confezioni.</p>}
+      {f.foodGrade && operational && <ContainersPanel f={f} catalog={catalog} serverNow={serverNow} timezone={timezone} onLaunch={onLaunch} onDone={onDone} onError={onError} />}
 
       <div className="facility-actions">
         <div className="inline-action">
@@ -489,16 +505,133 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
   );
 }
 
+export interface LaunchInit { facilityId?: string; process?: ProcessCode; lotIds?: string[]; containerIds?: string[] }
+
+const NEXT_FROM_CURED: ProcessCode[] = ['bucketing', 'olive_drumming', 'crushing', 'pitting', 'seasoning', 'traying', 'jarring'];
+const PHASE_ACTION: Record<string, { process: ProcessCode; label: string } | undefined> = {
+  EMPTY_CLEAN: { process: 'table_load', label: 'Carica olive' }, RAW_STORED: { process: 'debittering', label: 'Deamarizza' },
+  DEBITTERED: { process: 'fermentation', label: 'Salamoia e maturazione' }, EMPTY_DIRTY: { process: 'container_cleaning', label: 'Pulisci' },
+};
+
+/**
+ * v3.1 §8 — batterie di silos in vetroresina e gruppi di fusti: stato, capienza, contenuto (cultivar,
+ * calibro, qualità), timer e azioni contestuali. Ogni fase si avvia solo dallo stato compatibile.
+ */
+function ContainersPanel({ f, catalog, serverNow, timezone, onLaunch, onDone, onError }: {
+  f: FacilityDto; catalog: IndustryCatalog; serverNow: number; timezone: string;
+  onLaunch: (p?: ProcessCode, more?: { containerIds?: string[]; lotIds?: string[] }) => void; onDone: (m: string) => void; onError: (m: string) => void;
+}) {
+  const [nominal, setNominal] = useState(200);
+  const [count, setCount] = useState(10);
+  const [busy, setBusy] = useState(false);
+  const [next, setNext] = useState<Record<string, ProcessCode>>({});
+  const drum = catalog.containers.drums.find((d) => d.nominal === nominal);
+  const tanks = f.containers?.tanks ?? [];
+  const groups = f.containers?.drumGroups ?? [];
+  const content = (c: { productCode: string | null; categoryCode: string | null; cultivarCode: string | null }) => c.productCode
+    ? `${catalog.products.find((p) => p.code === c.productCode)?.name ?? c.productCode}${c.categoryCode ? `, ${CATEGORY_SHORT[c.categoryCode] ?? c.categoryCode}` : ''}${c.cultivarCode ? `, ${c.cultivarCode}` : ''}`
+    : '—';
+  const timer = (endsAt: string | null | undefined) => endsAt ? `fine ${formatDateTime(endsAt, timezone)} (tra ${formatCountdown(new Date(endsAt).getTime() - serverNow)})` : '';
+  const actions = (key: string, state: string, ids: string[], lotIds: string[], busyBy: boolean) => {
+    if (busyBy) return <span className="small muted">in lavorazione</span>;
+    const a = PHASE_ACTION[state];
+    if (a) return <button className="btn btn-small" onClick={() => onLaunch(a.process, { containerIds: ids })}>{a.label}</button>;
+    if (state === 'CURED_STORED' && lotIds.length) {
+      const p = next[key] ?? 'bucketing';
+      return (
+        <span className="inline-action">
+          <label className="sr-only" htmlFor={`nx-${key}`}>Prelievo</label>
+          <select id={`nx-${key}`} value={p} onChange={(e) => setNext((n) => ({ ...n, [key]: e.target.value as ProcessCode }))}>
+            {NEXT_FROM_CURED.map((x) => <option key={x} value={x}>{PROCESS_LABELS[x]}</option>)}
+          </select>
+          <button className="btn btn-small" onClick={() => onLaunch(p, { lotIds })}>Preleva…</button>
+        </span>
+      );
+    }
+    return null;
+  };
+  return (
+    <section className="containers" aria-label="Contenitori per olive da mensa">
+      <h3>Fusti e silos per olive da mensa</h3>
+      <p className="small muted">Carico, deamarizzazione, salamoia, maturazione e conservazione avvengono nello stesso contenitore. Il contenitore resta occupato fino al prelievo; svuotato va pulito prima del riuso. I fusti stanno nel magazzino e ne occupano lo spazio.</p>
+      {tanks.length > 0 && (
+        <div className="table-wrap"><table className="small">
+          <thead><tr><th scope="col">Silo</th><th scope="col">Stato</th><th scope="col">Contenuto</th><th scope="col" className="r">kg / capienza</th><th scope="col" className="r">Qualità</th><th scope="col"><span className="sr-only">Azioni</span></th></tr></thead>
+          <tbody>{tanks.map((t) => (
+            <tr key={t.id}>
+              <td>{t.name}<br /><span className="muted">fattore lavoro ×{String(t.operatingFactor).replace('.', ',')}</span></td>
+              <td>{t.stateLabel}{t.job && <><br /><span className="muted">{timer(t.job.endsAt)}</span></>}</td>
+              <td>{t.content ? content({ productCode: t.content.productCode, categoryCode: t.content.categoryCode, cultivarCode: t.content.cultivarCode }) : '—'}{t.liquidL > 0 ? <><br /><span className="muted">{formatQty(t.liquidL, 'l')} di liquido</span></> : null}</td>
+              <td className="r num">{formatQty(t.content?.kg ?? 0, 'kg')} / {formatQty(t.usefulKg, 'kg')}</td>
+              <td className="r num">{t.content ? t.content.quality.toLocaleString('it-IT') : '—'}</td>
+              <td className="r">{actions(t.id, t.state, [t.id], t.content ? [t.content.lotId] : [], !!t.reservedBy || !!t.job)}</td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+      {groups.length > 0 && (
+        <div className="table-wrap"><table className="small">
+          <thead><tr><th scope="col">Fusti</th><th scope="col">Stato</th><th scope="col">Contenuto</th><th scope="col" className="r">kg / capienza</th><th scope="col" className="r">Qualità min.</th><th scope="col"><span className="sr-only">Azioni</span></th></tr></thead>
+          <tbody>{groups.map((g) => {
+            const members = (f.containers?.drums ?? []).filter((d) => g.ids.includes(d.id));
+            return (
+              <tr key={g.key}>
+                <td>{g.count} × fusto {g.variant} kg</td>
+                <td>{g.stateLabel}{g.jobEndsAt && <><br /><span className="muted">{timer(g.jobEndsAt)}</span></>}</td>
+                <td>{content(g)}</td>
+                <td className="r num">{formatQty(g.kg, 'kg')} / {formatQty(g.usefulKg, 'kg')}</td>
+                <td className="r num">{g.minQuality !== null ? g.minQuality.toLocaleString('it-IT') : '—'}</td>
+                <td className="r">{actions(g.key, g.state, g.ids, members.map((d) => d.content?.lotId).filter((x): x is string => !!x), g.reserved > 0 || !!g.jobEndsAt)}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      )}
+      {tanks.length === 0 && groups.length === 0 && <p className="small">Nessun contenitore: compra qualche fusto (ingresso artigianale) o installa un silo in vetroresina.</p>}
+      <div className="inline-action">
+        <label htmlFor={`dn-${f.id}`} className="sr-only">Taglia del fusto</label>
+        <select id={`dn-${f.id}`} value={nominal} onChange={(e) => setNominal(Number(e.target.value))}>
+          {catalog.containers.drums.map((d) => <option key={d.nominal} value={d.nominal}>Fusto {d.nominal} kg: {d.usefulKg.toLocaleString('it-IT')} kg utili, € {d.price}</option>)}
+        </select>
+        <label htmlFor={`dc-${f.id}`} className="sr-only">Numero di fusti</label>
+        <input id={`dc-${f.id}`} type="number" min={1} max={2000} value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: '6rem' }} />
+        <button className="btn btn-quiet btn-small" disabled={busy || !(count >= 1)} onClick={async () => {
+          setBusy(true);
+          try { const r = await industryApi.drums(f.id, { nominal, count }, newIdempotencyKey()); onDone(`${r.count} fusti da ${r.nominal} kg acquistati: ${formatEuro(r.cost, { cents: true })}. Si riusano dopo la pulizia, senza nuovi costi d’acquisto.`); }
+          catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+        }}>Compra fusti{drum ? ` (${formatEuro((Number(drum.price) * count).toFixed(2))})` : ''}</button>
+      </div>
+    </section>
+  );
+}
+
 /** Avvio di un processo: scelta di lotti, macchina e destinazione, con preventivo del server prima della conferma. */
 export function ProcessDialog({ lots, facilities, locations, initial, onClose, onDone }: {
   lots: LotDto[]; facilities: FacilityDto[]; locations: LocationDto[];
-  initial: { facilityId?: string; process?: ProcessCode; lotIds?: string[] }; onClose: () => void; onDone: (m: string) => void;
+  initial: LaunchInit; onClose: () => void; onDone: (m: string) => void;
 }) {
   const [process, setProcess] = useState<ProcessCode>(initial.process ?? 'calibration');
   const [selected, setSelected] = useState<string[]>(initial.lotIds ?? []);
   const operational = facilities.filter((f) => f.status === 'operational');
-  const machinesFor = (p: ProcessCode) => operational.flatMap((f) => f.machines.filter((m) => m.processes.includes(p)).map((m) => ({ ...m, facility: f })));
+  const containerPhase = CONTAINER_PHASES.includes(process);
+  // Le fasi in contenitore non hanno una macchina: il silo in vetroresina è un contenitore, non la «macchina» della fase.
+  const machinesFor = (p: ProcessCode) => CONTAINER_PHASES.includes(p) ? [] : operational.flatMap((f) => f.machines.filter((m) => m.processes.includes(p)).map((m) => ({ ...m, facility: f })));
   const machineOptions = machinesFor(process);
+  // v3.1: stabilimento e gruppo di contenitori (un silo o un gruppo omogeneo di fusti) per carico, fasi e pulizia.
+  const [cFacilityId, setCFacilityId] = useState(initial.facilityId ?? operational.find((f) => (f.containers?.tanks.length ?? 0) + (f.containers?.drums.length ?? 0) > 0)?.id ?? operational[0]?.id ?? '');
+  const cFacility = operational.find((f) => f.id === cFacilityId);
+  const containerGroups = (cFacility && containerPhase) ? [
+    ...(cFacility.containers?.tanks ?? []).filter((t) => t.state === PHASE_STATE[process] && !t.reservedBy && !t.job)
+      .map((t) => ({ key: `tank:${t.id}`, label: `${t.name} (${formatQty(t.content?.kg ?? t.usefulKg, 'kg')}${t.content ? '' : ' di capienza'})`, ids: [t.id], max: 1, perKg: t.usefulKg })),
+    ...(cFacility.containers?.drumGroups ?? []).filter((g) => g.state === PHASE_STATE[process] && g.reserved === 0 && !g.jobEndsAt)
+      .map((g) => ({ key: `drum:${g.key}`, label: `Fusti ${g.variant} kg — ${g.count} ${g.stateLabel.toLowerCase()}${g.kg ? `, ${formatQty(g.kg, 'kg')}` : ''}`, ids: g.ids, max: g.count, perKg: g.usefulKg / g.count })),
+  ] : [];
+  const initialGroup = containerGroups.find((g) => (initial.containerIds ?? []).length > 0 && (initial.containerIds ?? []).every((id) => g.ids.includes(id)));
+  const [groupKey, setGroupKey] = useState(initialGroup?.key ?? containerGroups[0]?.key ?? '');
+  const [groupCount, setGroupCount] = useState(initial.containerIds?.length ?? initialGroup?.max ?? 1);
+  const group = containerGroups.find((g) => g.key === groupKey) ?? containerGroups[0];
+  const containerIds = group ? group.ids.slice(0, Math.max(1, Math.min(group.max, groupCount))) : [];
+  const [operators, setOperators] = useState(1);
+  const [optical, setOptical] = useState(false);
   const [machineId, setMachineId] = useState('');
   const [siloId, setSiloId] = useState('');
   const [destId, setDestId] = useState('');
@@ -520,10 +653,14 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   }, [process]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const machine = machineOptions.find((m) => m.id === machineId);
-  const facility = machine?.facility;
-  // Lotti ammessi: per i processi in stabilimento, solo quelli già nello stabilimento della macchina.
-  const inFacility = (l: LotDto) => !facility || l.locationId === facility.warehouse?.id || facility.silos.some((s) => s.id === l.locationId);
-  const needsFacilityLots = ['milling', 'debittering', 'fermentation', 'crushing', 'pitting', 'pate', ...PACKING].includes(process) || (process === 'calibration' && !!machine);
+  const contractor = process === 'traying' && machineId === 'contractor';
+  const manual = machine?.code === 'manual_bulk_station';
+  const facility = containerPhase ? cFacility : machine?.facility;
+  // Lotti ammessi: per i processi in stabilimento, solo quelli già nello stabilimento (magazzino, silos inox o contenitori).
+  const inFacility = (l: LotDto) => !facility || l.locationId === facility.warehouse?.id || facility.silos.some((s) => s.id === l.locationId)
+    || (facility.containers?.tanks ?? []).some((t) => t.locationId === l.locationId) || (facility.containers?.drums ?? []).some((d) => d.locationId === l.locationId);
+  const needsFacilityLots = ['milling', 'table_load', 'crushing', 'pitting', 'pate', ...PACKING].includes(process) || (process === 'calibration' && !!machine);
+  const lotFree = containerPhase && process !== 'table_load';
   const candidates = lots.filter((l) => eligibleFor(process, l) && (!needsFacilityLots || inFacility(l)));
   const multi = ['milling', 'transfer', 'crushing', 'pitting', 'pate'].includes(process);
   const packing = PACKING.includes(process);
@@ -535,7 +672,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   const withOil = WITH_OIL.includes(process);
   const oilLots = lots.filter((l) => l.productCode === 'oil_bulk' && l.attributes.oilClass === 'evo' && Number(l.quantityKg) > Number(l.reservedKg)
     && (!facility || facility.silos.some((x) => x.id === l.locationId)));
-  const segmented = !['calibration', 'transfer'].includes(process);
+  const segmented = !['calibration', 'transfer', 'table_load', 'container_cleaning'].includes(process) && !manual;
   const emptySilos = facility?.silos.filter((s) => !s.lot) ?? [];
   const destinations = locations.filter((d) => d.type !== 'silo' && d.operational);
 
@@ -556,8 +693,11 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   useEffect(() => { setSiloId(emptySilos[0]?.id ?? ''); }, [machineId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsedQty = qty.trim() ? Number(qty.replace(/\./g, '').replace(',', '.')) : undefined;
-  const req: ProcessRequest | null = selected.length === 0 ? null : {
-    process, lotIds: selected, ...(machineId ? { machineId } : {}), ...(process === 'milling' && siloId ? { outputLocationId: siloId } : {}),
+  const req: ProcessRequest | null = (lotFree ? containerIds.length === 0 : selected.length === 0 || (process === 'table_load' && containerIds.length === 0)) ? null : {
+    process, lotIds: lotFree ? [] : selected, ...(machineId && !contractor ? { machineId } : {}), ...(process === 'milling' && siloId ? { outputLocationId: siloId } : {}),
+    ...(containerPhase ? { containerIds } : {}), ...(process === 'table_load' ? { operators } : {}),
+    ...(manual ? { mode: 'manual' as const } : contractor ? { mode: 'contractor' as const } : PACKING.includes(process) ? { mode: 'machine' as const } : {}),
+    ...(process === 'pitting' && optical ? { opticalSelection: true } : {}),
     ...(process === 'transfer' && destId ? { destinationLocationId: destId } : {}), ...(parsedQty && parsedQty > 0 ? { quantity: parsedQty } : {}),
     ...(packing && skuId && skuOptions.some((x) => x.id === skuId) ? { skuId } : {}),
     ...(packing && outputProduct ? { format: outputProduct } : {}),
@@ -591,16 +731,45 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
           {(Object.keys(PROCESS_LABELS) as ProcessCode[]).map((p) => <option key={p} value={p}>{PROCESS_LABELS[p]}</option>)}
         </select></div>
 
-      {process !== 'transfer' && (
+      {process !== 'transfer' && !containerPhase && (
         <div className="field"><label htmlFor="p-mach">Esegue</label>
           <select id="p-mach" value={machineId} onChange={(e) => setMachineId(e.target.value)}>
             {process === 'calibration' && <option value="">Contoterzista in loco (tariffa e capacità nel preventivo)</option>}
-            {process !== 'calibration' && machineOptions.length === 0 && <option value="">Nessuna macchina installata</option>}
-            {machineOptions.map((m) => <option key={m.id} value={m.id} disabled={!!m.activeOperation || m.state !== 'ready' || m.condition < 20}>{m.name} — {m.facility.name}{m.activeOperation ? ' (occupata)' : m.state !== 'ready' ? ` (${MACHINE_STATE[m.state]?.toLowerCase()})` : m.condition < 20 ? ' (da manutenere)' : ` (stato ${Math.round(m.condition)}%)`}</option>)}
-          </select></div>
+            {process !== 'calibration' && machineOptions.length === 0 && process !== 'traying' && <option value="">Nessuna macchina installata</option>}
+            {machineOptions.map((m) => <option key={m.id} value={m.id} disabled={!!m.activeOperation || m.state !== 'ready' || m.condition < 20}>{m.code === 'manual_bulk_station' ? 'Banco manuale (lavoro a ore)' : m.name} — {m.facility.name}{m.activeOperation ? ' (occupata)' : m.state !== 'ready' ? ` (${MACHINE_STATE[m.state]?.toLowerCase()})` : m.condition < 20 ? ' (da manutenere)' : ` (stato ${Math.round(m.condition)}%)`}</option>)}
+            {process === 'traying' && <option value="contractor">Contoterzista: linea industriale esterna (€ 0,20 a vaschetta, packaging tuo)</option>}
+          </select>
+          {(process === 'bucketing' || process === 'olive_drumming') && <span className="hint">Fusti e secchielli non retail: a mano sul banco (ore × € 20 × indice salari) oppure con le macchine. Il retail (vasetti, vaschette) richiede sempre macchine idonee.</span>}
+        </div>
+      )}
+      {containerPhase && (
+        <>
+          <div className="field"><label htmlFor="p-cfac">Stabilimento</label>
+            <select id="p-cfac" value={cFacilityId} onChange={(e) => { setCFacilityId(e.target.value); setGroupKey(''); }}>
+              {operational.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select></div>
+          <div className="field"><label htmlFor="p-cgrp">{process === 'table_load' ? 'Contenitori puliti da riempire' : 'Contenitori'}</label>
+            <select id="p-cgrp" value={group?.key ?? ''} onChange={(e) => { setGroupKey(e.target.value); setGroupCount(containerGroups.find((g) => g.key === e.target.value)?.max ?? 1); }}>
+              {containerGroups.length === 0 && <option value="">Nessun contenitore nello stato giusto ({PROCESS_LABELS[process].toLowerCase()})</option>}
+              {containerGroups.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+            </select>
+            {group && group.max > 1 && (
+              <span className="inline-action small"><label htmlFor="p-ccount">Quanti fusti</label>
+                <input id="p-ccount" type="number" min={1} max={group.max} value={Math.min(group.max, groupCount)} onChange={(e) => setGroupCount(Number(e.target.value))} style={{ width: '5rem' }} />
+                <span className="muted">di {group.max}{process === 'table_load' ? `, ${formatQty(Math.min(group.max, groupCount) * group.perKg, 'kg')} di capienza` : ''}</span></span>
+            )}
+          </div>
+          {process === 'table_load' && (
+            <div className="field"><label htmlFor="p-ops">Operatori al carico (600 kg/h ciascuno, pagati per le ore di lavoro)</label>
+              <input id="p-ops" type="number" min={1} max={10} value={operators} onChange={(e) => setOperators(Math.max(1, Math.min(10, Number(e.target.value))))} style={{ width: '5rem' }} /></div>
+          )}
+        </>
+      )}
+      {process === 'pitting' && (
+        <label className="small"><input type="checkbox" checked={optical} onChange={(e) => setOptical(e.target.checked)} /> Selezione ottica finale (€ 0,020/kg)</label>
       )}
 
-      <fieldset className="lot-pick">
+      {!lotFree && <fieldset className="lot-pick">
         <legend>{multi ? 'Lotti (anche più di uno: si lavorano insieme nell’ordine scelto)' : 'Lotto'}</legend>
         {candidates.length === 0 && <p className="small muted">{needsFacilityLots && facility ? `Nessun lotto idoneo nel magazzino di ${facility.name}. Trasporta prima le olive nello stabilimento.` : 'Nessun lotto idoneo in magazzino.'}</p>}
         {candidates.map((l) => (
@@ -610,7 +779,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
             {multi && selected.includes(l.id) && <b className="num small">#{selected.indexOf(l.id) + 1}</b>}
           </label>
         ))}
-      </fieldset>
+      </fieldset>}
 
       {process === 'milling' && facility && (
         <div className="field"><label htmlFor="p-silo">Silos di destinazione dell’olio</label>
@@ -631,7 +800,9 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
           <select id="p-seg" value={segment} onChange={(e) => setSegment(e.target.value)}>
             {Object.entries(catalog.processingSegments).map(([code, sg]) => <option key={code} value={code}>{sg.name} (qualità ≥ {sg.minQuality})</option>)}
           </select>
-          {catalog.processingSegments[segment] && <span className="small muted">Costo ×{catalog.processingSegments[segment]!.costFactor.replace('.', ',')}, capacità ×{catalog.processingSegments[segment]!.capacityFactor.replace('.', ',')}, qualità in uscita {String(catalog.processingSegments[segment]!.qualityDelta).replace('.', ',')} punti</span>}
+          {catalog.processingSegments[segment] && (containerPhase
+            ? <span className="small muted">Qualità in uscita {String(catalog.processingSegments[segment]!.qualityDelta).replace('.', ',')} punti; il costo è il budget della fase (consumabili, lavoro attivo, energia)</span>
+            : <span className="small muted">Costo ×{catalog.processingSegments[segment]!.costFactor.replace('.', ',')}, capacità ×{catalog.processingSegments[segment]!.capacityFactor.replace('.', ',')}, qualità in uscita {String(catalog.processingSegments[segment]!.qualityDelta).replace('.', ',')} punti</span>)}
           </div>
       )}
       {withOil && (
@@ -667,19 +838,28 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
             {skuOptions.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select></div>
       )}
-      <div className="field"><label htmlFor="p-qty">Quantità ({quote?.unit === 'unit' ? PACK_LABEL[process] ?? 'unità' : 'kg'}; vuoto = massimo)</label>
-        <input id="p-qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={quote ? quote.maxQuantity.toLocaleString('it-IT') : ''} /></div>
+      {!lotFree && <div className="field"><label htmlFor="p-qty">Quantità ({quote?.unit === 'unit' ? PACK_LABEL[process] ?? 'unità' : 'kg'}; vuoto = massimo)</label>
+        <input id="p-qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={quote ? quote.maxQuantity.toLocaleString('it-IT') : ''} /></div>}
 
       {quote && (
         <dl className="kv">
           <dt>Quantità</dt><dd className="num">{formatQty(quote.quantity, quote.unit)} (max {formatQty(quote.maxQuantity, quote.unit)})</dd>
           <dt>{quote.batch ? 'Ciclo' : 'Capacità'}</dt><dd className="num">{quote.batch ? `${hours.toLocaleString('it-IT')} h, l’output esce solo a fine ciclo` : `${quote.capacityPerHour.toLocaleString('it-IT')} ${quote.unit === 'unit' ? PACK_LABEL[process] ?? 'unità' : 'kg'}/h, circa ${hours.toLocaleString('it-IT', { maximumFractionDigits: 1 })} h`}</dd>
           <dt>Costo unitario</dt><dd className="num">€ {Number(quote.unitCost).toLocaleString('it-IT', { minimumFractionDigits: 3, maximumFractionDigits: 4 })}/{quote.unit === 'unit' ? 'confezione' : 'kg'}{quote.byContractor ? ', contoterzista' : ''}</dd>
+          {quote.details?.operatorHours !== undefined && <><dt>Lavoro dell’operatore</dt><dd className="num">{(quote.details.operatorHours * 60).toLocaleString('it-IT', { maximumFractionDigits: 1 })} min, un solo addebito; packaging a parte</dd></>}
+          {quote.details?.costBreakdown && <>
+            {quote.details.costBreakdown.items.filter((it) => it.item !== 'labor' && it.item !== 'energy').map((it) => (
+              <Fragment key={it.item}><dt>{it.name}</dt><dd className="num">{it.quantity.toLocaleString('it-IT', { maximumFractionDigits: 2 })} {it.unit}, {formatEuro(it.cost, { cents: true })}</dd></Fragment>
+            ))}
+            {quote.details.costBreakdown.items.length === 0 && <><dt>Detergente e acqua</dt><dd className="num">{formatEuro(quote.details.costBreakdown.consumables, { cents: true })}</dd></>}
+            <dt>Lavoro attivo</dt><dd className="num">{quote.details.costBreakdown.laborHours.toLocaleString('it-IT', { maximumFractionDigits: 2 })} h, {formatEuro(quote.details.costBreakdown.labor, { cents: true })}</dd>
+            {Number(quote.details.costBreakdown.energy) > 0 && <><dt>Energia</dt><dd className="num">{formatEuro(quote.details.costBreakdown.energy, { cents: true })}</dd></>}
+          </>}
           <dt className="total">Costo stimato</dt><dd className="num total">{formatEuro(quote.estimate, { cents: true })}</dd>
         </dl>
       )}
       {quote?.warnings.map((w) => <p key={w} className="hint">{w}</p>)}
-      {quote?.batch && <p className="hint">Un ciclo in vasca non si può interrompere una volta avviato.</p>}
+      {quote?.batch && <p className="hint">Una fase nel contenitore non si può interrompere una volta avviata; il contenitore resta occupato fino al prelievo.</p>}
       {error && <div className="error-box" role="alert">{error}</div>}
     </Dialog>
   );

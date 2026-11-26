@@ -8,6 +8,7 @@ import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { formationAverages, ORCHARD_SELECT, ensureSeasonClimate, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
 import { assertFunds, loadWorldCtx, type WorldCtx } from './context';
 import { bufferForPlot, currentQuality, locationUsageKg, takeFromLot, type LotRow } from './inventory';
+import { releaseContainerWithGoods } from './containers';
 import { recordRevenue } from './finance';
 import { postEntry } from './ledger';
 import { writeOutbox } from './outbox';
@@ -230,6 +231,8 @@ export async function sellToOfficialMarket(
   if (kg > room + 1e-6) throw new DomainError('NO_CAPACITY', 'Il sistema ha esaurito la capacità di assorbimento per questa categoria', { availableKg: roundQty(Math.max(0, room)) });
   const eventId = `official-sell:${lot.id}:${i.at.getTime()}`;
   const taken = await takeFromLot(tx, lot, kg, i.at, 'sale', eventId);
+  // v3.1 §2.2: un fusto svuotato dalla vendita esce con la merce.
+  await releaseContainerWithGoods(tx, { lotId: lot.id, companyId: i.companyId, at: i.at, eventId });
   const unitPrice = D(quote.price).times(qFactor);
   const gross = roundCent(unitPrice.times(kg));
   const fee = roundCent(D(officialMarket.transportPerKg).times(kg));

@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.8.0';
+export const BALANCE_VERSION = '2.9.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -29,6 +29,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.3.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile: 25 kg/h reali per addetto × 10 ore di lavoro per ora di gioco (250 kg/h di gioco), manodopera €0,22/kg invariata + €12 di costi amministrativi per addetto, da 1 addetto fino a 15 per ettaro (massimo 150).' },
   { version: '2.4.0', notes: 'Decisione del proprietario (26/11/2026): cassoni a bordo campo 2.000 kg per ettaro (prima 1.500).' },
   { version: '2.8.0', notes: 'Milestone 5 parte 2: mezzi agricoli propri dal catalogo v3.0 «Farm Asset» (trattori usato/compatto/professionale, attrezzatura potatura, trincia, atomizzatore, spandiconcime, abbacchiatore, scuotitore, scavallante) con usura, manutenzione e guasti; sbloccano la modalità «mezzi propri» per potatura, trinciatura, concimazione, trattamenti e raccolta agevolata o meccanica. Costo d’uso: manodopera × salari + materiali + carburante (decisione del proprietario); usabili su tutti gli uliveti; trattore usato al 75%.' },
+  { version: '2.9.0', notes: 'Aggiornamento v3.1 (prevale su v2.9 e catalogo v3.0 dove incompatibili): silos in vetroresina multifunzione S/M/L/XL e fusti alimentari riutilizzabili 50–250 kg al posto delle vasche di trattamento e fermentazione; carico, deamarizzazione, maturazione e conservazione nello stesso contenitore con stati, pulizia e riuso; budget dei trattamenti con ripartizione analitica consumabili/lavoro/energia e fattori operativi del contenitore; schiacciatura (resa 98%) e denocciolatura solo su olive intere già trattate, a fine ciclo; banco manuale per secchielli e fusti non retail a €20/ora reale × indice salari; retail solo industriale; termosigillatrice vaschette RETAIL_TRAY_SEALER con vaschette 150/250/500 g e contoterzismo €0,20/unità.' },
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
@@ -701,10 +702,19 @@ export const machines = [
     sizes: sized([2500, 10000, 25000, 60000], ['7000', '20000', '42000', '85000']) },
   { code: 'crusher', name: 'Schiacciatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 2, food: true, lifespanSeasons: 12, processes: ['crushing'],
     sizes: sized([1000, 3000, 10000, 25000], ['3000', '8000', '20000', '42000']) },
-  { code: 'treatment_tank', name: 'Vasca trattamento', kind: 'batch', capacityUnit: 'kg/ciclo', footprintM2: 6, powerKw: 0.5, food: true, lifespanSeasons: 15, processes: ['debittering'],
-    sizes: sized([1000, 4000, 20000, 50000], ['1500', '4000', '15000', '32000']) },
-  { code: 'fermentation_tank', name: 'Vasca fermentazione', kind: 'batch', capacityUnit: 'kg/ciclo', footprintM2: 8, powerKw: 0.3, food: true, lifespanSeasons: 15, processes: ['fermentation'],
-    sizes: sized([2000, 10000, 40000, 100000], ['1500', '5000', '16000', '35000']) },
+  /**
+   * v3.1 §2.1 (R) — TABLE_OLIVE_FIBERGLASS_TANK: un solo silo multifunzione per carico, deamarizzazione,
+   * maturazione e conservazione (sostituisce vasche di trattamento e fermentazione). Capacità = kg utili di
+   * olive a riempimento standard; prezzi ereditati dalla vecchia vasca di fermentazione; ingombro M 8 m² (da verificare).
+   */
+  { code: 'fiberglass_tank', name: 'Silo in vetroresina', kind: 'container', capacityUnit: 'kg olive', footprintM2: 8, powerKw: 0.3, food: true, lifespanSeasons: 15,
+    processes: ['table_load', 'debittering', 'fermentation', 'container_cleaning'], sizes: sized([2000, 10000, 40000, 100000], ['1500', '5000', '16000', '35000']) },
+  /**
+   * v3.1 §4.1 — MANUAL_BULK_PACKING_STATION (B valori, R disponibilità): tramoggia alimentare con scarico,
+   * banco e bilancia; un operatore per banco; €750, 6 m², 12 annate, installazione inclusa.
+   */
+  { code: 'manual_bulk_station', name: 'Banco manuale di confezionamento', kind: 'workstation', capacityUnit: 'unità/h per operatore', footprintM2: 6, powerKw: 0, food: true,
+    lifespanSeasons: 12, processes: ['bucketing', 'olive_drumming'], sizes: { M: { capacity: 1, price: '750' } } as Partial<Record<MachineSize, { capacity: number; price: string }>> },
   { code: 'pitter', name: 'Denocciolatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 12, powerKw: 4, food: true, lifespanSeasons: 12, processes: ['pitting'],
     sizes: sized([500, 2000, 6000, 15000], ['9000', '25000', '60000', '130000']) },
   { code: 'grinder', name: 'Trituratore', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 5, food: true, lifespanSeasons: 12, processes: ['pate'],
@@ -723,11 +733,11 @@ export const machines = [
   { code: 'pasteurizer', name: 'Pastorizzatore', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 20, powerKw: 12, food: true, lifespanSeasons: 12, processes: [],
     sizes: sized([1000, 3000, 10000, 25000], ['15000', '35000', '90000', '200000']) },
   /**
-   * Termosigillatrice per vaschette di olive (richiesta del proprietario 26/11/2026; non nei documenti):
-   * capacità, prezzi, ingombro e kW proposti da me (B/I), allineati alla dosatrice vasetti.
+   * v3.1 §5.1 (B) — RETAIL_TRAY_SEALER: vaschette sottovuoto/termosigillate con dosaggio integrato (nessuna
+   * tappatrice vasetti). Ingombri per taglia del documento (6/12/25/50 m²); kW proposti da me (I).
    */
-  { code: 'tray_sealer', name: 'Termosigillatrice vaschette', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 12, powerKw: 6, food: true, lifespanSeasons: 12, processes: ['traying'],
-    sizes: sized([1250, 4000, 12500, 30000], ['8000', '20000', '55000', '120000']) },
+  { code: 'retail_tray_sealer', name: 'Termosigillatrice vaschette retail', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 12, powerKw: 6, food: true, lifespanSeasons: 12, processes: ['traying'],
+    sizes: sized([500, 2000, 6000, 15000], ['8000', '22000', '55000', '120000']), footprintBySize: { S: 6, M: 12, L: 25, XL: 50 } },
   // Formati industriali (v2.9 §2.3; ingombri catalogo v3.0; vita utile «TBD» → 12 annate, I; kW I).
   { code: 'bucket_filler', name: 'Riempitrice secchielli', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 10, powerKw: 3, food: true, lifespanSeasons: 12, processes: ['bucketing'],
     sizes: sized([1000, 3000, 10000, 25000], ['5000', '12000', '30000', '65000']) },
@@ -786,12 +796,14 @@ export const machineInstallation = {
     complex: { name: 'Industriale complessa', pct: '0.08', hours: [3, 8] },
     line: { name: 'Linea integrata', pct: '0.10', hours: [6, 24] },
     tank: { name: 'Silos e vasche', pct: '0.03', hours: [1, 4] },
+    /** v3.1 §4.1: attrezzatura semplice, installazione inclusa nel prezzo. */
+    included: { name: 'Installazione inclusa', pct: '0', hours: [0, 0] },
   },
   /** I: classe di ogni macchina; le non elencate sono semplici (o silos/vasche se di stoccaggio o a lotti). */
   machineClass: {
     micro_mill: 'line', decanter: 'complex', separator: 'complex', malaxer: 'complex', pasteurizer: 'complex', bottler: 'complex',
-    jar_filler: 'complex', tray_sealer: 'complex', cartoner: 'complex', oil_silo: 'tank', treatment_tank: 'tank', fermentation_tank: 'tank',
-  } as Record<string, 'simple' | 'complex' | 'line' | 'tank'>,
+    jar_filler: 'complex', retail_tray_sealer: 'complex', cartoner: 'complex', oil_silo: 'tank', fiberglass_tank: 'tank', manual_bulk_station: 'included',
+  } as Record<string, 'simple' | 'complex' | 'line' | 'tank' | 'included'>,
   sizeShare: { S: 0, M: 1 / 3, L: 2 / 3, XL: 1 } as Record<string, number>,
 } as const;
 
@@ -805,7 +817,7 @@ export const machineInstallation = {
  */
 export const machineWear = {
   /** I: punti di stato persi per ora di lavoro effettivo. */
-  wearPerHour: { continuous: '0.25', batch: '0.05', storage: '0' },
+  wearPerHour: { continuous: '0.25', batch: '0.05', storage: '0', container: '0.05', workstation: '0' },
   minOperating: 20,
   factorBase: '0.6', factorSpan: '0.4',
   /** I: rischio di guasto per ora di lavoro per fascia di stato (soglia minima della fascia). */
@@ -844,8 +856,14 @@ export const machineSpec = (code: string, size: string = 'M') => {
   const v = (m.sizes as Partial<Record<string, { capacity: number; price: string }>>)[size];
   if (!v) return null;
   const f = machineSizes[size as MachineSize];
-  return { ...m, size: size as MachineSize, capacity: v.capacity, price: v.price, footprintM2: m.footprintM2 * Number(f.footprintFactor),
-    powerKw: Number((m.powerKw * Number(f.footprintFactor)).toFixed(2)), costFactor: f.costFactor, startupCost: f.startupCost };
+  // Ingombri espliciti per taglia (termosigillatrice v3.1 §5.1) al posto del fattore di taglia.
+  const explicit = 'footprintBySize' in m ? (m.footprintBySize as Record<string, number>)[size] : undefined;
+  const footprintM2 = explicit ?? m.footprintM2 * Number(f.footprintFactor);
+  // Contenitori e banco manuale: nessun avviamento di linea (v3.1 §3.2: solo il lavoro realmente previsto, una volta).
+  const noStartup = m.kind === 'container' || m.kind === 'workstation';
+  return { ...m, size: size as MachineSize, capacity: v.capacity, price: v.price, footprintM2,
+    powerKw: Number((m.powerKw * (explicit ? explicit / m.footprintM2 : Number(f.footprintFactor))).toFixed(2)), costFactor: f.costFactor,
+    startupCost: noStartup ? '0' : f.startupCost };
 };
 
 /**
@@ -908,9 +926,10 @@ const formatDefs: FormatDef[] = [
     { family, container: 'jar', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' }, carton: true },
     { family, container: 'jar', key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' }, carton: true },
     { family, container: 'jar', key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' }, carton: true },
-    // Vaschette termosigillate (richiesta del proprietario; prezzi e pesi B/I proposti da me).
-    { family, container: 'tray', key: '300', label: 'vaschetta 300 g', perUnit: '0.3', packKg: 0.02, prices: { economy: '0.18', standard: '0.28', premium: '0.45' }, carton: true },
-    { family, container: 'tray', key: '500', label: 'vaschetta 500 g', perUnit: '0.5', packKg: 0.03, prices: { economy: '0.22', standard: '0.34', premium: '0.55' }, carton: true },
+    // Vaschette retail v3.1 §5.1 (B): 150/250/500 g, packaging completo vaschetta + film + etichetta; pesi vuoti I.
+    { family, container: 'tray', key: '150', label: 'vaschetta 150 g', perUnit: '0.15', packKg: 0.012, prices: { economy: '0.25', standard: '0.40', premium: '0.65' }, carton: true },
+    { family, container: 'tray', key: '250', label: 'vaschetta 250 g', perUnit: '0.25', packKg: 0.018, prices: { economy: '0.30', standard: '0.45', premium: '0.75' }, carton: true },
+    { family, container: 'tray', key: '500', label: 'vaschetta 500 g', perUnit: '0.5', packKg: 0.03, prices: { economy: '0.40', standard: '0.65', premium: '1.05' }, carton: true },
     // Secchielli 5/10/15 kg sgocciolati (v2.1 §3), solo Economy e Standard.
     { family, container: 'bucket', key: '5', label: 'secchiello 5 kg', perUnit: '5', packKg: 0.35, prices: { economy: '1.80', standard: '2.30' } },
     { family, container: 'bucket', key: '10', label: 'secchiello 10 kg', perUnit: '10', packKg: 0.55, prices: { economy: '2.50', standard: '3.20' } },
@@ -941,6 +960,9 @@ const containerInfo: Record<Container, { name: string; process: (family: FamilyC
   drum: { name: 'Fusto', process: (f) => (f === 'oil' ? 'oil_drumming' : 'olive_drumming'), channel: 'industrial', codeTag: 'drum' },
   ibc: { name: 'Cisternetta IBC', process: () => 'ibc_filling', channel: 'industrial', codeTag: 'ibc' },
 };
+const isOliveDrum = (f: FormatDef) => f.container === 'drum' && f.family !== 'oil';
+/** Codice del tipo di fusto riutilizzabile per taglia nominale (v3.1 §2.2). */
+export const containerDrumCode = (nominal: number) => `drum_${nominal}`;
 // I codici storici (bottiglie, lattina, vasetti e relativo packaging) restano invariati.
 const packedCode = (f: FormatDef) => (f.family === 'oil' ? `oil_${f.container}_${f.key}` : `${f.family}_${containerInfo[f.container].codeTag}_${f.key}`);
 const pkgGroup = (f: FormatDef) => (f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive');
@@ -960,16 +982,21 @@ export const packingFormats = Object.fromEntries(formatDefs.map((f) => {
     perUnitLabel: f.family === 'oil' ? `${f.perUnit} l` : f.family === 'pate' ? `${f.label} netti` : f.nominal ? `${f.label} (${f.perUnit} kg sgocciolati)` : `${f.perUnit.replace('.', ',')} kg sgocciolati`,
     process: info.process(f.family), pasteurize: f.family === 'pate',
     grossKg: Number((f.packKg + contentKg).toFixed(3)),
-    packaging: Object.keys(f.prices).map((tier) => pkgCode(f, tier)),
+    // v3.1 §2.2: i fusti di olive sono contenitori riutilizzabili (acquistati come fusti, non come packaging).
+    packaging: isOliveDrum(f) ? [containerDrumCode(f.nominal!)] : Object.keys(f.prices).map((tier) => pkgCode(f, tier)),
     carton: !!f.carton && Number(f.perUnit) <= 1,
+    /** Fusto di olive: si riempie con un fusto riutilizzabile pulito della stessa taglia nominale. */
+    drumNominal: isOliveDrum(f) ? f.nominal! : null,
+    /** v3.1 §5: formati retail solo con macchine idonee (proprie o conto terzi); fusti e secchielli anche a mano. */
+    manualAllowed: info.channel !== 'retail' && f.family !== 'oil',
   }];
 })) as Record<string, { family: FamilyCode; input: string; perUnit: string; format: string; container: Container; channel: FormatChannel; perUnitLabel: string;
-  process: PackingProcess; pasteurize: boolean; grossKg: number; packaging: string[]; carton: boolean }>;
+  process: PackingProcess; pasteurize: boolean; grossKg: number; packaging: string[]; carton: boolean; drumNominal: number | null; manualAllowed: boolean }>;
 export type PackedProduct = string;
 
 /** B §3 — packaging completo (contenitore, tappo, etichetta) dal fornitore NPC, per formato e fascia; poi i cartoni. */
 export const packagingCatalog: ReadonlyArray<{ code: string; tier: PackagingTier; name: string; price: string; design: number; developmentCost: string; kgPerUnit: number; kind: 'primary' | 'carton' }> = [
-  ...Array.from(new Map(formatDefs.flatMap((f) => Object.entries(f.prices).map(([tier, price]) => {
+  ...Array.from(new Map(formatDefs.filter((f) => !isOliveDrum(f)).flatMap((f) => Object.entries(f.prices).map(([tier, price]) => {
     const code = pkgCode(f, tier);
     const what = pkgGroup(f) === 'oil' ? 'olio' : pkgGroup(f) === 'pate' ? 'patè' : 'olive';
     const label = f.container === 'tray' || f.container === 'bucket' || f.container === 'drum' || f.container === 'tank' || f.container === 'ibc'
@@ -996,7 +1023,6 @@ export const packagingDiscountPoints = [[1000, 0], [5000, 0.05], [10000, 0.10], 
 export const products = [
   { code: 'olive_fresh', name: 'Olive fresche', unit: 'kg', account: '1200', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
   { code: 'olive_debittered', name: 'Olive deamarizzate', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
-  { code: 'olive_crushed_treated', name: 'Olive deamarizzate schiacciate (da maturare)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_sivigliana', name: 'Olive alla sivigliana (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_schiacciate', name: 'Olive schiacciate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'olive_pitted', name: 'Olive denocciolate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
@@ -1040,14 +1066,31 @@ export const processes = {
   /** Molitura + lavaggio €0,130/kg; microfrantoio integrato o linea modulare (decanter + lavatrice, frangitore, gramolatrice, separatore). */
   milling: { name: 'Molitura', kind: 'continuous', machine: 'micro_mill', machines: ['micro_mill', 'decanter'], lineRequires: { decanter: ['washer', 'oil_crusher', 'malaxer', 'separator'] },
     inputUnit: 'kg', labor: '0.052', other: '0.078', setupSeconds: 900 },
-  debittering: { name: 'Deamarizzazione', kind: 'batch', machine: 'treatment_tank', inputUnit: 'kg', labor: '0.020', other: '0.035', batchHours: 2, yield: '0.95', minQuality: 50 },
-  /** Sivigliana: fermentazione/maturazione 24 h (→ 85% complessivo). Schiacciate: maturazione 12 h (→ 88% complessivo). */
-  fermentation: { name: 'Fermentazione/maturazione', kind: 'batch', machine: 'fermentation_tank', inputUnit: 'kg', labor: '0.015', other: '0.045',
-    batchHours: 24, yield: '0.8947368', crushedBatchHours: 12, crushedYield: '0.9263158', minQuality: 50 },
-  /** Decisione del proprietario (26/11/2026): si schiacciano olive già deamarizzate, poi maturazione 12 h. */
-  crushing: { name: 'Schiacciatura', kind: 'continuous', machine: 'crusher', inputUnit: 'kg', labor: '0.025', other: '0.015', setupSeconds: 600, minQuality: 50 },
-  /** Denocciolatura + selezione ottica finale (€0,060 + €0,020/kg), solo da sivigliana; resa 82%. */
-  pitting: { name: 'Denocciolatura', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.050', setupSeconds: 900, yield: '0.82', minQuality: 50 },
+  /**
+   * v3.1 §3.1 — lavaggio/selezione (€0,030/kg, una sola volta) e carico manuale nel fusto o nel silo
+   * (600 kg/h per operatore, §4.1). Il lavoro di carico è movimentazione esplicita oltre i €170/t storici.
+   */
+  table_load: { name: 'Lavaggio, selezione e carico nel contenitore', kind: 'continuous', machine: null, inputUnit: 'kg', setupSeconds: 0, minQuality: 50,
+    kgPerOperatorHour: 600, maxOperators: 10 },
+  /**
+   * v3.1 §3.1–3.2 — deamarizzazione nel contenitore: 2 h, resa 95%. Budget €0,055/kg di olive fresche
+   * iniziali (base comune della catena), ripartizione B 60% consumabili / 40% lavoro ed energia; il fattore
+   * operativo del contenitore si applica alla sola quota lavoro/energia. Nessun avviamento delle vecchie vasche.
+   */
+  debittering: { name: 'Deamarizzazione', kind: 'batch', machine: null, inputUnit: 'kg', batchHours: 2, yield: '0.95', minQuality: 50,
+    budgetPerFreshKg: '0.055', consumablesShare: '0.60', consumables: [{ item: 'debittering_agent', share: '0.80' }, { item: 'water', share: '0.20' }],
+    laborShareOfLaborEnergy: '0.75', liquidLitresPerKg: '0.40' },
+  /** v3.1 §3.1 — salamoia e maturazione sivigliana nello stesso contenitore: 24 h, resa 0,8947 (→ 85%); €0,060/kg fresco, 65% consumabili. */
+  fermentation: { name: 'Salamoia e maturazione', kind: 'batch', machine: null, inputUnit: 'kg', batchHours: 24, yield: '0.894736842105263', minQuality: 50,
+    budgetPerFreshKg: '0.060', consumablesShare: '0.65', consumables: [{ item: 'salt', share: '0.70' }, { item: 'water', share: '0.30' }],
+    laborShareOfLaborEnergy: '0.75', liquidLitresPerKg: '0.40' },
+  /** Pulizia di un contenitore vuoto e sporco prima del riuso (B, vedi tableOliveContainers.cleaning). */
+  container_cleaning: { name: 'Pulizia contenitori', kind: 'batch', machine: null, inputUnit: 'unit', batchHours: 1, minQuality: 0 },
+  /** v3.1 §3.3 — schiacciatura finale di olive intere già trattate: €0,040/kg, resa B 98% (1.000 kg fresche → 833 kg). Nessuna seconda fermentazione. */
+  crushing: { name: 'Schiacciatura', kind: 'continuous', machine: 'crusher', inputUnit: 'kg', labor: '0.025', other: '0.015', setupSeconds: 600, yield: '0.98', minQuality: 50 },
+  /** v3.1 §3.4 — denocciolatura finale delle intere trattate: €0,060/kg, selezione ottica €0,020/kg se adottata; resa 82% (697 kg). */
+  pitting: { name: 'Denocciolatura', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.030', setupSeconds: 900, yield: '0.82', minQuality: 50,
+    opticalSelectionPerKg: '0.020' },
   /** Patè: triturazione + miscelazione €0,120/kg olive; 100 l di EVO ogni 1.000 kg; resa olive 96% (+ massa dell'olio). */
   pate: { name: 'Patè (triturazione e miscelazione)', kind: 'continuous', machine: 'grinder', requires: ['mixer'], inputUnit: 'kg', labor: '0.050', other: '0.070', setupSeconds: 900,
     yield: '0.96', oilLitresPerKg: '0.1', minQuality: 50 },
@@ -1057,8 +1100,12 @@ export const processes = {
   bottling: { name: 'Imbottigliamento', kind: 'continuous', machine: 'bottler', requires: ['capper_labeler'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600 },
   jarring: { name: 'Invasettamento', kind: 'continuous', machine: 'jar_filler', requires: ['jar_capper'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600,
     pasteurizer: 'pasteurizer', pasteurizationPerUnit: '0.025' },
-  /** Vaschette termosigillate (I: costo operativo come bottiglia/vasetto, €0,07). */
-  traying: { name: 'Confezionamento in vaschette', kind: 'continuous', machine: 'tray_sealer', requires: [], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600 },
+  /**
+   * v3.1 §5.1 (B) — vaschette retail: €0,09/unità comprensivi di dosaggio e sigillatura; contoterzismo
+   * €0,20/unità escluso packaging (portata e preparazione del contoterzista proposte da me, I).
+   */
+  traying: { name: 'Confezionamento in vaschette', kind: 'continuous', machine: 'retail_tray_sealer', requires: [], inputUnit: 'unit', labor: '0.050', other: '0.040', setupSeconds: 600,
+    contractor: { pricePerUnit: '0.20', capacityUnitsH: 3000, setupSeconds: 3600 } },
   /** v2.9 §1.8 — secchiello €0,35 a confezione (riempitrice + chiuditrice). */
   bucketing: { name: 'Riempimento secchielli', kind: 'continuous', machine: 'bucket_filler', requires: ['bucket_closer'], inputUnit: 'unit', labor: '0.200', other: '0.150', setupSeconds: 600 },
   /** v2.9 §1.8 — fusto €1,50. */
@@ -1071,8 +1118,71 @@ export const processes = {
   transfer: { name: 'Trasporto', kind: 'continuous', machine: null, inputUnit: 'kg', capacityKgH: 20000 },
 } as const;
 export type ProcessCode = keyof typeof processes;
-/** v2.9 §1 — lavaggio/selezione delle olive fresche da mensa, alla prima lavorazione. */
+/** v2.9 §1 / v3.1 §3.1 — lavaggio e selezione delle olive fresche da mensa (€0,030/kg), una sola volta, al carico nel contenitore. */
 export const washing = { labor: '0.015', other: '0.015' } as const;
+
+/** v3.1 §3.2 — consumabili del catalogo v3.0 (prezzi di riferimento delle quantità equivalenti simulate). */
+export const consumablePrices = {
+  debittering_agent: { name: 'Materiale deamarizzante (soda, equivalente di gioco)', unit: 'kg', price: '1.20' },
+  salt: { name: 'Sale', unit: 'kg', price: '0.25' },
+  water: { name: 'Acqua industriale', unit: 'm³', price: '1.80' },
+  energy: { name: 'Energia', unit: 'kWh', price: '0.25' },
+  detergent: { name: 'Detergente', unit: 'l', price: '2.50' },
+  aroma_mix: { name: 'Mix aromi', unit: 'kg', price: '5' },
+} as const;
+export type ConsumableCode = keyof typeof consumablePrices;
+
+/**
+ * v3.1 §2 — contenitori delle olive da mensa. Silos in vetroresina (macchine installate, sopra) e fusti
+ * alimentari riutilizzabili acquistati in quantità. Capacità utile = kg di olive a riempimento standard
+ * (fusti: ipotesi 70% del nominale, B); volume lordo e liquido registrati a parte. Fattori operativi B
+ * sulla sola quota lavoro/energia delle fasi, mai su consumabili o olive. Liquido di processo I: 0,40 l/kg.
+ */
+export const tableOliveContainers = {
+  tankOperatingFactor: { S: '1.10', M: '1.00', L: '0.85', XL: '0.70' } as Record<string, string>,
+  /** I: volume lordo dei silos = capacità utile / 0,70 (stessa ipotesi di riempimento dei fusti). */
+  tankGrossVolumeFactor: '1.4286',
+  drumOperatingFactor: '1.30',
+  drumUsefulShare: '0.70',
+  drums: [
+    { nominal: 50, price: '12', tareKg: 5 },
+    { nominal: 100, price: '19', tareKg: 7 },
+    { nominal: 150, price: '26', tareKg: 9.5 },
+    { nominal: 200, price: '32', tareKg: 11 },
+    { nominal: 250, price: '38', tareKg: 12.5 },
+  ],
+  /**
+   * B (proposta mia): pulizia prima del riuso — ore di lavoro attivo, detergente (l) e acqua (m³) per
+   * contenitore; nessun salario per ore passive.
+   */
+  cleaning: {
+    drum: { laborHours: '0.10', detergentL: '0.05', waterM3: '0.02' },
+    tank: {
+      S: { laborHours: '0.5', detergentL: '1', waterM3: '0.5' }, M: { laborHours: '1', detergentL: '2', waterM3: '1.5' },
+      L: { laborHours: '2', detergentL: '5', waterM3: '5' }, XL: { laborHours: '4', detergentL: '10', waterM3: '12' },
+    } as Record<string, { laborHours: string; detergentL: string; waterM3: string }>,
+  },
+} as const;
+export const drumSpec = (nominal: number) => {
+  const d = tableOliveContainers.drums.find((x) => x.nominal === nominal);
+  if (!d) return null;
+  return { ...d, code: `drum_${nominal}`, name: `Fusto alimentare ${nominal} kg`, usefulKg: Number((nominal * Number(tableOliveContainers.drumUsefulShare)).toFixed(3)), grossVolumeL: nominal };
+};
+
+/**
+ * v3.1 §4.1 (B) — lavoro manuale a ore: €20 per ora reale × indice salari regionale, nessuna paga fissa.
+ * Portate per operatore (ciclo completo: dosaggio, chiusura, verifica). Un operatore per banco: si
+ * parallelizza comprando altri banchi.
+ */
+export const manualWork = {
+  hourlyRate: '20',
+  transferKgPerHour: 600,
+  units: {
+    bucket: { 5: 60, 10: 45, 15: 35 } as Record<number, number>,
+    drum: { 50: 12, 100: 8, 150: 6, 200: 5, 250: 4 } as Record<number, number>,
+  },
+  station: 'manual_bulk_station',
+} as const;
 
 /**
  * Catalogo v3.0 «Logistica» (B) — trasporto conto terzi: fisso per spedizione + €/kg lordo, tempo in

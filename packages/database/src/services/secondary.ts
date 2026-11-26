@@ -6,6 +6,7 @@ import {
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, reserveCash, consumeReservation, releaseReservation } from './context';
 import { currentQuality, locationUsageKg, type LotRow } from './inventory';
+import { releaseContainerWithGoods } from './containers';
 import { recordRevenue } from './finance';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
@@ -220,6 +221,7 @@ async function tryTrade(tx: Tx, buyId: string, sellId: string, price: Decimal, a
     [lot.id, Math.max(0, remaining), qty, value.toFixed(4), quality.toFixed(4), at]);
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
                   VALUES ($1,$2,$3,$4,'trade_out',$5,$6,$7,$8)`, [lot.world_id, lot.company_id, eventId, lot.id, -qty, value.negated().toFixed(4), quality.toFixed(4), at]);
+  await releaseContainerWithGoods(tx, { lotId: lot.id, companyId: lot.company_id, at, eventId });
 
   const p = productOf(sell.product_code);
   const ex = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE output_key = $1 AND status = 'available' FOR UPDATE`, [receivingKey]);

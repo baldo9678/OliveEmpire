@@ -23,8 +23,10 @@ export type ScheduledRequest =
 const LABELS: Record<string, string> = { pruning: 'Potatura', fertilization: 'Concimazione', treatment: 'Trattamento', mulching: 'Trinciatura', irrigation: 'Irrigazione', monitoring: 'Sopralluogo', harvest: 'Raccolta' };
 const SOFT = new Set(['NO_STOCK', 'INSUFFICIENT_FUNDS', 'RESOURCE_BUSY', 'NO_CAPACITY']);
 
-async function resolveLots(q: Queryable, companyId: string, r: { lotIds?: string[]; lotSelector?: LotSelector }): Promise<string[]> {
+async function resolveLots(q: Queryable, companyId: string, r: { lotIds?: string[]; lotSelector?: LotSelector; containerIds?: string[]; process?: string }): Promise<string[]> {
   if (r.lotIds?.length) return r.lotIds;
+  // v3.1: le fasi in contenitore lavorano i contenitori indicati (il contenuto si fotografa all'avvio).
+  if (r.containerIds?.length && !r.lotSelector) return [];
   if (!r.lotSelector) throw new DomainError('VALIDATION_ERROR', 'Indica i lotti o l’ubicazione da cui prelevare');
   const s = r.lotSelector;
   const rows = await many<{ id: string }>(q,
@@ -109,7 +111,7 @@ export async function runScheduledStart(tx: Tx, id: string, at: Date) {
       operationId = r.operationId;
     } else {
       const req = s.request as ScheduledRequest['request'] & { lotSelector?: LotSelector; lotIds?: string[] };
-      const lotIds = await resolveLots(tx, s.company_id, req as { lotIds?: string[]; lotSelector?: LotSelector });
+      const lotIds = await resolveLots(tx, s.company_id, req as { lotIds?: string[]; lotSelector?: LotSelector; containerIds?: string[] });
       const r = await startProcess(tx, { ...(req as Omit<ProcessRequest, 'lotIds'>), lotIds, worldId: s.world_id, companyId: s.company_id, userId: s.user_id, at });
       operationId = r.operationId;
     }

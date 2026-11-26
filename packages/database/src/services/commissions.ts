@@ -11,6 +11,7 @@ import { ensureNetworkRow, networkOf } from './marketing';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent } from './scheduler';
 import { grossKgOf, locationRegion, transportCost } from './secondary';
+import { releaseContainerWithGoods } from './containers';
 
 /**
  * Commesse NPC (§15, v2.9 §5–§6, catalogo v3.0): generate dal server da budget di domanda finiti per
@@ -290,6 +291,8 @@ export async function deliverCommission(tx: Tx, i: { worldId: string; companyId:
     const eventId = `delivery:${d.id}`;
     await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
                     VALUES ($1,$2,$3,$4,'delivery',$5,$6,$7,$8)`, [i.worldId, i.companyId, eventId, lot.id, -qty, value.negated().toFixed(4), quality.toFixed(4), i.at]);
+    // v3.1 §2.2: consegnato l'intero contenuto di un fusto, il fusto parte con la merce (costo del contenitore al venduto).
+    await releaseContainerWithGoods(tx, { lotId: lot.id, companyId: i.companyId, at: i.at, eventId });
     const p = productOf(o.product_code);
     const revAcc = tradable(o.product_code)!.revenueAccount;
     const label = `${p.name} ${qty.toLocaleString('it-IT')} ${unit === 'unit' ? 'pz' : unit} a ${o.client_name}`;
