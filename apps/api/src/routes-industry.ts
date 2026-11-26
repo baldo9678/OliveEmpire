@@ -1,8 +1,8 @@
 import {
-  buildFacility, buyPackaging, companyForUser, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
+  buildFacility, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
 } from '@olive/database';
-import { DomainError, FacilityRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
+import { DomainError, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -52,6 +52,23 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const facilityId = req.params.id;
     return command(req, reply, 'facility.machine', { ...body, facilityId }, (tx, c) =>
       installMachine(tx, { worldId, companyId: c.companyId, facilityId, machineCode: body.machineCode, size: body.size, at: c.at }));
+  });
+
+  // Conferimento dai produttori della zona (decisione del proprietario 26/11/2026).
+  app.get('/api/v1/growers/offer', async (req) => {
+    await requireCompany(req);
+    return growerOffer(pool, worldId, clock.now());
+  });
+
+  app.post('/api/v1/growers/deliveries', async (req, reply) => {
+    const body = GrowerDeliveryRequest.parse(req.body);
+    return command(req, reply, 'growers.delivery', body, (tx, c) =>
+      conferFromGrowers(tx, { worldId, companyId: c.companyId, facilityId: body.facilityId, quantityKg: body.quantityKg, at: c.at }));
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/growers/deliveries/:id/return', async (req, reply) => {
+    const lotId = req.params.id;
+    return command(req, reply, 'growers.return', { lotId }, (tx, c) => returnConsignment(tx, { worldId, companyId: c.companyId, lotId, at: c.at }));
   });
 
   // Manutenzione delle macchine (manuale v1.2 §8, catalogo v3.0 §5): opzioni con costo e stato risultante.

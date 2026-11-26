@@ -35,6 +35,7 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
   const fitness = (l: LotDto, q: number) => {
     if (l.productCode === 'olive_fresh') {
       if (q < 20) return 'Non vendibile';
+      if (l.attributes.consignment) return 'In conferimento: crivella e paga per calibro, o restituisci (Industria)';
       if (l.categoryCode === null) return q >= 60 ? 'Da crivellare: mensa per calibro o olio' : 'Solo olio';
       return l.categoryCode !== 'oil' && q >= 60 ? 'Mensa o olio' : 'Solo olio';
     }

@@ -2,7 +2,7 @@ import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText, Meter } from '../components/Ui';
 import {
-  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
+  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
@@ -69,6 +69,8 @@ const SUPPORT_OF: Record<string, string> = {
 export function eligibleFor(process: ProcessCode, l: LotDto): boolean {
   const free = Number(l.quantityKg) - Number(l.reservedKg) > 0;
   if (!free) return false;
+  // Olive in conferimento: si possono solo crivellare (si pagano al produttore per calibro).
+  if (l.attributes.consignment && process !== 'calibration') return false;
   switch (process) {
     case 'calibration': return l.productCode === 'olive_fresh' && l.categoryCode === null && !!l.attributes.calibreShares;
     case 'milling': return l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse';
@@ -130,6 +132,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
       </div>
       {notice && <div className="notice" role="status">{notice}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
+      <RecipeBook catalog={catalog} />
       <div className="industry">
         <div className="facility-list">
           {facilities.length === 0 && (
@@ -141,13 +144,133 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
               onLaunch={(process) => setLaunch({ facilityId: f.id, process })} onDone={done} onError={setError} />
           ))}
         </div>
-        <BuildPanel catalog={catalog} company={company} world={world} onDone={done} />
+        <div className="industry-side">
+          <GrowersPanel facilities={facilities} lots={lots} timezone={timezone} revision={revision} onDone={done} onError={setError}
+            onCalibrate={() => setLaunch({ process: 'calibration' })} />
+          <BuildPanel catalog={catalog} company={company} world={world} onDone={done} />
+        </div>
       </div>
       {launch && (
         <ProcessDialog lots={lots} facilities={facilities} locations={locations} initial={launch}
           onClose={() => setLaunch(null)} onDone={(m) => { setLaunch(null); done(m); }} />
       )}
     </div>
+  );
+}
+
+/** Ricettario: per ogni lavorazione cosa entra, con quali macchine, cosa esce, rese, tempi e costi dal catalogo. */
+const RECIPES: Array<{ code: string; input: string; output: string; note?: string }> = [
+  { code: 'calibration', input: 'Olive da mensa non calibrate (raccolta per mensa o conferimento dei produttori)', output: 'Un lotto per ogni calibro, a massa invariata' },
+  { code: 'milling', input: 'Olive fresche di qualsiasi calibro o da olio, nel magazzino dello stabilimento; un silos vuoto', output: 'Olio sfuso nel silos: litri = kg × resa della cultivar ÷ 0,915; EVO da qualità 65, vergine da 50' },
+  { code: 'debittering', input: 'Olive da mensa calibrate, intere o schiacciate; un calibro per vasca', output: 'Olive deamarizzate (95% della massa)' },
+  { code: 'fermentation', input: 'Olive deamarizzate, intere o schiacciate', output: 'Intere: sivigliana (85% delle fresche). Schiacciate: schiacciate pronte (88% delle fresche)' },
+  { code: 'crushing', input: 'Olive fresche calibrate', output: 'Olive schiacciate (massa invariata), da deamarizzare e maturare' },
+  { code: 'pitting', input: 'Olive alla sivigliana', output: 'Olive denocciolate (82%)' },
+  { code: 'pate', input: 'Olive denocciolate + olio EVO sfuso nello stesso stabilimento', output: 'Base patè: 96% delle olive più la massa dell’olio' },
+  { code: 'seasoning', input: 'Sivigliana, schiacciate o denocciolate + olio EVO sfuso', output: 'Olive condite (stessa massa sgocciolata)' },
+  { code: 'bottling', input: 'Olio EVO o vergine nel silos + bottiglie o lattine vuote del formato in magazzino', output: 'Bottiglie o lattine piene (il residuo resta nel silos)' },
+  { code: 'jarring', input: 'Olive trattate o base patè + vasetti vuoti del formato in magazzino', output: 'Vasetti pieni', note: 'il patè richiede anche il pastorizzatore' },
+  { code: 'transfer', input: 'Lotti sfusi a peso', output: 'Gli stessi lotti nella destinazione scelta', note: 'contoterzi a tariffa per distanza' },
+];
+
+function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
+  const machineName = (c: string) => catalog.machines.find((m) => m.code === c)?.name ?? c;
+  const unitLabel = (u?: string) => (u === 'unit' ? 'unità' : u ?? 'kg');
+  return (
+    <details className="panel recipes">
+      <summary><b>Ricettario</b> <span className="muted small">cosa serve per ogni lavorazione</span></summary>
+      <table className="recipe-table">
+        <thead><tr><th>Lavorazione</th><th>Cosa entra</th><th>Macchine</th><th>Cosa esce</th><th>Tempo</th><th>Costo</th></tr></thead>
+        <tbody>
+          {RECIPES.map((r) => {
+            const p = catalog.processes[r.code];
+            if (!p) return null;
+            const main = p.machines.length > 1
+              ? p.machines.map((m) => [machineName(m), ...(p.lineRequires?.[m] ?? []).map(machineName)].join(' + ')).join(' oppure ')
+              : p.machine ? [p.machine, ...p.requires].map(machineName).join(' + ') : 'Nessuna (contoterzi)';
+            const machines = r.code === 'calibration' ? `${main} oppure contoterzi (€ ${p.contractor?.pricePerKg.replace('.', ',')}/kg)` : main;
+            const time = r.code === 'transfer' ? 'Secondo la distanza' : p.batchHours ? `Ciclo di ${p.batchHours} h${p.crushedBatchHours ? ` (schiacciate ${p.crushedBatchHours} h)` : ''}` : 'Secondo la capacità della macchina';
+            const cost = p.labor && p.other ? `€ ${(Number(p.labor) + Number(p.other)).toFixed(3).replace('.', ',')}/${unitLabel(p.inputUnit)}` : 'Tariffa di trasporto';
+            const extra = [p.minQuality ? `qualità minima ${p.minQuality}` : null, p.oilLitresPerKg ? `${p.oilLitresPerKg.replace('.', ',')} l d’olio per kg` : null,
+              p.pasteurizationPerUnit ? `pastorizzazione € ${p.pasteurizationPerUnit.replace('.', ',')}/vasetto` : null, r.note ?? null].filter(Boolean).join('; ');
+            return (
+              <tr key={r.code}>
+                <th scope="row">{p.name}</th>
+                <td>{r.input}{extra && <span className="small muted"> ({extra})</span>}</td>
+                <td>{machines}</td>
+                <td>{r.output}</td>
+                <td className="small">{time}</td>
+                <td className="small num">{cost}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="small muted">Costi di manodopera ed energia della taglia M, prima dell’indice salari regionale e del segmento. Le olive fresche alla prima lavorazione pagano anche il lavaggio (€ {(Number(catalog.washing.labor) + Number(catalog.washing.other)).toFixed(3).replace('.', ',')}/kg). A ogni avvio si aggiunge il costo di avvio delle macchine della linea.</p>
+    </details>
+  );
+}
+
+/** Conferimento dai produttori della zona: olive non calibrate in magazzino, pagate per calibro dopo la crivellatura. */
+function GrowersPanel({ facilities, lots, timezone, revision, onDone, onError, onCalibrate }: {
+  facilities: FacilityDto[]; lots: LotDto[]; timezone: string; revision: number; onDone: (m: string) => void; onError: (m: string) => void; onCalibrate: () => void;
+}) {
+  const [offer, setOffer] = useState<GrowerOffer | null>(null);
+  const [facilityId, setFacility] = useState('');
+  const [kg, setKg] = useState(2000);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { industryApi.growerOffer().then(setOffer).catch(() => setOffer(null)); }, [revision]);
+  const usable = facilities.filter((f) => f.status === 'operational' && f.warehouse);
+  const fid = facilityId || usable[0]?.id || '';
+  const consigned = lots.filter((l) => (l.attributes as Record<string, unknown>).consignment);
+  if (!offer) return null;
+  const free = usable.find((f) => f.id === fid)?.warehouse;
+  const estimate = Number(offer.avgPricePerKg) * kg;
+  return (
+    <section className="panel growers" aria-label="Olive dai produttori della zona">
+      <h3>Olive dai produttori della zona</h3>
+      <p className="small muted">I contadini portano olive da mensa non calibrate nel tuo magazzino. Le crivelli tu (o un contoterzista) e le paghi calibro per calibro al prezzo fissato alla consegna: così hai tutte le pezzature. Qualità {offer.quality}, prezzo = quotazione × {String(offer.qualityFactor).replace('.', ',')}.</p>
+      {offer.open ? (
+        <>
+          <table className="small recipe-table">
+            <thead><tr><th>Calibro</th><th>Quota</th><th>€/kg</th></tr></thead>
+            <tbody>{offer.calibres.filter((c) => c.share > 0).map((c) => (
+              <tr key={c.code}><td>{c.name}</td><td className="num">{(c.share * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%</td><td className="num">{Number(c.price).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>
+            ))}</tbody>
+          </table>
+          <p className="small">Disponibili {formatQty(offer.availableKg, 'kg')}; conferimenti fino a {formatDateTime(offer.window.to, timezone)}.</p>
+          {usable.length === 0 ? <p className="small bad">Serve uno stabilimento operativo con magazzino.</p> : (
+            <div className="inline-action">
+              <label htmlFor="gr-f" className="sr-only">Stabilimento</label>
+              <select id="gr-f" value={fid} onChange={(e) => setFacility(e.target.value)}>{usable.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+              <label htmlFor="gr-kg" className="sr-only">Chilogrammi</label>
+              <input id="gr-kg" type="number" min={100} step={100} value={kg} onChange={(e) => setKg(Number(e.target.value))} style={{ width: '7rem' }} />
+              <button className="btn btn-small" disabled={busy || !(kg > 0)} onClick={async () => {
+                setBusy(true);
+                try { const r = await industryApi.growerDelivery(fid, kg, newIdempotencyKey()); onDone(`${formatQty(r.kg, 'kg')} consegnati in magazzino. Alla crivellatura pagherai circa ${formatEuro(r.estimate, { cents: true })} (cassa già impegnata).`); }
+                catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+              }}>Fai conferire</button>
+            </div>
+          )}
+          {free && <p className="small muted">Magazzino: {formatQty(free.capacityKg - free.usedKg, 'kg')} liberi. Spesa stimata {formatEuro(estimate.toFixed(2), { cents: true })}.</p>}
+        </>
+      ) : <p className="small muted">{offer.reason}</p>}
+      {consigned.length > 0 && (
+        <ul className="consigned">
+          {consigned.map((l) => (
+            <li key={l.id}>
+              <span>{formatQty(Number(l.quantityKg), 'kg')} in conferimento</span>
+              <button className="btn btn-small" onClick={onCalibrate}>Crivella</button>
+              <button className="btn btn-quiet btn-small" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try { const r = await industryApi.growerReturn(l.id, newIdempotencyKey()); onDone(`${formatQty(r.returnedKg, 'kg')} restituiti al produttore.`); }
+                catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+              }}>Restituisci</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

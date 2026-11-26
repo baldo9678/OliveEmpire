@@ -138,6 +138,7 @@ export async function takeFromLot(
 export async function scrapLot(tx: Tx, i: { companyId: string; lotId: string; at: Date }) {
   const lot = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE id = $1 AND company_id = $2 AND status = 'available' FOR UPDATE`, [i.lotId, i.companyId]);
   if (!lot) throw new DomainError('NOT_FOUND', 'Lotto inesistente');
+  if (lot.attributes.consignment) throw new DomainError('CONTRACT_INELIGIBLE', 'Olive in conferimento: restituiscile al produttore invece di scartarle');
   const eventId = `scrap:${lot.id}:${i.at.getTime()}`;
   const r = await takeFromLot(tx, lot, Number(lot.quantity) - Number(lot.reserved_quantity), i.at, 'scrap', eventId);
   if (D(r.value).gt(0)) {

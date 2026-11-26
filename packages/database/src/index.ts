@@ -29,3 +29,4 @@ export * from './services/statements';
 export * from './services/finance';
 export * from './services/certifications';
 export * from './services/machines';
+export * from './services/growers';

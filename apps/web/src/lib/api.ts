@@ -170,7 +170,10 @@ export interface IndustryCatalog {
   processingSegments: Record<string, { name: string; costFactor: string; capacityFactor: string; minQuality: number; qualityDelta: number }>;
   packaging: Array<{ code: string; name: string; price: string; design: number; tier: string; formats: string[] }>;
   packingFormats: Record<string, { input: string; perUnit: string; perUnitLabel: string; format: string; process: string; packaging: string[]; pasteurize?: boolean }>;
-  processes: Record<string, { name: string; kind: string; machine: string | null; requires: string[] }>;
+  processes: Record<string, { name: string; kind: string; machine: string | null; machines: string[]; requires: string[]; inputUnit?: string; labor?: string; other?: string;
+    yield?: string; batchHours?: number; crushedBatchHours?: number; crushedYield?: string; minQuality?: number; oilLitresPerKg?: string; pasteurizationPerUnit?: string;
+    contractor?: { capacityKgH: number; pricePerKg: string; setupSeconds: number }; capacityKgH?: number; lineRequires?: Record<string, string[]> }>;
+  washing: { labor: string; other: string };
   products: Array<{ code: string; name: string; unit: string }>;
   installation: { classes: Record<string, { name: string; pct: string; hours: number[] }>; machineClass: Record<string, string>; sizeShare: Record<string, number> };
   maintenance: Array<{ code: string; name: string; pct: string; gain: number; hours: number }>;
@@ -193,6 +196,12 @@ export interface FacilityDto {
 export interface MaintenanceOptions {
   assetId: string; condition: number; ageSeasons: number; structuralLimit: number;
   options: Array<{ code: string; name: string; cost: string; hours: number; conditionAfter: number; gain: number }>;
+}
+
+export interface GrowerOffer {
+  open: boolean; reason: string | null; quality: number; qualityFactor: number; availableKg: number; avgPricePerKg: string;
+  window: { from: string; to: string };
+  calibres: Array<{ code: string; name: string; share: number; availableKg: number; quotation: string; price: string }>;
 }
 
 export type ProcessCode = 'calibration' | 'milling' | 'debittering' | 'fermentation' | 'bottling' | 'transfer' | 'crushing' | 'pitting' | 'pate' | 'seasoning' | 'jarring';
@@ -222,6 +231,10 @@ export const industryApi = {
   quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),
   startProcess: (b: ProcessRequest, key: string) => request<{ operationId: string; quote: ProcessQuote }>('POST', '/processes', b, { 'idempotency-key': key }),
   locations: () => request<{ locations: LocationDto[] }>('GET', '/storage-locations'),
+  growerOffer: () => request<GrowerOffer>('GET', '/growers/offer'),
+  growerDelivery: (facilityId: string, quantityKg: number, key: string) =>
+    request<{ lotId: string; kg: number; estimate: string }>('POST', '/growers/deliveries', { facilityId, quantityKg }, { 'idempotency-key': key }),
+  growerReturn: (lotId: string, key: string) => request<{ returnedKg: number }>('POST', `/growers/deliveries/${lotId}/return`, {}, { 'idempotency-key': key }),
   areaCheck: (machines: string[], storageM2: number) => request<{ requiredM2: number }>('GET', `/facilities/area-check?machines=${machines.join(',')}&storageM2=${storageM2}`),
 };
 

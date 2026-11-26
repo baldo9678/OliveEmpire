@@ -472,3 +472,15 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .demo-status, .demo-guide { grid-column: 1 / -1; margin: 0; }
 .demo-guide { padding-left: 1.2rem; display: grid; gap: 0.3rem; color: var(--ink-soft); }
 @media (max-width: 900px) { .demo-bar { grid-template-columns: 1fr; } }
+
+/* Ricettario e conferimento dei produttori (26/11/2026) */
+.recipes { margin-bottom: 1rem; }
+.recipes summary { cursor: pointer; display: flex; gap: .6rem; align-items: baseline; }
+.recipe-table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: .9rem; }
+.recipe-table th, .recipe-table td { text-align: left; vertical-align: top; padding: .4rem .5rem; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.recipe-table thead th { font-weight: 600; color: var(--muted, #666); font-size: .8rem; }
+.recipe-table td.num { text-align: right; }
+.industry-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.growers h3 { margin: 0 0 .4rem; }
+.consigned { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-direction: column; gap: .4rem; }
+.consigned li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }

@@ -17,6 +17,7 @@ import { postEntry } from './ledger';
 import { scheduleTick } from './op-schedule';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent, type ScheduledEventRow } from './scheduler';
+import { consignmentPayment, settleConsignmentIfDone } from './growers';
 import { assetSelect, assertUsable, effectiveState, isAvailable, wearMachines, type AssetRow } from './machines';
 
 const HOUR = 3_600_000;
@@ -299,6 +300,9 @@ const TRANSFORMING = ['milling', 'crushing', 'debittering', 'fermentation', 'pit
 /** Costruisce e valida il piano di un processo: input, macchina, capacità, costi, uscita. */
 async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, at: Date, lock: boolean): Promise<Plan> {
   const lots = await loadLots(q, companyId, r.lotIds, lock);
+  if (r.process !== 'calibration' && lots.some((l) => l.attributes.consignment)) {
+    throw new DomainError('CONTRACT_INELIGIBLE', 'Olive in conferimento: prima crivellale (si pagano al produttore per calibro) oppure restituiscile');
+  }
   const warnings: string[] = [];
   const def = processes[r.process as ProcessCode];
   if (!def) throw new DomainError('VALIDATION_ERROR', 'Processo sconosciuto');
@@ -942,18 +946,27 @@ async function continuousTick(
       const shares = lot.attributes.calibreShares as Record<string, number>;
       const codes = Object.keys(shares).filter((k) => shares[k]! > 0);
       let assigned = 0; let assignedValue = D(0);
+      // Conferimento dei produttori: si pagano i kg di ogni calibro appena separati, al prezzo fissato alla consegna.
+      let paid = D(0);
       for (const [idx, code] of codes.entries()) {
         const last = idx === codes.length - 1;
         const kg = last ? roundQty(inQty - assigned) : roundQty(inQty * shares[code]!);
         const value = last ? total.minus(assignedValue) : roundCent(total.times(kg).div(inQty));
         assigned = roundQty(assigned + kg); assignedValue = assignedValue.plus(value);
         if (kg <= 0) continue;
-        const { calibreShares: _s, ...attrs } = lot.attributes;
-        await addOutput(tx, { ...base, key: code, productCode: 'olive_fresh', categoryCode: code, quantity: kg, value, quality: avgQuality,
-          attributes: { ...attrs, calibrated: true }, parents: [{ lotId: lot.id, quantity: kg, unit: 'kg' }] });
-        outputs.push({ category: code, kg });
+        const pay = consignmentPayment(lot, code, kg);
+        paid = paid.plus(pay);
+        const { calibreShares: _s, consignment: _c, priceList: _p, ...attrs } = lot.attributes;
+        await addOutput(tx, { ...base, key: code, productCode: 'olive_fresh', categoryCode: code, quantity: kg, value: value.plus(pay), quality: avgQuality,
+          attributes: { ...attrs, calibrated: true, ...(lot.attributes.consignment ? { origin: 'conferimento' } : {}) },
+          parents: [{ lotId: lot.id, quantity: kg, unit: 'kg' }] });
+        outputs.push({ category: code, kg, ...(pay.gt(0) ? { paidToGrower: toMoneyString(pay) } : {}) });
       }
-      lines.push({ accountCode: '1200', debit: cost.toFixed(2) }); credit('1000', cost);
+      lines.push({ accountCode: '1200', debit: cost.plus(paid).toFixed(2) }); credit('1000', cost.plus(paid));
+      if (paid.gt(0)) {
+        await consumeReservation(tx, op.company_id, 'consignment', lot.id, paid);
+        await settleConsignmentIfDone(tx, op.company_id, lot.id);
+      }
       break;
     }
     case 'milling': {
@@ -1186,10 +1199,11 @@ export function industryCatalog() {
       size: v.size, capacity: v.capacity, price: v.price, footprintM2: Number(v.footprintM2.toFixed(2)), powerKw: v.powerKw, costFactor: v.costFactor, startupCost: v.startupCost })) })),
     processingSegments,
     installation: machineInstallation,
+    washing,
     maintenance: machineWear.maintenance.map((m) => ({ ...m })),
     packaging: packagingCatalog.map((p) => ({ ...p, formats: Object.entries(packingFormats).filter(([, f]) => (f.packaging as readonly string[]).includes(p.code)).map(([k]) => k) })),
     packingFormats: Object.fromEntries(Object.entries(packingFormats).map(([k, f]) => [k, { ...f, packaging: [...f.packaging] }])),
-    processes: Object.fromEntries(Object.entries(processes).map(([k, v]) => [k, { name: v.name, kind: v.kind, machine: v.machine,
+    processes: Object.fromEntries(Object.entries(processes).map(([k, v]) => [k, { ...v, name: v.name, kind: v.kind, machine: v.machine,
       machines: 'machines' in v ? [...v.machines] : v.machine ? [v.machine] : [],
       requires: 'requires' in v ? [...(v.requires as readonly string[])] : [] }])),
     products: products.map((p) => ({ code: p.code, name: p.name, unit: p.unit })),

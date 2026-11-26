@@ -201,6 +201,19 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
 - Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
 
+## Decisioni del proprietario applicate (26/11/2026): ricettario e conferimento dai produttori della zona
+
+**Ricettario** in testa alla sezione Industria (pieghevole): per ogni lavorazione cosa entra, con quali macchine (anche le linee alternative e il contoterzista), cosa esce, rese, tempi di ciclo, qualità minima, olio come ingrediente e costo per kg o unità dal catalogo. I numeri vengono dal server, quindi seguono ogni modifica del catalogo.
+
+**Conferimento dai produttori della zona** (nuovi endpoint `GET growers/offer`, `POST growers/deliveries`, `POST growers/deliveries/:id/return`)
+- Chi trasforma senza campi propri può farsi portare dai contadini olive da mensa **non calibrate** nel magazzino del proprio stabilimento, durante la raccolta da mensa (giorni 4–5,6). Le crivella con la propria calibratrice (o con il contoterzista) e le **paga al produttore calibro per calibro** man mano che la crivellatura le separa. Così ottiene tutte le pezzature e la calibratrice ha un ruolo anche per chi non è integrato verticalmente.
+- Le olive vengono dallo stesso stock dei produttori NPC del mercato ufficiale (nessuna offerta in più): la miscela dei calibri segue lo stock residuo di ciascun calibro, che si riduce con il conferimento.
+- Prezzo per calibro fissato alla consegna = quotazione ufficiale × fattore della classe di qualità delle olive conferite (qualità 85 → × 1,05). Nessun costo di trasporto: le portano i produttori.
+- Alla consegna non si paga nulla, ma la cassa è impegnata per l'importo stimato. A ogni tick di crivellatura i kg di ogni calibro sono pagati (D1200 / A1000) e il valore entra nel lotto di quel calibro; finita la crivellatura la prenotazione si chiude.
+- Le olive in conferimento non sono ancora del giocatore: non si vendono, non si moliscono, non si scartano. Si possono solo crivellare oppure **restituire** al produttore senza pagare nulla.
+- Interfaccia: pannello «Olive dai produttori della zona» in Industria con quote e prezzi per calibro, quantità, stabilimento, spesa stimata e lotti in conferimento con «Crivella» e «Restituisci»; il Magazzino li indica come «in conferimento».
+- Proposte mie da confermare: finestra uguale alla raccolta da mensa, qualità 85 dei conferimenti, stock condiviso con il mercato ufficiale, nessun trasporto a carico, olive restituite non tornate nello stock dei produttori.
+
 ## Decisioni del proprietario applicate (26/11/2026, catalogo 2.3.0): raccolta manuale a squadra variabile
 
 - Nella raccolta manuale il giocatore sceglie quanti addetti impiegare (versione 2.2.0 sostituita lo stesso giorno su indicazione del proprietario).
@@ -472,7 +485,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **18 file, 200 test, 200 superati** (catalogo 2.4.0; 198 con il 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **19 file, 204 test, 204 superati** (catalogo 2.4.0, di cui 4 sul conferimento dai produttori). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);

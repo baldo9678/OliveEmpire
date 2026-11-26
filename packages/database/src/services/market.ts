@@ -208,6 +208,7 @@ export async function sellToOfficialMarket(
   const lot = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE id = $1 AND company_id = $2 AND status = 'available' FOR UPDATE`, [i.lotId, i.companyId]);
   if (!lot) throw new DomainError('NOT_FOUND', 'Lotto inesistente');
   if (lot.product_code !== 'olive_fresh') throw new DomainError('VALIDATION_ERROR', 'Il mercato ufficiale tratta solo olive fresche');
+  if (lot.attributes.consignment) throw new DomainError('CONTRACT_INELIGIBLE', 'Olive in conferimento: non sono ancora tue, crivellale o restituiscile al produttore');
   const { quote } = await lockCurrentQuote(tx, i.worldId, i.categoryCode, i.quoteId, i.at);
   // Destinazione molitura: conta la qualità oleogenica del lotto, se registrata alla raccolta.
   // Scarto oleogenico − mensa fissato alla raccolta, applicato alla qualità corrente (robusto a fusioni e crivellatura).
