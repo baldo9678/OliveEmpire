@@ -1,0 +1,17 @@
+# Olive Empire — demo a turni ospitata su Render (piano gratuito) con database PostgreSQL esterno (Neon).
+# Uso: su render.com → New → Blueprint → scegli il repository → incolla DATABASE_URL di Neon → Apply.
+services:
+  - type: web
+    name: oliveempire
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install -g pnpm@10.28.0 && pnpm install --frozen-lockfile && pnpm build:web
+    startCommand: cd apps/demo && npx tsx src/main.ts
+    healthCheckPath: /api/v1/demo
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false

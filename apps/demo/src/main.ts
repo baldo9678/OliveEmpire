@@ -24,7 +24,14 @@ if (process.env.NODE_ENV === 'production') throw new Error('La demo non gira in 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DATA = resolve(process.env.DEMO_DIR ?? join(ROOT, '.demo'));
 const WEB_DIST = join(ROOT, 'apps/web/dist');
-const PORT = Number(process.env.DEMO_PORT ?? 4000);
+/**
+ * Due modi: locale (PostgreSQL incorporato nella cartella `.demo`) oppure ospitato (Render o simili):
+ * con DATABASE_URL usa un PostgreSQL esterno (es. Neon) e ascolta su PORT da tutte le interfacce.
+ */
+const EXTERNAL_DB = process.env.DATABASE_URL;
+const PORT = Number(process.env.DEMO_PORT ?? process.env.PORT ?? 4000);
+const HOST = process.env.DEMO_HOST ?? (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const PUBLIC_URL = process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${PORT}`;
 const PG_PORT = Number(process.env.DEMO_PG_PORT ?? 54329);
 const WORLD = 'Demo Mediterraneo';
 const CLOCK_FILE = join(DATA, 'clock.json');
@@ -38,6 +45,7 @@ await assertPortFree(PORT);
 
 const CATALOG_FILE = join(DATA, 'catalog.json');
 let reset = process.argv.includes('--reset');
+if (!EXTERNAL_DB) {
 // Catalogo di bilanciamento cambiato dopo un aggiornamento del codice: il mondo di prova non è più
 // compatibile (il server rifiuta mondi su un'altra versione). La demo riparte da zero, con un avviso.
 if (!reset && existsSync(DATA)) {
@@ -55,37 +63,60 @@ mkdirSync(DATA, { recursive: true });
 writeFileSync(CATALOG_FILE, JSON.stringify({ version: BALANCE_VERSION, hash: balanceConfigHash() }));
 // Da root PostgreSQL gira con un utente dedicato: la cartella dei dati deve essergli accessibile.
 if (process.getuid?.() === 0) chmodSync(DATA, 0o777);
+}
 
 if (!existsSync(join(WEB_DIST, 'index.html'))) {
   console.error('[demo] Interfaccia non compilata: esegui prima `pnpm build:web` (lo fa già `pnpm demo`).');
   process.exit(1);
 }
 
-// ---------------------------------------------------------------- database incorporato
-const pgDir = join(DATA, 'pg');
-const firstRun = !existsSync(join(pgDir, 'PG_VERSION'));
-const pg = new EmbeddedPostgres({ databaseDir: pgDir, user: 'postgres', password: 'demo', port: PG_PORT, persistent: true, onLog: () => undefined,
-  // Dati di prova: commit asincrono (al peggio si perde l'ultimo istante prima di un crash, mai la coerenza).
-  postgresFlags: ['-c', 'synchronous_commit=off', '-c', 'shared_buffers=128MB'] });
-await stopStalePostgres(pgDir);
-if (firstRun) {
-  console.log('[demo] Preparo il database (solo la prima volta)…');
-  await pg.initialise();
+// ---------------------------------------------------------------- database
+let pg: EmbeddedPostgres | null = null;
+let pool: ReturnType<typeof createPool>;
+if (EXTERNAL_DB) {
+  pool = createPool(EXTERNAL_DB, 5);
+  await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
+  const stored = (await pool.query<{ value: { version: string; hash: string } }>(`SELECT value FROM demo_meta WHERE key = 'catalog'`)).rows[0]?.value;
+  const hasWorlds = (await pool.query<{ t: string | null }>(`SELECT to_regclass('public.worlds')::text AS t`)).rows[0]?.t;
+  if (reset || (hasWorlds && stored?.hash !== balanceConfigHash())) {
+    console.log(`[demo] Catalogo aggiornato (${stored?.version ?? 'precedente'} → ${BALANCE_VERSION}) o ripartenza richiesta: la partita di prova riparte da zero.`);
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await pool.query('CREATE TABLE demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
+  }
+  await pool.query(`INSERT INTO demo_meta(key, value) VALUES ('catalog', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify({ version: BALANCE_VERSION, hash: balanceConfigHash() })]);
+} else {
+  const pgDir = join(DATA, 'pg');
+  const firstRun = !existsSync(join(pgDir, 'PG_VERSION'));
+  pg = new EmbeddedPostgres({ databaseDir: pgDir, user: 'postgres', password: 'demo', port: PG_PORT, persistent: true, onLog: () => undefined,
+    // Dati di prova: commit asincrono (al peggio si perde l'ultimo istante prima di un crash, mai la coerenza).
+    postgresFlags: ['-c', 'synchronous_commit=off', '-c', 'shared_buffers=128MB'] });
+  await stopStalePostgres(pgDir);
+  if (firstRun) {
+    console.log('[demo] Preparo il database (solo la prima volta)…');
+    await pg.initialise();
+  }
+  await pg.start();
+  if (firstRun) await pg.createDatabase('olive_demo');
+  pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5);
+  await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
 }
-await pg.start();
-if (firstRun) await pg.createDatabase('olive_demo');
-const pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5);
 await migrate(pool, () => undefined);
 
 // ---------------------------------------------------------------- mondo e tempo di gioco
 // L'annata 1 si apre il lunedì 00:00 UTC della settimana corrente; il tempo di gioco parte da lì.
 const epoch = mondayUtc(new Date());
-const saved = existsSync(CLOCK_FILE) ? JSON.parse(readFileSync(CLOCK_FILE, 'utf8')) as { now: string; epoch: string } : null;
+// L'istante di gioco è salvato nel database (sopravvive ai riavvii anche dove il disco non è persistente).
+const savedDb = (await pool.query<{ value: { now: string; epoch: string } }>(`SELECT value FROM demo_meta WHERE key = 'clock'`)).rows[0]?.value;
+const saved = savedDb ?? (!EXTERNAL_DB && existsSync(CLOCK_FILE) ? JSON.parse(readFileSync(CLOCK_FILE, 'utf8')) as { now: string; epoch: string } : null);
 const worldEpoch = saved ? new Date(saved.epoch) : epoch;
 await ensureWorld(pool, { name: WORLD, epochAt: worldEpoch, seed: `demo-${worldEpoch.toISOString().slice(0, 10)}`, now: worldEpoch, clockMode: 'virtual' });
 const clock = new VirtualClock(saved ? new Date(saved.now) : new Date(worldEpoch.getTime() + 60_000), { allowVirtual: true });
-const saveClock = () => writeFileSync(CLOCK_FILE, JSON.stringify({ now: clock.now().toISOString(), epoch: worldEpoch.toISOString() }));
-saveClock();
+const saveClock = async () => {
+  await pool.query(`INSERT INTO demo_meta(key, value) VALUES ('clock', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify({ now: clock.now().toISOString(), epoch: worldEpoch.toISOString() })]);
+};
+await saveClock();
 
 const baseHandlers = { ...seasonHandlers, ...simulationHandlers } as Record<string, (...a: never[]) => Promise<unknown>>;
 // DEMO_PROFILE=1: tempo cumulato per tipo di evento, stampato dopo ogni avanzamento.
@@ -98,7 +129,7 @@ const handlers = (process.env.DEMO_PROFILE ? Object.fromEntries(Object.entries(b
 await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
 
 // ---------------------------------------------------------------- server
-const config = { ...configFromEnv({ NODE_ENV: 'development' }), port: PORT, host: '127.0.0.1', defaultWorldName: WORLD, webOrigin: `http://localhost:${PORT}`, sessionTtlHours: 24 * 365 };
+const config = { ...configFromEnv({ NODE_ENV: 'development' }), port: PORT, host: HOST, defaultWorldName: WORLD, webOrigin: PUBLIC_URL, sessionTtlHours: 24 * 365 };
 // Niente diffusione in tempo reale: dopo ogni avanzamento l'interfaccia ricarica lo stato dal server.
 const { app } = await buildApp({ pool, clock, config, disableOutboxPolling: true });
 
@@ -132,7 +163,7 @@ app.post<{ Body: { minutes?: number; until?: string } }>('/api/v1/demo/advance',
       if (r.results.dead > 0) console.warn(`[demo] ${r.results.dead} eventi falliti: vedi scheduler_failures`);
     }
   } finally {
-    saveClock();
+    await saveClock().catch((e) => console.error('[demo] salvataggio dell’istante di gioco non riuscito', e));
     busy = false;
     if (process.env.DEMO_PROFILE) console.log('[demo] profilo', JSON.stringify(Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, `${v.n}× ${Math.round(v.ms / v.n)} ms`]))));
   }
@@ -155,10 +186,10 @@ app.setNotFoundHandler((req, reply) => {
   return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Risorsa inesistente' } });
 });
 
-await app.listen({ host: '127.0.0.1', port: PORT });
+await app.listen({ host: HOST, port: PORT });
 console.log('');
 console.log('  Olive Empire — demo a turni');
-console.log(`  Apri http://localhost:${PORT} nel browser e registrati (l'account resta in questa cartella).`);
+console.log(`  Apri ${PUBLIC_URL} nel browser e registrati${EXTERNAL_DB ? '' : ' (l\'account resta in questa cartella)'}.`);
 console.log(`  Tempo di gioco: ${clock.now().toISOString().replace('T', ' ').slice(0, 16)} UTC. Avanza con la barra in alto.`);
 console.log('  Per ricominciare da zero: pnpm demo:reset. Per uscire: Ctrl+C.');
 console.log('');
@@ -166,7 +197,7 @@ console.log('');
 const shutdown = async () => {
   await app.close().catch(() => undefined);
   await pool.end().catch(() => undefined);
-  await pg.stop().catch(() => undefined);
+  await pg?.stop().catch(() => undefined);
   process.exit(0);
 };
 process.on('SIGINT', shutdown);
@@ -190,7 +221,7 @@ function assertPortFree(port: number): Promise<void> {
       process.exit(1);
     });
     s.once('listening', () => s.close(() => ok()));
-    s.listen(port, '127.0.0.1');
+    s.listen(port, HOST);
   });
 }
 

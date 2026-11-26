@@ -84,3 +84,6 @@ pnpm typecheck
 - Ogni modifica ai parametri di `packages/balance` richiede una nuova `BALANCE_VERSION`: il seed rifiuta un catalogo modificato con la stessa versione.
 - Il clock virtuale accelerato esiste solo nei test e nella QA isolata (`ALLOW_VIRTUAL_CLOCK` è vietato in produzione).
 - API e worker non partono se un mondo attivo usa una versione di bilanciamento diversa da quella del codice: in sviluppo `pnpm db:reset && pnpm db:seed`.
+
+
+Per pubblicare la demo su un sito con indirizzo fisso (Render + Neon, gratuiti) vedi `HOSTING.md`.

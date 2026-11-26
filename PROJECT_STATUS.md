@@ -199,6 +199,8 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - All'avvio un database rimasto acceso da una chiusura brusca viene fermato. Guida per il proprietario in `DEMO.md`.
 - Ottimizzazione emersa dalla demo: il ritiro di un ordine del secondario annulla il suo evento di scadenza (nuovo stato `cancelled` degli eventi programmati). Gli eventi elaborati in un'annata sono scesi da circa 7.000 a meno di 500. Un giorno di gioco richiedeva circa 5 s; con il catalogo 2.1.0 circa 3,2 s (vedi ottimizzazione NPC).
 - Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
+- **Demo ospitata** (26/11/2026, scelta del proprietario: Render + Neon): con `DATABASE_URL` la demo usa un PostgreSQL esterno invece di quello incorporato e ascolta su `PORT` da tutte le interfacce. L'istante di gioco e la versione del catalogo sono salvati nel database (`demo_meta`), quindi sopravvivono ai riavvii di un disco non persistente; a catalogo cambiato lo schema viene azzerato. `render.yaml` (blueprint, piano gratuito, Francoforte) e la guida `HOSTING.md`. Verificata in locale contro un PostgreSQL esterno (avvio, avanzamento, ripresa dell'istante dopo il riavvio, azzeramento a catalogo cambiato); non ancora provata su Render.
+- Controllo della porta prima di toccare i dati e comando `pnpm demo:stop` per chiudere una demo già accesa.
 - Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
 
 ## Schema animato dell'impianto (26/11/2026, richiesta del proprietario)
