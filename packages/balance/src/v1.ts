@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.1.0';
+export const BALANCE_VERSION = '2.2.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -25,6 +25,7 @@ export const BALANCE_CHANGELOG = [
   { version: '1.2.0', notes: 'Decisione del proprietario (25/11/2026): fabbisogno idrico stagionale per ettaro; pioggia e irrigazione si sommano mm per mm fino al fabbisogno; il giocatore sceglie quanto irrigare. Uliveti comprati a stagione avanzata: fruttificano nell’annata e pagano le lavorazioni standard già eseguite.' },
   { version: '2.0.0', notes: 'Integrazione aggiornamenti v2.1, v2.9 e catalogo prezzi v3.0: classi di calibro nominali, qualità per cultivar con fattori sul fresco, macchine S/M/L/XL, ricette e tempi ritarati, condite, formati al dettaglio parametrici, listino per segmento, sconti volume, domanda per 1.000 attivi, BIO/DOP, logistica a tariffa, costi strutturali e amministrazione progressiva.' },
   { version: '2.1.0', notes: 'Catalogo v3.0 §5 e §7: concimi e fitofarmaci a dose variabile per pianta con risposta a saturazione sull\'esposizione dell\'annata, eccesso e residui, modalità di somministrazione €/ha; installazione delle macchine (3–10%, ore per classe e taglia), usura per ora di lavoro, manutenzione (leggera/ordinaria/straordinaria/rigenerazione) e guasti con RNG persistente.' },
+  { version: '2.2.0', notes: 'Decisione del proprietario (26/11/2026): raccolta manuale a squadra variabile, 25 kg/h per persona, manodopera per kg × (persone/12)^0,2, da 2 persone fino a 15 per ettaro (massimo 150).' },
 ] as const;
 
 export const worldRules = {
@@ -549,6 +550,17 @@ export const harvestMethods = [
   { code: 'mechanical', name: 'Raccolta meccanica (scuotitore)', capacityKgH: 7500, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 82, qualityDelta: -5, systems: ['traditional', 'intensive'], maxSlope: 'moderate' },
   { code: 'straddle', name: 'Raccolta meccanica (scavallante)', capacityKgH: 24000, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 85, qualityDelta: -4, systems: ['superintensive'], maxSlope: 'moderate' },
 ] as const;
+/**
+ * Decisione del proprietario (26/11/2026) — raccolta manuale modulare: il giocatore sceglie quante
+ * persone impiegare. La capacità cresce linearmente con la squadra (300 kg/h del catalogo = squadra
+ * standard di 12); la manodopera per kg cresce con la squadra per coordinamento e capisquadra:
+ * labor(N) = labor standard × (N / 12)^elasticità. Squadra piccola = più tempo e meno costo per kg;
+ * squadra grande = più veloce e più cara. Massimo 15 persone per ettaro (affollamento) e 150 in tutto.
+ */
+export const harvestCrew = {
+  manual: { kgPerWorkerHour: 25, standardCrew: 12, minCrew: 2, maxPerHa: 15, maxCrew: 150, costElasticity: '0.2' },
+} as const;
+
 /** Ordine delle pendenze per i vincoli dei mezzi (dalla più dolce). */
 export const slopeOrder = ['flat', 'moderate', 'steep'] as const;
 

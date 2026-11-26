@@ -1,6 +1,6 @@
 import {
   catalogCare, cropRisks, enabledInPhase, cultivarTraits, cultivars, water, farmOperations, harvestMethods, monitoring, nurseryPrices, plantingSystems, pruningCooldownSeasons,
-  pruningTypes, rootedOrchards, treatments, treatmentDosing, fertilizers, fertilizerResponse, standardCare, applicationModes,
+  pruningTypes, rootedOrchards, treatments, treatmentDosing, fertilizers, fertilizerResponse, standardCare, applicationModes, harvestCrew,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, type Decimal, pruningAllowed, quoteNursery, quoteRootedOrchard, seasonAt, toMoneyString, type WaterBalance } from '@olive/simulation';
@@ -152,6 +152,7 @@ export function farmCatalog() {
       treatment: applicationModes.treatment.map((m) => ({ ...m, available: m.requires === null })) },
     harvestMethods: harvestMethods.map((m) => ({ code: m.code, name: m.name, capacityKgH: m.capacityKgH, costPerKg: D(m.labor).plus(m.materials).plus(m.machinery).toFixed(2),
       systems: m.systems, maxSlope: m.maxSlope })),
+    harvestCrew: harvestCrew.manual,
     windows: Object.fromEntries(Object.entries(farmOperations).map(([k, v]) => [k, v.window])),
     risks: cropRisks.map((r) => ({ code: r.code, name: r.name, kind: r.kind, scope: r.scope })),
     water: { requirementM3PerHa: water.requirementM3PerHa, accountingWindow: water.accountingWindow, costPerM3: '0.15' },

@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.1.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.2.0`
 
 ## Milestone
 
@@ -200,6 +200,15 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Ottimizzazione emersa dalla demo: il ritiro di un ordine del secondario annulla il suo evento di scadenza (nuovo stato `cancelled` degli eventi programmati). Gli eventi elaborati in un'annata sono scesi da circa 7.000 a meno di 500. Un giorno di gioco richiedeva circa 5 s; con il catalogo 2.1.0 circa 3,2 s (vedi ottimizzazione NPC).
 - Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
 - Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
+
+## Decisione del proprietario applicata (26/11/2026, catalogo 2.2.0): raccolta manuale a squadra variabile
+
+- Nella raccolta manuale il giocatore sceglie quante persone impiegare. Ogni persona raccoglie 25 kg/h; la squadra standard di 12 corrisponde ai 300 kg/h del catalogo.
+- La manodopera per kg cresce con la squadra (coordinamento e capisquadra): €0,22 × (persone ÷ 12)^0,2, per l'indice regionale dei salari. Con 4 persone ≈ €0,18/kg e 100 kg/h; con 60 persone ≈ €0,29/kg e 1.500 kg/h.
+- Minimo 2 persone, massimo 15 per ettaro e 150 in tutto. Esempio: 7 ha di Nocellara (fino a ~49 t) con 105 persone raccolgono 2.625 kg/h, circa 19 ore di lavoro invece di 160 con la squadra standard.
+- I cassoni a bordo campo (1.500 kg/ha) restano un limite: con squadre grandi vanno svuotati (vendita o trasporto) durante la raccolta.
+- Preventivo e interfaccia: cursore della squadra con kg/h e costo di manodopera per kg; la durata e il costo si aggiornano subito. Le persone scelte restano sull'operazione.
+- Proposte mie (I/B) da confermare: 25 kg/h a persona, elasticità 0,2, 15 persone per ettaro, tetto di 150. La raccolta agevolata e meccanica restano a capacità fissa.
 
 ## Milestone 5 — ampiezza, parte 2: primo blocco (26/11/2026, catalogo 2.1.0, migrazioni `0010`–`0011`)
 
@@ -462,7 +471,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 
 ## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
 
-`pnpm test` → **18 file, 198 test, 198 superati** (catalogo 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
+`pnpm test` → **18 file, 200 test, 200 superati** (catalogo 2.2.0; 198 con il 2.1.0). `pnpm typecheck` e typecheck del web → 0 errori.
 
 Catalogo 2.1.0, nuovi controlli:
 - **unitari** (`dosing.test.ts`, `machines.test.ts`): saturazione della risposta; frazionare non conviene; fuori finestra metà effetto; fattore di eccesso 1 / 0,9 / 0,6 / 0,5; più kg in carica che in scarica; costo indipendente dal sesto alla dose equivalente; organico + riserve con tetto; solo organico ammesso BIO; efficacia di catalogo alla dose di riferimento e tetto 0,90; residui; costo dei materiali uguale alle vecchie tariffe; installazione per classe e taglia; machine_factor; rischio crescente con usura ed età; limite strutturale; guasti deterministici nei range del catalogo (frequenza ≈ 3% per ora a stato 30);

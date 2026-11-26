@@ -172,6 +172,7 @@ export const FarmTaskRequest = z.object({
   productCode: z.enum(['organic', 'mineral', 'flowering', 'growth']).optional(),
   dosePerTree: z.coerce.number().positive().max(100).optional(),
   mode: z.enum(['manual', 'contractor', 'own']).optional(),
+  crewSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 export type FarmTaskRequest = z.infer<typeof FarmTaskRequest>;
 

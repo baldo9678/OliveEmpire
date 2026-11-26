@@ -178,6 +178,8 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
   // vuoto = dose di riferimento proposta dal server per il sesto dell'uliveto.
   const [dose, setDose] = useState<string>('');
   const [mode, setMode] = useState('contractor');
+  // null = squadra standard proposta dal server.
+  const [crew, setCrew] = useState<number | null>(null);
   const [destination, setDestination] = useState<'table' | 'oil'>('oil');
   const [quantity, setQuantity] = useState<string>('');
   const [quote, setQuote] = useState<TaskQuote | null>(null);
@@ -191,8 +193,8 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     ...(type === 'pruning' ? { pruningType } : {}), ...(type === 'treatment' ? { treatmentCode } : {}),
     ...(type === 'fertilization' ? { productCode } : {}),
     ...(type === 'fertilization' || type === 'treatment' ? { mode, ...(Number(dose) > 0 ? { dosePerTree: Number(dose) } : {}) } : {}),
-    ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination } : {}),
-  }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination]);
+    ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination, ...(method === 'manual' && crew !== null ? { crewSize: crew } : {}) } : {}),
+  }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination, crew]);
   const dosing = quote?.params.dosing;
   const dosed = type === 'fertilization' || type === 'treatment';
   const key = useMemo(() => newIdempotencyKey(), [req]);
@@ -250,6 +252,17 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
           <div className="field"><label htmlFor={`de-${o.id}`}>Destinazione</label>
             <select id={`de-${o.id}`} value={destination} onChange={(e) => setDestination(e.target.value as 'table' | 'oil')}>
               <option value="oil">Olio</option>{tableOk && <option value="table">Mensa (classificata per calibro)</option>}</select></div>
+          {method === 'manual' && quote?.params.crew && (() => {
+            const c = quote.params.crew;
+            const n = crew ?? c.size;
+            return (
+              <div className="field"><label htmlFor={`cr-${o.id}`}>Squadra: <span className="num">{n} persone, {c.capacityKgH.toLocaleString('it-IT')} kg/h, € {c.laborPerKg.replace('.', ',')}/kg di manodopera</span></label>
+                <input id={`cr-${o.id}`} type="range" min={c.min} max={c.max} step={1} value={Math.min(n, c.max)} onChange={(e) => setCrew(Number(e.target.value))} />
+                <span className="hint">Più persone: raccogli prima ma ogni kg costa di più. Meno persone: più tempo, meno spesa. Massimo {c.max} su questo uliveto.
+                  {crew !== null && <> <button type="button" className="linkish" onClick={() => setCrew(null)}>squadra standard ({c.standard})</button></>}</span>
+              </div>
+            );
+          })()}
         </>
       )}
       <div className="field"><label htmlFor={`q-${o.id}`}>Quantità ({quote?.unit ?? (type === 'harvest' ? 'kg' : 'ha')})</label>

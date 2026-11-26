@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import {
   cropRisks, cultivarTraits, farmOperations, harvestMethods, harvestQuality, pruningCooldownSeasons, pruningCostSplit,
   certifications, pruningTypes, slopeOrder, treatments, waterCostPerM3, water as waterParams,
-  fertilizerResponse, standardCare,
+  fertilizerResponse, standardCare, harvestCrew,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   D, calibreMassShares, computeTick, estimatedDurationSeconds, fruitWeightModifier, harvestQualityScore,
   pruningAllowed, roundCent, roundQty, seasonAt, toMoneyString, waterTerm, type Decimal, type WaterBalance,
   applicationCostPerHa, doseForDensity, equivalentDose, fertilizerExcessFactor, fertilizerGain, fertilizerOf, maxTreatmentDose,
-  modeOf, totalExposure, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
+  modeOf, totalExposure, manualHarvestCrew, maxHarvestCrew, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { forecastFor, formationAverages, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
@@ -41,6 +41,8 @@ export interface FarmTaskInput {
   dosePerTree?: number;
   /** Modalità di somministrazione: manual | contractor | own. */
   mode?: string;
+  /** Raccolta manuale: persone della squadra (decisione del proprietario 26/11/2026). */
+  crewSize?: number;
 }
 
 export interface DosingParams {
@@ -81,7 +83,8 @@ export interface FarmTaskQuote {
   expectedEndAt: string;
   windowLabel: string;
   /** Parametri risolti dal server (es. volume d'irrigazione calcolato sul fabbisogno). */
-  params: { m3PerHa?: number; dosing?: DosingParams };
+  params: { m3PerHa?: number; dosing?: DosingParams;
+    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string } };
   /** Motivo bloccante (codice errore §19) se l'avvio non è possibile adesso. */
   blocking: { code: string; message: string } | null;
   warnings: string[];
@@ -265,6 +268,18 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (!m) throw new DomainError('VALIDATION_ERROR', 'Metodo di raccolta sconosciuto');
       labor = wage(m.labor, l.wageIndex); materials = D(m.materials); machinery = D(m.machinery);
       capacity = m.capacityKgH; setup = farmOperations.harvest.setupSeconds;
+      if (m.code === 'manual') {
+        // Squadra scelta dal giocatore: più persone = più veloce e più caro per kg.
+        const c = harvestCrew.manual;
+        const max = maxHarvestCrew(Number(l.o.area_ha));
+        const crew = i.crewSize ?? Math.min(c.standardCrew, max);
+        if (!Number.isInteger(crew) || crew < c.minCrew) throw new DomainError('VALIDATION_ERROR', `Squadra minima ${c.minCrew} persone`);
+        if (crew > max) block('VALIDATION_ERROR', `Al massimo ${max} persone su ${Number(l.o.area_ha).toLocaleString('it-IT')} ha (${c.maxPerHa} per ettaro)`);
+        const r = manualHarvestCrew(crew, m.labor);
+        labor = wage(r.laborPerKg.toFixed(6), l.wageIndex);
+        capacity = r.capacityKgH;
+        params.crew = { size: crew, min: c.minCrew, max, standard: c.standardCrew, capacityKgH: r.capacityKgH, laborPerKg: labor.toFixed(4) };
+      }
       win = windowCheck(l.day, farmOperations.harvest.window, 'Finestra raccolta');
       if (!(m.systems as readonly string[]).includes(l.o.system_code)) block('VALIDATION_ERROR', `${m.name} non compatibile con l’impianto`);
       if (slopeOrder.indexOf(l.o.slope as never) > slopeOrder.indexOf(m.maxSlope as never)) block('VALIDATION_ERROR', `${m.name} non utilizzabile su pendenza ${l.o.slope === 'steep' ? 'elevata' : 'moderata'}`);
@@ -327,6 +342,7 @@ export async function startFarmTask(tx: Tx, i: FarmTaskInput & { worldId: string
     productCode: q.params.dosing?.productCode, dosePerTree: q.params.dosing?.dosePerTree, mode: q.params.dosing?.mode,
     equivalentDose: q.params.dosing?.equivalentDose,
     method: i.type === 'harvest' ? (i.method ?? 'manual') : undefined,
+    crewSize: q.params.crew?.size,
     destination: i.type === 'harvest' ? (i.destination ?? 'oil') : undefined,
     breakdown: q.breakdown,
   };

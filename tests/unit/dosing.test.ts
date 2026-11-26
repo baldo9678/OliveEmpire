@@ -83,3 +83,21 @@ describe('variable-dose treatments (v3.0 §7)', () => {
     expect(cost('systemic_fungicide')).toBeCloseTo(69.75, 6);
   });
 });
+
+describe('manual harvest crew (owner decision 26/11/2026)', () => {
+  it('capacity is linear in people, labor per kg grows with the crew', async () => {
+    const { manualHarvestCrew, maxHarvestCrew } = await import('@olive/simulation');
+    expect(manualHarvestCrew(12, '0.22')).toEqual({ capacityKgH: 300, laborPerKg: 0.22 });
+    const small = manualHarvestCrew(4, '0.22');
+    const big = manualHarvestCrew(60, '0.22');
+    expect(small.capacityKgH).toBe(100);
+    expect(big.capacityKgH).toBe(1500);
+    expect(small.laborPerKg).toBeCloseTo(0.22 * (4 / 12) ** 0.2, 9);
+    expect(big.laborPerKg).toBeCloseTo(0.22 * 5 ** 0.2, 9);
+    expect(small.laborPerKg).toBeLessThan(0.22);
+    expect(big.laborPerKg).toBeGreaterThan(0.22);
+    expect(maxHarvestCrew(7)).toBe(105);
+    expect(maxHarvestCrew(20)).toBe(150);
+    expect(maxHarvestCrew(0.1)).toBe(2);
+  });
+});

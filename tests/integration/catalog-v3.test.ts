@@ -124,6 +124,23 @@ describe('concimi e fitofarmaci a dose variabile (v3.0 §7)', () => {
   });
 });
 
+describe('raccolta manuale a squadra variabile (decisione del proprietario 26/11/2026)', () => {
+  it('more people: faster and dearer per kg; capped at 15 per hectare', async () => {
+    const o = await one<{ id: string }>(pool, 'SELECT id FROM orchards WHERE plot_id = $1', [plotId]);
+    const q = async (crewSize?: number) => (await call('POST', '/api/v1/farm/tasks/quote', { orchardId: o.id, type: 'harvest', method: 'manual', quantity: 1000, crewSize })).json();
+    const std = await q();
+    expect(std.params.crew).toMatchObject({ size: 12, max: 30, capacityKgH: 300 });
+    const big = await q(30);
+    const small = await q(4);
+    expect(big.capacityPerHour).toBe(750);
+    expect(small.capacityPerHour).toBe(100);
+    expect(big.durationSeconds).toBeLessThan(std.durationSeconds);
+    expect(Number(big.breakdown.labor)).toBeGreaterThan(Number(std.breakdown.labor));
+    expect(Number(small.breakdown.labor)).toBeLessThan(Number(std.breakdown.labor));
+    expect((await q(31)).blocking.message).toMatch(/Al massimo 30 persone/);
+  });
+});
+
 describe('chiusura d\'annata: costi strutturali (v3.0 §5) e regolazione dei servizi maturati', () => {
   it('charges land 25 €/ha once, settles 2300 with cash, resets the admin counter; DOP becomes active with the new season', async () => {
     const ha = Number((await one<{ ha: string }>(pool, 'SELECT sum(area_ha)::text AS ha FROM land_plots WHERE company_id = $1', [P.companyId])).ha);

@@ -71,6 +71,7 @@ export interface FarmCatalog {
   pruningTypes: Array<{ code: string; name: string; costHa: string; factorCurrent: string; factorNext: string }>;
   treatments: Array<{ code: string; name: string; targets: string[]; efficacy: string; durationHours: number; pricePerUnit: string; labelDose: string; bio: boolean; maxDoseFactor: string; residueFrom: string }>;
   fertilizers: Array<{ code: string; name: string; pricePerKg: string; nutritionMax: number; window: string[]; bio: boolean; organic: boolean }>;
+  harvestCrew: { kgPerWorkerHour: number; standardCrew: number; minCrew: number; maxPerHa: number; maxCrew: number };
   fertilizerLimits: { referenceTreesPerHa: number; excessThresholdKg: string; maxDosePerApplication: string; standardDose: string };
   applicationModes: Record<'fertilization' | 'treatment', Array<{ code: string; name: string; costHa: string; capacityPerHour: string; available: boolean }>>;
   harvestMethods: Array<{ code: string; name: string; capacityKgH: number; costPerKg: string; systems: string[]; maxSlope: string }>;
@@ -103,7 +104,8 @@ export interface PlotDto {
 export interface TaskQuote {
   type: string; unit: 'ha' | 'kg'; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
   breakdown: { labor: string; materials: string; machinery: string }; capacityPerHour: number; setupSeconds: number; durationSeconds: number;
-  expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number; dosing?: DosingParams }; blocking: { code: string; message: string } | null; warnings: string[];
+  expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number; dosing?: DosingParams;
+    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string } }; blocking: { code: string; message: string } | null; warnings: string[];
 }
 
 export interface DosingParams {
@@ -113,7 +115,7 @@ export interface DosingParams {
 }
 
 export interface TaskRequest { orchardId: string; type: string; quantity?: number; pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil';
-  productCode?: string; dosePerTree?: number; mode?: string }
+  productCode?: string; dosePerTree?: number; mode?: string; crewSize?: number }
 
 export interface OperationDto {
   id: string; type: string; status: string; blockedReason: string | null; orchardId: string; plotName: string; unit: string;

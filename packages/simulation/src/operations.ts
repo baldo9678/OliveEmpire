@@ -1,3 +1,4 @@
+import { harvestCrew } from '@olive/balance';
 import { OUTPUT_TICK_SECONDS } from '@olive/shared';
 
 /**
@@ -62,4 +63,22 @@ export function estimatedDurationSeconds(quantity: number, capacityPerHour: numb
 export function nextTickAt(anchorMs: number, intervalIndex: number, expectedEndMs: number): number {
   const regular = anchorMs + intervalIndex * OUTPUT_TICK_SECONDS * 1000;
   return Math.min(regular, expectedEndMs);
+}
+
+/**
+ * Raccolta manuale a squadra variabile (decisione del proprietario 26/11/2026): capacità lineare
+ * nelle persone, manodopera per kg che cresce con la squadra (elasticità del catalogo).
+ */
+export function manualHarvestCrew(crew: number, laborPerKgStandard: string | number) {
+  const c = harvestCrew.manual;
+  return {
+    capacityKgH: crew * c.kgPerWorkerHour,
+    laborPerKg: Number(laborPerKgStandard) * Math.pow(crew / c.standardCrew, Number(c.costElasticity)),
+  };
+}
+
+/** Squadra massima su una superficie: 15 persone per ettaro, al massimo 150. */
+export function maxHarvestCrew(areaHa: number): number {
+  const c = harvestCrew.manual;
+  return Math.max(c.minCrew, Math.min(c.maxCrew, Math.floor(c.maxPerHa * areaHa)));
 }
