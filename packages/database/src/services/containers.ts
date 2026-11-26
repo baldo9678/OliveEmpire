@@ -1,4 +1,4 @@
-import { drumSpec, machineSpec, processes, processingSegments, tableOliveContainers, tableTreatments, type ProcessingSegment } from '@olive/balance';
+import { drumSpec, machineSpec, processes, processingSegments, tableOliveContainers, tableTreatments, treatmentYield, type ProcessingSegment } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   cleaningCost, containerCapacity, containerOperatingFactor, containerPhaseCost, D, loadCostPerKg, roundCent, roundQty, segmentQuality, toMoneyString,
@@ -214,8 +214,10 @@ export async function planContainerBatch(q: Queryable, companyId: string, i: { p
     if (i.process === 'fermentation' && lot.product_code !== 'olive_debittered') throw new DomainError('VALIDATION_ERROR', 'La maturazione segue la deamarizzazione nello stesso contenitore');
     if (method) {
       if (lot.product_code !== 'olive_fresh' || !lot.category_code) throw new DomainError('VALIDATION_ERROR', `${nameOf(c)}: si trattano olive da mensa fresche e crivellate caricate nel contenitore`);
-      if (!(method.calibres as readonly string[]).includes(lot.category_code)) {
-        throw new DomainError('VALIDATION_ERROR', `${nameOf(c)}: il calibro non è ammesso per la base ${method.name} (${method.container === 'drum' ? 'dolcificata: da Super Mammouth a Giants' : 'sivigliana: da Extra Jumbo a Large'})`);
+      // Decisione del proprietario: calibri consigliati, non obbligatori. Fuori raccomandazione resa ridotta.
+      const ty = treatmentYield(TREATMENT_METHOD[i.process as 'treatment_do'], lot.category_code);
+      if (!ty.recommended) {
+        warnings.push(`${nameOf(c)}: calibro non consigliato per la ${method.name.toLowerCase()} (${method.container === 'drum' ? 'consigliati da Super Mammouth a Giants' : 'consigliati da Extra Jumbo a Large'}): resa ${ty.yield.toLocaleString('it-IT')} invece di ${Number(p.yield).toLocaleString('it-IT')}.`);
       }
     }
     if (lot.attributes.conforming === false) throw new DomainError('CONTRACT_INELIGIBLE', `${nameOf(c)}: lotto non conforme`);
@@ -377,7 +379,9 @@ export async function completeContainerJobs(tx: Tx, op: { id: string; world_id: 
     const qtyIn = Number(j.kg_in);
     const c = await consumeReserved(tx, parent, qtyIn, at, `${eventId}:in:${j.container_id}`);
     await tx.query('UPDATE operation_inputs SET consumed_quantity = authorized_quantity WHERE operation_id = $1 AND lot_id = $2', [op.id, parent.id]);
-    const qtyOut = roundQty(qtyIn * y);
+    // Resa del contenitore: piena per i calibri consigliati, ridotta fuori raccomandazione (basi v3.5.1).
+    const yj = method ? treatmentYield(TREATMENT_METHOD[phase as 'treatment_do'], parent.category_code).yield : y;
+    const qtyOut = roundQty(qtyIn * yj);
     const quality = segment ? segmentQuality(Number(j.input_quality ?? c.quality), segment) : Number(j.input_quality ?? c.quality);
     const conforming = quality >= p.minQuality;
     if (!conforming) nonConforming++;
@@ -387,7 +391,7 @@ export async function completeContainerJobs(tx: Tx, op: { id: string; world_id: 
     const outId = await addOutput(tx, { worldId: op.world_id, companyId: op.company_id, locationId: j.location_id, operationId: op.id, key: `ctr:${j.container_id}`, eventId,
       productCode, categoryCode: parent.category_code, quantity: qtyOut, value: c.value.plus(cost), quality, at,
       attributes: { ...parent.attributes, ...certs, ...(segment ? { segment } : { method: method!.process === 'treatment_do' ? 'do' : 'sv', recipeVersion: '3.5.1', sourceCaliber: parent.category_code }),
-        conforming, process: phase, freshPerKg: Number((freshPerKgOf(parent) / y).toFixed(6)),
+        conforming, process: phase, freshPerKg: Number((freshPerKgOf(parent) / yj).toFixed(6)),
         ...(productCode === 'olive_sivigliana' ? { style: 'sivigliana' } : {}) },
       parents: [{ lotId: parent.id, quantity: qtyIn, unit: 'kg' }],
       origin: { regionId: parent.origin_region_id, cultivarCode: parent.cultivar_code, season: parent.harvest_season } });

@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.12.0`
+Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.13.0`
 
 ## Milestone
 
@@ -211,6 +211,12 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
+## Decisione del proprietario (26/11/2026, catalogo 2.13.0): calibri consigliati, non obbligatori
+
+- I calibri per dolcificata e sivigliana sono una **raccomandazione** per la resa migliore, non un vincolo: si può fare la dolcificata con calibri più piccoli e la sivigliana con calibri più grandi. Fuori raccomandazione la resa del trattamento è ridotta: × 0,94 (proposta B da confermare) → DO 0,846, SV 0,799. Il preventivo avvisa e indica la resa; il calibro d'origine resta tracciato.
+- Restano obbligatori il contenitore del metodo (DO fusti rossi, SV silos PRFV) e le lavorazioni finali per base (schiacciatura DO, denocciolatura SV). Superior e Small restano olive da olio (§7, T05).
+- Commesse: la distribuzione per classe resta quella del documento (DO → Grandi; SV → Medie/Piccole); una dolcificata da calibri medi si vende a stock, sul secondario o in commesse della sua classe se presenti. Da decidere se dare domanda DO anche alle classi Medie/Piccole.
+
 ## M1b.2 — commerciale della mensa senza segmenti, listini e classi (26/11/2026, catalogo 2.12.0)
 
 - **Listino §9.1 (B)** in `tableCommerce`: stock / Ho.Re.Ca. / retail per kg sgocciolato — DO intere 3,80/5,00/8,50; DO schiacciate 4,30/5,80/10,00; SV intere 3,60/4,80/8,00; SV denocciolate 5,20/6,50/12,00; SV condite 6,20/7,80/14,00; patè 8,50/11,00/19,00. Riferimenti del secondario (stock e Ho.Re.Ca.) riallineati; i confezionati al dettaglio usano il retail × riferimento di calibro dello stock.
@@ -225,7 +231,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 ## M1b.1 — basi DO/SV in un solo avvio, contenitore obbligatorio e whitelist dei calibri (26/11/2026, catalogo 2.11.0, migrazione `0016`)
 
 - **Due basi alternative (§8.1–8.2, B)**: `treatment_do` dolcificata nei fusti rossi da 220 L (150 kg utili, €35), 21 h, resa 0,90, €0,070/kg; `treatment_sv` sivigliana nei silos in vetroresina, 49 h, resa 0,85, €0,115/kg. Un solo avvio dal carico alla base matura; tariffe comprensive di soda, sale, acqua, aromi e lavoro (nessuno stock separato; la ripartizione mostra solo quantità equivalenti). Fattore operativo del contenitore sulla sola quota lavoro/energia. Nessun segmento mensa sulla base: la qualità resta quella in ingresso. Durata DO provvisoria segnalata nel preventivo.
-- **Contenitore obbligatorio (T07)**: DO solo fusti rossi 220 L, SV solo silos PRFV; rifiuto esplicito altrimenti. **Whitelist (§7)**: DO Super Mammouth…Giants, SV Extra Jumbo…Large. Il contenitore resta occupato fino al prelievo; nessuna uscita prima della fine (verificato a metà ciclo).
+- **Contenitore obbligatorio (T07)**: DO solo fusti rossi 220 L, SV solo silos PRFV; rifiuto esplicito altrimenti. **Calibri (§7)**: consigliati DO Super Mammouth…Giants, SV Extra Jumbo…Large (vedi decisione del proprietario: non obbligatori). Il contenitore resta occupato fino al prelievo; nessuna uscita prima della fine (verificato a metà ciclo).
 - **Lavorazioni finali (§8.2)**: schiacciatura solo della dolcificata (0,98, €0,040); denocciolatura con selezione inclusa solo della sivigliana (0,82, €0,080); condite e patè solo dalle denocciolate SV. Nuovo prodotto e famiglia `olive_dolcificata` (formati, secondario, riferimenti stock €3,80 / Ho.Re.Ca. €5,00, domanda provvisoria 1.900 t/1.000 attivi fino ai listini per classe).
 - **Legacy**: la deamarizzazione separata non si avvia più; i contenitori già deamarizzati possono completare la maturazione storica; i prodotti esistenti restano leggibili e vendibili. Mondo demo aggiornato 2.10.0 → 2.11.0 senza reset (8.940 riferimenti).
 - Interfaccia: ricettario DO/SV, azione «Avvia dolcificata/sivigliana» secondo il contenitore, barra della filiera e calendario allineati.

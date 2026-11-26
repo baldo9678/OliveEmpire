@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { networkLevels, processes } from '@olive/balance';
+import { networkLevels, processes, treatmentYield } from '@olive/balance';
 import {
   administrationCost, awarenessAfter, commercialClassOf, commissionUnitPrice, tableCommissionUnitPrice, tableQualityFactor, D, draftCommission, fundamentalPrice, marketFee, oilGrade, penaltyRateFor, referencePrice,
   reliabilityAfter, specKeyOf, volumeDiscount,
@@ -84,6 +84,12 @@ describe('marketing e commesse (§14, §15, v2.9 §5–§6)', () => {
     expect(tableQualityFactor(65).toString()).toBe('1');
     expect(commercialClassOf('large')).toBe('piccole');
     expect(commercialClassOf('medium')).toBeNull(); // Superior mai mensa
+  });
+  it('owner decision: calibres are recommended, not mandatory — off-recommendation treatments keep a lower yield', () => {
+    expect(treatmentYield('do', 'giants')).toEqual({ yield: 0.9, recommended: true });
+    expect(treatmentYield('do', 'jumbo')).toEqual({ yield: 0.846, recommended: false });
+    expect(treatmentYield('sv', 'large')).toEqual({ yield: 0.85, recommended: true });
+    expect(treatmentYield('sv', 'colossal')).toEqual({ yield: 0.799, recommended: false });
   });
   it('Luxury exists only for oil, in retail formats up to 0.75 l, with EVO ≥ 93', () => {
     const levels = networkLevels as unknown as Array<{ level: number; quantity: number[] }>;

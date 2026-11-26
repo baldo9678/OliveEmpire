@@ -133,10 +133,11 @@ describe('Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vase
     expect(early.json().error.message).toContain('dolcificate');
     const fac = (await call(P, 'GET', '/api/v1/facilities')).json().facilities[0];
     const tankId = fac.containers.tanks[0].id as string;
-    // T07: i calibri grandi non entrano nella sivigliana.
+    // Decisione del proprietario: un calibro grande in sivigliana è consentito, con resa ridotta e avviso.
     await runProcess({ process: 'table_load', lotIds: [fresh], containerIds: [tankId], operators: 2, quantity: 100 }, 1);
     const sv = await call(P, 'POST', '/api/v1/processes/quote', { process: 'treatment_sv', containerIds: [tankId] });
-    expect(sv.json().error.message).toMatch(/calibro non è ammesso/);
+    expect(sv.statusCode, sv.body).toBe(200);
+    expect(sv.json().warnings.join(' ')).toMatch(/non consigliato per la sivigliana.*resa 0,799/);
     const buy = await call(P, 'POST', `/api/v1/facilities/${fac.id}/drums`, { nominal: 220, count: 6 });
     expect(buy.statusCode, buy.body).toBe(201);
     const red = ((await call(P, 'GET', '/api/v1/facilities')).json().facilities[0].containers.drums as Array<{ id: string; variant: string }>).filter((d) => d.variant === '220');

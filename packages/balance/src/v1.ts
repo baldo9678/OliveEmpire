@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.12.0';
+export const BALANCE_VERSION = '2.13.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -1213,17 +1213,27 @@ export const drumSpec = (nominal: number) => {
 };
 
 /**
- * v3.5.1 §7–§8 — basi da mensa: contenitore obbligatorio, calibri ammessi (whitelist I) e prodotto.
- * Grandi (Super Mammouth…Giants) → dolcificata in fusti rossi; Extra Jumbo…Large → sivigliana in silos PRFV.
- * Le lavorazioni finali ammesse: schiacciatura solo DO; denocciolatura (e poi condite, patè) solo SV.
+ * v3.5.1 §7–§8 — basi da mensa: contenitore obbligatorio e prodotto. Decisione del proprietario (26/11/2026):
+ * i calibri sono **consigliati**, non obbligatori. Grandi (Super Mammouth…Giants) rendono meglio in
+ * dolcificata, Extra Jumbo…Large in sivigliana; fuori raccomandazione la base si fa lo stesso con resa
+ * ridotta (B, da confermare): resa × offRecommendationYieldFactor. Superior e Small restano olive da olio.
+ * Le lavorazioni finali: schiacciatura solo DO; denocciolatura (e poi condite, patè) solo SV.
  */
 export const tableTreatments = {
   do: { process: 'treatment_do', container: 'drum', drumNominal: 220, product: 'olive_dolcificata', name: 'Dolcificata',
-    calibres: ['super_mammouth', 'mammouth', 'super_colossal', 'colossal', 'giants'] },
+    recommendedCalibres: ['super_mammouth', 'mammouth', 'super_colossal', 'colossal', 'giants'] },
   sv: { process: 'treatment_sv', container: 'tank', drumNominal: null, product: 'olive_sivigliana', name: 'Sivigliana',
-    calibres: ['extra_jumbo', 'jumbo', 'extra_large', 'large'] },
+    recommendedCalibres: ['extra_jumbo', 'jumbo', 'extra_large', 'large'] },
 } as const;
 export type TableMethod = keyof typeof tableTreatments;
+/** B (proposta, da confermare): fattore sulla resa del trattamento per calibri fuori raccomandazione. */
+export const offRecommendationYieldFactor = '0.94';
+/** Resa del trattamento per metodo e calibro (consigliato: resa piena; altrimenti ridotta). */
+export const treatmentYield = (method: TableMethod, calibre: string | null) => {
+  const base = Number(processes[tableTreatments[method].process].yield);
+  const recommended = !!calibre && (tableTreatments[method].recommendedCalibres as readonly string[]).includes(calibre);
+  return { yield: recommended ? base : Number((base * Number(offRecommendationYieldFactor)).toFixed(6)), recommended };
+};
 export const finishingInputs = { crushing: ['olive_dolcificata'], pitting: ['olive_sivigliana'], seasoning: ['olive_pitted'], pate: ['olive_pitted'] } as const;
 
 /**
