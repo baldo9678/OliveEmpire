@@ -5,6 +5,7 @@ import {
   type Pool, type ScheduledEventRow,
 } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
+import { TABLE_ELIGIBLE_CALIBRES } from '@olive/balance';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
 const DAY = 86_400_000;
@@ -238,7 +239,7 @@ describe('M2 — vertical slice agricola', () => {
     expect(hq.blocking.code).toMatch(/INVALID_SEASON|NO_STOCK/);
     const pa = (await get(A.token, '/api/v1/market/official/prices')).json().quotes;
     const pb = (await get(B.token, '/api/v1/market/official/prices')).json().quotes;
-    expect(pa).toHaveLength(12); // 11 classi di calibro v2.1 + molitura
+    expect(pa.map((q: { categoryCode: string }) => q.categoryCode)).toEqual(['table', 'oil']); // v3.5.1 §6.5: due categorie
     expect(pa).toEqual(pb);
     // A inizio annata la previsione evita il prezzo al tetto 2,50× (§23).
     for (const q of pa) expect(Number(q.price)).toBeLessThan(Number(q.basePrice) * 2.0);
@@ -300,42 +301,61 @@ describe('M2 — vertical slice agricola', () => {
     expect(raw.categoryCode).toBeNull();
     const shares = raw.attributes.calibreShares as Record<string, number>;
     expect(Object.values(shares).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
-    // Non calibrato: non vendibile come calibro da mensa.
+    // v3.5.1 §6.1: nessuna quotazione per singolo calibro.
     const quotes = (await get(A.token, '/api/v1/market/official/prices')).json().quotes as Array<{ quoteId: string; categoryCode: string }>;
-    const q101 = quotes.find((q) => q.categoryCode === 'colossal')!;
-    const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: raw.id, quantityKg: 10, categoryCode: 'colossal', quoteId: q101.quoteId });
-    expect(rej.json().error.code).toBe('CONTRACT_INELIGIBLE');
+    const tq = quotes.find((q) => q.categoryCode === 'table')!;
+    const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: raw.id, quantityKg: 10, categoryCode: 'colossal', quoteId: tq.quoteId });
+    expect(rej.json().error.code).toBe('VALIDATION_ERROR');
     // Crivellatura contoterzi nei cassoni (catalogo v3.0): 10.000 kg/h, € 0,08/kg.
     const quote = (await post(A.token, '/api/v1/processes/quote', { process: 'calibration', lotIds: [raw.id] }, false)).json();
     expect(quote).toMatchObject({ byContractor: true, quantity: 4500, estimate: '360.00' });
     const start = await post(A.token, '/api/v1/processes', { process: 'calibration', lotIds: [raw.id] });
     expect(start.statusCode, start.body).toBe(201);
     await advanceTo(4 + 7.5 / 24);
-    const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ categoryCode: string | null; quantityKg: string; bookValue: string }>;
-    expect(lots.every((l) => l.categoryCode && l.categoryCode !== 'oil')).toBe(true);
+    const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ categoryCode: string | null; quantityKg: string; bookValue: string; quality: number; attributes: Record<string, unknown> }>;
+    expect(lots.every((l) => l.categoryCode)).toBe(true);
     const total = lots.reduce((s, l) => s + Number(l.quantityKg), 0);
-    expect(total).toBeCloseTo(4500, 2); // massa conservata
-    for (const l of lots) expect(Number(l.quantityKg) / 4500).toBeCloseTo(shares[l.categoryCode!]!, 3);
+    expect(total).toBeCloseTo(4500, 2); // T06: massa conservata, nessun nuovo raccolto
+    // v3.5.1 §7: Superior e Small confluiscono in un lotto fresco da olio con la qualità olearia.
+    const undersize = Object.entries(shares).filter(([c]) => !TABLE_ELIGIBLE_CALIBRES.includes(c)).reduce((a, [, v]) => a + v, 0);
+    for (const l of lots) {
+      if (l.categoryCode === 'oil') {
+        expect(Number(l.quantityKg) / 4500).toBeCloseTo(undersize, 3);
+        expect(l.attributes.undersize).toBe(true);
+      } else {
+        expect(TABLE_ELIGIBLE_CALIBRES).toContain(l.categoryCode);
+        expect(Number(l.quantityKg) / 4500).toBeCloseTo(shares[l.categoryCode!]!, 3);
+      }
+    }
   });
 
   it('official sale: server quote, eligibility, atomic inventory + ledger, stale quote rejected', async () => {
     const quotes = (await get(A.token, '/api/v1/market/official/prices')).json().quotes as Array<{ quoteId: string; categoryCode: string; price: string }>;
-    const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ id: string; categoryCode: string; quantityKg: string; bookValue: string; quality: number }>;
-    const lot = lots.sort((a, b) => Number(b.quantityKg) - Number(a.quantityKg))[0]!;
-    expect(lot.quality).toBeGreaterThan(60);
-    const quote = quotes.find((q) => q.categoryCode === lot.categoryCode)!;
-    const wrongCat = quotes.find((q) => q.categoryCode !== lot.categoryCode && q.categoryCode !== 'oil')!;
-    const bad = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lot.id, quantityKg: 100, categoryCode: wrongCat.categoryCode, quoteId: wrongCat.quoteId });
+    const all = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ id: string; categoryCode: string; quantityKg: string; bookValue: string; quality: number }>;
+    const lots = all.filter((l) => l.categoryCode !== 'oil').sort((a, b) => Number(b.quantityKg) - Number(a.quantityKg));
+    const lot = lots[0]!;
+    // Raccolta meccanica (scuotitore −25 sulla sola mensa): la qualità da mensa resta vicina alla soglia 50
+    // secondo l'annata; sotto soglia la mensa è rifiutata e il lotto si vende come olive da olio.
+    const cat = lot.quality >= 50 ? 'table' : 'oil';
+    const quote = quotes.find((q) => q.categoryCode === cat)!;
+    const tableQuote = quotes.find((q) => q.categoryCode === 'table')!;
+    if (cat === 'oil') {
+      const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lot.id, quantityKg: 10, categoryCode: 'table', quoteId: tableQuote.quoteId });
+      expect(rej.json().error.code).toBe('CONTRACT_INELIGIBLE');
+    }
+    // T05: il sottocrivello (Superior/Small) non si vende come mensa.
+    const under = all.find((l) => l.categoryCode === 'oil')!;
+    const bad = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: under.id, quantityKg: 10, categoryCode: 'table', quoteId: tableQuote.quoteId });
     expect(bad.json().error.code).toBe('CONTRACT_INELIGIBLE');
 
     const cash0 = Number(await balance(A.companyId, '1000'));
     const kg = Math.floor(Number(lot.quantityKg));
-    const sale = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lot.id, quantityKg: kg, categoryCode: lot.categoryCode, quoteId: quote.quoteId });
+    const sale = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lot.id, quantityKg: kg, categoryCode: cat, quoteId: quote.quoteId });
     expect(sale.statusCode).toBe(201);
     const s = sale.json();
-    // v2.9 §8.1: prezzo = quotazione × fattore della classe di qualità.
+    // T01 (v3.5.1 §6.1): prezzo = quotazione della categoria, nessun moltiplicatore di calibro o di qualità.
     expect(s.quotation).toBe(Number(quote.price).toFixed(2));
-    expect(Number(s.price)).toBeCloseTo(Number(quote.price) * s.qualityFactor, 4);
+    expect(Number(s.price)).toBeCloseTo(Number(quote.price), 4);
     expect(s.gross).toBe((Math.round(kg * Number(s.price) * 100) / 100).toFixed(2));
     expect(s.transportFee).toBe((kg * 0.02).toFixed(2));
     expect(Number(await balance(A.companyId, '1000')) - cash0).toBeCloseTo(Number(s.gross) - Number(s.transportFee), 2);
@@ -343,8 +363,8 @@ describe('M2 — vertical slice agricola', () => {
     expect(Number(await balance(A.companyId, '5000'))).toBeCloseTo(Number(s.cogs), 2);
 
     // Nuova quotazione dopo 3 h: la vecchia non è più accettata.
-    await advanceTo(4 + 8.1 / 24);
-    const stale = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lots[1]!.id, quantityKg: 1, categoryCode: lots[1]!.categoryCode, quoteId: quote.quoteId });
+    await advanceTo(4 + 9.1 / 24); // le quotazioni si rinnovano ogni 3 h (06:00 → 09:00)
+    const stale = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: lots[1]!.id, quantityKg: 1, categoryCode: cat, quoteId: quote.quoteId });
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.code).toBe('QUOTE_EXPIRED');
     expect(stale.json().error.details.quoteId).toBeTruthy();
@@ -354,7 +374,7 @@ describe('M2 — vertical slice agricola', () => {
     const r = await post(A.token, `/api/v1/operations/${harvestOp}/resume`);
     expect(r.statusCode).toBe(201);
     const processed0 = Number((await one<{ processed_quantity: string }>(pool, 'SELECT processed_quantity FROM operations WHERE id = $1', [harvestOp])).processed_quantity);
-    await advanceTo(4 + 8.1 / 24 + 21 / 1440); // primo tick dopo 20 min dalla ripresa (margine per l'aritmetica dei giorni)
+    await advanceTo(4 + 9.1 / 24 + 21 / 1440); // primo tick dopo 20 min dalla ripresa (margine per l'aritmetica dei giorni)
     const processed1 = Number((await one<{ processed_quantity: string }>(pool, 'SELECT processed_quantity FROM operations WHERE id = $1', [harvestOp])).processed_quantity);
     expect(processed1 - processed0).toBeGreaterThan(0);
     expect(processed1 - processed0).toBeLessThanOrEqual(7500 / 3 + 0.001);
@@ -363,11 +383,11 @@ describe('M2 — vertical slice agricola', () => {
   it('fresh olives deteriorate: after a day a table lot is only sellable as oil olives (§11)', async () => {
     await advanceTo(4.8); // ~18 h dopo la raccolta: decadimento 3%/h del fresco ordinario; mensa < 50, olio ≥ 40
     const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ id: string; categoryCode: string; quantityKg: string; quality: number; tableEligible: boolean; attributes: Record<string, number> }>;
-    const old = lots.find((l) => !l.tableEligible && !!l.categoryCode && l.categoryCode !== 'oil' && Number(l.quantityKg) >= 10)!;
+    const old = lots.find((l) => !l.tableEligible && !!l.categoryCode && TABLE_ELIGIBLE_CALIBRES.includes(l.categoryCode) && Number(l.quantityKg) >= 10)!;
     expect(old).toBeTruthy();
     const quotes = (await get(A.token, '/api/v1/market/official/prices')).json().quotes as Array<{ quoteId: string; categoryCode: string }>;
-    const asTable = quotes.find((q) => q.categoryCode === old.categoryCode)!;
-    const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: old.id, quantityKg: 10, categoryCode: old.categoryCode, quoteId: asTable.quoteId });
+    const asTable = quotes.find((q) => q.categoryCode === 'table')!;
+    const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: old.id, quantityKg: 10, categoryCode: 'table', quoteId: asTable.quoteId });
     expect(rej.json().error.code).toBe('CONTRACT_INELIGIBLE');
     const oil = quotes.find((q) => q.categoryCode === 'oil')!;
     const ok = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: old.id, quantityKg: 10, categoryCode: 'oil', quoteId: oil.quoteId });

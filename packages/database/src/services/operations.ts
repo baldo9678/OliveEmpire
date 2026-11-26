@@ -591,11 +591,12 @@ async function harvestTick(
     water, nutrition: avg.nutrition, loadRatio: qPot > 0 ? Number(s.crop_load_kg) / qPot : 0.75, maturity,
   });
   // Qualità per destinazione (v2.9 §7): mensa e olio hanno potenziali diversi per cultivar.
-  const qualityInputs = { nutrition: avg.nutrition, water, health, vegetative: avg.vegetative, maturity, methodDelta: method.qualityDelta };
+  // v3.5.1 §5.2: il metodo di raccolta penalizza la sola qualità da mensa; l'olio non ha penalità diretta.
+  const qualityInputs = { nutrition: avg.nutrition, water, health, vegetative: avg.vegetative, maturity };
   // Residui di trattamenti sovradosati (v3.0 §7): penalità di qualità sul raccolto dell'annata.
   const residue = Number(s.treatment_residue ?? 0);
-  const tableQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, potential: traits.qualityTable, destination: 'table' }) - residue);
-  const oilQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, potential: traits.qualityOil, destination: 'oil' }) - residue);
+  const tableQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, methodDelta: method.tableQualityDelta, potential: traits.qualityTable, destination: 'table' }) - residue);
+  const oilQuality = Math.max(0, harvestQualityScore({ ...qualityInputs, methodDelta: method.oilQualityDelta, potential: traits.qualityOil, destination: 'oil' }) - residue);
   // Classificazione al momento della raccolta, una sola volta per kg (§7).
   const tableOk = op.payload.destination === 'table' && traits.tableSuitable === true &&
     day < Number(farmOperations.harvest.windowTable[1]) && health >= harvestQuality.tableMinHealth && tableQuality >= harvestQuality.tableMinQuality;

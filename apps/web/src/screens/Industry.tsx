@@ -271,7 +271,7 @@ function GrowersPanel({ facilities, lots, timezone, revision, onDone, onError, o
   return (
     <section className="panel growers" aria-label="Olive dai produttori della zona">
       <h3>Olive dai produttori della zona</h3>
-      <p className="small muted">I contadini portano olive da mensa non calibrate nel tuo magazzino. Le crivelli tu (o un contoterzista) e le paghi calibro per calibro al prezzo fissato alla consegna: così hai tutte le pezzature. Qualità {offer.quality}, prezzo = quotazione × {String(offer.qualityFactor).replace('.', ',')}.</p>
+      <p className="small muted">I contadini portano olive da mensa non calibrate nel tuo magazzino. Le crivelli tu (o un contoterzista) e paghi i kg separati: i calibri da mensa al prezzo delle olive da mensa, Superior e Small al prezzo delle olive da olio, fissati alla consegna. Qualità {offer.quality}.</p>
       {offer.open ? (
         <>
           <table className="small recipe-table">

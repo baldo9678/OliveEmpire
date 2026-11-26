@@ -211,6 +211,20 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - La demo (locale e ospitata) non azzera più la partita al cambio di catalogo: si riparte da zero solo con `--reset` esplicito.
 - Test: mondo su catalogo «0.0.0-legacy» aggiornato, nessun riferimento rimasto alla versione vecchia, cassa e massa invariate, riconciliazione ok, seconda esecuzione senza effetti, mondo che continua a girare.
 
+## M1a — doppia qualità, raccolta, mercato del fresco a due categorie, crivellatura (26/11/2026, catalogo 2.10.0)
+
+Aggiornamento dei mondi esistenti senza reset (M0): la demo locale è passata da 2.9.0 a 2.10.0 con 2.379 riferimenti rimappati, cassa, scorte e lavorazioni invariate; avanzamento di un'annata completa verificato.
+- **Raccolta (§5.2, B)**: `harvestMethods` con `tableQualityDelta` / `oilQualityDelta`: manuale 0/0, abbacchiatore −10/0, scuotitore −25/0, scavallante −40/0. Q mensa 95 → 70 con lo scuotitore, Q olio 96 invariata. Soglie: mensa ≥ 50, olio ≥ 40 (I, invariate).
+- **Mercato del fresco (§6.5, B)**: `freshMarket` con due sole categorie, mensa €2,25 (8.000 t/1.000 attivi) e olio €1,30 (12.000 t/1.000 attivi); nessun moltiplicatore di calibro o di qualità (rimosso `freshFactor`). Produzione mondiale contata per categoria a partire dalle righe per calibro esistenti (calibri fino a Large → mensa; Superior, Small, olio → olio). Pool di domanda/stock creati in modo idempotente anche a metà annata dopo l'aggiornamento. Al cambio di listino il primo prezzo non viene smussato dal vecchio.
+- Vendita «mensa» di un lotto non crivellato: il compratore classifica, la quota idonea è pagata al prezzo mensa, il sottocrivello al prezzo olio corrente (due righe di scambio). Superior/Small e lotti da olio solo «olio». L'idoneità olio usa la qualità olearia del lotto (`oilQualityOf`), anche in frantoio.
+- Acquisto «mensa» dal sistema: lotto non crivellato con distribuzione latente deterministica dei calibri (`freshMarket.systemLot`, I), stessa regola di prezzo. Conferimento dai produttori (transitorio fino a M1c): stock della categoria mensa, calibri idonei a prezzo mensa, Superior/Small a prezzo olio, nessun fattore qualità.
+- **Crivellatura (§7)**: i calibri idonei (Super Mammouth…Large) restano lotti per calibro; Superior e Small confluiscono in un unico lotto fresco da olio (`undersize`, qualità olearia conservata, lineage), molibile o vendibile all'olio. Le lavorazioni da mensa accettano solo calibri idonei, anche per i lotti legacy Superior/Small. La crivellatura propria richiede il lotto nello stabilimento; quella contoterzi resta un servizio industriale esplicito.
+- API `/market/official/prices` espone le regole di idoneità dal catalogo; magazzino e mercato mostrano due categorie e la ripartizione mensa/olio.
+- Test: `v351-m1a.test.ts` (T01, T03, T04, T05, T06 + vendita mista e riconciliazione); riallineati `farm`, `growers`, `industry` (raccolta per mensa con abbacchiatore), unit di qualità ed economia v3.1 (prezzo del fresco mensa unico). 247 test verdi (vendita del test M2 robusta alla qualità da mensa vicina alla soglia con lo scuotitore).
+- Provvisori da confermare: coefficienti di penalità, distribuzione latente dello stock di sistema, prezzi/riferimenti delle due categorie.
+
+**Prossima milestone: M1b** (DO in fusti rossi / SV in silos PRFV, whitelist dei calibri, ordine commerciale integrato, rimozione dei segmenti mensa, listini e commesse per classe).
+
 ## Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa (26/11/2026, catalogo 2.9.0, migrazione `0014`)
 
 Precedenza: v3.1 prevale su v2.9 e sul catalogo v3.0 dove incompatibili; filiera olearia, prezzi commerciali e motore finanziario invariati. **Salvataggi non conservati** (decisione del proprietario): nessuna conversione delle vecchie vasche; la demo riparte da zero al cambio di catalogo. Il test 9 «migrazione su salvataggio preesistente» non si applica per questa scelta; il resto del test 9 è coperto.

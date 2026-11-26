@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.9.0';
+export const BALANCE_VERSION = '2.10.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -240,39 +240,61 @@ export const operationCosts = [
  * continuo (frutti/kg): ogni classe va da maxFruits della precedente (escluso) al proprio maxFruits
  * (incluso). Sotto 91 frutti/kg si aggrega al Super Mammouth. «oil» è una destinazione, non un calibro.
  * transformedFactor: fattore calibro sui prodotti trasformati (intere, schiacciate, condite, denocciolate).
- * referenceTonsPer1000: benchmark di prezzo per 1.000 giocatori, non limite.
+ * fresh (v3.5.1 §6.5/§7): categoria commerciale del fresco del calibro. Il fresco ha due soli prezzi
+ * primari (mensa/olio, `freshMarket`), indipendenti dal calibro: Superior e Small vanno all'olio.
  */
 export const officialOliveCategories = [
-  { code: 'super_mammouth', name: 'Super Mammouth', short: '≤100/kg', minFruits: 0, maxFruits: 100, basePrice: '2.40', transformedFactor: '1.50', referenceTonsPer1000: 120 },
-  { code: 'mammouth', name: 'Mammouth', short: '101–110/kg', minFruits: 101, maxFruits: 110, basePrice: '2.10', transformedFactor: '1.35', referenceTonsPer1000: 200 },
-  { code: 'super_colossal', name: 'Super Colossal', short: '111–120/kg', minFruits: 111, maxFruits: 120, basePrice: '1.80', transformedFactor: '1.25', referenceTonsPer1000: 320 },
-  { code: 'colossal', name: 'Colossal', short: '121–140/kg', minFruits: 121, maxFruits: 140, basePrice: '1.50', transformedFactor: '1.15', referenceTonsPer1000: 640 },
-  { code: 'giants', name: 'Giants', short: '141–160/kg', minFruits: 141, maxFruits: 160, basePrice: '1.30', transformedFactor: '1.05', referenceTonsPer1000: 960 },
-  { code: 'extra_jumbo', name: 'Extra Jumbo', short: '161–180/kg', minFruits: 161, maxFruits: 180, basePrice: '1.10', transformedFactor: '1.00', referenceTonsPer1000: 1200 },
-  { code: 'jumbo', name: 'Jumbo', short: '181–200/kg', minFruits: 181, maxFruits: 200, basePrice: '0.95', transformedFactor: '0.95', referenceTonsPer1000: 1440 },
-  { code: 'extra_large', name: 'Extra Large', short: '201–230/kg', minFruits: 201, maxFruits: 230, basePrice: '0.85', transformedFactor: '0.90', referenceTonsPer1000: 1360 },
-  { code: 'large', name: 'Large', short: '231–260/kg', minFruits: 231, maxFruits: 260, basePrice: '0.75', transformedFactor: '0.85', referenceTonsPer1000: 960 },
-  { code: 'medium', name: 'Superior / Medium', short: '261–320/kg', minFruits: 261, maxFruits: 320, basePrice: '0.65', transformedFactor: '0.75', referenceTonsPer1000: 560 },
-  { code: 'small', name: 'Small / Bullets', short: '>320/kg', minFruits: 321, maxFruits: null, basePrice: '0.55', transformedFactor: '0.65', referenceTonsPer1000: 240 },
-  { code: 'oil', name: 'Destinazione molitura', short: 'molitura', minFruits: null, maxFruits: null, basePrice: '0.90', transformedFactor: '1.00', referenceTonsPer1000: 12000 },
+  { code: 'super_mammouth', name: 'Super Mammouth', short: '≤100/kg', minFruits: 0, maxFruits: 100, transformedFactor: '1.50', fresh: 'table' },
+  { code: 'mammouth', name: 'Mammouth', short: '101–110/kg', minFruits: 101, maxFruits: 110, transformedFactor: '1.35', fresh: 'table' },
+  { code: 'super_colossal', name: 'Super Colossal', short: '111–120/kg', minFruits: 111, maxFruits: 120, transformedFactor: '1.25', fresh: 'table' },
+  { code: 'colossal', name: 'Colossal', short: '121–140/kg', minFruits: 121, maxFruits: 140, transformedFactor: '1.15', fresh: 'table' },
+  { code: 'giants', name: 'Giants', short: '141–160/kg', minFruits: 141, maxFruits: 160, transformedFactor: '1.05', fresh: 'table' },
+  { code: 'extra_jumbo', name: 'Extra Jumbo', short: '161–180/kg', minFruits: 161, maxFruits: 180, transformedFactor: '1.00', fresh: 'table' },
+  { code: 'jumbo', name: 'Jumbo', short: '181–200/kg', minFruits: 181, maxFruits: 200, transformedFactor: '0.95', fresh: 'table' },
+  { code: 'extra_large', name: 'Extra Large', short: '201–230/kg', minFruits: 201, maxFruits: 230, transformedFactor: '0.90', fresh: 'table' },
+  { code: 'large', name: 'Large', short: '231–260/kg', minFruits: 231, maxFruits: 260, transformedFactor: '0.85', fresh: 'table' },
+  { code: 'medium', name: 'Superior / Medium', short: '261–320/kg', minFruits: 261, maxFruits: 320, transformedFactor: '0.75', fresh: 'oil' },
+  { code: 'small', name: 'Small / Bullets', short: '>320/kg', minFruits: 321, maxFruits: null, transformedFactor: '0.65', fresh: 'oil' },
+  { code: 'oil', name: 'Destinazione molitura', short: 'molitura', minFruits: null, maxFruits: null, transformedFactor: '1.00', fresh: 'oil' },
 ] as const;
 export const TABLE_CALIBRES = officialOliveCategories.filter((c) => c.code !== 'oil').map((c) => c.code);
+/** v3.5.1 §7 — calibri idonei alla mensa dopo la crivellatura (Super Mammouth…Large). */
+export const TABLE_ELIGIBLE_CALIBRES: string[] = officialOliveCategories.filter((c) => c.fresh === 'table').map((c) => c.code);
+
+/**
+ * v3.5.1 §6.1/§6.5 (B) — mercato del fresco a due categorie. P = P_base × clamp((Q_ref/Q_norm)^0,65)
+ * con riferimento per 1.000 attivi; nessun moltiplicatore di calibro o di qualità: la qualità decide
+ * solo l'idoneità (mensa Q ≥ tableMinQuality, olio Q olio ≥ oilMinQuality).
+ * systemLot: distribuzione latente deterministica dei calibri delle olive da mensa non crivellate
+ * fornite dal sistema (produttori NPC aggregati), finché non arriva la rete NPC v3.5.1 §6.2.
+ */
+export const freshMarket = {
+  categories: [
+    { code: 'table', name: 'Olive da mensa', basePrice: '2.25', referenceTonsPer1000: 8000 },
+    { code: 'oil', name: 'Olive da olio', basePrice: '1.30', referenceTonsPer1000: 12000 },
+  ],
+  systemLot: { medianFruitWeightG: '5.5', fruitWeightSigma: '0.30' },
+} as const;
+export type FreshCategory = 'table' | 'oil';
+/** Categoria del fresco di un codice di lotto (calibro, «oil», «table»). */
+export const freshCategoryOf = (code: string | null | undefined): FreshCategory =>
+  code === 'table' ? 'table' : ((officialOliveCategories.find((c) => c.code === code)?.fresh as FreshCategory | undefined) ?? 'oil');
 /** Fattore calibro sui trasformati (1 per patè, olio e specifiche senza calibro). */
 export const calibreFactor = (code: string | null | undefined) =>
   officialOliveCategories.find((c) => c.code === code && c.code !== 'oil')?.transformedFactor ?? '1';
 
 /**
- * v2.9 §7.1 / §8.1 (R soglia Premium > 85, B altre) — classi di qualità su punteggio intero e
- * fattore di prezzo del fresco (quotazione dinamica × fattore). Sotto 40 non commercializzabile.
+ * v2.9 §7.1 (R soglia Premium > 85, B altre) — classi di qualità su punteggio intero. Sotto 40 non
+ * commercializzabile. v3.5.1 §6.1: la qualità non moltiplica più il prezzo del fresco.
  */
 export const qualityClasses = [
-  { min: 1, max: 39, code: 'unsaleable', name: 'Non commercializzabile', freshFactor: null },
-  { min: 40, max: 49, code: 'low', name: 'Bassa (solo molitura)', freshFactor: '0.60' },
-  { min: 50, max: 64, code: 'economy', name: 'Economy', freshFactor: '0.80' },
-  { min: 65, max: 75, code: 'economy_standard', name: 'Economy/Standard', freshFactor: '1.00' },
-  { min: 76, max: 85, code: 'standard_plus', name: 'Standard superiore', freshFactor: '1.05' },
-  { min: 86, max: 92, code: 'premium', name: 'Premium potenziale', freshFactor: '1.20' },
-  { min: 93, max: 100, code: 'exceptional', name: 'Eccezionale', freshFactor: '1.35' },
+  { min: 1, max: 39, code: 'unsaleable', name: 'Non commercializzabile' },
+  { min: 40, max: 49, code: 'low', name: 'Bassa (solo molitura)' },
+  { min: 50, max: 64, code: 'economy', name: 'Economy' },
+  { min: 65, max: 75, code: 'economy_standard', name: 'Economy/Standard' },
+  { min: 76, max: 85, code: 'standard_plus', name: 'Standard superiore' },
+  { min: 86, max: 92, code: 'premium', name: 'Premium potenziale' },
+  { min: 93, max: 100, code: 'exceptional', name: 'Eccezionale' },
 ] as const;
 /** Punteggio intero di qualità (confine 85,5 fra 85 e 86). */
 export const qualityScore = (q: number) => Math.max(0, Math.min(100, Math.round(q)));
@@ -548,14 +570,16 @@ export const farmOperations = {
 export const pruningCostSplit = { labor: '0.80', materials: '0.0285714', machinery: '0.1714286' } as const;
 
 /**
- * B §8, v2.5 §4 — metodi di raccolta contoterzi con portate ritarate (×3). qualityDelta: v2.9 §7.4
- * (manuale 0, agevolata −1…−3, intensiva −3…−8; valori centrali I). integrity resta per la salute dei frutti.
+ * B §8, v2.5 §4 — metodi di raccolta contoterzi con portate ritarate (×3).
+ * v3.5.1 §5.2 (R principio, B coefficienti): la raccolta penalizza solo la qualità da mensa
+ * (abbacchiatore −10, scuotitore −25, scavallante −40 punti su 100); nessuna penalità diretta sulla
+ * qualità olearia. integrity resta per la salute dei frutti.
  */
 export const harvestMethods = [
-  { code: 'manual', name: 'Raccolta manuale', capacityKgH: 300, labor: '0.22', materials: '0.01', machinery: '0.02', integrity: 100, qualityDelta: 0, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
-  { code: 'assisted', name: 'Raccolta agevolata (abbacchiatore)', capacityKgH: 1050, labor: '0.10', materials: '0.01', machinery: '0.04', integrity: 92, qualityDelta: -2, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
-  { code: 'mechanical', name: 'Raccolta meccanica (scuotitore)', capacityKgH: 7500, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 82, qualityDelta: -5, systems: ['traditional', 'intensive'], maxSlope: 'moderate' },
-  { code: 'straddle', name: 'Raccolta meccanica (scavallante)', capacityKgH: 24000, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 85, qualityDelta: -4, systems: ['superintensive'], maxSlope: 'moderate' },
+  { code: 'manual', name: 'Raccolta manuale', capacityKgH: 300, labor: '0.22', materials: '0.01', machinery: '0.02', integrity: 100, tableQualityDelta: 0, oilQualityDelta: 0, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
+  { code: 'assisted', name: 'Raccolta agevolata (abbacchiatore)', capacityKgH: 1050, labor: '0.10', materials: '0.01', machinery: '0.04', integrity: 92, tableQualityDelta: -10, oilQualityDelta: 0, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
+  { code: 'mechanical', name: 'Raccolta meccanica (scuotitore)', capacityKgH: 7500, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 82, tableQualityDelta: -25, oilQualityDelta: 0, systems: ['traditional', 'intensive'], maxSlope: 'moderate' },
+  { code: 'straddle', name: 'Raccolta meccanica (scavallante)', capacityKgH: 24000, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 85, tableQualityDelta: -40, oilQualityDelta: 0, systems: ['superintensive'], maxSlope: 'moderate' },
 ] as const;
 /**
  * Decisioni del proprietario (26/11/2026) — raccolta manuale modulare: il giocatore sceglie quante

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TABLE_ELIGIBLE_CALIBRES } from '@olive/balance';
 import type { BuiltApp } from '@olive/api/src/app';
 import { drainDue, many, one, reconcile, seasonHandlers, simulationHandlers, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
@@ -44,7 +45,7 @@ beforeAll(async () => {
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
 describe('conferimento dai produttori della zona', () => {
-  it('opens only during the table harvest; mix follows the remaining stock; price = quotation × quality factor', async () => {
+  it('opens only during the table harvest; two prices (v3.5.1 §6.1): table quote for eligible calibres, oil quote for Superior/Small', async () => {
     await advanceTo(2);
     const closed = (await get('/api/v1/growers/offer')).json();
     expect(closed.open).toBe(false);
@@ -53,9 +54,11 @@ describe('conferimento dai produttori della zona', () => {
     const o = (await get('/api/v1/growers/offer')).json();
     expect(o.open).toBe(true);
     expect(o.quality).toBe(85);
-    expect(o.qualityFactor).toBe(1.05);
+    expect(o.qualityFactor).toBeUndefined();
     expect(o.calibres.reduce((s: number, c: { share: number }) => s + c.share, 0)).toBeCloseTo(1, 9);
-    for (const c of o.calibres) expect(Number(c.price)).toBeCloseTo(Number(c.quotation) * 1.05, 4);
+    const quotes = (await get('/api/v1/market/official/prices')).json().quotes as Array<{ categoryCode: string; price: string }>;
+    const price = (code: string) => Number(quotes.find((q) => q.categoryCode === code)!.price);
+    for (const c of o.calibres) expect(Number(c.price)).toBeCloseTo(price(TABLE_ELIGIBLE_CALIBRES.includes(c.code) ? 'table' : 'oil'), 4);
     expect(o.calibres.length).toBeGreaterThan(5); // tutte le pezzature
   });
 
@@ -87,7 +90,9 @@ describe('conferimento dai produttori della zona', () => {
     for (const l of calibre) {
       expect(l.attributes.consignment).toBeUndefined();
       expect(l.attributes.origin).toBe('conferimento');
-      paid += Number(l.quantityKg) * Number(prices[l.categoryCode!]);
+      // Il sottocrivello (lotto da olio) è pagato al prezzo olio fissato alla consegna.
+      const code = l.categoryCode === 'oil' ? Object.keys(prices).find((c) => !TABLE_ELIGIBLE_CALIBRES.includes(c))! : l.categoryCode!;
+      paid += Number(l.quantityKg) * Number(prices[code]);
     }
     const cost = (await one<{ cost_accrued: string }>(pool, `SELECT cost_accrued FROM operations WHERE id = $1`, [start.json().operationId])).cost_accrued;
     expect(await balance('1200') - before1200).toBeCloseTo(paid + Number(cost), 0);

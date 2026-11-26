@@ -29,7 +29,7 @@ export function Market({ revision, timezone, serverNow, onChanged }: { revision:
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Mercato agricolo</h1><p>Prezzi ufficiali delle olive fresche, uguali per ogni giocatore. Aggiornati ogni 3 ore sulla produzione prevista dell’annata.</p></div>
+        <div><h1>Mercato agricolo</h1><p>Prezzi ufficiali delle olive fresche in due categorie, mensa e olio, uguali per ogni giocatore e indipendenti dal calibro. Aggiornati ogni 3 ore sulla produzione prevista dell’annata.</p></div>
         {first && <span className="small muted">Annata {first.seasonNo}, quotazione delle {formatDateTime(first.quoteTime, timezone)}, base di calcolo {first.nEffective.toLocaleString('it-IT')} aziende</span>}
       </div>
       {error && <div className="error-box" role="alert">{error}</div>}
@@ -73,6 +73,7 @@ export function Market({ revision, timezone, serverNow, onChanged }: { revision:
                 <select id="b-plot" value={plotId} onChange={(e) => setPlotId(e.target.value)}>{plots.map((p) => <option key={p.id} value={p.id}>{p.name} (liberi {formatKg(Number(p.buffer.capacityKg) - Number(p.buffer.usedKg))})</option>)}</select></div>
             </div>
             {quote && Number(kg) > 0 && <p className="num">Totale: {formatEuro((Number(kg) * Number(quote.price) + Number(kg) * 0.02).toFixed(2), { cents: true })} (merce {formatEuro((Number(kg) * Number(quote.price)).toFixed(2), { cents: true })} + consegna € 0,02/kg)</p>}
+            {category === 'table' && <p className="small muted">Le olive da mensa arrivano non crivellate: la parte di calibro idoneo si paga al prezzo mensa, Superior e Small al prezzo delle olive da olio (totale effettivo leggermente inferiore). La crivellatura si fa in stabilimento.</p>}
             <div><button className="btn" disabled={busy || !quote || !(Number(kg) > 0) || !plotId} onClick={async () => {
               setBusy(true); setError(null);
               try {

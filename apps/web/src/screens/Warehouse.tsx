@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText } from '../components/Ui';
-import { farmApi, industryApi, newIdempotencyKey, type FacilityDto, type LocationDto, type LotDto, type QuoteDto } from '../lib/api';
+import { farmApi, industryApi, newIdempotencyKey, type FacilityDto, type LocationDto, type LotDto, type FreshRules, type QuoteDto } from '../lib/api';
 import { CATEGORY_SHORT, formatEuro, formatKg, formatQty } from '../lib/format';
 import { eligibleFor, OIL_CLASS, ProcessDialog, PROCESS_LABELS, suggestedProcess } from './Industry';
 import { lotSpec, SellOrderDialog } from './SecondaryMarket';
@@ -8,10 +8,12 @@ import { lotSpec, SellOrderDialog } from './SecondaryMarket';
 /** Qualità corrente calcolata come sul server: Q(t) = Q0·exp(−k·h). Solo visualizzazione. */
 const liveQuality = (lot: LotDto, fetchedAt: number, now: number) => lot.quality * Math.exp(-Number(lot.decayPerHour) * Math.max(0, now - fetchedAt) / 3_600_000);
 
+
 export function Warehouse({ revision, serverNow, onChanged }: { revision: number; serverNow: number; onChanged: () => void }) {
   const [lots, setLots] = useState<LotDto[] | null>(null);
   const [fetchedAt, setFetchedAt] = useState(0);
   const [quotes, setQuotes] = useState<QuoteDto[]>([]);
+  const [rules, setRules] = useState<FreshRules>({ tableEligibleCalibres: [], tableMinQuality: 100, oilMinQuality: 100 });
   const [selling, setSelling] = useState<LotDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -21,7 +23,7 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
   const [listing, setListing] = useState<LotDto | null>(null);
   useEffect(() => {
     Promise.all([farmApi.inventory(), farmApi.prices(), industryApi.facilities(), industryApi.locations()]).then(([i, p, f, l]) => {
-      setLots(i.lots); setFetchedAt(new Date(i.serverNow).getTime()); setQuotes(p.quotes); setFacilities(f.facilities); setLocations(l.locations); setError(null);
+      setLots(i.lots); setFetchedAt(new Date(i.serverNow).getTime()); setQuotes(p.quotes); setRules(p.rules); setFacilities(f.facilities); setLocations(l.locations); setError(null);
     }).catch(() => setError('Impossibile caricare il magazzino.'));
   }, [revision]);
 
@@ -36,8 +38,8 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
     if (l.productCode === 'olive_fresh') {
       if (q < 20) return 'Non vendibile';
       if (l.attributes.consignment) return 'In conferimento: crivella e paga per calibro, o restituisci (Industria)';
-      if (l.categoryCode === null) return q >= 60 ? 'Da crivellare: mensa per calibro o olio' : 'Solo olio';
-      return l.categoryCode !== 'oil' && q >= 60 ? 'Mensa o olio' : 'Solo olio';
+      if (l.categoryCode === null) return q >= rules.tableMinQuality ? 'Da crivellare: mensa (calibri idonei) o olio' : 'Solo olio';
+      return rules.tableEligibleCalibres.includes(l.categoryCode) && q >= rules.tableMinQuality ? 'Mensa o olio' : 'Solo olio';
     }
     if (l.productCode === 'oil_bulk') return `${OIL_CLASS[String(l.attributes.oilClass)] ?? ''}, acidità ${String(l.attributes.acidityPct ?? '').replace('.', ',')}%`;
     if (l.productCode === 'olive_debittered') return l.attributes.conforming === false ? 'Non conforme'
@@ -89,7 +91,7 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
           </table>
         </div>
       )}
-      {selling && <SellDialog lot={selling} quality={liveQuality(selling, fetchedAt, serverNow)} quotes={quotes}
+      {selling && <SellDialog lot={selling} quality={liveQuality(selling, fetchedAt, serverNow)} quotes={quotes} rules={rules}
         onClose={() => setSelling(null)} onDone={(msg) => { setSelling(null); setNotice(msg); onChanged(); }} />}
       {listing && <SellOrderDialog lot={listing} refPrice={null} onClose={() => setListing(null)} onDone={(msg) => { setListing(null); setNotice(msg); onChanged(); }} />}
       {working && <ProcessDialog lots={lots} facilities={facilities} locations={locations}
@@ -100,17 +102,22 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
   );
 }
 
-function SellDialog({ lot, quality, quotes, onClose, onDone }: { lot: LotDto; quality: number; quotes: QuoteDto[]; onClose: () => void; onDone: (m: string) => void }) {
-  // Le olive non ancora crivellate si vendono solo da olio: per la mensa serve il calibro.
-  const options = quotes.filter((q) => q.categoryCode === 'oil' || (lot.categoryCode !== null && q.categoryCode === lot.categoryCode && quality >= 60));
-  const [category, setCategory] = useState(options.find((o) => o.categoryCode === lot.categoryCode)?.categoryCode ?? 'oil');
+function SellDialog({ lot, quality, quotes, rules, onClose, onDone }: { lot: LotDto; quality: number; quotes: QuoteDto[]; rules: FreshRules; onClose: () => void; onDone: (m: string) => void }) {
+  // v3.5.1 §6.1: due categorie. «Mensa» per lotti idonei (calibro da mensa o non crivellati): il
+  // sottocrivello dei non crivellati è pagato al prezzo olio. Superior, Small e olio: solo olio.
+  const shares = lot.attributes.calibreShares as Record<string, number> | undefined;
+  const tableShare = lot.categoryCode === null ? (shares ? Object.entries(shares).reduce((s, [c, v]) => s + (rules.tableEligibleCalibres.includes(c) ? v : 0), 0) : 0)
+    : rules.tableEligibleCalibres.includes(lot.categoryCode) ? 1 : 0;
+  const options = quotes.filter((q) => q.categoryCode === 'oil' || (q.categoryCode === 'table' && tableShare > 0 && quality >= rules.tableMinQuality));
+  const [category, setCategory] = useState(options.find((o) => o.categoryCode === 'table')?.categoryCode ?? 'oil');
   const [kg, setKg] = useState(String(Math.floor(Number(lot.quantityKg) * 1000) / 1000).replace('.', ','));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const quote = options.find((o) => o.categoryCode === category);
   const key = useMemo(() => newIdempotencyKey(), [category, kg, quote?.quoteId]);
   const qty = Number(kg.replace(/\./g, '').replace(',', '.'));
-  const gross = quote ? qty * Number(quote.price) : 0;
+  const oilQuote = quotes.find((q) => q.categoryCode === 'oil');
+  const gross = !quote ? 0 : category === 'table' ? qty * tableShare * Number(quote.price) + qty * (1 - tableShare) * Number(oilQuote?.price ?? 0) : qty * Number(quote.price);
   const fee = qty * 0.02;
   return (
     <Dialog title="Vendi al mercato ufficiale" onClose={() => !busy && onClose()} footer={
@@ -129,6 +136,7 @@ function SellDialog({ lot, quality, quotes, onClose, onDone }: { lot: LotDto; qu
         </select></div>
       <div className="field"><label htmlFor="sell-kg">Quantità (kg, max {Number(lot.quantityKg).toLocaleString('it-IT')})</label>
         <input id="sell-kg" inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /></div>
+      {quote && category === 'table' && tableShare < 1 && <p className="small muted">Olive non crivellate: il compratore classifica il lotto. Circa {Math.round(tableShare * 100)}% idoneo alla mensa, il resto (Superior e Small) pagato al prezzo delle olive da olio.</p>}
       {quote && (
         <dl className="kv">
           <dt>Ricavo lordo</dt><dd className="num">{formatEuro(gross.toFixed(2), { cents: true })}</dd>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drumSpec, machineSpec, manualWork, officialOliveCategories, processes, washing } from '@olive/balance';
+import { drumSpec, freshMarket, machineSpec, manualWork, processes, washing } from '@olive/balance';
 import {
   cleaningCost, containerOperatingFactor, containerPhaseCost, fundamentalPrice, loadCostPerKg, manualPackingCost, manualPackingRate, pittedYield, schiacciateYield,
   tableOliveYield, installationOf,
@@ -63,7 +63,8 @@ function simulate(p: Profile) {
   const depreciation = (capex.silos ?? 0) / 15 + (capex.riempitrice ?? 0) / 12 + (capex.vaschette ?? 0) / 12 + (capex.banchi ?? 0) / 12;
   const processing = calibration + load + deb + fer + clean + packing;
   const unitCostPerKg = (processing + depreciation) / whole;
-  const olives = fresh * Number(officialOliveCategories.find((c) => c.code === 'giants')!.basePrice);
+  // v3.5.1 §6.1: il fresco da mensa ha un solo prezzo primario, indipendente dal calibro.
+  const olives = fresh * Number(freshMarket.categories.find((c) => c.code === 'table')!.basePrice);
   return { capex: Object.values(capex).reduce((s, x) => s + x, 0), capexBy: capex, processing, depreciation, drumCost, olives, whole, drumsSold, unitCostPerKg,
     saturation: p.kind === 'manual' ? stationHours / (SEASON_HOURS * Math.max(1, Math.ceil(stationHours / SEASON_HOURS))) : fresh / (CYCLES * containers * tank!.capacity) };
 }

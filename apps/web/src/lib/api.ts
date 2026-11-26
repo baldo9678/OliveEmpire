@@ -132,6 +132,8 @@ export interface LotDto {
   productName: string; unit: 'kg' | 'l' | 'unit'; locationId: string; locationType: 'field_buffer' | 'facility_warehouse' | 'silo' | 'container'; facilityName: string | null;
 }
 
+/** v3.5.1 §6.1/§7: idoneità del fresco (dal catalogo del server). */
+export interface FreshRules { tableEligibleCalibres: string[]; tableMinQuality: number; oilMinQuality: number }
 export interface QuoteDto {
   quoteId: string; categoryCode: string; categoryName: string; price: string; basePrice: string; previousPrice: string | null; quoteTime: string;
   validUntil: string; seasonNo: number; nEffective: number; productionTonsPer1000: string; referenceTonsPer1000: number;
@@ -157,7 +159,7 @@ export const farmApi = {
   resume: (id: string, key: string) => request<unknown>('POST', `/operations/${id}/resume`, {}, { 'idempotency-key': key }),
   inventory: () => request<{ lots: LotDto[]; serverNow: string }>('GET', '/inventory'),
   scrap: (id: string, key: string) => request<{ scrappedValue: string }>('POST', `/inventory/${id}/scrap`, {}, { 'idempotency-key': key }),
-  prices: () => request<{ quotes: QuoteDto[]; serverNow: string }>('GET', '/market/official/prices'),
+  prices: () => request<{ quotes: QuoteDto[]; serverNow: string; rules: FreshRules }>('GET', '/market/official/prices'),
   trade: (b: Record<string, unknown>, key: string) => request<Record<string, string | number>>('POST', '/market/official/trades', b, { 'idempotency-key': key }),
   equipment: () => request<FarmEquipmentList>('GET', '/farm/equipment'),
   buyEquipment: (b: { code: string; regionCode: string }, key: string) => request<{ assetId: string; price: string }>('POST', '/farm/equipment', b, { 'idempotency-key': key }),
@@ -234,7 +236,7 @@ export interface MaintenanceOptions {
 }
 
 export interface GrowerOffer {
-  open: boolean; reason: string | null; quality: number; qualityFactor: number; availableKg: number; avgPricePerKg: string;
+  open: boolean; reason: string | null; quality: number; availableKg: number; avgPricePerKg: string;
   window: { from: string; to: string };
   calibres: Array<{ code: string; name: string; share: number; availableKg: number; quotation: string; price: string }>;
 }

@@ -104,11 +104,13 @@ async function insertCatalogRows(tx: Tx, bv: string): Promise<void> {
     );
   }
 
+  // v3.5.1 §6.5: il prezzo base del fresco è quello della categoria commerciale (mensa/olio) del calibro.
   for (const c of B.officialOliveCategories) {
+    const fresh = B.freshMarket.categories.find((f) => f.code === c.fresh)!;
     await tx.query(
       `INSERT INTO official_olive_categories(balance_version_id, code, name, min_fruits_per_kg, max_fruits_per_kg, base_price, reference_tons_per_1000)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [bv, c.code, c.name, c.minFruits, c.maxFruits, c.basePrice, c.referenceTonsPer1000],
+      [bv, c.code, c.name, c.minFruits, c.maxFruits, fresh.basePrice, fresh.referenceTonsPer1000],
     );
   }
 }

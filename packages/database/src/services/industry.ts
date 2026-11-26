@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildingTypes, consumablePrices, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
+  TABLE_ELIGIBLE_CALIBRES, buildingTypes, consumablePrices, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
@@ -11,7 +11,7 @@ import {
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { facilityBio } from './certifications';
 import { assertFunds, consumeReservation, loadWorldCtx, releaseReservation, reserveCash } from './context';
-import { currentQuality, locationUsageKg, type LotRow } from './inventory';
+import { currentQuality, locationUsageKg, oilQualityOf, type LotRow } from './inventory';
 import { allocateGrid } from './land';
 import { postEntry } from './ledger';
 import { scheduleTick } from './op-schedule';
@@ -299,7 +299,8 @@ async function loadMachine(q: Queryable, companyId: string, machineId: string, l
 }
 
 const free = (l: LotRow) => Number(l.quantity) - Number(l.reserved_quantity);
-const isCalibre = (c: string | null) => !!c && c !== 'oil';
+/** v3.5.1 §7: calibri ammessi alle lavorazioni da mensa (Superior e Small vanno all'olio, anche se legacy). */
+const isCalibre = (c: string | null) => !!c && TABLE_ELIGIBLE_CALIBRES.includes(c);
 /** Formato di confezionamento richiesto: deve avere come input il prodotto sfuso del lotto. */
 const formatFor = (process: string, inputProduct: string, wanted?: string) =>
   Object.entries(packingFormats).find(([code, f]) => f.process === process && f.input === inputProduct && (!wanted || code === wanted));
@@ -422,7 +423,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       for (const l of lots) {
         if (l.product_code !== 'olive_fresh') throw new DomainError('VALIDATION_ERROR', 'Il frantoio lavora solo olive fresche');
         if (!(await inFacilityWarehouse(l))) throw new DomainError('VALIDATION_ERROR', 'Le olive devono essere nel magazzino dello stabilimento del frantoio');
-        if (lotQuality(l) < harvestQuality.oilMinQuality) throw new DomainError('CONTRACT_INELIGIBLE', 'Olive sotto la qualità minima per la molitura: non commercializzabili');
+        if (oilQualityOf(l, at) < harvestQuality.oilMinQuality) throw new DomainError('CONTRACT_INELIGIBLE', 'Olive sotto la qualità olearia minima per la molitura: non commercializzabili');
         yieldSum += free(l) * Number(l.attributes.expectedOilYield ?? 0.18); kgSum += free(l);
       }
       const p = processes.milling;
@@ -1038,6 +1039,8 @@ async function continuousTick(
     }
     case 'calibration': {
       // Separazione fisica secondo le quote fissate alla raccolta: massa e valore conservati.
+      // v3.5.1 §7: i calibri idonei restano lotti per calibro; Superior e Small (sottocrivello) formano
+      // un unico lotto fresco da olio con la sua qualità olearia, molibile o vendibile al prezzo olio.
       const total = inValue.plus(cost);
       const lot = first!;
       const shares = lot.attributes.calibreShares as Record<string, number>;
@@ -1045,6 +1048,8 @@ async function continuousTick(
       let assigned = 0; let assignedValue = D(0);
       // Conferimento dei produttori: si pagano i kg di ogni calibro appena separati, al prezzo fissato alla consegna.
       let paid = D(0);
+      const oilPart = { kg: 0, value: D(0), calibres: {} as Record<string, number> };
+      const { calibreShares: _s, consignment: _c, priceList: _p, ...attrs } = lot.attributes;
       for (const [idx, code] of codes.entries()) {
         const last = idx === codes.length - 1;
         const kg = last ? roundQty(inQty - assigned) : roundQty(inQty * shares[code]!);
@@ -1053,11 +1058,23 @@ async function continuousTick(
         if (kg <= 0) continue;
         const pay = consignmentPayment(lot, code, kg);
         paid = paid.plus(pay);
-        const { calibreShares: _s, consignment: _c, priceList: _p, ...attrs } = lot.attributes;
+        if (!TABLE_ELIGIBLE_CALIBRES.includes(code)) {
+          oilPart.kg = roundQty(oilPart.kg + kg); oilPart.value = oilPart.value.plus(value).plus(pay); oilPart.calibres[code] = kg;
+          outputs.push({ category: code, kg, destination: 'oil', ...(pay.gt(0) ? { paidToGrower: toMoneyString(pay) } : {}) });
+          continue;
+        }
         await addOutput(tx, { ...base, key: code, productCode: 'olive_fresh', categoryCode: code, quantity: kg, value: value.plus(pay), quality: avgQuality,
-          attributes: { ...attrs, calibrated: true, ...(lot.attributes.consignment ? { origin: 'conferimento' } : {}) },
+          attributes: { ...attrs, calibrated: true, sourceCaliber: code, ...(lot.attributes.consignment ? { origin: 'conferimento' } : {}) },
           parents: [{ lotId: lot.id, quantity: kg, unit: 'kg' }] });
         outputs.push({ category: code, kg, ...(pay.gt(0) ? { paidToGrower: toMoneyString(pay) } : {}) });
+      }
+      if (oilPart.kg > 0) {
+        const oilQuality = lot.attributes.oilQuality !== undefined && lot.attributes.tableQuality !== undefined
+          ? Math.max(1, Math.min(100, avgQuality + Number(lot.attributes.oilQuality) - Number(lot.attributes.tableQuality))) : avgQuality;
+        await addOutput(tx, { ...base, key: 'oil', productCode: 'olive_fresh', categoryCode: 'oil', quantity: oilPart.kg, value: oilPart.value, quality: oilQuality,
+          attributes: { ...attrs, calibrated: true, undersize: true, sourceCalibers: Object.keys(oilPart.calibres), destination: 'oil',
+            ...(lot.attributes.consignment ? { origin: 'conferimento' } : {}) },
+          parents: [{ lotId: lot.id, quantity: oilPart.kg, unit: 'kg' }] });
       }
       lines.push({ accountCode: '1200', debit: cost.plus(paid).toFixed(2) }); credit('1000', cost.plus(paid));
       if (paid.gt(0)) {

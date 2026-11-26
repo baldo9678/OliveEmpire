@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cropRisks, officialOliveCategories, qualityClassOf } from '@olive/balance';
+import { cropRisks, officialOliveCategories, qualityClasses, qualityClassOf } from '@olive/balance';
 import {
   calibreOf, harvestQualityScore,
   ageFactor, alternanceFactor, calibreMassShares, computeTick, decayedQuality, effectiveYieldKg, intervalProbability,
@@ -169,13 +169,12 @@ describe('calibre classification by mass (§7)', () => {
     expect(late).toBe(82);
     expect(harvestQualityScore({ potential: 98, nutrition: 0.85, water: 1, health: 100, vegetative: 0.8, maturity: 1, destination: 'oil', methodDelta: 0 })).toBe(98);
   });
-  it('quality classes and fresh price factors (v2.9 §8.1): 85 is not Premium, 86 is', () => {
+  it('quality classes (v2.9 §8.1): 85 is not Premium, 86 is; no fresh price factor (v3.5.1 §6.1)', () => {
     expect(qualityClassOf(85).code).toBe('standard_plus');
-    expect(qualityClassOf(85.4).freshFactor).toBe('1.05');
     expect(qualityClassOf(85.6).code).toBe('premium');
-    expect(qualityClassOf(93).freshFactor).toBe('1.35');
-    expect(qualityClassOf(39).freshFactor).toBeNull();
-    expect(qualityClassOf(45).freshFactor).toBe('0.60');
+    expect(qualityClassOf(39).code).toBe('unsaleable');
+    expect(qualityClassOf(45).code).toBe('low');
+    expect(qualityClasses.some((c) => 'freshFactor' in c)).toBe(false);
   });
   it('normal CDF is accurate', () => {
     expect(normalCdf(0)).toBeCloseTo(0.5, 7);

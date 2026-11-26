@@ -106,9 +106,10 @@ describe('M3 — filiera industriale', () => {
   let calibreLots: Lot[] = [];
   it('harvest for table → crivellatura → per-calibre lots, transported to the plant', async () => {
     await advanceTo(4 + 1 / 1440);
-    const h = await post('/api/v1/farm/tasks', { orchardId, type: 'harvest', method: 'mechanical', destination: 'table', quantity: 1400 });
+    // v3.5.1 §5.2: lo scuotitore toglie 25 punti alla sola mensa; per la mensa si raccoglie con l'abbacchiatore (−10).
+    const h = await post('/api/v1/farm/tasks', { orchardId, type: 'harvest', method: 'assisted', destination: 'table', quantity: 1400 });
     expect(h.statusCode, h.body).toBe(201);
-    await advanceTo(4 + 1.5 / 24);
+    await advanceTo(4 + 1.75 / 24); // 15 min di setup + 1.400 kg a 1.050 kg/h
     const raw = (await lots()).find((l) => l.productCode === 'olive_fresh' && l.categoryCode === null)!;
     expect(Number(raw.quantityKg)).toBeCloseTo(1400, 3);
     const cal = await post('/api/v1/processes', { process: 'calibration', lotIds: [raw.id] });

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { decayPerHour, farmOperations, officialMarket, officialOliveCategories, qualityClassOf } from '@olive/balance';
+import { TABLE_ELIGIBLE_CALIBRES, decayPerHour, farmOperations, officialMarket, officialOliveCategories } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, roundCent, roundQty, seasonAt, toMoneyString, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { loadWorldCtx, releaseReservation, reserveCash } from './context';
 import { locationUsageKg } from './inventory';
+import { systemLotShares } from './market';
 import { notify, writeOutbox } from './outbox';
 
 /**
@@ -14,17 +15,16 @@ import { notify, writeOutbox } from './outbox';
  * prezzo fissato alla consegna. Così chi trasforma ottiene tutte le pezzature senza essere
  * integrato in campo. Le olive vengono dallo stesso stock dei produttori NPC del mercato ufficiale
  * (nessuna offerta aggiuntiva): la miscela dei calibri segue lo stock residuo di ciascun calibro.
- * Prezzo per calibro = quotazione ufficiale × fattore della classe di qualità del lotto conferito.
+ * v3.5.1 §6.1 (transitorio fino alla rete NPC M1c): due soli prezzi, mensa per i calibri idonei e olio
+ * per Superior/Small, senza moltiplicatori di calibro o qualità. Lo stock è quello della categoria
+ * mensa del mercato ufficiale; la miscela dei calibri è la distribuzione latente deterministica.
  * La cassa è prenotata alla consegna e addebitata a ogni tick di crivellatura sui kg separati.
  */
-
-const tableCategories = () => officialOliveCategories.filter((c) => c.code !== 'oil');
 
 export interface GrowerOffer {
   open: boolean;
   reason: string | null;
   quality: number;
-  qualityFactor: number;
   availableKg: number;
   avgPricePerKg: string;
   window: { from: string; to: string };
@@ -32,18 +32,19 @@ export interface GrowerOffer {
 }
 
 async function offerRows(q: Queryable, worldId: string, season: number, at: Date, lock: boolean) {
-  const out: Array<{ code: string; name: string; stock: number; quotation: Decimal; quoteId: string }> = [];
-  for (const c of tableCategories()) {
-    const pool = await maybeOne<{ sell_stock_kg: string; sold_kg: string }>(q,
-      `SELECT sell_stock_kg, sold_kg FROM official_market_pools WHERE world_id = $1 AND season_no = $2 AND category_code = $3${lock ? ' FOR UPDATE' : ''}`,
-      [worldId, season, c.code]);
-    const quote = await maybeOne<{ id: string; price: string }>(q,
-      `SELECT id, price FROM official_olive_prices WHERE world_id = $1 AND category_code = $2 AND quote_time <= $3 ORDER BY quote_time DESC LIMIT 1`,
-      [worldId, c.code, at]);
-    if (!pool || !quote) continue;
-    out.push({ code: c.code, name: c.name, stock: Math.max(0, Number(pool.sell_stock_kg) - Number(pool.sold_kg)), quotation: D(quote.price), quoteId: quote.id });
-  }
-  return out;
+  const pool = await maybeOne<{ sell_stock_kg: string; sold_kg: string }>(q,
+    `SELECT sell_stock_kg, sold_kg FROM official_market_pools WHERE world_id = $1 AND season_no = $2 AND category_code = 'table'${lock ? ' FOR UPDATE' : ''}`,
+    [worldId, season]);
+  const quote = async (code: string) => maybeOne<{ id: string; price: string }>(q,
+    `SELECT id, price FROM official_olive_prices WHERE world_id = $1 AND category_code = $2 AND quote_time <= $3 ORDER BY quote_time DESC LIMIT 1`,
+    [worldId, code, at]);
+  const table = await quote('table'); const oil = await quote('oil');
+  if (!pool || !table || !oil) return { stock: 0, rows: [] as Array<{ code: string; name: string; share: number; quotation: Decimal }> };
+  const shares = systemLotShares();
+  const rows = officialOliveCategories.filter((c) => c.code !== 'oil' && (shares[c.code] ?? 0) > 0).map((c) => ({
+    code: c.code, name: c.name, share: shares[c.code]!, quotation: D(TABLE_ELIGIBLE_CALIBRES.includes(c.code) ? table.price : oil.price),
+  }));
+  return { stock: Math.max(0, Number(pool.sell_stock_kg) - Number(pool.sold_kg)), rows };
 }
 
 export async function growerOffer(q: Queryable, worldId: string, at: Date): Promise<GrowerOffer> {
@@ -53,19 +54,15 @@ export async function growerOffer(q: Queryable, worldId: string, at: Date): Prom
   const start = ctx.epoch.getTime() + (pos.seasonNo - 1) * 7 * 86_400_000;
   const window = { from: new Date(start + from * 86_400_000).toISOString(), to: new Date(start + to * 86_400_000).toISOString() };
   const quality = officialMarket.marketLotQuality;
-  const qualityFactor = Number(qualityClassOf(quality).freshFactor ?? 0);
-  const rows = pos.seasonNo >= 1 ? await offerRows(q, worldId, pos.seasonNo, at, false) : [];
-  const total = rows.reduce((s, r) => s + r.stock, 0);
+  const { stock: total, rows } = pos.seasonNo >= 1 ? await offerRows(q, worldId, pos.seasonNo, at, false) : { stock: 0, rows: [] };
   const open = pos.dayFraction >= from && pos.dayFraction < to && total > 0;
   const reason = pos.dayFraction < from ? 'I produttori conferiscono olive da mensa durante la raccolta da mensa'
     : pos.dayFraction >= to ? 'Raccolta da mensa finita: i produttori non conferiscono più olive da mensa in quest’annata'
     : total <= 0 ? 'I produttori della zona hanno già conferito tutto' : null;
-  const calibres = rows.map((r) => {
-    const price = r.quotation.times(qualityFactor);
-    return { code: r.code, name: r.name, share: total > 0 ? r.stock / total : 0, availableKg: Math.floor(r.stock), quotation: r.quotation.toFixed(2), price: price.toFixed(4) };
-  });
+  const calibres = rows.map((r) => ({ code: r.code, name: r.name, share: r.share, availableKg: Math.floor(total * r.share),
+    quotation: r.quotation.toFixed(2), price: r.quotation.toFixed(4) }));
   const avg = calibres.reduce((s, c) => s.plus(D(c.price).times(c.share)), D(0));
-  return { open, reason, quality, qualityFactor, availableKg: Math.floor(total), avgPricePerKg: avg.toFixed(4), window, calibres };
+  return { open, reason, quality, availableKg: Math.floor(total), avgPricePerKg: avg.toFixed(4), window, calibres };
 }
 
 /** Consegna nel magazzino dello stabilimento: lotto non calibrato «in conferimento», cassa prenotata. */
@@ -85,21 +82,18 @@ export async function conferFromGrowers(tx: Tx, i: { worldId: string; companyId:
   if (kg > free + 1e-6) throw new DomainError('NO_CAPACITY', 'Spazio insufficiente nel magazzino dello stabilimento', { freeKg: roundQty(Math.max(0, free)) });
   const ctx = await loadWorldCtx(tx, i.worldId);
   const season = seasonAt(ctx.epoch, i.at).seasonNo;
-  const rows = (await offerRows(tx, i.worldId, season, i.at, true)).filter((r) => r.stock > 0);
-  const total = rows.reduce((s, r) => s + r.stock, 0);
+  const { stock: total, rows } = await offerRows(tx, i.worldId, season, i.at, true);
   if (kg > total + 1e-6) throw new DomainError('NO_STOCK', 'I produttori della zona non hanno tutte queste olive', { availableKg: Math.floor(total) });
-  const qf = offer.qualityFactor;
   const shares: Record<string, number> = {};
   const priceList: Record<string, string> = {};
   let amount = D(0);
   for (const r of rows) {
-    const share = r.stock / total;
-    shares[r.code] = share;
-    priceList[r.code] = r.quotation.times(qf).toFixed(4);
-    amount = amount.plus(roundCent(D(priceList[r.code]!).times(roundQty(kg * share))));
-    await tx.query('UPDATE official_market_pools SET sold_kg = sold_kg + $4 WHERE world_id = $1 AND season_no = $2 AND category_code = $3',
-      [i.worldId, season, r.code, roundQty(kg * share)]);
+    shares[r.code] = r.share;
+    priceList[r.code] = r.quotation.toFixed(4);
+    amount = amount.plus(roundCent(r.quotation.times(roundQty(kg * r.share))));
   }
+  await tx.query(`UPDATE official_market_pools SET sold_kg = sold_kg + $3 WHERE world_id = $1 AND season_no = $2 AND category_code = 'table'`,
+    [i.worldId, season, kg]);
   const lotId = randomUUID();
   // Margine di un centesimo per calibro contro gli arrotondamenti dei tick; il residuo si rilascia a fine crivellatura.
   await reserveCash(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: 'consignment', sourceId: lotId,

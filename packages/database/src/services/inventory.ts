@@ -1,4 +1,4 @@
-import { decayPerHour, harvestQuality, products } from '@olive/balance';
+import { TABLE_ELIGIBLE_CALIBRES, decayPerHour, harvestQuality, products } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, decayedQuality, roundQty, toMoneyString } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
@@ -31,6 +31,18 @@ export interface LotRow {
 /** Qualità corrente: Q0·exp(−k·Δh) dall'ultimo aggiornamento persistito (§11). */
 export const currentQuality = (lot: Pick<LotRow, 'quality_score' | 'last_quality_at' | 'decay_per_hour'>, at: Date) =>
   decayedQuality(Number(lot.quality_score), Number(lot.decay_per_hour), (at.getTime() - new Date(lot.last_quality_at).getTime()) / 3_600_000);
+
+/**
+ * v3.5.1 §5: qualità olearia attuale di un lotto di olive fresche. Nei lotti da mensa la qualità del
+ * lotto è quella da mensa; lo scarto olio − mensa fissato alla raccolta si applica alla qualità attuale
+ * (robusto a fusioni e crivellatura). Nei lotti da olio coincide con la qualità del lotto.
+ */
+export const oilQualityOf = (lot: Pick<LotRow, 'quality_score' | 'last_quality_at' | 'decay_per_hour' | 'category_code' | 'attributes'>, at: Date) => {
+  const q0 = currentQuality(lot, at);
+  const a = lot.attributes as Record<string, unknown>;
+  if (lot.category_code === 'oil' || a.oilQuality === undefined || a.tableQuality === undefined) return q0;
+  return Math.max(1, Math.min(100, q0 + Number(a.oilQuality) - Number(a.tableQuality)));
+};
 
 /**
  * Occupazione di un'ubicazione nella sua unità: litri per i silos, kg equivalenti per magazzini e
@@ -199,7 +211,7 @@ export async function listLots(q: Queryable, companyId: string, at: Date): Promi
       reservedKg: D(l.reserved_quantity).toFixed(3), bookValue: D(l.book_value).toFixed(2), quality: Math.round(quality * 100) / 100,
       qualityAt: at.toISOString(), decayPerHour: l.decay_per_hour, cultivarCode: l.cultivar_code, harvestSeason: l.harvest_season,
       locationName: l.location_name, plotName: l.plot_name, attributes: l.attributes, producedAt: new Date(l.produced_at).toISOString(),
-      tableEligible: l.product_code === 'olive_fresh' && !!l.category_code && l.category_code !== 'oil' && quality >= harvestQuality.tableMinQuality,
+      tableEligible: l.product_code === 'olive_fresh' && !!l.category_code && TABLE_ELIGIBLE_CALIBRES.includes(l.category_code) && quality >= harvestQuality.tableMinQuality,
       oilEligible: l.product_code === 'olive_fresh' && quality >= harvestQuality.oilMinQuality,
     };
   });

@@ -1,3 +1,4 @@
+import { TABLE_ELIGIBLE_CALIBRES, harvestQuality } from '@olive/balance';
 import {
   buyFarmEquipment, buyFromOfficialMarket, careQuote, listFarmEquipment, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
   listPlots, nurseryQuote, plantNursery, purchaseEmptyLand, purchaseRootedOrchard, quoteFarmTask, regionalEvents, resumeOperation,
@@ -143,7 +144,9 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   });
 
   // ---------------------------------------------------------------- mercato ufficiale
-  app.get('/api/v1/market/official/prices', async () => ({ quotes: await latestOfficialQuotes(pool, worldId), serverNow: clock.now().toISOString() }));
+  // v3.5.1 §6.1/§7: regole di idoneità del fresco servite dal catalogo versionato (nessuna costante nel client).
+  app.get('/api/v1/market/official/prices', async () => ({ quotes: await latestOfficialQuotes(pool, worldId), serverNow: clock.now().toISOString(),
+    rules: { tableEligibleCalibres: TABLE_ELIGIBLE_CALIBRES, tableMinQuality: harvestQuality.tableMinQuality, oilMinQuality: harvestQuality.oilMinQuality } }));
 
   app.post('/api/v1/market/official/trades', async (req, reply) => {
     const body = OfficialTradeRequest.parse(req.body);
