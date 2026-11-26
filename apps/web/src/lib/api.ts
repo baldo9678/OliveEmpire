@@ -1,0 +1,329 @@
+import type {
+  AccountBalanceDto, ApiErrorBody, CompanyDto, JournalEntryDto, LandQuoteDto, UserDto, WorldStateDto,
+} from '@olive/shared';
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public details?: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    credentials: 'include',
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const err = (data as ApiErrorBody | null)?.error;
+    throw new ApiError(res.status, err?.code ?? 'INTERNAL_ERROR', err?.message ?? `Errore ${res.status}`, err?.details);
+  }
+  return data as T;
+}
+
+/** Chiave di idempotenza per un comando: generata una volta per intento utente, riusata nei retry. */
+export const newIdempotencyKey = () => crypto.randomUUID();
+
+export interface NotificationDto {
+  id: string;
+  type: string;
+  message: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface ReconciliationDto {
+  ok: boolean;
+  unbalancedEntries: number;
+  projectionMismatches: Array<{ code: string; projected: string; computed: string }>;
+  trialBalance: { debit: string; credit: string };
+  balanceSheetOk: boolean;
+}
+
+export const api = {
+  register: (b: { email: string; password: string; displayName: string; timezone: string }) =>
+    request<{ user: UserDto }>('POST', '/auth/register', b),
+  login: (b: { email: string; password: string }) => request<{ user: UserDto }>('POST', '/auth/login', b),
+  logout: () => request<{ ok: true }>('POST', '/auth/logout', {}),
+  me: () => request<{ user: UserDto; company: CompanyDto | null; worldId: string }>('GET', '/me'),
+  worldState: () => request<WorldStateDto>('GET', '/world/state'),
+  createCompany: (b: { name: string; regionCode: string }, key: string) =>
+    request<CompanyDto>('POST', '/companies', b, { 'idempotency-key': key }),
+  company: (id: string) => request<CompanyDto>('GET', `/companies/${id}`),
+  accounts: (id: string) => request<{ accounts: AccountBalanceDto[] }>('GET', `/companies/${id}/accounts`),
+  journal: (id: string) => request<{ entries: JournalEntryDto[] }>('GET', `/companies/${id}/journal`),
+  reconciliation: (id: string) => request<ReconciliationDto>('GET', `/companies/${id}/reconciliation`),
+  notifications: (id: string) => request<{ notifications: NotificationDto[] }>('GET', `/companies/${id}/notifications`),
+  landQuotes: (regionCode: string, hectares: number) =>
+    request<{ quotes: LandQuoteDto[] }>('GET', `/catalog/land?regionCode=${encodeURIComponent(regionCode)}&hectares=${hectares}`),
+};
+
+// ---------------------------------------------------------------- Milestone 2
+
+export interface FarmCatalog {
+  cultivars: Array<{ code: string; name: string; use: string; yieldKgHa: number; oilYield: string; meanFruitWeightG: string; allowedSystems: string[]; tableSuitable: boolean }>;
+  plantingSystems: Array<{ code: string; name: string; treesPerHa: number; yieldMultiplier: string; setupCostHa: string; fullProductionYears: number }>;
+  nurseryAges: Array<{ age: number; pricePerTree: string; traditionalProductivityPct: number }>;
+  rootedAges: number[];
+  pruningTypes: Array<{ code: string; name: string; costHa: string; factorCurrent: string; factorNext: string }>;
+  treatments: Array<{ code: string; name: string; targets: string[]; efficacy: string; durationHours: number; materialsHa: string }>;
+  harvestMethods: Array<{ code: string; name: string; capacityKgH: number; costPerKg: string; systems: string[]; maxSlope: string }>;
+  risks: Array<{ code: string; name: string; kind: string; scope: string }>;
+  water: { requirementM3PerHa: Record<string, number>; accountingWindow: string[]; costPerM3: string };
+}
+
+export interface OrchardQuoteRow { templateId: string; fertility: string; water: string; slope: string; trees: number; pricePerTree: string; landValue: string; treesValue: string; acquisitionFee: string; careCost: string; careOps: Array<{ code: string; treatmentCode?: string; costPerHa: string }>; total: string }
+
+export interface PlotDto {
+  id: string; name: string; regionCode: string; areaHa: string; fertility: string; waterAccess: string; slope: string; irrigationInstalled: boolean;
+  grid: { x: number; y: number; w: number; h: number };
+  buffer: { id: string; capacityKg: string; usedKg: string };
+  orchard: null | {
+    id: string; cultivarCode: string; cultivarName: string; systemCode: string; systemName: string; treeCount: number; age: number; origin: string;
+    pruning: { lastSeason: number | null; lastType: string | null; eligible: boolean; nextEligibleSeason: number };
+    state: null | {
+      seasonNo: number; nutrition: number; health: number; vegetativeBalance: number; energyReserves: number; maturity: number;
+      water: { requirementMm: number; requirementM3PerHa: number; rainMm: number; irrigationMm: number; expectedRainMm: number; projectedMm: number;
+        ratio: number; irrigationNeededMm: number; irrigationNeededM3PerHa: number; windowClosed: boolean };
+      potentialKg: number; expectedKg: number; harvestedKg: number; remainingKg: number;
+      forecastLowKg: number; forecastHighKg: number; forecastSpread: number; monitored: boolean; cropAvailable: boolean; cropFrozen: boolean;
+      factors: Record<string, number>; prevention: Array<{ code: string; efficacy: number; until: string }>;
+    };
+    diseases: Array<{ type: string; name: string; state: string; detectedAt: string }>;
+    activeOperation: { id: string; type: string; status: string } | null;
+  };
+}
+
+export interface TaskQuote {
+  type: string; unit: 'ha' | 'kg'; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
+  breakdown: { labor: string; materials: string; machinery: string }; capacityPerHour: number; setupSeconds: number; durationSeconds: number;
+  expectedEndAt: string; windowLabel: string; params: { m3PerHa?: number }; blocking: { code: string; message: string } | null; warnings: string[];
+}
+
+export interface TaskRequest { orchardId: string; type: string; quantity?: number; pruningType?: string; treatmentCode?: string; m3PerHa?: number; method?: string; destination?: 'table' | 'oil' }
+
+export interface OperationDto {
+  id: string; type: string; status: string; blockedReason: string | null; orchardId: string; plotName: string; unit: string;
+  authorized: string; processed: string; costEstimate: string; costAccrued: string; startedAt: string; expectedEndAt: string; endedAt: string | null;
+  nextTickAt: string | null; payload: Record<string, unknown>; lastOutputs: Array<Record<string, unknown>>;
+}
+
+export interface LotDto {
+  id: string; productCode: string; categoryCode: string | null; quantityKg: string; reservedKg: string; bookValue: string; quality: number;
+  decayPerHour: string; cultivarCode: string | null; harvestSeason: number | null; locationName: string; plotName: string | null;
+  attributes: Record<string, unknown>; producedAt: string; tableEligible: boolean; oilEligible: boolean;
+  productName: string; unit: 'kg' | 'l' | 'unit'; locationId: string; locationType: 'field_buffer' | 'facility_warehouse' | 'silo'; facilityName: string | null;
+}
+
+export interface QuoteDto {
+  quoteId: string; categoryCode: string; categoryName: string; price: string; basePrice: string; previousPrice: string | null; quoteTime: string;
+  validUntil: string; seasonNo: number; nEffective: number; productionTonsPer1000: string; referenceTonsPer1000: number;
+  pool: { buyBudgetKg: string; boughtKg: string; sellStockKg: string; soldKg: string; availableFrom: string } | null;
+}
+
+export const farmApi = {
+  catalog: () => request<FarmCatalog>('GET', '/catalog/farm'),
+  orchardQuotes: (p: { regionCode: string; hectares: number; cultivarCode: string; systemCode: string; age: number }) =>
+    request<{ quotes: OrchardQuoteRow[] }>('GET', `/catalog/orchards?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
+  nurseryQuote: (p: { hectares: number; cultivarCode: string; systemCode: string; age: number }) =>
+    request<{ trees: number; pricePerTree: string; treesCost: string; setupCost: string; total: string }>('GET', `/catalog/nursery?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
+  buyLand: (b: { templateId: string; hectares: number }, key: string) => request<{ plotId: string; total: string }>('POST', '/land/purchase', b, { 'idempotency-key': key }),
+  buyOrchard: (b: { templateId: string; hectares: number; cultivarCode: string; systemCode: string; age: number }, key: string) =>
+    request<{ plotId: string; total: string; cropThisSeason: boolean }>('POST', '/orchards/purchase', b, { 'idempotency-key': key }),
+  plant: (b: { plotId: string; cultivarCode: string; systemCode: string; age: number }, key: string) => request<{ total: string }>('POST', '/orchards/plant', b, { 'idempotency-key': key }),
+  irrigation: (plotId: string, key: string) => request<{ cost: string }>('POST', `/plots/${plotId}/irrigation`, {}, { 'idempotency-key': key }),
+  plots: () => request<{ plots: PlotDto[]; regionalEvents: Array<{ region: string; type: string; severity: string; startedAt: string }> }>('GET', '/plots'),
+  quoteTask: (b: TaskRequest) => request<TaskQuote>('POST', '/farm/tasks/quote', b),
+  startTask: (b: TaskRequest, key: string) => request<{ operationId: string }>('POST', '/farm/tasks', b, { 'idempotency-key': key }),
+  operations: (active = false) => request<{ operations: OperationDto[]; serverNow: string }>('GET', `/operations${active ? '?active=1' : ''}`),
+  stop: (id: string, key: string) => request<unknown>('POST', `/operations/${id}/stop`, {}, { 'idempotency-key': key }),
+  resume: (id: string, key: string) => request<unknown>('POST', `/operations/${id}/resume`, {}, { 'idempotency-key': key }),
+  inventory: () => request<{ lots: LotDto[]; serverNow: string }>('GET', '/inventory'),
+  scrap: (id: string, key: string) => request<{ scrappedValue: string }>('POST', `/inventory/${id}/scrap`, {}, { 'idempotency-key': key }),
+  prices: () => request<{ quotes: QuoteDto[]; serverNow: string }>('GET', '/market/official/prices'),
+  trade: (b: Record<string, unknown>, key: string) => request<Record<string, string | number>>('POST', '/market/official/trades', b, { 'idempotency-key': key }),
+};
+
+// ---------------------------------------------------------------- Milestone 3
+
+export interface IndustryCatalog {
+  buildingTypes: Array<{ code: string; name: string; costM2: string; constructionHours: number; food: boolean }>;
+  /** Catalogo v3.0: ogni macchina in taglie S/M/L/XL con capacità, prezzo, ingombro, potenza e costo di avvio propri. */
+  machines: Array<{ code: string; name: string; kind: 'continuous' | 'batch' | 'storage'; capacityUnit: string; batchHours?: number;
+    food: boolean; lifespanSeasons: number; processes: string[];
+    variants: Array<{ size: string; capacity: number; price: string; footprintM2: number; powerKw: number; startupCost: string }> }>;
+  processingSegments: Record<string, { name: string; costFactor: string; capacityFactor: string; minQuality: number; qualityDelta: number }>;
+  packaging: Array<{ code: string; name: string; price: string; design: number; tier: string; formats: string[] }>;
+  packingFormats: Record<string, { input: string; perUnit: string; perUnitLabel: string; format: string; process: string; packaging: string[]; pasteurize?: boolean }>;
+  processes: Record<string, { name: string; kind: string; machine: string | null; requires: string[] }>;
+  products: Array<{ code: string; name: string; unit: string }>;
+}
+
+export interface FacilityQuote { landM2: number; buildingCost: string; landCost: string; total: string; powerKw: number; storageCapacityKg: number; constructionHours: number }
+
+export interface FacilityDto {
+  id: string; name: string; regionCode: string; buildingCode: string; foodGrade: boolean; coveredM2: number; storageM2: number; landM2: number;
+  powerKw: number; status: 'under_construction' | 'operational'; readyAt: string; usedM2: number; usedKw: number;
+  grid: { x: number; y: number; w: number; h: number };
+  machines: Array<{ id: string; code: string; size: string; name: string; kind: string; capacity: number; capacityUnit: string; processes: string[];
+    activeOperation: { id: string; type: string; status: string; expectedEndAt: string } | null }>;
+  silos: Array<{ id: string; name: string; capacityL: number; usedL: number; lot: null | { id: string; oilClass: string; acidityPct: string; quality: number } }>;
+  warehouse: { id: string; capacityKg: number; usedKg: number } | null;
+}
+
+export type ProcessCode = 'calibration' | 'milling' | 'debittering' | 'fermentation' | 'bottling' | 'transfer' | 'crushing' | 'pitting' | 'pate' | 'seasoning' | 'jarring';
+export interface ProcessRequest {
+  process: ProcessCode; lotIds: string[]; quantity?: number; machineId?: string; outputLocationId?: string; destinationLocationId?: string; skuId?: string;
+  segment?: string; format?: string; oilLotId?: string;
+}
+export interface ProcessQuote {
+  process: ProcessCode; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string; capacityPerHour: number;
+  durationSeconds: number; batch: boolean; byContractor: boolean; warnings: string[]; inputs: Array<{ lotId: string; quantity: number }>;
+}
+export interface LocationDto { id: string; type: string; name: string; ownerName: string | null; capacity: number; unit: string; operational: boolean }
+
+export const industryApi = {
+  catalog: () => request<IndustryCatalog>('GET', '/catalog/industry'),
+  quoteFacility: (b: { regionCode: string; buildingCode: string; coveredM2: number; storageM2: number }) => request<FacilityQuote>('POST', '/facilities/quote', b),
+  facilities: () => request<{ facilities: FacilityDto[]; serverNow: string }>('GET', '/facilities'),
+  build: (b: { regionCode: string; buildingCode: string; coveredM2: number; storageM2: number; name?: string }, key: string) =>
+    request<{ facilityId: string; total: string; readyAt: string }>('POST', '/facilities', b, { 'idempotency-key': key }),
+  install: (facilityId: string, machineCode: string, size: string, key: string) =>
+    request<{ assetId: string; cost: string; requiredM2: number }>('POST', `/facilities/${facilityId}/machines`, { machineCode, size }, { 'idempotency-key': key }),
+  packaging: (facilityId: string, b: { code: string; units: number }, key: string) =>
+    request<{ units: number; cost: string }>('POST', `/facilities/${facilityId}/packaging`, b, { 'idempotency-key': key }),
+  quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),
+  startProcess: (b: ProcessRequest, key: string) => request<{ operationId: string; quote: ProcessQuote }>('POST', '/processes', b, { 'idempotency-key': key }),
+  locations: () => request<{ locations: LocationDto[] }>('GET', '/storage-locations'),
+  areaCheck: (machines: string[], storageM2: number) => request<{ requiredM2: number }>('GET', `/facilities/area-check?machines=${machines.join(',')}&storageM2=${storageM2}`),
+};
+
+// ---------------------------------------------------------------- Milestone 4
+
+export interface BookOrder { id: string; side: 'buy' | 'sell'; specKey: string; productCode: string; unit: string; price: string; remaining: number; minQuality: number;
+  companyName: string; isNpc: boolean; region: string | null; expiresAt: string; quality: number | null;
+  origin: { cultivars: unknown; brand: unknown; packaging: unknown; acidityPct: unknown } | null }
+export interface MyOrder { id: string; side: 'buy' | 'sell'; specKey: string; unit: string; price: string; quantity: number; remaining: number; status: string; minQuality: number; createdAt: string; expiresAt: string }
+export interface TradeDto { id: string; specKey: string; quantity: number; unit: string; price: string; gross: string; quality: number; executedAt: string; role?: 'buy' | 'sell'; fee?: string; transport?: string }
+export interface ReferencePrice { specKey: string; price: string; fundamental: string; quoteTime: string; demand: number; supply: number }
+export type OrderRequest =
+  | { side: 'sell'; lotId: string; quantity: number; limitPrice: string; expiresInHours?: number }
+  | { side: 'buy'; specKey: string; quantity: number; limitPrice: string; destinationLocationId: string; minQuality?: number; expiresInHours?: number };
+
+export interface NetworkDto { level: number; pendingLevel: number | null; readyAt: string | null; reliability: number;
+  levels: Array<{ level: number; name: string; cost: string; devHours: number; quantity: number[] }> }
+export interface MarketingDto {
+  network: NetworkDto;
+  brands: Array<{ id: string; name: string; awareness: number; reputation: number;
+    skus: Array<{ id: string; name: string; productCode: string; packagingCode: string; tier: string; design: number; minQuality: number; developmentCost: string }> }>;
+  campaigns: Array<{ id: string; brandId: string; type: string; budget: string; before: number; after: number; createdAt: string }>;
+  catalog: { packaging: Array<{ code: string; tier: string; name: string; price: string; design: number; developmentCost: string }>;
+    formats: Array<{ code: string; format: string; perUnitLabel: string; packaging: string[] }>;
+    campaignTypes: Array<{ code: string; name: string; min: string; max: string }>; kByLevel: Record<string, number> };
+}
+
+export interface CommissionDto {
+  id: string; client: string; channel: string; channelName: string; segment: string; regionName: string | null; productCode: string; productName: string; unit: string;
+  oilClasses: string[]; categories: string[]; minQuality: number; minDesign: number; minAwareness: number; minNetwork: number; certification: string | null; quantity: number; unitPrice: string; gross: string;
+  paymentHours: number; deliveryHours: number; penaltyRate: number; acceptUntil: string; status: string; acceptedAt: string | null; dueAt: string | null; delivered: number;
+  penalty: string | null; createdAt: string;
+  /** Catalogo v3.0: famiglia, quantità di contenuto (kg o l), sconto volume già applicato, reputazione minima. */
+  family: string | null; contentQty: number; volumeDiscount: number; minReputation: number; segmentName: string;
+  penaltyTiers: Array<{ minShare: number; rate: number }>;
+}
+export interface OpportunityDto extends CommissionDto {
+  locked: string[]; eligibleStock: number;
+  estimate: { unitCost: string; margin: string; transport: string; commercial: string } | null;
+}
+export interface ContractDto extends CommissionDto { invoices: Array<{ amount: string; dueAt: string; status: string; paidAt: string | null }> }
+
+export interface ScheduledDto { id: string; kind: 'farm_task' | 'process'; label: string; request: Record<string, unknown>; startAt: string; status: string; blockedReason: string | null; operationId: string | null }
+
+interface IncomeDto { revenues: Array<{ code: string; name: string; amount: string }>; revenue: string; cogs: string; grossMargin: string; grossMarginPct: string | null;
+  opex: Array<{ code: string; name: string; amount: string }>; opexTotal: string; ebitda: string; ebitdaPct: string | null; depreciation: string; ebit: string; interest: string; taxes: string; netIncome: string }
+export interface StatementsDto {
+  asOf: string; seasonNo: number | null; income: { season: IncomeDto; total: IncomeDto };
+  balanceSheet: { currentAssets: Array<{ code: string; name: string; amount: string }>; fixedAssets: Array<{ code: string; name: string; amount: string }>; accumulatedDepreciation: string;
+    liabilities: Array<{ code: string; name: string; amount: string }>; equity: Array<{ code: string; name: string; amount: string }>; currentResult: string;
+    totalAssets: string; totalLiabilities: string; totalEquity: string; balanced: boolean };
+  cashFlow: { operating: string; investing: string; financing: string };
+  receivables: Array<{ id: string; debtor: string; amount: string; dueAt: string }>;
+}
+
+const idem = (key: string) => ({ 'idempotency-key': key });
+export const commerceApi = {
+  book: (spec?: string) => request<{ orders: BookOrder[]; serverNow: string }>('GET', `/market/secondary/book${spec ? `?spec=${encodeURIComponent(spec)}` : ''}`),
+  reference: () => request<{ specs: string[]; reference: ReferencePrice[]; trades: TradeDto[] }>('GET', '/market/secondary/reference'),
+  myOrders: () => request<{ orders: MyOrder[]; trades: TradeDto[] }>('GET', '/market/secondary/orders'),
+  placeOrder: (b: OrderRequest, key: string) => request<{ orderId: string; status: string; trades: Array<{ quantity: number; price: string; gross: string; transport: string }> }>('POST', '/market/secondary/orders', b, idem(key)),
+  cancelOrder: (id: string, key: string) => request<{ status: string }>('DELETE', `/market/secondary/orders/${id}`, {}, idem(key)),
+  marketing: () => request<MarketingDto>('GET', '/marketing'),
+  createBrand: (name: string, key: string) => request<{ brandId: string }>('POST', '/brands', { name }, idem(key)),
+  createSku: (b: { brandId: string; name: string; productCode: string; packagingCode: string; minQuality: number }, key: string) => request<{ skuId: string; developmentCost: string }>('POST', '/skus', b, idem(key)),
+  campaign: (b: { brandId: string; type: string; budget: number }, key: string) => request<{ awarenessBefore: number; awarenessAfter: number; cost: string }>('POST', '/campaigns', b, idem(key)),
+  upgradeNetwork: (key: string) => request<{ level: number; name: string; cost: string; readyAt: string }>('POST', '/networks/upgrade', {}, idem(key)),
+  opportunities: () => request<{ network: NetworkDto; opportunities: OpportunityDto[]; serverNow: string }>('GET', '/contracts/opportunities'),
+  contracts: () => request<{ contracts: ContractDto[]; serverNow: string }>('GET', '/contracts'),
+  accept: (id: string, key: string) => request<{ dueAt: string; gross: string }>('POST', `/contracts/${id}/accept`, {}, idem(key)),
+  deliver: (id: string, lots: Array<{ lotId: string; quantity?: number }>, key: string) =>
+    request<{ status: string; delivered: number; remaining: number; revenue: string }>('POST', `/contracts/${id}/deliver`, { lots }, idem(key)),
+  calendar: () => request<{ scheduled: ScheduledDto[]; serverNow: string }>('GET', '/calendar/operations'),
+  schedule: (b: Record<string, unknown>, key: string) => request<{ scheduledId: string; startAt: string; label: string; estimate: string | null; durationSeconds: number | null; warnings: string[] }>('POST', '/calendar/operations', b, idem(key)),
+  unschedule: (id: string, key: string) => request<{ status: string }>('DELETE', `/calendar/operations/${id}`, {}, idem(key)),
+  statements: () => request<StatementsDto>('GET', '/finance/statements'),
+};
+
+// ---------------------------------------------------------------- Milestone 5
+
+export interface LoanQuoteDto { product: string; name: string; rateType: string; rating: string; score: number; provisional: boolean; baseRate: string; spread: string | null;
+  rate: string | null; amount: string; seasons: number; installment: string | null; totalInterest: string | null; limit: number; dscr: number | null; blocking: string[] }
+export interface FinanceOverviewDto {
+  status: string; taxRate: string; macro: { season: number; baseRate: string; inflation: string; outputGap: string };
+  administration: { revenue: string; accrued: string; marginalRate: string; nextThreshold: number | null; brackets: Array<{ from: number; to: number | null; rate: string }> };
+  structuralCosts: { landPerHa: string; buildingRate: string; electricityPerFacility: string; inspectionsPerFacility: string };
+  rating: { score: number; cls: string; provisional: boolean; components: Record<string, number>; debt: number; debtService: number; equity: number };
+  products: Array<{ code: string; name: string; maxSeasons: number; ltv: string; rateType: string; limit: number }>;
+  loans: Array<{ id: string; product: string; name: string; principal: string; outstanding: string; rateType: string; rate: string; spread: string; rating: string; termSeasons: number;
+    installmentsLeft: number; status: string; issuedAt: string; suspendedUntil: string | null; nextDueAt: string | null }>;
+  installments: Array<{ loanId: string; n: number; dueAt: string; principal: string; interest: string; status: string }>;
+  closings: Array<{ season: number; revenue: string; ebitda: string; depreciation: string; pretax: string; lossUsed: string; taxable: string; taxRate: string; tax: string; netIncome: string }>;
+  taxes: Array<{ season: number; amount: string; paid: string; dueAt: string }>;
+  losses: Array<{ origin: number; remaining: string; expiry: number }>;
+}
+export const financeApi = {
+  overview: () => request<FinanceOverviewDto>('GET', '/finance/overview'),
+  quote: (b: { product: string; amount: number; seasons: number }) => request<LoanQuoteDto>('POST', '/loans/quote', b),
+  apply: (b: { product: string; amount: number; seasons: number }, key: string) => request<LoanQuoteDto & { loanId: string }>('POST', '/loans/apply', b, { 'idempotency-key': key }),
+  repay: (id: string, amount: number, key: string) => request<{ outstanding: string }>('POST', `/loans/${id}/repay`, { amount }, { 'idempotency-key': key }),
+  restructure: (key: string) => request<{ status: string; suspendedUntil: string }>('POST', '/finance/restructure', {}, { 'idempotency-key': key }),
+};
+
+// ---- Certificazioni (M5)
+export interface CertificationDto {
+  id: string; scheme: string; scope: 'plot' | 'facility'; targetId: string; targetName: string | null;
+  status: 'converting' | 'certified' | 'revoked' | 'lapsed'; startedSeason: number; certifiedFromSeason: number; reason: string | null;
+  maintenance: string; createdAt: string; endedAt: string | null;
+}
+export type CertScheme = 'bio' | 'dop';
+export interface CertificationQuoteDto { name: string; scheme: CertScheme; application: string; maintenance: string; conversionSeasons: number }
+export const certificationApi = {
+  list: () => request<{ certifications: CertificationDto[]; catalog: { bio: { name: string; forbiddenTreatments: string[] }; dop: { name: string; disciplinari: Record<string, string[]> } } }>('GET', '/certifications'),
+  quote: (b: { scope: 'plot' | 'facility'; targetId: string; scheme: CertScheme }) => request<CertificationQuoteDto>('POST', '/certifications/quote', b),
+  apply: (b: { scope: 'plot' | 'facility'; targetId: string; scheme: CertScheme }, key: string) =>
+    request<{ certificationId: string; cost: string; certifiedFromSeason: number }>('POST', '/certifications', b, { 'idempotency-key': key }),
+  withdraw: (id: string, key: string) => request<{ status: string }>('POST', `/certifications/${id}/withdraw`, {}, { 'idempotency-key': key }),
+};
+
+// ---- Demo a turni (solo server demo locale)
+export interface DemoStateDto { demo: true; now: string; epoch: string; busy: boolean }
+export const demoApi = {
+  /** null se il server non è in modalità demo. */
+  state: async (): Promise<DemoStateDto | null> => {
+    try { return await request<DemoStateDto>('GET', '/demo'); } catch { return null; }
+  },
+  advance: (b: { minutes?: number; until?: string }) => request<DemoStateDto & { from: string; events: number; seconds: number }>('POST', '/demo/advance', b),
+  premium: (premium: boolean) => request<{ premium: boolean }>('POST', '/demo/premium', { premium }),
+};

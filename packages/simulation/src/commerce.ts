@@ -1,0 +1,245 @@
+import {
+  bulkReferences, calibreFactor, certificationPremiums, commissionQualityFactors, families, listPrices, LUXURY_MIN_QUALITY, marketFactorRange, marketing,
+  npcDemand, packingFormats, penaltyTiers, PREMIUM_MIN_QUALITY, secondaryMarket, segments, volumeDiscountPoints, type FamilyCode, type SegmentCode,
+} from '@olive/balance';
+import { administration, fundamentalPricing } from '@olive/balance';
+import { clamp, D, roundCent, type Decimal } from './money';
+import { uniform, uniformBetween } from './rng';
+
+export const tradable = (code: string) => secondaryMarket.products.find((p) => p.code === code);
+
+/** Grado dell'olio per il mercato (v2.9 §6, catalogo v3.0): vergine, EVO, EVO premium (> 85), EVO eccezionale (≥ 93). */
+export function oilGrade(oilClass: string, quality: number): string | null {
+  if (oilClass === 'virgin') return 'virgin';
+  if (oilClass !== 'evo') return null;
+  const q = Math.round(quality);
+  return q >= LUXURY_MIN_QUALITY ? 'evo_exceptional' : q >= PREMIUM_MIN_QUALITY ? 'evo_premium' : 'evo';
+}
+
+/** Suffisso di certificazione della specifica (i lotti certificati non sono fungibili con i convenzionali). */
+export const certSuffix = (attributes: Record<string, unknown>) =>
+  `${attributes.bio === true ? secondaryMarket.bioSuffix : ''}${attributes.dop === true ? secondaryMarket.dopSuffix : ''}`;
+
+/**
+ * Chiave di fungibilità di un lotto sul mercato secondario: prodotto + grado dell'olio o calibro
+ * (o «base» per il patè), con suffissi _bio/_dop. `quality` è la qualità corrente del lotto.
+ * null se il lotto non è negoziabile (olive fresche, olio lampante, lotti non conformi).
+ */
+export function specKeyOf(lot: { product_code: string; category_code: string | null; attributes: Record<string, unknown> }, quality?: number): string | null {
+  const p = tradable(lot.product_code);
+  if (!p) return null;
+  if (lot.attributes.conforming === false) return null;
+  let spec: string | null;
+  if (p.specBy === 'oilClass') spec = oilGrade(String(lot.attributes.oilClass ?? ''), quality ?? 0);
+  else if (p.specBy === 'fixed') spec = p.specs[0]!;
+  else spec = lot.category_code;
+  if (!spec || !p.specs.includes(spec)) return null;
+  return `${p.code}:${spec}${certSuffix(lot.attributes)}`;
+}
+
+export const splitSpec = (key: string) => { const [product, spec] = key.split(':') as [string, string]; return { product, spec }; };
+/** Specifica senza suffissi di certificazione. */
+export function baseSpec(spec: string) {
+  let s = spec; let bio = false; let dop = false;
+  if (s.endsWith(secondaryMarket.dopSuffix)) { s = s.slice(0, -secondaryMarket.dopSuffix.length); dop = true; }
+  if (s.endsWith(secondaryMarket.bioSuffix)) { s = s.slice(0, -secondaryMarket.bioSuffix.length); bio = true; }
+  return { spec: s, bio, dop };
+}
+
+/** Maggiorazione di certificazione (BIO +20%, DOP +15%, entrambe +30%: non si moltiplicano). */
+export function certificationMultiplier(bio: boolean, dop: boolean): Decimal {
+  return D(1).plus(bio && dop ? certificationPremiums.both : bio ? certificationPremiums.bio : dop ? certificationPremiums.dop : '0');
+}
+
+/**
+ * Prezzo fondamentale per unità sul secondario, ancorato al catalogo v3.0: sfuso ai riferimenti
+ * industriali (olio per grado, olive × fattore calibro), confezionato al listino Standard ×
+ * contenuto (olio vergine ed EVO premium/eccezionale al proprio listino). Certificazioni maggiorate.
+ */
+export function fundamentalPrice(key: string): Decimal {
+  const { product, spec: raw } = splitSpec(key);
+  const { spec, bio, dop } = baseSpec(raw);
+  const cert = certificationMultiplier(bio, dop);
+  const ref = (bulkReferences as unknown as Record<string, Record<string, string>>)[product];
+  if (ref) {
+    const base = product === 'oil_bulk' ? D(ref[spec] ?? ref.evo!) : D(ref.industrial!).times(calibreFactor(spec));
+    return base.times(cert).toDecimalPlaces(2);
+  }
+  const fmt = packingFormats[product];
+  if (!fmt) throw new Error(`Prodotto senza prezzo fondamentale: ${key}`);
+  let perContent: Decimal;
+  if (fmt.family === 'oil') {
+    const seg = spec === 'evo_exceptional' ? 'luxury' : spec === 'evo_premium' ? 'premium' : 'standard';
+    perContent = D((spec === 'virgin' ? listPrices.virgin!.standard : listPrices.evo![seg])!);
+  } else {
+    perContent = D(listPrices[fmt.family]!.standard!).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
+  }
+  return perContent.times(fmt.perUnit).times(cert).toDecimalPlaces(2);
+}
+
+/**
+ * Prezzo di riferimento NPC (§13): ln P* = (1−μ) ln Pprev + μ ln Pfund + α ln((D+ε)/(S+ε)),
+ * con variazione massima ±8% per aggiornamento. Non è imposto agli utenti.
+ */
+export function referencePrice(previous: string | null, fundamental: Decimal, demand: number, supply: number, epsilon?: number): Decimal {
+  const r = fundamentalPricing.reference;
+  const prev = previous ? D(previous) : fundamental;
+  // ε nella scala dei volumi scambiati (I): evita che un lato vuoto del book porti il prezzo all'infinito.
+  const eps = Math.max(Number(r.epsilon), epsilon ?? 0);
+  const lnP = (1 - Number(r.mu)) * Math.log(prev.toNumber()) + Number(r.mu) * Math.log(fundamental.toNumber())
+    + Number(r.alpha) * Math.log((demand + eps) / (supply + eps));
+  const target = D(Math.exp(lnP));
+  return clamp(target, prev.times(D(1).minus(r.maxChange)), prev.times(D(1).plus(r.maxChange))).toDecimalPlaces(2);
+}
+
+/** Commissione di mercato per controparte (§13, 0,5%), al centesimo. */
+export const marketFee = (gross: Decimal) => roundCent(gross.times(secondaryMarket.feeRate));
+
+/**
+ * Notorietà del brand dopo una campagna (§14): A' = clamp(A(1−δ) + (100−A)(1−e^(−B/K)), 0, 100).
+ * Il decadimento δ si applica a fine annata, non a ogni campagna: qui δ = 0.
+ */
+export function awarenessAfter(current: number, budget: number, networkLevel: number): number {
+  const k = marketing.kByLevel[networkLevel as keyof typeof marketing.kByLevel];
+  return Math.min(100, Math.max(0, current + (100 - current) * (1 - Math.exp(-budget / k))));
+}
+export const awarenessDecay = (a: number) => a * (1 - Number(marketing.awarenessDecayPerSeason));
+
+/** Affidabilità commerciale: media mobile esponenziale degli esiti (100 = consegna completa). */
+export const reliabilityAfter = (current: number, deliveredShare: number) => {
+  const w = Number(marketing.reliabilityWeight);
+  return Math.min(100, Math.max(0, current * (1 - w) + 100 * Math.min(1, Math.max(0, deliveredShare)) * w));
+};
+
+type Weighted<T> = ReadonlyArray<T & { weight: number }>;
+export function pickWeighted<T>(key: string, items: Weighted<T>): T & { weight: number } {
+  const total = items.reduce((s, x) => s + x.weight, 0);
+  let u = uniform(key) * total;
+  for (const x of items) { if ((u -= x.weight) < 0) return x; }
+  return items[items.length - 1]!;
+}
+
+/** Sconto volume interpolato sulla quantità totale del contratto (kg o l), prima del fattore segmento. */
+export function volumeDiscount(totalQty: number): number {
+  const pts = volumeDiscountPoints;
+  if (totalQty <= pts[0]![0]) return 0;
+  for (let k = 1; k < pts.length; k++) {
+    const [x1, y1] = pts[k]!; const [x0, y0] = pts[k - 1]!;
+    if (totalQty <= x1) return y0 + (y1 - y0) * (totalQty - x0) / (x1 - x0);
+  }
+  return pts[pts.length - 1]![1];
+}
+export const qualityPriceFactor = (minQuality: number) => D(commissionQualityFactors.find(([q]) => minQuality >= q)![1]);
+export const segmentOf = (code: string) => segments.find((s) => s.code === code)!;
+
+/**
+ * Prezzo unitario NPC (catalogo v3.0 §2): base × qualità × certificazione × calibro × mercato ×
+ * (1 − sconto volume × fattore segmento). Base: listino per segmento (€/l o €/kg) × contenuto per i
+ * confezionati; per gli sfusi il riferimento Ho.Re.Ca. (olive, patè) o industriale (olio). Nessun
+ * arrotondamento intermedio; il prezzo si congela alla generazione della commessa.
+ */
+export function commissionUnitPrice(i: {
+  family: FamilyCode; segment: SegmentCode; product: string; oilClass: 'evo' | 'virgin' | null; categories: string[]; minQuality: number;
+  certification: 'bio' | 'dop' | null; marketFactor: number; totalContent: number;
+}): { unitPrice: Decimal; discount: number } {
+  const packed = packingFormats[i.product];
+  let perContent: Decimal;
+  if (packed) {
+    const key = i.family === 'oil' ? (i.oilClass === 'virgin' ? 'virgin' : 'evo') : i.family;
+    perContent = D(listPrices[key]![i.segment] ?? listPrices[key]!.standard!);
+  } else if (i.family === 'oil') {
+    const r = bulkReferences.oil_bulk;
+    perContent = D(i.oilClass === 'virgin' ? r.virgin : i.segment === 'premium' ? r.evo_premium : i.segment === 'luxury' ? r.evo_exceptional : r.evo);
+  } else {
+    perContent = D((bulkReferences as unknown as Record<string, { horeca: string }>)[families[i.family].bulk]!.horeca);
+  }
+  // Fattore calibro: il più basso fra i calibri ammessi (la commessa accetta tutta la fascia).
+  const cal = i.categories.length ? i.categories.map((c) => D(calibreFactor(c))).reduce((a, b) => (a.lt(b) ? a : b)) : D(1);
+  const discount = volumeDiscount(i.totalContent) * Number(segmentOf(i.segment).discountFactor);
+  const per = perContent.times(qualityPriceFactor(i.minQuality)).times(certificationMultiplier(i.certification === 'bio', i.certification === 'dop'))
+    .times(cal).times(i.marketFactor).times(1 - discount);
+  return { unitPrice: per.times(packed ? packed.perUnit : 1).toDecimalPlaces(4), discount };
+}
+
+export interface CommissionDraft {
+  family: FamilyCode; product: string; segment: SegmentCode; channel: string; channelName: string; minNetwork: number;
+  quantity: number; contentQty: number; unitPrice: Decimal; discount: number; paymentHours: number; deliveryHours: number; acceptHours: number;
+  minQuality: number; oilClasses: string[]; categories: string[]; minDesign: number; minReputation: number; certification: 'bio' | 'dop' | null;
+}
+
+const CAL_BANDS = [['mammouth', 'super_colossal'], ['colossal', 'giants'], ['giants', 'extra_jumbo'], ['extra_jumbo', 'jumbo'], ['jumbo', 'extra_large'], ['extra_large', 'large']];
+
+/**
+ * Commessa NPC deterministica (v2.9 §6, catalogo v3.0) per una famiglia e un segmento: canale
+ * compatibile, forma (sfuso o formato al dettaglio), livello minimo di rete, quantità nell'intervallo
+ * del livello limitata dal budget residuo (kg o l di contenuto), requisiti del segmento e prezzo dal
+ * listino. Restituisce null se il budget non basta per la quantità minima.
+ */
+export function draftCommission(key: string, family: FamilyCode, segment: SegmentCode, budgetLeft: number,
+  demandIndex: number, levels: ReadonlyArray<{ level: number; quantity: readonly [number, number] | readonly number[] }>): CommissionDraft | null {
+  const seg = segmentOf(segment);
+  if ('oilOnly' in seg && seg.oilOnly && family !== 'oil') return null;
+  const lvlItems = Object.entries(npcDemand.levelWeights).map(([l, w]) => ({ level: Number(l), weight: w })).filter((x) => x.weight > 0);
+  const lvl = pickWeighted(`${key}:lvl`, lvlItems).level;
+  const luxury = segment === 'luxury';
+  const channels = npcDemand.channels.filter((c) => c.minNetwork <= lvl && (!luxury || (c.forms as readonly string[]).includes('packed')));
+  if (channels.length === 0) return null;
+  const ch = channels[Math.floor(uniform(`${key}:ch`) * channels.length)]!;
+  const forms = ch.forms as readonly string[];
+  const form = forms.length > 1 && !luxury ? (uniform(`${key}:form`) < 0.5 ? forms[0]! : forms[1]!) : (luxury ? 'packed' : forms[0]!);
+  let product: string; let perUnit = 1;
+  if (form === 'bulk') {
+    product = families[family].bulk;
+  } else {
+    let fmts = Object.entries(packingFormats).filter(([, f]) => f.family === family);
+    if (luxury) fmts = fmts.filter(([, f]) => ['0.25', '0.5', '0.75'].includes(f.perUnit));
+    const [code, f] = fmts[Math.floor(uniform(`${key}:fmt`) * fmts.length)]!;
+    product = code; perUnit = Number(f.perUnit);
+  }
+  const range = levels.find((l) => l.level === lvl)!.quantity;
+  const min = range[0]!;
+  const maxUnits = Math.min(range[1]!, Math.floor(budgetLeft / perUnit + 1e-9));
+  if (maxUnits < min) return null;
+  const round = form === 'bulk' ? 50 : 10;
+  let quantity = Math.round(uniformBetween(`${key}:qty`, min, maxUnits));
+  quantity = Math.min(maxUnits, Math.max(min, Math.round(quantity / round) * round));
+  const contentQty = Number((quantity * perUnit).toFixed(6));
+  const oilClass = family === 'oil' ? (segment === 'economy' && uniform(`${key}:virgin`) < 0.4 ? 'virgin' : 'evo') : null;
+  const categories = families[family].calibre ? [...CAL_BANDS[Math.floor(uniform(`${key}:cal`) * CAL_BANDS.length)]!] : [];
+  const cs = npcDemand.certificationShare;
+  const u = uniform(`${key}:cert`);
+  const certification = luxury ? null : u < Number(cs.bio) ? 'bio' : u < Number(cs.bio) + Number(cs.dop) ? 'dop' : null;
+  const [mLo, mHi] = marketFactorRange;
+  const marketFactor = (Number(mLo) + uniform(`${key}:mkt`) * (Number(mHi) - Number(mLo))) * demandIndex / 100;
+  const { unitPrice, discount } = commissionUnitPrice({ family, segment, product, oilClass, categories, minQuality: seg.minQuality, certification,
+    marketFactor, totalContent: contentQty });
+  const pay = ch.paymentHours[0] === ch.paymentHours[1] ? ch.paymentHours[0] : Math.round(uniformBetween(`${key}:pay`, ch.paymentHours[0], ch.paymentHours[1]));
+  return {
+    family, product, segment, channel: ch.code, channelName: ch.name, minNetwork: lvl, quantity, contentQty, unitPrice, discount, paymentHours: pay,
+    deliveryHours: Math.round(uniformBetween(`${key}:del`, npcDemand.deliveryHours[0], npcDemand.deliveryHours[1])),
+    acceptHours: Math.round(uniformBetween(`${key}:acc`, npcDemand.acceptHours[0], npcDemand.acceptHours[1])),
+    minQuality: seg.minQuality, oilClasses: oilClass === 'virgin' ? ['virgin', 'evo'] : oilClass ? ['evo'] : [], categories,
+    minDesign: form === 'packed' ? seg.minDesign : 0, minReputation: seg.minReputation, certification,
+  };
+}
+
+/** v2.9 §5.3 — penale sul valore mancante secondo la quota consegnata (per valore). */
+export function penaltyRateFor(deliveredShare: number): Decimal {
+  for (const [share, rate] of penaltyTiers) {
+    if (deliveredShare >= share - 1e-9) return D(rate);
+  }
+  return D('0.20');
+}
+
+
+/** v3.0 §6 — costo amministrativo cumulato A(R) sul fatturato dell'annata (scaglioni marginali). */
+export function administrationCost(revenue: Decimal | string | number): Decimal {
+  const r = D(revenue);
+  let total = D(0);
+  for (const b of administration.brackets) {
+    const top = b.to === null || r.lt(b.to) ? r : D(b.to);
+    const slice = top.minus(b.from);
+    if (slice.gt(0)) total = total.plus(slice.times(b.rate));
+  }
+  return roundCent(total);
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Olive Empire — demo a turni",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm",
+  "hostRequirements": { "cpus": 2, "memory": "4gb" },
+  "postCreateCommand": "corepack enable && corepack prepare pnpm@10.28.0 --activate && pnpm install",
+  "postAttachCommand": "pnpm demo",
+  "forwardPorts": [4000],
+  "portsAttributes": {
+    "4000": { "label": "Olive Empire", "onAutoForward": "openBrowser" }
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["DEMO.md"] }
+  }
+}

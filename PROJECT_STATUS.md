@@ -1,0 +1,582 @@
+# Olive Empire — PROJECT_STATUS
+
+Ultimo aggiornamento: 26/11/2026. Specifica: catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.0.0`
+
+## Milestone
+
+| # | Milestone (§24) | Stato |
+|---|---|---|
+| 1 | Fondamenta: repo, Docker, migrazioni, seed, auth, azienda, ledger, clock, worker, shell UI | **Completata** (vedi limiti) |
+| 2 | Vertical slice agricola | **Completata** (vedi limiti) |
+| 3 | Vertical slice industriale | **Completata** (vedi limiti) |
+| 4 | Commerciale (mercati, NPC, commesse, premium 14 giorni) | **Completata** (vedi limiti) |
+| 5 | Finanza e ampiezza | **Finanza completata**; ampiezza: **parte 1 completata** (regioni, cultivar, famiglie, BIO e DOP, formati al dettaglio); parte 2 da fare (mezzi propri, acquisizioni NPC, liquidazione, formati industriali) |
+| — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
+| — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
+| 6 | Rifinitura UI | — |
+| 7 | QA e rilascio | — |
+
+## Milestone 1 — funzionalità implementate
+
+**Database (migrazione `0001_foundation.sql`)**
+- Cataloghi versionati: `balance_versions` (hash SHA-256 del catalogo), regioni (6, Alpha: Sicilia e Andalusia abilitate), cultivar (8, Alpha: Nocellara, Coratina, Arbequina), sistemi d'impianto con curva età, vivaio (170 varianti cultivar×sistema×età), catalogo terreni vuoti (216 template = 6 regioni × 4 fertilità × 3 acqua × 3 pendenza), costi lavorazioni, categorie mercato ufficiale olive.
+- Mondi con vincolo DB: epoch lunedì 00:00 UTC, `season_seconds = 604800`, capitale iniziale = 250.000.
+- Annate e stati macro per annata.
+- Utenti, credenziali (scrypt), sessioni (token hashato SHA-256), abbonamenti server-authoritative (nessuna riga = base).
+- Aziende con indice univoco parziale: **una sola azienda iniziale per utente per mondo** (impedisce il doppio capitale anche con chiavi di idempotenza diverse).
+- Contabilità in partita doppia:
+  - piano dei conti §17 creato per ogni azienda;
+  - `journal_entries` univoche su `(company_id, event_id, posting_key)`;
+  - righe con un solo lato positivo (CHECK);
+  - **trigger deferred** che al commit rifiuta registrazioni non bilanciate o con meno di due righe, anche scritte direttamente in SQL;
+  - FK composite: una riga non può usare un conto di un'altra azienda;
+  - **ledger immutabile** (UPDATE/DELETE vietati da trigger: solo storno);
+  - saldi proiettati aggiornati nella stessa transazione e riconciliabili;
+  - prenotazioni di cassa (`available = ledger − reservations`).
+- Scheduler: `scheduled_events` con ordine `(execute_at, priority, id)`, chiave di idempotenza per mondo, lease, tentativi, backoff su `available_at` (mai su `execute_at`), stato `dead` (dead-letter), `scheduler_failures` per ogni tentativo fallito.
+- Outbox persistente, notifiche, `idempotency_requests`, audit amministrativo immutabile.
+
+**Motore puro (`packages/simulation`)**
+- Clock: annata, tempo trascorso, giorno server, fase, giorno biologico; nessuna dipendenza da ora legale; `VirtualClock` utilizzabile solo con permesso esplicito.
+- Denaro con Decimal.js (precisione 40, arrotondamento half-up al centesimo).
+- Validazione delle scritture in partita doppia.
+- Preventivi: terreno vuoto (§5) e vivaio (§6).
+
+**Worker**
+- Claim con `FOR UPDATE SKIP LOCKED`, lease, recupero dei lease scaduti, retry, dead-letter.
+- Handler e completamento nella **stessa transazione**: un crash dopo il commit non duplica effetti; un worker che ha perso il lease non può completare.
+- **Barriere per mondo**: gli eventi globali (chiusura/apertura annata, macro, prezzi) non scavalcano né vengono scavalcati.
+- Arretrati elaborati in ordine cronologico con clock logico dell'evento.
+- Ciclo annate: `SEASON_CLOSE` (priorità 200) → `SEASON_OPEN` (300) nello stesso istante; stato macro per annata.
+
+**API (`/api/v1`)**
+- `POST auth/register`, `auth/login`, `auth/logout`, `GET me` (cookie httpOnly o Bearer; verifica server-side a ogni richiesta).
+- `GET world/state`: orologio server, annata, fase, macro, regioni, capitale iniziale, aliquota.
+- `POST companies` con `Idempotency-Key` obbligatoria; replay restituisce lo stesso risultato, stessa chiave con payload diverso → 409.
+- `GET companies/:id`, `…/accounts`, `…/journal`, `…/reconciliation`, `…/notifications`, accessibili solo ai membri (403 altrimenti).
+- `GET catalog/land?regionCode&hectares`: preventivi standard identici per tutti.
+- `GET health`: database + statistiche dello scheduler.
+- WebSocket `GET ws`: eventi già committati dall'outbox, `seq` monotono, `resume` dal backlog dopo una riconnessione.
+- Errori strutturati con codici del §19 (`INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED`, ecc.).
+
+**Web**
+- Accesso e registrazione; onboarding (ragione sociale, regione Alpha con dati reali, capitale letto dal server).
+- Shell: barra superiore con banda delle 7 fasi dell'annata e conto alla rovescia sull'ora server; cassa disponibile/impegnata; piano; notifiche.
+- **Azienda**: mappa isometrica PixiJS (pan, zoom, centratura, luce per fase) che disegna solo appezzamenti reali (in M1 nessuno, con stato vuoto esplicito); pannelli liquidità, regione, macro.
+- **Finanza**: saldi per gruppo, bilancio di verifica, stato di riconciliazione, libro giornale.
+- **Terreni**: preventivatore del catalogo (regione, 1–30 ha, 36 combinazioni, cassa residua calcolata in centesimi interi). Nessun pulsante di acquisto finché l'acquisto non è implementato.
+- Live: WebSocket con riconnessione e risincronizzazione dello snapshot.
+- Responsive fino a 390 px, focus visibile, `prefers-reduced-motion`, formati italiani.
+
+
+## Decisioni del proprietario applicate (25/11/2026, catalogo 1.2.0, migrazione `0003`)
+
+**Uliveto comprato a stagione avanzata.** Fruttifica nell'annata come tutti gli altri e paga le lavorazioni già eseguite.
+- Il sistema gestisce gli uliveti di catalogo con lavorazioni standard: concimazione lunedì 12:00, trinciatura martedì 00:00, trattamento rameico martedì 14:24, antimosca giovedì 14:24.
+- Chi compra paga quelle con data già passata, a tariffa contoterzi della regione (manodopera × indice regionale). Esempio: in Sicilia dal venerdì costano €520/ha.
+- L'importo va in colture in corso (D 1240) e passa al raccolto come le altre lavorazioni. Gli oneri del 2% restano calcolati solo su terreno e piante.
+- L'uliveto arriva nello stato colturale prodotto da quelle lavorazioni (nutrizione, equilibrio, protezioni ancora attive) e con la pioggia già caduta nell'annata.
+- La messa a dimora da vivaio non segue questa regola: vedi le decisioni del 25/11/2026 (catalogo 1.3.0).
+
+**Acqua.**
+- Fabbisogno stagionale per la resa massima (B): tradizionale 5.500 m³/ha, intensivo 6.500, superintensivo 7.500.
+- Pioggia e irrigazione si sommano 1:1 (1 mm = 10 m³/ha) se cadono entro sabato 12:00 UTC, fine della formazione della resa. La pioggia dopo quell'ora non conta.
+- La pioggia caduta riduce l'irrigazione necessaria. In un'annata normale la Sicilia fornisce 360 mm su 550: mancano 1.900 m³/ha a un uliveto tradizionale. Nelle annate siccitose la pioggia cala e serve più irrigazione.
+- Il termine acqua di F_management è la copertura del fabbisogno (massimo 100%), attenuata dalla tolleranza alla siccità della cultivar. Oltre il fabbisogno l'acqua non aumenta la resa: il preventivo lo segnala e l'acqua resta pagata.
+- La previsione usa pioggia caduta + attesa + irrigazione già fatta, quindi un'irrigazione si vede subito nel raccolto atteso. Il carico di frutti si congela a fine finestra o dal primo kg raccolto.
+- Il giocatore sceglie il volume (50–3.000 m³/ha per intervento, più interventi ammessi). L'interfaccia propone quanto manca e mostra pioggia caduta, irrigazione, pioggia attesa e fabbisogno.
+- Ho eliminato il vecchio modello a serbatoio di umidità del suolo.
+
+## Decisioni del proprietario applicate (25/11/2026, catalogo 1.3.0)
+
+- **Vivaio**: le piante messe a dimora durante l'annata non fruttificano in quell'annata e non pagano lavorazioni già eseguite. Fruttificano solo gli uliveti esistenti acquistati sul mercato.
+- **Crivellatura**: la raccolta per mensa produce un unico lotto di olive non calibrate. La crivellatura (calibratrice propria o contoterzista) lo divide in un lotto per calibro, a massa costante. Per ogni calibro il giocatore sceglie: vendere, molire (anche più calibri insieme nello stesso silos) o trasformare in olive da mensa. La produzione mondiale per categoria resta contata alla raccolta.
+
+## Milestone 3 — vertical slice industriale (catalogo 1.3.0, migrazione `0004`)
+
+**Fabbricati (§9)**
+- Capannone agricolo €250/m² (24 h), magazzino ordinario €300/m² (24 h), stabilimento alimentare €450/m² (48 h). Minimo 50 m², passi da 10.
+- Terreno industriale = 1,5 × area coperta a €25/m².
+- Potenza inclusa 0,5 kW/m² (B). Magazzino dedicato 300 kg/m² (B).
+- Cantiere con evento persistente `FACILITY_READY`. Registrazioni: D1520 fabbricato, D1500 terreno, C1000 cassa.
+- Spazio richiesto = ⌈Σ ingombri × 1,35 + 20 m² tecnici + magazzino⌉. Le macchine si installano anche durante il cantiere, se c'è spazio e potenza (`NO_CAPACITY` altrimenti).
+- Le macchine a contatto con alimenti entrano solo nello stabilimento alimentare.
+
+**Macchine (§9)**: microfrantoio 250 kg/h, silos inox 5.000 l, calibratrice 2.000 kg/h, vasca trattamento 2 t (ciclo 4 h), vasca fermentazione 5 t (ciclo 48 h), imbottigliatrice 500 unità/h, tappatrice/etichettatrice 600 unità/h. Prezzi e ingombri dal manuale, potenza in kW proposta da me (B). Registrate a D1530.
+
+**Processi** (tick di 20 minuti, costi maturati per tick, prenotazione di cassa e di input):
+- **Crivellatura**: con la calibratrice dello stabilimento (€0,025/kg) o dal contoterzista in loco (3.000 kg/h, €0,04/kg, 30 min di preparazione).
+- **Trasporto**: contoterzista 4.000 kg/h. Regionale €0,02/kg con 30 min di preparazione, interregionale €0,08/kg con 6 h. Il costo si capitalizza sul lotto.
+- **Molitura**: più lotti insieme nell'ordine scelto, verso un silos vuoto (un silos, un lotto).
+  - Olio = kg × resa del lotto ÷ 0,915 in litri. Sansa 55% smaltita a €0,005/kg. Acque di vegetazione = resto del bilancio di massa.
+  - Classe dell'olio dalla qualità e da un'acidità simulata: extravergine se qualità ≥ 75 e acidità ≤ 0,8%; vergine se qualità ≥ 55; altrimenti lampante.
+- **Deamarizzazione** (resa 0,95) e **fermentazione** (resa 0,8947 → 85% complessivo = sivigliana): cicli in vasca.
+  - Un solo calibro per vasca. L'input entra in WIP (1210) all'avvio; l'output esce solo a fine ciclo, con controllo di conformità (qualità ≥ 60). Un ciclo avviato non si interrompe.
+  - Il calibro resta tracciato sul prodotto finito.
+- **Imbottigliamento**: imbottigliatrice + tappatrice, 500 bottiglie/h da 0,5 l, bottiglia completa a €0,85 acquistata a magazzino (D1230). Il residuo d'olio resta nel silos. L'olio lampante non si imbottiglia.
+- Blocchi reali: spazio esaurito (`NO_CAPACITY`), input o packaging esauriti (`NO_STOCK`), senza consumo né capacità accumulata.
+
+**Lotti**: genealogia (`lot_lineage`) da olive a olio a bottiglie, movimenti immutabili, occupazione degli spazi in kg/litri/unità, valore contabile = conti di magazzino 1200/1210/1220/1230.
+
+**Interfaccia**
+- Nuova sezione **Industria**:
+  - progetto del fabbricato con preventivo dal server;
+  - schede degli stabilimenti con conto alla rovescia del cantiere, pianta in m² (un segmento per macchina, area tecnica, magazzino e spazio libero) e kW impegnati;
+  - stato delle macchine, silos con livello, classe e acidità dell'olio, occupazione del magazzino;
+  - installazione macchine con verifica di spazio, acquisto bottiglie.
+- Finestra **Avvia lavorazione**:
+  - scelta di processo, macchina o contoterzista, lotti (anche multipli per molitura e trasporto), silos o destinazione e quantità;
+  - preventivo del server (quantità massima, durata, costo, avvisi) prima della conferma.
+- **Magazzino**: nome prodotto, unità (kg, litri, pezzi), ubicazione (cassoni, magazzino, silos), quantità in lavorazione e un'azione per lotto (crivella, trasporta, moli, fermenta, imbottiglia). La vendita al mercato ufficiale resta per le olive fresche; le olive non crivellate si vendono solo da olio.
+- **Centro operativo**: lavorazioni industriali con unità corrette; i cicli in vasca non mostrano "Interrompi".
+- **Mappa**: fabbricato isometrico (cantiere con struttura, poi muri e tetto in coppi) e silos sul piazzale.
+
+## Integrazione degli aggiornamenti v2.1, v2.9 e del catalogo prezzi v3.0 (26/11/2026, catalogo 2.0.0, migrazione `0008`)
+
+Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le meccaniche; poi v2.1; poi manuale v1.2. L'imposta resta al **20%** (decisione del proprietario), anche se v2.1 e v3.0 riportano «25% proposta».
+
+**Agricoltura (M2)**
+- Undici classi di calibro nominali (frutti/kg) da Super Mammouth (≤ 100) a Small (> 320), più la destinazione molitura. Prezzo base per classe e fattore trasformato del v2.9.
+- Peso del frutto per cultivar come mediana (Nocellara 6,0 g, Bella di Cerignola 8,5, Manzanilla 4,5, Kalamon 5,5, Biancolilla 2,8, Coratina 3,5, Arbequina 1,8, Chemlali 1,5) con σ per cultivar. Distribuzione lognormale pesata per massa, troncata ai limiti biologici (mediana × 0,45–1,80) e rinormalizzata: classi contigue, quote che sommano 1, massa conservata.
+- Qualità alla raccolta per cultivar, separata per mensa e per olio: potenziale della cultivar − penalità (nutrizione, acqua, salute, tempismo, equilibrio vegetativo) + delta del metodo (manuale 0, agevolata −2, meccanica −5, scavallante −4), fra 1 e 100. Il lotto registra entrambe; il passaggio a «da olio» usa lo scarto oleogenico fissato alla raccolta.
+- Capacità di raccolta del v3.0: manuale 300, agevolata 1.050, meccanica 7.500, scavallante 24.000 kg/h.
+- Mercato ufficiale: prezzo = quotazione del calibro × fattore della classe di qualità (40–49 ×0,60; 50–64 ×0,80; 65–75 ×1,00; 76–85 ×1,05; 86–92 ×1,20; 93+ ×1,35; sotto 40 non vendibile). La vendita restituisce quotazione, fattore e prezzo applicato.
+- Crivellatura contoterzi 10.000 kg/h a €0,08/kg.
+
+**Industria (M3, M5 ampiezza)**
+- Macchine in taglie S / M / L / XL (v2.9): capacità e prezzo per taglia dal catalogo; costo ×1,25 / 1 / 0,85 / 0,70; ingombro ×0,55 / 1 / 2,1 / 4,2; costo di avvio €5 / 15 / 40 / 90 per lavorazione e per macchina della linea. Microfrantoio solo M (1.250 kg/h, €40.000). Linea frantoio modulare: lavatrice, frangitore, gramola, decanter, separatore. Silos da 2.000 a 200.000 l.
+- Segmenti di lavorazione (economy, standard, premium, luxury): costo, capacità, qualità minima in ingresso e perdita di qualità in uscita. Il Luxury esiste solo per EVO in bottiglie da 250/500/750 ml.
+- Ricette del v3.0: lavaggio alla prima lavorazione delle olive fresche (€0,015 manodopera + €0,015); molitura €0,052 + €0,078/kg, **nessun sottoprodotto** (sansa e acque sono perdita di resa); deamarizzazione 2 h (resa 0,95); fermentazione 24 h (resa 0,8947) o 12 h per le schiacciate (0,9263, così 1.000 kg fresche → 880 kg); denocciolatura **solo da sivigliana** (0,82); patè con olio EVO come ingrediente (0,1 l/kg, resa olive 0,96 + massa dell'olio); olive **condite** (miscelatore, 0,02 l di EVO per kg); pastorizzazione €0,025 a vasetto.
+- Classe dell'olio: EVO da qualità 65, vergine da 50, altrimenti lampante. Grado sul mercato: EVO, EVO premium (≥ 86), EVO eccezionale (≥ 93).
+- Formati generati dal catalogo: olio 250/500/750 ml, 1 l, lattina 5 l; olive in vasetto 300 g, 500 g, 1 kg (sivigliana, schiacciate, denocciolate, condite); patè 100/180/300 g. Packaging per fascia (economy, standard, premium, luxury; design 20/45/75/95, sviluppo €300/1.000/3.500/10.000) ai prezzi del v3.0 §3, con sconto per quantità ordinata.
+- Lavorazione per quantità esatta, percentuale o tutto il disponibile all'avvio.
+- Logistica a tariffa (locale, regionale, nazionale, europea, mediterranea): fisso per spedizione + €/kg lordo, peso lordo per formato.
+
+**Commerciale (M4)**
+- Prezzo NPC = listino del segmento (€/l, €/kg sgocciolato o netto) × qualità minima richiesta × certificazione × calibro × mercato (0,85–1,15) × (1 − sconto volume × fattore segmento). Sfusi: riferimenti Ho.Re.Ca. per olive e patè, industriali per l'olio. Prezzo fissato alla generazione, senza arrotondamenti intermedi.
+- Sconti volume interpolati sulla quantità totale del contratto (0% a 100, 40% oltre 200.000), × 1 / 0,85 / 0,60 / 0,35 per segmento.
+- Domanda per 1.000 giocatori attivi × N_effective ÷ 1.000, per famiglia e segmento, ripartita sulle regioni abilitate. Commesse in kg o litri di contenuto, sfuse o nei formati al dettaglio. Requisiti dei segmenti: qualità, design del packaging, **reputazione commerciale** (affidabilità della rete) 0 / 15 / 50 / 80.
+- BIO e DOP trasversali ai segmenti (quote 8% e 5%); BIO +20%, DOP +15%, entrambe +30% una sola volta.
+- Alla consegna: trasporto a tariffa, **costi commerciali del segmento** in % del ricavo (marketing e distribuzione: 1+2%, 3+4%, 3+4%, 15+10%).
+- Penale alla scadenza a scaglioni sul valore mancante: 5% con almeno il 95% consegnato, 10% dall'80%, 15% dal 50%, 20% sotto.
+- Mercato secondario: specifiche per grado dell'olio, calibro, formato, con suffissi `_bio` / `_dop`. Prezzo fondamentale dai riferimenti industriali (EVO sfuso €6,20, vergine €4,80, EVO premium €7,44, eccezionale €8,37) e dal listino Standard per i confezionati.
+
+**Certificazioni (M5)**
+- BIO: appezzamento €1.500 + €80/ha, mantenimento €500 + €25/ha, conversione 3 annate; stabilimento €2.500, mantenimento €900, 1 annata.
+- **DOP** (nuova): solo appezzamenti con una cultivar del disciplinare simulato della regione (Sicilia: Nocellara, Biancolilla; Puglia: Coratina, Bella di Cerignola; Andalusia: Manzanilla, Arbequina; Alentejo: Arbequina; Peloponneso: Kalamon; Tunisia: Chemlali). €1.800, mantenimento €600, 1 annata. Il raccolto è DOP se l'appezzamento è certificato e la cultivar raccolta è nel disciplinare; i lotti restano DOP solo se trasformati nella regione d'origine. BIO e DOP sono indipendenti sullo stesso appezzamento.
+
+**Finanza (M5)**
+- **Amministrazione progressiva** (v3.0 §6): A(R) a scaglioni marginali sul fatturato esterno dell'annata (0% fino a 100.000 … 10% oltre 50 milioni). A ogni vendita riconosciuta (mercato ufficiale, commesse, secondario) si contabilizza A(R nuovo) − A(R precedente) a D5150 / A2300; contatore azzerato a ogni annata, storico conservato. Esempi verificati: €1 milione → €21.500; €5 milioni → €206.500.
+- **Costi strutturali** alla chiusura d'annata (D5550): terreni €25/ha, fabbricati 0,5% del valore a nuovo, €200 di connessione elettrica + €150 di controlli per stabilimento. Alla chiusura i servizi maturati (2300) si pagano con la cassa disponibile; l'eventuale residuo resta a debito.
+- Nuovi conti: 5150 Costi amministrativi, 5550 Costi strutturali.
+
+**Interfaccia**
+- Industria: taglia della macchina con capacità, prezzo, ingombro, potenza e costo di avvio; pianta in m² per taglia. Dialogo di avvio con segmento di lavorazione, formato, olio come ingrediente (patè, condite), condimento.
+- Commesse: sconto volume, reputazione richiesta, BIO/DOP, scaglioni della penale dal server, stima di trasporto, costi commerciali e margine.
+- Certificazioni: colonne BIO e DOP per appezzamento e stabilimento, cultivar fuori disciplinare segnalata.
+- Finanza: fatturato dell'annata, costi amministrativi maturati e aliquota marginale; conti 5150 e 5550 nei rendiconti.
+- Etichette dei calibri e dei formati generate dal catalogo.
+
+**Proposte B/I mie (da confermare)**
+- Troncatura della distribuzione del peso a mediana × 0,45–1,80.
+- Penalità di qualità alla raccolta (nutrizione 15, acqua 15, salute 45, tempismo 15, equilibrio 10) e soglie (mensa 50, olio 40).
+- Costo di produzione NPC all'85% del riferimento; qualità NPC per grado (EVO 80, premium 89, eccezionale 95, vergine 58).
+- Quote BIO 8% e DOP 5% della domanda.
+- Reputazione = affidabilità commerciale della rete.
+- Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
+- Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## Demo a turni (26/11/2026, migrazione `0009`)
+
+- `pnpm demo` avvia in locale un mondo «Demo Mediterraneo» con lo stesso codice del gioco. L'unico requisito è Node 22 con pnpm: PostgreSQL 17 è incorporato (`embedded-postgres`) e i dati restano in `.demo/`.
+- Il tempo di gioco è fermo. Una barra in testa all'area di lavoro lo fa avanzare di +20 min, +1 ora, +6 ore, fino alla fase successiva o alla nuova annata.
+- Il server elabora gli eventi dovuti a passi di 6 ore (`drainDue`), nello stesso ordine del worker reale. L'istante di gioco è salvato: al riavvio si riprende da lì.
+- Solo nella demo:
+  - attivazione del premium dall'interfaccia (calendario);
+  - nessuna diffusione WebSocket: dopo ogni avanzamento l'interfaccia ricarica lo stato;
+  - commit asincrono del database.
+- Il clock virtuale resta vietato in produzione.
+- All'avvio un database rimasto acceso da una chiusura brusca viene fermato. Guida per il proprietario in `DEMO.md`.
+- Ottimizzazione emersa dalla demo: il ritiro di un ordine del secondario annulla il suo evento di scadenza (nuovo stato `cancelled` degli eventi programmati). Gli eventi elaborati in un'annata sono scesi da circa 7.000 a meno di 500. Un giorno di gioco richiede circa 5 s, quasi tutti per le decisioni NPC (~0,5 s ciascuna, 8 al giorno).
+- Correzione: senza referenza, il confezionamento usa la fascia di packaging del segmento se è in magazzino, altrimenti la fascia disponibile più vicina. Prima poteva fermarsi con «Nessuna quantità lavorabile» quando l'olio scendeva in Economy.
+- Verificata con un'annata completa via API (acquisto, potatura, raccolta, chiusura e apertura dell'annata 2) e nel browser.
+
+## Milestone 5 — ampiezza, parte 1 (catalogo 1.6.0, migrazione `0007`)
+
+**Perimetro Beta (§2)**
+- Sei regioni e otto cultivar aperte. Il catalogo indica per ogni voce la fase in cui entra (`phase`); il seed abilita quelle della fase corrente (`GAME_PHASE = 'beta'`).
+- Il superintensivo resta della sola Arbequina (unica cultivar del catalogo che lo ammette).
+- I volumi NPC e i budget delle commesse erano tarati su 2 regioni: ora si ripartiscono sulle regioni abilitate (quota 2/6). I totali del mondo per N_effective restano quelli tarati: nessuna offerta o domanda aggiuntiva. Ogni regione ha il suo fornitore e il suo grossista NPC (12 aziende NPC).
+- Un mondo può essere creato su un sottoinsieme di regioni (`regionCodes`): serve ai test storici sul perimetro Alpha e a un'eventuale apertura graduale.
+
+**Famiglie schiacciate, denocciolate, patè (§2, §10)**
+- Macchine dal manuale (prezzo, capacità, ingombro; kW proposti da me):
+  - schiacciatrice €8.000, 600 kg/h;
+  - denocciolatrice €25.000, 400 kg/h;
+  - trituratore €12.000, 300 kg/h, con miscelatore €9.000, 500 kg/h;
+  - dosatrice vasetti €18.000, 800 unità/h, con tappatrice vasetti €12.000, 1.000 unità/h;
+  - pastorizzatore €35.000, 600 unità/h, richiesto per il patè.
+- Processi, costi e rese del §10:
+  - **schiacciatura** (€0,040/kg) a massa costante, poi **vasca di trattamento** → schiacciate all'88% delle fresche (trattamento, conservazione e condimento astratti nella vasca);
+  - **denocciolatura** (€0,060/kg) di olive trattate intere (deamarizzate o sivigliana) → 82%, noccioli registrati come sottoprodotto senza valore;
+  - **patè** (€0,120/kg, triturazione + miscelazione) delle denocciolate → base patè al 96%;
+  - **invasettamento** (€0,070/unità): sivigliana, schiacciate e denocciolate in vasetti da 300 g sgocciolati, patè in vasetti da 180 g netti.
+- Catena del manuale verificata: 1.000 kg → 850 sivigliana → 697 denocciolate → 669,12 base patè.
+- Vasetti dal fornitore NPC: standard €0,45 (design 45), premium €0,95 (design 75). Il liquido di governo è incluso nel vasetto «completo».
+- Le referenze (SKU) hanno famiglia e formato: un vasetto da 300 g si lega a sivigliana, schiacciate o denocciolate; una referenza da bottiglia non si usa sulla linea vasetti.
+- Mercato secondario: schiacciate, denocciolate, base patè e i quattro vasetti, con prezzo fondamentale da costi e rese (esempi calibro 121–160: schiacciate €1,89/kg, denocciolate €2,50/kg, base patè €2,74/kg; vasetti: sivigliana €1,19, schiacciate €1,16, denocciolate €1,35, patè 180 g €1,09).
+- NPC: il fornitore vende anche schiacciate, denocciolate, vasetti di denocciolate e di patè; il grossista li compra.
+- Commesse: sei nuovi prodotti con budget nei rapporti del §15 (intere 2,5 : schiacciate 0,9 : denocciolate 1,5 : patè 0,35). Canali per prodotto (negozio, gourmet e GDO per i vasetti; Ho.Re.Ca. e grossisti per lo sfuso).
+
+**Certificazione BIO (§14)** — costi, durate, segmenti e moltiplicatori di questa sezione superati dal catalogo 2.0.0 (vedi sopra)
+- Domanda con audit pagato subito (conto 5350 «Certificazioni e audit»), conversione, mantenimento a ogni apertura d'annata:
+  - appezzamento: €300 + €40/ha, conversione 2 annate, mantenimento €150 + €20/ha;
+  - stabilimento alimentare: €1.500, conversione 1 annata, mantenimento €500.
+- Senza cassa per il mantenimento la certificazione decade. Si può rinunciare.
+- L'antifungino sistemico revoca la certificazione dell'appezzamento (il preventivo del trattamento lo avvisa).
+- **Separazione**: il raccolto è BIO solo da appezzamento certificato. Ogni trasformazione resta BIO solo se tutti gli input sono BIO e lo stabilimento è certificato; un input convenzionale rende il lotto convenzionale.
+- Sul secondario i lotti BIO hanno una specifica propria (`_bio`), con prezzo fondamentale +20%.
+- Segmento BIO delle commesse (quota 5% del §15, qualità ≥ 75, design ≥ 45): accetta solo lotti BIO. Moltiplicatore 1,50 dal rapporto degli esempi del manuale (BIO €10,50 / premium €9,80 × 1,40).
+
+**Interfaccia**
+- Nuova sezione **Certificazioni**: stato BIO di appezzamenti e stabilimenti, preventivo, rinuncia, storico.
+- Industria: nuove lavorazioni nel dialogo di avvio, acquisto dei vasetti quando c'è la linea, referenza filtrata per prodotto.
+- Marketing: referenza con prodotto e formato. Commesse: requisito «certificato BIO». Mercato secondario: specifiche BIO.
+
+## Decisione del proprietario applicata (26/11/2026, catalogo 1.5.0)
+
+- **Imposta al 20% dell'utile imponibile** (sostituisce il 25% B del §1 e §17). Uniforme in tutto il mondo, riporto delle perdite per 5 annate, pagamento entro 24 h dall'apertura dell'annata successiva.
+
+## Milestone 5 — finanza (catalogo 1.5.0, migrazione `0006`)
+
+**Chiusura contabile d'annata (§17)**, eseguita alla chiusura dell'annata per ogni azienda (NPC compresi), idempotente:
+- **Ammortamenti** lineari per cespite (D5600 / A1590), mai oltre il costo:
+  - fabbricati 30 annate;
+  - macchine secondo la vita del catalogo (12–15);
+  - impianti irrigui 15;
+  - uliveti sulla vita economica residua (rinnovo a 80 / 45 / 22 anni per tradizionale / intensivo / superintensivo, meno l'età all'acquisto, minimo 5).
+  - I terreni non si ammortizzano.
+- **Imposta**: 20% del risultato ante imposte positivo, dopo aver usato in ordine FIFO le perdite non scadute. D5800 / A2200; si paga in automatico entro 24 h dall'apertura successiva. Se manca cassa si paga quanto possibile, l'azienda entra in difficoltà e si ritenta ogni 24 h.
+- **Perdite** registrate per 5 annate.
+- **Chiusura dei conti economici** a utili portati a nuovo (3100).
+- **Rendiconto d'annata immutabile**: ricavi, EBITDA, ammortamenti, ante imposte, perdite usate, imponibile, aliquota, imposta, utile netto.
+- Le scritture di chiusura hanno la data dell'ultimo istante dell'annata: i rendiconti dell'annata nuova partono puliti; quelli «dall'avvio» restano cumulati.
+
+**Macro dinamica (§16)**: a ogni apertura d'annata il nuovo stato macro segue la regola di Taylor semplificata (smussamento 0,7, ±1 punto per annata, tasso fra 0,5% e 12%), con gap e inflazione persistenti e shock deterministici dal seme del mondo. Sostituisce la copia dello stato precedente.
+
+**Credito (§17)**
+- Rating 0–100 su soglie versionate: debito/EBITDA 25%, DSCR 25%, patrimonio/attivo 20%, liquidità 15%, storico pagamenti 15%. Classi AAA ≥ 90 … CCC.
+- EBITDA = media delle ultime 4 annate chiuse.
+- Un'azienda giovane senza margini positivi ha un rating provvisorio, al massimo BBB: senza DSCR, ma con le garanzie dimezzate. Un indicatore che non esiste non diventa un punteggio infinito.
+- Prodotti:
+  - mutuo fondiario (20 annate, 70% di terreni e uliveti, tasso fisso);
+  - finanziamento industriale (10 annate, 80% di fabbricati e macchine, tasso variabile);
+  - credito circolante (1 annata, 50% di crediti e rimanenze, tasso variabile).
+- Tasso = base dell'annata + spread del rating.
+- Richiesta bloccata con CCC, patrimonio non positivo, importo oltre le garanzie, DSCR prospettico sotto 1,3, azienda in crisi.
+- Rata alla francese per annata (ogni 7 giorni dall'erogazione), interessi sul residuo al tasso dell'annata in corso per il variabile. Pagamento automatico (D2100 + D5700 / A1000). Estinzione anticipata.
+
+**Crisi (§17)**
+- Operativa → **in osservazione** se la cassa non copre rate e imposte della prossima annata → **in difficoltà** con rate o imposte scadute.
+- In difficoltà:
+  - credito ordinario bloccato;
+  - nessuna vendita sul secondario sotto l'80% del riferimento (anti-svuotamento);
+  - si può chiedere la **ristrutturazione**: rate sospese per un'annata, durata allungata di due, nessun debito cancellato.
+- Si torna operativi quando non restano arretrati.
+
+**Interfaccia**: in Finanza, nuova sezione «Credito, imposte e chiusure»:
+- stato dell'azienda con le conseguenze e il pulsante di ristrutturazione;
+- rating con le componenti;
+- tasso base, inflazione e aliquota;
+- simulatore del prestito (tasso, rata, interessi, DSCR, motivi di blocco);
+- prestiti con prossima rata ed estinzione;
+- storico delle chiusure d'annata, perdite riportabili e imposte da pagare.
+
+## Milestone 4 — commerciale (catalogo 1.4.0, migrazione `0005`)
+
+**Mercato secondario (§13)**
+- Solo semilavorati e prodotti finiti conformi: olio sfuso EVO e vergine (litri), olive deamarizzate e alla sivigliana per calibro (kg), olio in bottiglia 500 ml EVO e vergine (pezzi). Olive fresche, olio lampante e lotti non conformi sono rifiutati.
+- Ordini di vendita (prenotano la merce del lotto) e di acquisto (prenotano la cassa: prezzo limite + 0,5% + trasporto più caro). Prezzo libero e positivo.
+- Priorità prezzo-tempo; esecuzione al prezzo dell'ordine già in book; esecuzioni parziali; scambi con sé stessi esclusi; lock consultivo per mondo e specifica, quindi niente vendite doppie.
+- Commissione 0,5% per parte (conto 5450). Il trasporto (regionale €0,02/kg, interregionale €0,08/kg) è a carico del compratore e si capitalizza nel suo lotto.
+- La merce arriva nell'ubicazione scelta dal compratore: silos per l'olio sfuso (vuoto o con olio della stessa classe, che si somma al lotto presente), magazzino dello stabilimento per il resto.
+- Scadenza (1–168 h) con evento persistente; annullamento con rilascio immediato di merce e cassa.
+
+**NPC (§16)**
+- Per ogni regione Alpha: un oleificio fornitore e un grossista, con capitale, conti e magazzino propri.
+- Il fornitore produce all'apertura dell'annata uno stock finito, pagato al costo; lo offre a riferimento +4%, un quarto del programma per finestra di 3 ore.
+- Il grossista compra entro un budget finito a riferimento −6% e rivende a clienti esterni al perimetro.
+- Volumi scalati su N_effective.
+- Prezzo di riferimento ogni 3 ore con la formula del §13, ancorato al prezzo fondamentale e mosso solo dagli ordini dei giocatori (±8% per aggiornamento).
+- Prezzo fondamentale derivato dal catalogo: olive al prezzo base, rese e costi del §10, ricarico 1,15. Risultato: EVO €5,85/l, vergine €4,68/l, bottiglia EVO €3,98, sivigliana 121–160 €1,98/kg.
+
+**Marketing e rete (§14)**
+- Marchi unici nel mondo. Referenze (SKU) di olio 500 ml con packaging per fascia: PET €0,45 (design 20), vetro standard €0,85 (45), premium €1,50 (75), luxury €3,20 (95). Lo sviluppo grafico è una tantum, a marketing.
+- L'imbottigliamento può usare una referenza: bottiglie con marchio, fascia e design tracciati sul lotto.
+- Campagne con budget minimo e massimo per tipo. Notorietà A' = A + (100 − A)(1 − e^(−B/K)), con K secondo il livello di rete; a fine annata cala del 5%.
+- Rete commerciale: livello 1 per tutti; i livelli 2–5 costano €10.000 / 35.000 / 85.000 / 180.000, si pagano subito e si attivano dopo 24 / 48 / 72 / 96 h.
+- Affidabilità commerciale: media mobile degli esiti delle commesse.
+
+**Commesse NPC (§15)**
+- Budget di domanda per annata, regione e prodotto (bottiglie, olio sfuso, sivigliana), scalati su N_effective. Ogni ora si pubblicano commesse in proporzione al tempo trascorso; quelle non accettate scadono e restituiscono il budget.
+- Ogni commessa ha segmento (economico, standard, premium, luxury), canale (negozio, Ho.Re.Ca., gourmet, grossista, GDO, importatore) con i tempi di pagamento del manuale, livello minimo di rete, quantità nell'intervallo del livello e prezzo fisso. Prezzo = fondamentale × segmento × canale × indice di domanda, ±3%.
+- Requisiti verificati per lotto: classe dell'olio o calibri, qualità minima, design del packaging, notorietà del marchio.
+- Accettazione atomica (una sola azienda vince); livello di rete e area geografica controllati dal server. La rete locale serve le regioni dove l'azienda è presente, quella europea anche le altre.
+- Consegne parziali. Ricavo e credito (D1100) solo sul consegnato; trasporto al cliente a carico del venditore (5400); fattura con incasso automatico alla scadenza (`INVOICE_DUE`), subito per il negozio.
+- Alla data di consegna, penale del 10% sul valore non consegnato (5900; a debito se manca cassa) e stato «scaduta con penale».
+
+**Calendario premium (§4)**
+- Programmazione di lavorazioni agricole e fasi industriali a data e ora entro 14 giorni. Il controllo premium è lato server (`PREMIUM_REQUIRED`).
+- Per le fasi industriali si può indicare «quello che c'è in questa ubicazione» con un tetto di quantità.
+- Anteprima di costo e avvisi di conflitto sulla stessa risorsa.
+- All'ora stabilita l'avvio rivaluta tutto: se fallisce è `blocked`, senza costi, con notifica e senza nuovi tentativi; se il premium è scaduto è `suspended`.
+
+**Rendiconti (§17)**: conto economico dell'annata e cumulato (ricavi, costo del venduto, margine lordo, costi operativi, EBITDA, ammortamenti, oneri, imposte, risultato), stato patrimoniale con verifica di quadratura, flussi di cassa per area, crediti in scadenza.
+
+**Interfaccia**
+- Nuove sezioni:
+  - **Mercato secondario**: prodotti con riferimento NPC, book a due lati con profondità, pannello di acquisto con anteprima di costo, i miei ordini e gli scambi;
+  - **Commesse**: opportunità con requisiti, stock idoneo e margine stimato, blocchi spiegati, accettazione con penale in chiaro, contratti con consegne e incassi;
+  - **Marketing e rete**: scala dei livelli, marchi, referenze, campagne con stima della notorietà;
+  - **Calendario**: operazioni in corso e avvii programmati; modulo di programmazione per il premium.
+- **Finanza**: rendiconti in testa.
+- **Industria**: packaging per fascia e scelta della referenza all'imbottigliamento.
+- **Magazzino**: «Vendi sul secondario» per i lotti negoziabili.
+
+## Milestone 2 — vertical slice agricola
+
+**Catalogo di bilanciamento 1.1.0** (`packages/balance/src/v1.ts`, changelog in `BALANCE_CHANGELOG`): clima per regione e fase, rischi climatici e malattie (§7), suscettibilità per cultivar, trattamenti specifici, lavorazioni contoterzi con capacità, finestre e costi (§8), metodi di raccolta, buffer di campo, deterioramento (§11), parametri del mercato ufficiale (§12), età degli uliveti radicati. API e worker rifiutano di partire se un mondo attivo usa una versione diversa da quella del codice.
+
+**Database (migrazione `0002_agriculture.sql`)**: `land_plots`, `orchards` (un impianto attivo per appezzamento), `orchard_pruning_history`, `crop_states` per annata, `season_regional_climate`, `crop_events` (con `rng_key` univoca per replay), `operations` e `production_ticks` (unique operazione+intervallo), `storage_locations`, `inventory_lots` (CHECK quantità ≥ 0, prenotato ≤ quantità), `lot_lineage`, `stock_movements` (immutabili), `crop_cost_pools`, `global_crop_production` (unique evento+categoria: ogni kg conta una volta), `season_activity`, `official_olive_prices`, `official_market_pools`, `official_market_trades`.
+
+**Acquisti dal catalogo (R §5, §6)**
+- Terreno vuoto 1–30 ha: prezzo identico per tutti; oneri del 2% capitalizzati sul terreno (D 1500 / A 1000).
+- Uliveto radicato (10, 15, 20, 30, 40, 60, 80 anni): terreno + valore piante, con oneri ripartiti in proporzione (D 1500 + D 1510 / A 1000). Le piante non vengono acquistate due volte.
+- Vivaio, età 1–10: solo su un appezzamento proprio e vuoto. Numero piante = ha × densità; costo d'impianto separato (D 1510). Superintensivo solo per Arbequina.
+- Impianto irriguo a €3.500/ha, vietato senza risorsa idrica (vincolo anche nel database).
+- Ogni appezzamento riceve dei cassoni a bordo campo con capacità finita.
+- Fondi insufficienti → `INSUFFICIENT_FUNDS` e nessun addebito. Le spese concorrenti sono serializzate sul conto Liquidità.
+
+**Motore agricolo (§7)**
+- `AGRICULTURE_UPDATE` ogni ora per mondo. Ogni uliveto avanza da `last_update_at` all'istante logico dell'evento, senza loop per albero. Calcola:
+  - pioggia cumulata nella finestra di formazione (siccità regionale applicata alla pioggia), sostituisce il serbatoio di umidità (vedi decisioni del proprietario);
+  - decadimento di nutrizione ed equilibrio vegetativo;
+  - medie pesate nel tempo durante la formazione della resa;
+  - maturazione;
+  - malattie con probabilità per intervallo scalata sulla finestra di rischio (mai la probabilità annua ogni ora), suscettibilità per cultivar, prevenzione da trattamenti, incubazione → sintomi → progressione;
+  - Qpot, Qeff con tutti i fattori, limite di 1,5 × Qpot.
+- Da sabato 12:00 UTC (fine formazione) o dal primo kg raccolto il carico di frutti è congelato: può solo diminuire (grandine, malattie), mai rigenerarsi.
+- `WEATHER_UPDATE` ogni 6 ore: grandine, gelata e calore in fioritura sono eventi regionali condivisi da tutti gli uliveti della regione.
+- Clima dell'annata per regione (fattore di fioritura, siccità) con RNG deterministico e risultato salvato.
+- Chiusura annata (agganciata a `SEASON_CLOSE`):
+  - il non raccolto diventa scarto biologico;
+  - i costi colturali non trasferiti al raccolto vanno in perdita (D 5900 / A 1240);
+  - le riserve si aggiornano con la formula dell'alternanza;
+  - viene creato lo stato colturale dell'annata successiva;
+  - gli alberi invecchiano.
+- Acquisto a stagione avanzata: vedi decisioni del proprietario (fruttifica e paga le lavorazioni standard già eseguite).
+
+**Operazioni con output progressivo (§4, §8)**
+- Lavorazioni:
+  - potatura, con 4 tipi e cooldown biennale R;
+  - concimazione;
+  - trattamento, con prodotto specifico;
+  - trinciatura;
+  - irrigazione, a m³/ha;
+  - sopralluogo;
+  - raccolta, manuale, agevolata o meccanica (scuotitore o scavallante, con vincoli di impianto e pendenza), per mensa o per olio.
+- Preventivo dal server: manodopera × indice regionale, materiali, mezzi; durata = quantità/capacità + setup; finestra stagionale; motivo bloccante con codice errore (`INVALID_SEASON`, `PRUNING_COOLDOWN`, `NO_STOCK`, `RESOURCE_BUSY`…).
+- Avvio manuale (account base): la cassa viene prenotata per il preventivo. Tick ogni 20 minuti dall'avvio, con un ultimo tick parziale esattamente alla fine. Nessuna fase successiva parte da sola.
+- A ogni tick: lavorabile = min(autorizzato, capacità × tempo effettivo, frutti disponibili, spazio nei cassoni). Il costo è calcolato al centesimo sul cumulato e la prenotazione si consuma di conseguenza.
+- Costi colturali capitalizzati in 1240. Alla raccolta passano al lotto la quota di raccolta più la quota proporzionale dei costi colturali (D 1200).
+- Raccolta:
+  - classificazione per calibro una sola volta per kg, con distribuzione lognormale pesata per massa (la massa si conserva);
+  - idoneità alla mensa = cultivar idonea + finestra mensa + salute e qualità sopra soglia; altrimenti olive da olio;
+  - qualità del lotto da salute e integrità del metodo;
+  - lotto per (operazione, categoria) con qualità ponderata per massa.
+- Cassoni pieni → operazione `blocked`, nessun consumo e nessuna capacità accumulata. Ripresa manuale: la numerazione dei tick continua, così non ci sono collisioni con i tick già registrati.
+- Arresto manuale: output e costi maturati restano, il resto della prenotazione viene rilasciato.
+
+**Inventario (§11)**: qualità Q0·exp(−k·h), calcolata al momento della lettura e salvata a ogni movimento; movimenti immutabili; scarto (D 5900 / A 1200).
+
+**Mercato ufficiale (§12)**
+- `MARKET_PRICE_UPDATE` ogni 3 ore. Una quotazione per categoria, uguale per tutto il server, versionata:
+  - Qnorm = Q_server × 1000 / N_effective;
+  - P = Pbase × clamp((Qref/Qnorm)^0,65; 0,45; 2,50);
+  - smussamento ±8% per aggiornamento.
+- Q_server = produttori NPC aggregati, scalati su N_effective con fattore di annata, + raccolto umano effettivo + raccolto umano residuo previsto. A inizio annata il prezzo non schizza al tetto.
+- N_effective = max(100, media mobile su 4 annate delle aziende umane con almeno un appezzamento).
+- Vendita contro `quoteId`: una quotazione superata → `QUOTE_EXPIRED` (409) con il nuovo prezzo. Idoneità per categoria e qualità. Pool di assorbimento finito.
+- La vendita aggiorna in un'unica transazione lotto, ricavi (4000), costo del venduto (5000), costo di conferimento esplicito (5400) e pool.
+- Acquisto dal sistema: stock finito, disponibile dall'apertura della raccolta, consegnato nei cassoni di un proprio appezzamento.
+
+**API (`/api/v1`)**: `catalog/farm`, `catalog/orchards`, `catalog/nursery`, `land/purchase`, `orchards/purchase`, `orchards/plant`, `plots/:id/irrigation`, `plots`, `farm/tasks/quote`, `farm/tasks`, `operations`, `operations/:id/stop`, `operations/:id/resume`, `inventory`, `inventory/:id/scrap`, `market/official/prices`, `market/official/trades`. Ogni comando mutante richiede `Idempotency-Key`.
+
+**Web**
+- **Terreni**: terreno vuoto e uliveto radicato, preventivi e acquisto con conferma.
+- **Agricoltura**: schede appezzamento con previsione e intervallo di incertezza (±30%, ±10% con sopralluogo recente), indicatori, fattori della resa, malattie rilevate, protezioni attive, vivaio, impianto irriguo, avvio lavorazioni con preventivo dal server.
+- **Centro operativo**: avanzamento, costi maturati, prossimo tick, output dell'ultimo tick, interrompi/riprendi.
+- **Magazzino**: lotti con qualità che decade in tempo reale, vendita al mercato ufficiale, scarto.
+- **Mercato agricolo**: quotazioni, produzione ogni 1.000 giocatori, capacità residua, acquisto.
+- **Mappa isometrica**: appezzamenti reali, alberi proporzionati a densità ed età, frutti colorati secondo la maturazione, impianto irriguo, terreno lavorato.
+- Barra operativa collegata a operazioni e magazzino reali.
+
+**QA visiva**: dalla M5 c'è un terzo account (`conserviera@example.test`) in Puglia, con linea mensa completa, stabilimento in conversione BIO, sivigliana comprata dal fornitore NPC in denocciolatura e vasetti in magazzino. `tests/qa/visual-server.mts` crea un database dedicato (`olive_qa`) e porta uno scenario reale alla raccolta con il clock virtuale. Dalla M3 c'è un secondo account (`frantoio@example.test`) con stabilimento operativo, crivellatura, trasporto, molitura in corso e una vasca in deamarizzazione. Dalla M4 lo stesso account è premium e ha un marchio con referenza premium, olio comprato dal fornitore NPC, bottiglie con marchio, una campagna e un avvio programmato. Richiede `ALLOW_VIRTUAL_CLOCK=true` e rifiuta `NODE_ENV=production`.
+
+## Test eseguiti (26/11/2026, PostgreSQL 16 locale, Node 22)
+
+`pnpm test` → **15 file, 174 test, 174 superati** (catalogo 2.0.0). `pnpm typecheck` e typecheck del web → 0 errori.
+
+Catalogo 2.0.0: tutti i test storici sono stati riallineati ai nuovi codici, capacità e prezzi (le tabelle sotto riportano i valori originali delle milestone). Nuovi controlli:
+- **unitari**: calibri contigui, quote = 1, massa conservata; qualità per cultivar; prezzo fondamentale EVO €6,20, bottiglia 500 ml €5,50, BIO+DOP +30% una volta; Luxury solo olio in 250/500/750 ml con qualità 93; sconto volume interpolato e con tetto; prezzo Standard con fattore qualità 0,90; scaglioni della penale; amministrazione continua alle soglie (€1 milione → €21.500, €5 milioni → €206.500);
+- **integrazione** (`catalog-v3.test.ts` e test riallineati): raccolta meccanica 625 kg al primo tick; vendita ufficiale = quotazione × fattore qualità; crivellatura €360 per 4.500 kg; trasporto locale €25 + €0,025/kg; molitura senza sottoprodotti; deamarizzazione 2 h + fermentazione 24 h → 85% sivigliana; schiacciate 950 → 880 kg con fermentazione da 12 h; denocciolatura rifiutata sulle deamarizzate; patè rifiutato senza olio e con olio = 525,75 kg; costi di avvio linea nei preventivi; costi commerciali Premium a 5300; penale 15% con il 50% consegnato; amministrazione maturata a 2300 e pagata alla chiusura; costi strutturali €25/ha una volta; DOP solo per cultivar del disciplinare, attiva all'annata successiva, indipendente dal BIO.
+
+**Verifica manuale nel browser (catalogo 2.0.0)** (Chrome headless, 1440×1000, server QA): Industria con macchine e taglie, selettore della taglia con avviso di spazio insufficiente; dialogo di invasettamento con segmento e referenza; Commesse con prezzi del listino per segmento, reputazione e BIO; Certificazioni con colonne BIO e DOP; Finanza. Nessun errore JavaScript; unici errori di console: i 401 attesi prima del login.
+
+Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su un mondo con le due regioni Alpha; i test dell'ampiezza su tutte e sei.
+
+| Area | Test | Esito |
+|---|---|---|
+| Clock (7) | epoch lunedì; formula annata/tempo trascorso; confine esatto 168 h; ~52 annate/anno; 1 h ≈ 2,17 giorni biologici; ora legale ininfluente; clock virtuale con permesso | ✅ |
+| Ledger puro e preventivi (10) | scritture bilanciate/sbilanciate/sotto-centesimo; terreno 5 ha alta/elevata/piano = €61.875 (+ €1.237,50 oneri); prezzo identico per giocatori diversi; limiti 1–30 ha; vivaio Nocellara età 3 = 750 piante, €18.975 + €10.000; età fuori 1–10 rifiutata; superintensivo solo Arbequina; hash del catalogo deterministico | ✅ |
+| Ledger su DB (8) | capitale iniziale; rifiuto di registrazioni sbilanciate o vuote scritte direttamente in SQL; immutabilità; FK cross-azienda; replay idempotente e rifiuto replay divergente; prenotazioni di cassa; **esempio obbligatorio §17** (margine €19.000, stock €7.000, cassa netta −€28.000 prima e +€12.000 dopo l'incasso, riconciliazione ok) | ✅ |
+| API (10) | registrazione/login/logout, token falso, fuso non valido; **azienda creata una sola volta** (replay, chiave diversa → 409, chiave riusata → 409, 6 richieste concorrenti → 1 successo); nessun asset iniziale; regione non Alpha; nome duplicato; header idempotenza; **utente B non legge dati di A** (5 endpoint → 403); stato mondo dal server; catalogo identico per due utenti; outbox consegnata una sola volta | ✅ |
+| Scheduler (8) | arretrato di 3 settimane rielaborato in ordine con istanti logici esatti; nessun evento futuro; **crash del worker** con lease scaduto ripreso da un altro worker e "zombie" bloccato; retry → dead-letter con `execute_at` invariato; barriera di fine annata con priorità corrette; **due worker concorrenti** senza duplicati; riavvio del processo worker; epoch non-lunedì rifiutata dal DB | ✅ |
+
+| Motore agricolo puro (29) | curva età con punti vivaio ed estensione oltre 80 anni; Qpot per ettaro e non per albero; fattori e limite 1,5×; memoria dell'alternanza; bilancio idrico; maturazione; potatura (attuale/successiva, decadimento, floor 0,50, quota parziale); cooldown; trapianto; calibri (massa = 1, spostamento con il peso); erf; **deterioramento 24 h: 48,68 ordinario e 80,57 refrigerato**; **somma delle probabilità per intervallo = P_base**; RNG deterministico; **esempio §4: 666,667 kg alle 18:20, 4.000 kg alle 20:00, frantoio limitato dalle olive disponibili**; ultimo intervallo parziale; buffer pieno; **prezzo §12: €2,67 e €1,08**, tetto senza divisione per zero, smussamento, N_effective; uliveti radicati (interpolazione, valore per ettaro nel superintensivo, età e sistemi rifiutati) | ✅ |
+| Acqua e acquisti a stagione avanzata (7 unitari + 3 integrazione, 25/11/2026) | fabbisogno per sistema; pioggia integrata per fase solo nella finestra; con siccità serve più irrigazione; irrigazione fino al 100% ed eccesso senza effetto; tolleranza alla siccità; lavorazioni standard per giorno e costo regionale (€250 Sicilia, €246,50 Andalusia per la concimazione); **acquisto il giovedì: paga €410,50 di lavorazioni, 1240 = 410,50, pioggia già contata, uliveto concimato**; **irrigazione del mancante: copertura 100%, fattore acqua 1, raccolto atteso in aumento, preventivo = acqua + manodopera, avviso sull'eccesso**; **uliveto del giovedì raccoglibile il sabato** | ✅ |
+| Vertical slice su DB e API (19) | stesso template e stesso prezzo per due giocatori; vivaio (750 piante, €18.975 + €10.000), età e sistema rifiutati, appezzamento altrui, reimpianto vietato; impianto irriguo senza acqua rifiutato; uliveto radicato con valore piante senza doppio conteggio; **fondi insufficienti senza addebito**; **potatura: tick ogni 20 min, costo addebitato una sola volta, prenotazione rilasciata, cooldown**; finestre stagionali; nessun raccolto dopo la fioritura; previsione reale e quotazioni identiche per tutti; **raccolta: output disponibile al primo tick (208,333 kg), classificato e contato una volta**; **retry dello stesso tick senza duplicati**; **cassoni pieni → blocco senza consumo né capacità accumulata**; vendita ufficiale (lordo, conferimento, costo del venduto, cassa), categoria sbagliata rifiutata, **quotazione scaduta → 409**; ripresa; deterioramento → solo olio; acquisto dal sistema; arresto con rilascio della cassa; **chiusura annata** (perdita, write-off, riserve, età, cooldown annata 2 sì / annata 3 no); **invarianti finali**: riconciliazione ok per ogni azienda, nessuna giacenza negativa, massa lotti = movimenti, raccolto = produzione mondiale, zero eventi in dead-letter | ✅ |
+
+| Industria pura (unitari) | esempio §9: 110 m², €151.125; 1.000 kg → 196,721 l → 393 bottiglie + 0,221 l; 850 kg di sivigliana da 1.000 kg; classi dell'olio | ✅ |
+| Crivellatura su DB (farm) | raccolta per mensa → un lotto non calibrato; crivellatura del contoterzista di 4.500 kg (preventivo €180,00) → lotti per calibro a massa costante; vendita per calibro solo dopo la crivellatura | ✅ |
+| Filiera industriale su DB e API (8, 26/11/2026) | preventivo fabbricato (180 m² + 30 di magazzino: €87.750, 90 kW, 9.000 kg); cantiere di 48 h; **macchine fino a 175 m², la calibratrice porterebbe a 195 m² → `NO_CAPACITY`**; macchina alimentare rifiutata nel capannone; packaging rifiutato durante il cantiere; **raccolta per mensa → crivellatura → trasporto allo stabilimento a massa costante (€0,02/kg)**; **molitura dei due calibri più piccoli insieme: litri = kg × resa ÷ 0,915, olive = olio + sansa + acque, 1210 = valore del lotto, genealogia**; frantoio occupato → `RESOURCE_BUSY`; **calibro più grande: deamarizzazione 4 h senza output prima della fine, non interrompibile, resa 0,95, poi fermentazione 48 h → 85% sivigliana con calibro tracciato**; **imbottigliamento: bottiglie = min(olio ÷ 0,5; packaging), residuo nel silos, 1220 = valore**; invarianti: riconciliazione, nessuna giacenza o prenotazione negativa, lotti = conti di magazzino, zero dead-letter | ✅ |
+
+| Commerciale puro (7 unitari) | prezzi fondamentali dal catalogo (EVO €5,85, vergine €4,68, bottiglia €3,98, sivigliana €1,98); riferimento ±8% per aggiornamento e limitato con un lato del book vuoto; commissione 0,5%; notorietà con rendimenti decrescenti; affidabilità; commesse deterministiche nei limiti di livello e budget; olive fresche, lampante e non conformi non negoziabili | ✅ |
+| Commerciale su DB e API (16, 26/11/2026) | NPC per regione con bilancio e stock finito (3.000 l EVO); offerte e richieste NPC per finestra; **acquisto dal fornitore NPC al prezzo dell'offerta in book, nel silos, commissione e trasporto capitalizzati, prenotazione chiusa**; olive fresche rifiutate, prezzo zero rifiutato (422); **fra giocatori: prezzo libero, esecuzione parziale 150 di 200, trasporto interregionale, nessuno scambio con sé stessi, annullamento che libera il residuo**; **due acquisti concorrenti sulla stessa offerta: 40 di 40, nessuna vendita doppia**, rabbocco nello stesso silos; scadenza programmata con rilascio della cassa; marchio unico, referenza premium (sviluppo €3.500 a marketing), **bottiglie con marchio e design 75**; campagna secondo la formula; commesse orarie entro il budget e idempotenti; **accettazione atomica (201/409)**, rete nazionale e area geografica rifiutate; **consegna del 50%: ricavo €600 solo sul consegnato, credito, costo del venduto, trasporto; lotto non conforme rifiutato; incasso a 24 h una volta sola con notifica; penale €60 alla scadenza**; rete regionale attiva dopo 24 h, affidabilità scesa; **calendario: base → 403, oltre 14 giorni → 422, avvio puntuale, secondo avvio bloccato senza addebito, terzo sospeso a premium scaduto**; conto economico = ledger, stato patrimoniale in quadratura, riconciliazione di tutte le aziende (NPC comprese), nessuna giacenza negativa, quantità scambiate = movimenti | ✅ |
+
+| Finanza pura (4 unitari) | rata alla francese (€100.000, 5%, 10 annate = €12.950,46; tasso zero = L/n; ultima rata chiude il residuo); **imposta 20% dopo le perdite FIFO** (€10.000 con perdite 3.000 + 4.000 → €600); Taylor su 100 annate entro ±1 punto, 0,5–12%, inflazione limitata, deterministica; rating startup provvisorio BBB, solido AAA/AA, insolvente CCC | ✅ |
+| Finanza su DB e API (9, 26/11/2026) | **chiusura annata 1: ammortamenti €1.500 (fabbricato) + €3.333,33 (frantoio), imposta = 20% dell'ante imposte, debito tributario, conti economici a zero e utile in 3100**; perdita di €8.000 riportata fino all'annata 6; rendiconto immutabile; conto economico cumulato visibile e stato patrimoniale in quadratura dopo la chiusura; **imposta pagata in automatico entro 24 h**; **annata 2: perdita usata (€5.000), imposta zero, residuo €3.000**; macro con regola di Taylor a ogni annata entro ±1 punto; **prestito: tasso = base + spread, limite 80% delle garanzie, oltre il limite rifiutato; rata dopo un'annata con interessi al tasso variabile**; **rata non pagata → difficoltà, credito bloccato, ristrutturazione (rate sospese, +2 annate, debito invariato), poi pagamento e ritorno operativo**; riconciliazione di tutte le aziende, zero eventi in dead-letter | ✅ |
+
+| Ampiezza pura (4 unitari, catalogo 1.6.0) | rese della catena del manuale (850 / 697 / 669,12; schiacciate 880 kg da 1.000); prezzi fondamentali di schiacciate, denocciolate e vasetti da costi e rese, premio BIO +20%; specifiche BIO, patè e vasetti per calibro; commesse di patè senza specifiche di classe o calibro, BIO solo nel segmento BIO, entro il budget | ✅ |
+| Ampiezza su DB e API (12, 26/11/2026) | **6 regioni, 8 cultivar, superintensivo solo Arbequina; 12 NPC; volumi e budget ripartiti sulle regioni**; stabilimento con tutta la linea mensa; **schiacciatura a massa costante (preventivo €38,75 con indice salari Puglia), vasca → 880 kg di schiacciate**; olive da olio rifiutate; **denocciolatura 820 kg + 180 kg di noccioli; base patè 480 kg; capacità 300 kg/h**; **vasetti di patè rifiutati senza pastorizzatore, poi 1.000 vasetti limitati dal packaging, valore = base + vasetti + €0,068/unità**; **referenza da bottiglia rifiutata sulla linea vasetti, famiglia sbagliata rifiutata, vasetti premium con marchio e design 75**; vasetti sul secondario con la loro specifica; **BIO: audit €1.500 a 5350, conversione, nessun lotto BIO durante la conversione; all'annata 2 certificato con mantenimento €500; input BIO → lotto BIO, input misti → convenzionale; commessa BIO conta solo stock BIO; appezzamento revocato dall'antifungino sistemico, non dal rame**; riconciliazione di tutte le aziende e nessuna giacenza negativa | ✅ |
+
+**Verifica manuale nel browser (M5 ampiezza)** (Chrome headless, 1440×1000, account `conserviera@example.test`): Industria con le otto macchine della linea mensa e la denocciolatura in corso, acquisto vasetti; dialogo d'invasettamento con referenza filtrata; Certificazioni con stabilimento in conversione; Marketing con referenza «Denocciolate in vasetto 300 g»; Commesse con vasetti di denocciolate e patè. Nessun errore JavaScript; unici errori di console: i 401 attesi prima del login.
+
+**Verifica manuale nel browser (M5)**: Finanza con stato «Operativa», rating BBB provvisorio con componenti (debito/EBITDA e DSCR N/D), tasso base 3% e aliquota 20%, simulatore (finanziamento industriale €20.000 in 5 annate: 5,80% variabile, rata €4.722,12), prestito in corso con prossima rata, flussi di finanziamento €270.000 (capitale + prestito). Nessun errore JavaScript.
+
+**Verifica manuale nel browser (M4)** (Chrome headless, 1440×1000, server QA, account premium): mercato secondario (riferimenti NPC, book a due lati, anteprima di acquisto), commesse (opportunità con stock idoneo e margine), marketing (rete, marchio con notorietà 18,1, referenza premium), calendario (operazione in corso e avvio programmato), finanza (conto economico, stato patrimoniale che quadra, flussi), magazzino (bottiglie con marchio, packaging premium). Nessun errore JavaScript; unici errori di console: i 401 attesi prima del login.
+
+**Verifica manuale nel browser (M3)** (Chrome headless, 1440×1000, server QA): azienda (mappa con uliveto, fabbricato e silos) → Industria (pianta 175/180 m², 25,8/90 kW, vasca in deamarizzazione, silos 1 con olio extravergine, magazzino 846 kg, 400 bottiglie) → Magazzino (lotti per calibro, olio in litri, bottiglie in pezzi, azioni per lotto) → Centro operativo → finestra di imbottigliamento con preventivo del server. Nessun errore JavaScript; unici errori di console: i 401 attesi prima del login.
+
+**Verifica manuale nel browser (M2)**: server QA isolato portato a venerdì con raccolta in corso; percorso login → azienda (mappa con due appezzamenti e alberi) → agricoltura → centro operativo → magazzino → vendita di un lotto dal browser → mercato → terreni (uliveti radicati) → finanza "Contabilità riconciliata". Nessun errore JavaScript.
+
+**Verifica manuale nel browser (M1)** (Chrome headless, 1440×900 e 390×844): registrazione → onboarding → azienda (mappa) → finanza ("Contabilità riconciliata") → catalogo terreni. Nessun errore JavaScript; unici errori di console: i 401 attesi di `/me` prima del login.
+
+**Non verificato**: `docker compose up` (in questo ambiente non c'è un demone Docker). Dockerfile e compose sono scritti ma mai eseguiti.
+
+## Decisioni tecniche (I)
+
+1. **SQL nativo + `pg` invece di Drizzle ORM**. Migrazioni `.sql` riproducibili con checksum e lock advisory; servizi con query tipizzate a mano. Motivo: vincoli DB (trigger deferred, FK composite, indici parziali) espressi direttamente e verificabili. Drizzle può essere aggiunto in futuro per le query, senza toccare lo schema.
+2. **Auth "local" (email + password scrypt, sessioni opache hashate)** come provider verificato server-side, valido anche in produzione con cookie `Secure`. Supabase Auth resta un provider alternativo da aggiungere: `users.auth_subject` è già predisposto.
+3. Codice TypeScript eseguito con `tsx` anche nei container (nessuna build server separata). Da valutare la compilazione per la produzione.
+4. Il servizio applicativo transazionale vive in `packages/database/src/services`; il dominio puro resta in `packages/simulation`.
+5. Ordine degli eventi alla stessa `execute_at`: output 100 < scadenze 130–150 < chiusura annata 200 < macro 250 < apertura 300 < avvii programmati 400.
+6. Il piano dei conti include `1240 Colture in corso` (I §17).
+7. Il numero di piante del vivaio è arrotondato per difetto a intero.
+8. La creazione di un'azienda richiede una regione abilitata nel mondo (`world_regions.enabled`); nell'Alpha solo Sicilia e Andalusia, dalla Beta (catalogo 1.6.0) tutte e sei. La colonna `alpha_enabled` del catalogo ora significa «abilitata nella fase corrente».
+9. Fan-out dell'outbox con finestra di rilettura di 500 `seq`, per non perdere eventi di transazioni committate fuori ordine.
+
+10. (M2) Gli oneri di acquisizione sono capitalizzati nel costo del terreno o delle piante.
+11. (M2) Il buffer di campo vale 1.500 kg/ha (B): cassoni a bordo campo in attesa dei magazzini della M3.
+12. (M2) I produttori NPC sono, per ora, una produzione aggregata per categoria scalata su N_effective con fattore di annata: alimentano prezzo e stock del sistema. Le aziende NPC con bilanci propri arrivano con la M4.
+13. (M2) Il pool del sistema per annata vale il 15% del riferimento scalato in acquisto e il 5% in vendita (B). Pagamento immediato, conferimento €0,02/kg (B).
+14. (M2) Gli uliveti di catalogo sono consegnati in stato ordinario (fattore potatura 1,00, potabili subito); il vivaio ugualmente.
+15. (M2) È ammessa una sola operazione attiva per uliveto (risorsa prenotata).
+16. (M2) La potatura parziale applica l'effetto alla quota lavorata; il cooldown vale per l'intero uliveto.
+17. (M2) Il trattamento contiene i focolai in corso solo se copre tutta la superficie; altrimenti dà una prevenzione proporzionale.
+18. (M2) La fine annata non interrompe le raccolte: al tick successivo non ci sono più frutti e l'operazione si chiude da sola.
+19. (M2) Clima e meteo sono simulati solo nelle regioni abilitate del mondo (Alpha: Sicilia e Andalusia).
+20. (1.2.0) Le lavorazioni standard pagate all'acquisto sono registrate sull'uliveto (`care_cost`, `care_ops`) per tracciabilità del prezzo.
+21. (1.2.0) L'irrigazione conta in mm medi sull'intera superficie dell'uliveto: irrigare metà superficie con 400 m³/ha vale 200 m³/ha sull'uliveto.
+
+## Punti da sottoporre al proprietario
+
+1. **Test §23 "terreno neutro €37.500"**: nessuna combinazione del catalogo ha moltiplicatore complessivo 1. Le pendenze ammesse sono 0,80 / 0,95 / 1,10, quindi media fertilità + acqua media + pianeggiante = €41.250. Il test è stato verificato usando il prezzo base (5 × €7.500). Decidere se aggiungere una pendenza "neutra" o correggere il testo del test.
+2. Comportamento alla scadenza del premium (§4, indicato come "I da confermare"): applicata la proposta del manuale. Le operazioni già avviate continuano; gli avvii programmati non ancora partiti diventano «sospesi»; nuove programmazioni vietate. Da confermare.
+3. ~~Clima e peso dell'irrigazione~~ e 4. ~~Raccolto pendente~~: decisi dal proprietario il 25/11/2026 (vedi sopra). Restano da confermare i numeri che ho proposto per applicarli:
+   - fabbisogno 5.500 / 6.500 / 7.500 m³/ha;
+   - piogge per fase delle regioni;
+   - calendario e prezzo delle lavorazioni standard di catalogo.
+5. (M2) **Suscettibilità per cultivar, efficacia dei trattamenti, capacità delle squadre contoterzi, soglie di qualità (mensa ≥ 60, olio ≥ 20), costo del sopralluogo (€25/ha)**: valori B proposti da me, non presenti nel manuale.
+6. (M2) **Domanda e stock del mercato ufficiale**: il manuale chiede quantità finite senza indicarle. Ho proposto 15% e 5% del riferimento; con N_effective = 100 il sistema assorbe, per esempio, 180 t di olive da olio per annata.
+7. **Peso dell'acqua nella resa.** La formula del manuale dà all'acqua il 35% di F_management. Un uliveto tradizionale non irrigato in Sicilia, in annata normale, copre il 65% del fabbisogno: rispetto a uno irrigato perde circa 0,11 di F_management (su un massimo di 1), cioè circa il 15% di resa a parità di altri fattori, e fa frutti più piccoli, quindi calibri meno pagati. In annata siccitosa perde di più. Se vuoi che l'irrigazione conti di più bisogna cambiare il peso del manuale: serve la tua autorizzazione.
+8. ~~Messa a dimora da vivaio a stagione avanzata~~: decisa dal proprietario (il vivaio piantato nell'annata non fruttifica).
+9. (M3) **Valori B proposti da me per l'industria**:
+   - potenza delle macchine in kW e potenza inclusa nel fabbricato (0,5 kW/m²);
+   - 300 kg/m² di magazzino;
+   - costi di manodopera ed energia per kg o bottiglia di ogni processo;
+   - calibratrice contoterzi (3.000 kg/h, €0,04/kg) e trasporto (4.000 kg/h, €0,02/€0,08 per kg);
+   - prezzo della bottiglia completa (€0,85);
+   - acidità simulata e soglie di classe (EVO ≥ 75 di qualità con acidità ≤ 0,8%, vergine ≥ 55);
+   - soglia di conformità dei cicli in vasca (qualità ≥ 60).
+10. (M3) **Durata della fermentazione**: il manuale indica 24–72 h; ho fissato 48 h per ciclo. Rendere la durata una scelta del giocatore (con effetti sulla qualità) è un cambio di regola: serve la tua decisione.
+11. (M4) **Valori B e I proposti da me per il commerciale**:
+   - ricarico 1,15 sul costo per il prezzo fondamentale e vergine all'80% dell'EVO;
+   - volumi degli NPC (per regione a N_effective 100: fornitore 3.000 l EVO, 2.000 l vergine, 3.500 kg di sivigliana; grossista 4.000 l EVO, 3.000 l vergine, 4.500 kg di sivigliana, 3.000 kg di deamarizzate, 3.000 bottiglie), ricarico del fornitore +4%, sconto del grossista −6%;
+   - budget delle commesse per regione (6.000 bottiglie, 5.000 l di olio sfuso, 5.000 kg di sivigliana), moltiplicatori di segmento (0,92 / 1,05 / 1,40 / 2,00) e di canale, requisiti di qualità, design e notorietà dei segmenti, probabilità dei livelli di rete, finestre di accettazione 4–12 h e consegna 24–48 h;
+   - accesso geografico: rete locale nelle regioni di presenza, europea anche nelle altre.
+
+   Con questi numeri una commessa premium paga una bottiglia EVO fra €4,75 e €6,30 circa (secondo canale e oscillazione), sotto i €9,80 dell'esempio del manuale. *Superato dal catalogo 2.0.0 (listino v3.0).*
+12. (M4) **Modello logit delle quote (§15)** non ancora usato: le commesse si generano dai budget senza ripartire la domanda fra marchi concorrenti. Il segmento BIO ora c'è (1.6.0).
+13. (M5) **Valori B e I proposti da me per l'ampiezza**:
+   - quota regionale 2/6 di volumi NPC e budget (totali del mondo invariati rispetto all'Alpha);
+   - budget delle nuove commesse per regione tarata: 4.000 vasetti di sivigliana, 1.000 kg di schiacciate sfuse + 4.100 vasetti, 1.500 kg di denocciolate sfuse + 7.400 vasetti, 4.800 vasetti di patè;
+   - formati: un solo formato per famiglia (vasetti 300 g per le olive, 180 g per il patè), design e costo di sviluppo dei vasetti come le fasce omonime delle bottiglie;
+   - noccioli senza valore né costo di smaltimento; pastorizzazione senza costo aggiuntivo oltre al confezionamento;
+   - BIO: costi dell'audit e del mantenimento, conversione di 2 annate per i terreni e 1 per gli stabilimenti (il manuale dà 1–4), premio +20% sul fondamentale, moltiplicatore 1,50 del segmento, solo l'antifungino sistemico vietato.
+
+   Con questi numeri le commesse dei vasetti pagano poco rispetto agli esempi del manuale (es. denocciolate 300 g in GDO €1,65, schiacciate 300 g €2,65): con il ricarico 1,15 sul costo un vasetto di denocciolate vale €1,35 di fondamentale. *Superato dal catalogo 2.0.0 (listino v3.0).*
+
+14. (2.0.0) **Imposta**: v2.1 e v3.0 riportano «imposta utili 25% proposta»; resta il 20% deciso da te. Confermi?
+15. (2.0.0) **Nocellara mediana 6 g**: con la lognormale pesata per massa e σ della cultivar la distribuzione non coincide con quella illustrativa dei documenti (senza troncatura il Super Mammouth arrivava al 21% della massa). Con la troncatura ai limiti biologici è circa il 6%. Serve decidere se correggere mediana, σ o la tabella illustrativa.
+16. (2.0.0) **Fattore qualità sulle commesse**: il v3.0 lo applica alla qualità minima richiesta («i requisiti minimi prevalgono»). Il minimo Standard (65) cade nella fascia 60–69, quindi ogni commessa Standard paga il 90% del listino; Economy (50) l'80%. Se il listino deve essere il prezzo pieno del segmento, la fascia va ancorata al minimo del segmento.
+17. (2.0.0) **Capitale iniziale e prezzi degli impianti**: con €250.000 un frantoio da 180 m² con macchine M lascia circa €32.000 di cassa; la linea mensa completa con patè supera il capitale. Da valutare insieme al credito d'avvio.
+18. (2.0.0) **Domanda NPC**: con N_effective 100 e due regioni nascono circa 300 commesse al giorno. È nei numeri del v3.0, ma va verificata in una simulazione economica (v2.1 §12.6).
+
+## Limiti noti
+
+- (M5) **Salamoia e ingredienti diversi dall'olio** non sono scorte separate: il liquido di governo è incluso nel vasetto completo. L'olio EVO di patè e condite invece è un ingrediente reale (2.0.0).
+- (2.0.0) IGP e certificazioni industriali non presenti (BIO e DOP sì).
+- (2.0.0) **Commesse multi-prodotto** con bonus assortimento: non ancora implementate.
+- (2.0.0) **Trattamenti a dose variabile** (v3.0 §7: dose per pianta, risposta cumulata per fase) non ancora implementati: concimazione e fitofarmaci restano a tariffa per ettaro.
+- (2.0.0) **Formati industriali** (secchielli, fusti, IBC), filtrazione, tempi di installazione, manutenzione e guasti delle macchine, analisi di laboratorio: non ancora implementati.
+- (2.0.0) **Prestazioni**: un giorno di gioco costa circa 5 s nella demo; NPC_DECISION (~0,5 s, annulla e ripubblica tutti gli ordini NPC) è il collo di bottiglia. Da ottimizzare aggiornando gli ordini invece di ricrearli.
+- (M5) Con sei regioni l'aggiornamento NPC ogni 3 ore costa circa 0,3 s per mondo (12 NPC, 55 specifiche). Accettabile in produzione; da ottimizzare (aggiornamento degli ordini NPC invece di annulla-e-ripubblica) prima di mondi con molte regioni.
+- (M5) **Liquidazione**: lo stato esiste ma la vendita degli asset al sistema e la ripartenza controllata non sono ancora implementate. Anche l'anticipo fatture e il leasing mancano.
+- (M5) Ammortamento degli uliveti sul valore di piante e impianto, senza la quota degli oneri d'acquisto; l'irrigazione si ammortizza al costo standard di catalogo.
+- (M5) Negli arretrati ristrutturati gli interessi della rata saltata non si capitalizzano.
+- (M5) L'inflazione aggiorna gli indici macro ma non ancora i costi del catalogo (manodopera, energia).
+- **Squadre contoterzi a capacità illimitata** a livello regionale (una per uliveto). Capacità e date di disponibilità dei contoterzisti NPC non sono ancora modellate.
+- **Nessun mezzo agricolo proprio** (trattori, scuotitori): in campo solo servizi contoterzi.
+- (M4) Lo scambio sul mercato secondario trasferisce la proprietà e la merce subito, con il costo del trasporto: non c'è ancora una spedizione con tempi di viaggio.
+- (M4) Le olive deamarizzate si scambiano sul secondario ma non hanno commesse finali: sono un semilavorato B2B (si denocciolano o si fermentano).
+- (M4) Il grossista NPC rivende a clienti esterni al prezzo di riferimento: è una sorgente di moneta dichiarata (§18), da bilanciare con i dati reali.
+- (M4) Non c'è ancora un fornitore di abbonamenti: il premium si attiva inserendo una riga in `subscriptions` (lo fa lo scenario di QA).
+- (M3) **Molitura conto terzi e trasferimento dell'olio fra silos** non disponibili: per molire serve un frantoio proprio. Il trasporto muove solo prodotti a peso (kg).
+- (M3) Manca la vendita delle macchine e dei fabbricati (rivendita al sistema a valore residuo, da definire).
+- (M3) Mentre il frantoio riempie un silos, si può già imbottigliare l'olio presente: le due operazioni lavorano sullo stesso lotto con valori coerenti.
+- **Estirpazione e reimpianto** non ancora disponibili (l'appezzamento piantato resta tale).
+- **Trasporto** verso il mercato ufficiale istantaneo, con costo esplicito. Fra ubicazioni aziendali il trasporto ha tempi e costi reali (M3).
+- **Lotti di olive da mensa a qualità mista**: la qualità del lotto di un'operazione è la media pesata per massa dei tick, con decadimento applicato prima di ogni unione.
+- Healthcheck Docker e backup non ancora testati; `docker compose` mai eseguito in questo ambiente.
+
+## Prossimi passi
+
+1. **Milestone 5 — ampiezza, parte 2**: trattamenti a dose variabile (v3.0 §7); mezzi agricoli propri (trattori, scuotitori, abbacchiatori) con usura; installazione, manutenzione e guasti delle macchine; formati industriali (fusti, IBC); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema.
+2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.
+3. Commesse multi-prodotto con bonus assortimento; spedizioni con tempi di viaggio e deterioramento in transito.
+4. Milestone 6 (rifinitura UI) e 7 (QA e rilascio).
+
+## Funzionalità F (fase futura, non implementate)
+
+Consorzi, cooperative, contratti pluriennali complessi, acquisizioni NPC avanzate, regioni oltre le sei, layout industriale dettagliato, concorsi, usato di sistema, assicurazione avanzata, FX, servizi conto terzi tra giocatori.

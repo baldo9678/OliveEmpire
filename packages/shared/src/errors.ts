@@ -1,0 +1,79 @@
+/**
+ * Codici errore strutturati (§19). Ogni comando mutante restituisce un codice azionabile
+ * e, dove utile, lo stato corrente — mai un generico "failure".
+ */
+export const ErrorCodes = [
+  'VALIDATION_ERROR',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'EMAIL_TAKEN',
+  'INVALID_CREDENTIALS',
+  'COMPANY_ALREADY_EXISTS',
+  'COMPANY_NAME_TAKEN',
+  'REGION_NOT_AVAILABLE',
+  'IDEMPOTENCY_KEY_REUSED',
+  'IDEMPOTENCY_KEY_REQUIRED',
+  'INSUFFICIENT_FUNDS',
+  'NO_STOCK',
+  'NO_CAPACITY',
+  'INVALID_SEASON',
+  'PRUNING_COOLDOWN',
+  'PREMIUM_REQUIRED',
+  'QUOTE_EXPIRED',
+  'RESOURCE_BUSY',
+  'CONTRACT_INELIGIBLE',
+  'UNBALANCED_ENTRY',
+  'WORLD_NOT_ACTIVE',
+  'INTERNAL_ERROR',
+] as const;
+
+export type ErrorCode = (typeof ErrorCodes)[number];
+
+export const ErrorHttpStatus: Record<ErrorCode, number> = {
+  VALIDATION_ERROR: 422,
+  UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  EMAIL_TAKEN: 409,
+  INVALID_CREDENTIALS: 401,
+  COMPANY_ALREADY_EXISTS: 409,
+  COMPANY_NAME_TAKEN: 409,
+  REGION_NOT_AVAILABLE: 422,
+  IDEMPOTENCY_KEY_REUSED: 409,
+  IDEMPOTENCY_KEY_REQUIRED: 422,
+  INSUFFICIENT_FUNDS: 409,
+  NO_STOCK: 409,
+  NO_CAPACITY: 409,
+  INVALID_SEASON: 409,
+  PRUNING_COOLDOWN: 409,
+  PREMIUM_REQUIRED: 403,
+  QUOTE_EXPIRED: 409,
+  RESOURCE_BUSY: 409,
+  CONTRACT_INELIGIBLE: 409,
+  UNBALANCED_ENTRY: 500,
+  WORLD_NOT_ACTIVE: 409,
+  INTERNAL_ERROR: 500,
+};
+
+export class DomainError extends Error {
+  readonly code: ErrorCode;
+  readonly details?: Record<string, unknown>;
+  constructor(code: ErrorCode, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'DomainError';
+    this.code = code;
+    this.details = details;
+  }
+  get httpStatus(): number {
+    return ErrorHttpStatus[this.code];
+  }
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: ErrorCode;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+}

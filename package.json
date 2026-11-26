@@ -1,0 +1,39 @@
+{
+  "name": "olive-empire",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Olive Empire — simulatore imprenditoriale multiplayer persistente della filiera olivicola mediterranea",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:migrate": "pnpm --filter @olive/database migrate",
+    "db:seed": "pnpm --filter @olive/database seed",
+    "db:reset": "pnpm --filter @olive/database reset",
+    "dev:api": "pnpm --filter @olive/api dev",
+    "dev:worker": "pnpm --filter @olive/worker dev",
+    "dev:web": "pnpm --filter @olive/web dev",
+    "build:web": "pnpm --filter @olive/web build",
+    "demo": "pnpm build:web && pnpm --filter @olive/demo start",
+    "demo:reset": "pnpm build:web && pnpm --filter @olive/demo start -- --reset",
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @olive/web typecheck",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration"
+  },
+  "devDependencies": {
+    "@olive/api": "workspace:*",
+    "@olive/balance": "workspace:*",
+    "@olive/database": "workspace:*",
+    "@olive/shared": "workspace:*",
+    "@olive/simulation": "workspace:*",
+    "@olive/worker": "workspace:*",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  }
+}

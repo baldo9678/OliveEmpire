@@ -1,0 +1,91 @@
+import {
+  buildFacility, buyPackaging, companyForUser, industryCatalog, installMachine, listFacilities, many, quoteProcess, runIdempotent, startProcess, withTx,
+  type Pool,
+} from '@olive/database';
+import { DomainError, FacilityRequest, InstallMachineRequest, PackagingRequest, ProcessRequestSchema, type UserDto } from '@olive/shared';
+import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+/** Endpoint industriali (§21): stabilimenti, macchine, packaging, processi. */
+export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; worldId: string }) {
+  const { pool, clock, worldId } = deps;
+  const requireCompany = async (req: FastifyRequest) => {
+    const user = req.user as UserDto | null;
+    if (!user) throw new DomainError('UNAUTHENTICATED', 'Autenticazione richiesta');
+    const company = await companyForUser(pool, worldId, user.id);
+    if (!company) throw new DomainError('NOT_FOUND', 'Costituisci prima un’azienda');
+    return { user, companyId: company.id };
+  };
+  const command = async <T>(req: FastifyRequest, reply: FastifyReply, name: string, body: unknown,
+    fn: (tx: Parameters<Parameters<typeof withTx>[1]>[0], c: { userId: string; companyId: string; at: Date }) => Promise<T>) => {
+    const { user, companyId } = await requireCompany(req);
+    const k = req.headers['idempotency-key'];
+    if (typeof k !== 'string' || k.length < 8 || k.length > 128) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED', 'Header Idempotency-Key obbligatorio');
+    const at = clock.now();
+    const r = await withTx(pool, (tx) => runIdempotent(tx, { actorId: user.id, command: name, key: k, body }, async () => ({
+      statusCode: 201, body: await fn(tx, { userId: user.id, companyId, at }) })));
+    if (r.replayed) reply.header('Idempotent-Replayed', 'true');
+    return reply.status(r.statusCode).send(r.body);
+  };
+
+  app.get('/api/v1/catalog/industry', async (req) => { await requireCompany(req); return industryCatalog(); });
+
+  app.post('/api/v1/facilities/quote', async (req) => {
+    await requireCompany(req);
+    const b = FacilityRequest.parse(req.body);
+    const q = quoteFacility(b);
+    return { ...q, buildingCost: toMoneyString(q.buildingCost), landCost: toMoneyString(q.landCost), total: toMoneyString(q.total) };
+  });
+
+  app.get('/api/v1/facilities', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return { facilities: await listFacilities(pool, companyId, clock.now()), serverNow: clock.now().toISOString() };
+  });
+
+  app.post('/api/v1/facilities', async (req, reply) => {
+    const body = FacilityRequest.parse(req.body);
+    return command(req, reply, 'facility.build', body, (tx, c) => buildFacility(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/machines', async (req, reply) => {
+    const body = InstallMachineRequest.parse(req.body);
+    const facilityId = req.params.id;
+    return command(req, reply, 'facility.machine', { ...body, facilityId }, (tx, c) =>
+      installMachine(tx, { worldId, companyId: c.companyId, facilityId, machineCode: body.machineCode, size: body.size, at: c.at }));
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/packaging', async (req, reply) => {
+    const body = PackagingRequest.parse(req.body);
+    const facilityId = req.params.id;
+    return command(req, reply, 'facility.packaging', { ...body, facilityId }, (tx, c) =>
+      buyPackaging(tx, { worldId, companyId: c.companyId, facilityId, code: body.code, units: body.units, at: c.at }));
+  });
+
+  app.post('/api/v1/processes/quote', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const body = ProcessRequestSchema.parse(req.body);
+    return quoteProcess(pool, companyId, body, clock.now());
+  });
+
+  app.post('/api/v1/processes', async (req, reply) => {
+    const body = ProcessRequestSchema.parse(req.body);
+    return command(req, reply, 'process.start', body, (tx, c) => startProcess(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+  });
+
+  /** Ubicazioni dell'azienda con spazio libero (destinazioni di trasporto e uscite). */
+  app.get('/api/v1/storage-locations', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const rows = await many<{ id: string; type: string; name: string; capacity: string; unit: string; owner_name: string | null; status: string | null }>(pool,
+      `SELECT s.id, s.type, s.name, s.capacity, s.unit, coalesce(f.name, p.name) AS owner_name, f.status::text AS status
+         FROM storage_locations s LEFT JOIN facilities f ON f.id = s.facility_id LEFT JOIN land_plots p ON p.id = s.plot_id
+        WHERE s.company_id = $1 ORDER BY s.type, owner_name`, [companyId]);
+    return { locations: rows.map((r) => ({ id: r.id, type: r.type, name: r.name, ownerName: r.owner_name, capacity: Number(r.capacity), unit: r.unit,
+      operational: r.status === null || r.status === 'operational' })) };
+  });
+
+  app.get('/api/v1/facilities/area-check', async (req) => {
+    await requireCompany(req);
+    const q = req.query as { machines?: string; storageM2?: string };
+    return { requiredM2: requiredAreaM2((q.machines ?? '').split(',').filter(Boolean), Number(q.storageM2 ?? 0)) };
+  });
+}

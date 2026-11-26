@@ -1,0 +1,297 @@
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Dialog, Meter, errorText } from '../components/Ui';
+import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type TaskQuote, type TaskRequest } from '../lib/api';
+import { LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
+
+/**
+ * Agricoltura (§22): schede appezzamento con stato colturale reale, previsione con incertezza,
+ * vivaio per i terreni vuoti e avvio manuale delle lavorazioni con preventivo del server.
+ */
+export function Agriculture({ catalog, revision, timezone, onChanged }: { catalog: FarmCatalog | null; revision: number; timezone: string; onChanged: () => void }) {
+  const [plots, setPlots] = useState<PlotDto[] | null>(null);
+  const [events, setEvents] = useState<Array<{ region: string; type: string; severity: string }>>([]);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    farmApi.plots().then((r) => { setPlots(r.plots); setEvents(r.regionalEvents); setError(null); })
+      .catch(() => setError('Impossibile caricare gli appezzamenti.'));
+  }, [revision]);
+
+  if (error) return <div className="page"><div className="error-box" role="alert">{error}</div></div>;
+  if (!plots || !catalog) return <div className="page"><p className="muted">Caricamento appezzamenti…</p></div>;
+  const riskName = (code: string) => catalog.risks.find((r) => r.code === code)?.name ?? code;
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Agricoltura</h1>
+          <p>Ogni lavorazione si avvia a mano e prosegue anche a browser chiuso. Il costo comprende già la manodopera della squadra contoterzi.</p>
+        </div>
+      </div>
+      {events.length > 0 && (
+        <div className="notice">Eventi climatici dell’annata: {events.map((e) => `${riskName(e.type)} (${e.region}, ${Math.round(Number(e.severity) * 100)}%)`).join('; ')}.</div>
+      )}
+      {plots.length === 0 && <div className="panel"><b>Nessun appezzamento</b><p className="muted small">Acquista un terreno vuoto o un uliveto radicato dalla sezione Terreni.</p></div>}
+      <div className="plot-list">
+        {plots.map((p) => <PlotCard key={p.id} plot={p} catalog={catalog} timezone={timezone} onChanged={onChanged} />)}
+      </div>
+    </div>
+  );
+}
+
+function PlotCard({ plot, catalog, timezone, onChanged }: { plot: PlotDto; catalog: FarmCatalog; timezone: string; onChanged: () => void }) {
+  const o = plot.orchard;
+  const s = o?.state;
+  const used = Number(plot.buffer.usedKg);
+  const cap = Number(plot.buffer.capacityKg);
+  return (
+    <article className="plot-card" aria-labelledby={`plot-${plot.id}`}>
+      <header className="plot-head">
+        <div>
+          <h2 id={`plot-${plot.id}`}>{plot.name}</h2>
+          <p className="muted small">{Number(plot.areaHa).toLocaleString('it-IT')} ha, fertilità {LAND_LABELS.fertility![plot.fertility]?.toLowerCase()}, acqua {LAND_LABELS.water![plot.waterAccess]?.toLowerCase()}, pendenza {LAND_LABELS.slope![plot.slope]?.toLowerCase()}, {plot.irrigationInstalled ? 'irrigato' : 'senza impianto irriguo'}</p>
+        </div>
+        <div className="buffer" title="Cassoni a bordo campo">
+          <span className="small muted">Cassoni</span>
+          <b className="num">{formatKg(used)} / {formatKg(cap)}</b>
+          <div className="meter-bar"><span style={{ width: `${Math.min(100, (used / cap) * 100)}%` }} data-low={used >= cap || undefined} /></div>
+        </div>
+      </header>
+      {!o && <NurseryPanel plot={plot} catalog={catalog} onChanged={onChanged} />}
+      {!plot.irrigationInstalled && plot.waterAccess !== 'none' && <IrrigationInstall plot={plot} onChanged={onChanged} />}
+      {o && (
+        <div className="plot-body">
+          <section aria-label="Impianto">
+            <p className="orchard-line"><b>{o.cultivarName}</b>, {o.systemName.toLowerCase()}, {o.treeCount.toLocaleString('it-IT')} piante di {o.age.toLocaleString('it-IT')} anni{o.origin === 'nursery' ? ' (da vivaio)' : ''}</p>
+            {s ? (
+              <>
+                <div className="forecast">
+                  <div><span className="small muted">Raccolto atteso</span><b className="num">{formatKg(s.expectedKg)}</b>
+                    <span className="small muted num">{`tra ${formatKg(s.forecastLowKg)} e ${formatKg(s.forecastHighKg)}${s.monitored ? ', stima da sopralluogo' : ''}`}</span></div>
+                  <div><span className="small muted">Potenziale</span><b className="num">{formatKg(s.potentialKg)}</b></div>
+                  <div><span className="small muted">Raccolto</span><b className="num">{formatKg(s.harvestedKg)}</b></div>
+                  <div><span className="small muted">Da raccogliere</span><b className="num">{formatKg(s.remainingKg)}</b></div>
+                </div>
+                <WaterPanel water={s.water} areaHa={Number(plot.areaHa)} irrigation={plot.irrigationInstalled} waterAccess={plot.waterAccess} />
+                <div className="meters">
+                  <Meter label="Nutrizione" value={s.nutrition} warnBelow={40} />
+                  <Meter label="Salute piante" value={s.health} warnBelow={60} />
+                  <Meter label="Equilibrio vegetativo" value={s.vegetativeBalance} warnBelow={40} />
+                  <Meter label="Riserve (alternanza)" value={s.energyReserves} />
+                  <Meter label="Maturazione" value={s.maturity} />
+                </div>
+                <details className="factors">
+                  <summary>Fattori della resa</summary>
+                  <dl className="kv">
+                    {Object.entries({ water: 'Acqua (copertura del fabbisogno)', management: 'Gestione (acqua, nutrizione, equilibrio, suolo)', alternance: 'Alternanza', climate: 'Clima e fioritura', pruning: 'Potatura', transplant: 'Trapianto' })
+                      .map(([k, l]) => <Fragment key={k}><dt>{l}</dt><dd className="num">× {(s.factors[k] ?? 1).toLocaleString('it-IT', { maximumFractionDigits: 3 })}</dd></Fragment>)}
+                    <dt>Salute</dt><dd className="num">× {(s.health / 100).toLocaleString('it-IT', { maximumFractionDigits: 3 })}</dd>
+                  </dl>
+                </details>
+                {o.diseases.length > 0 && (
+                  <ul className="alerts">
+                    {o.diseases.map((d) => <li key={d.type + d.detectedAt}>{d.name}: {d.state === 'contained' ? 'contenuta' : d.state === 'ended' ? 'decorso concluso' : 'in corso'}, rilevata {formatDateTime(d.detectedAt, timezone)}</li>)}
+                  </ul>
+                )}
+                {s.prevention.length > 0 && <p className="small muted">Protezione attiva: {s.prevention.map((p) => `${catalog.risks.find((r) => r.code === p.code)?.name} ${Math.round(p.efficacy * 100)}% fino a ${formatDateTime(p.until, timezone)}`).join('; ')}</p>}
+              </>
+            ) : <p className="muted small">Stato colturale in preparazione.</p>}
+            <p className="small muted">Potatura: {o.pruning.eligible ? 'possibile in questa annata (finestra lunedì)' : `prossima dall’annata ${o.pruning.nextEligibleSeason}`}.</p>
+          </section>
+          <TaskLauncher plot={plot} catalog={catalog} onChanged={onChanged} />
+        </div>
+      )}
+    </article>
+  );
+}
+
+function NurseryPanel({ plot, catalog, onChanged }: { plot: PlotDto; catalog: FarmCatalog; onChanged: () => void }) {
+  const [cultivar, setCultivar] = useState(catalog.cultivars[0]?.code ?? 'nocellara');
+  const [system, setSystem] = useState('traditional');
+  const [age, setAge] = useState(3);
+  const [quote, setQuote] = useState<{ trees: number; pricePerTree: string; treesCost: string; setupCost: string; total: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const key = useMemo(() => newIdempotencyKey(), [cultivar, system, age]);
+  const allowed = catalog.cultivars.find((c) => c.code === cultivar)?.allowedSystems ?? ['traditional'];
+  useEffect(() => { if (!allowed.includes(system)) setSystem('traditional'); }, [allowed, system]);
+  useEffect(() => {
+    farmApi.nurseryQuote({ hectares: Number(plot.areaHa), cultivarCode: cultivar, systemCode: system, age }).then(setQuote).catch((e) => setError(errorText(e)));
+  }, [plot.areaHa, cultivar, system, age]);
+  const productivity = catalog.nurseryAges.find((a) => a.age === age)?.traditionalProductivityPct ?? 0;
+  return (
+    <section className="nursery" aria-label="Vivaio">
+      <h3>Vivaio: metti a dimora</h3>
+      <div className="controls">
+        <div className="field"><label htmlFor={`cv-${plot.id}`}>Cultivar</label>
+          <select id={`cv-${plot.id}`} value={cultivar} onChange={(e) => setCultivar(e.target.value)}>{catalog.cultivars.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
+        <div className="field"><label htmlFor={`sy-${plot.id}`}>Impianto</label>
+          <select id={`sy-${plot.id}`} value={system} onChange={(e) => setSystem(e.target.value)}>{catalog.plantingSystems.filter((s) => allowed.includes(s.code)).map((s) => <option key={s.code} value={s.code}>{s.name} ({s.treesPerHa}/ha)</option>)}</select></div>
+        <div className="field"><label htmlFor={`ag-${plot.id}`}>Età piante</label>
+          <select id={`ag-${plot.id}`} value={age} onChange={(e) => setAge(Number(e.target.value))}>{catalog.nurseryAges.map((a) => <option key={a.age} value={a.age}>{a.age} {a.age === 1 ? 'anno' : 'anni'}</option>)}</select></div>
+      </div>
+      {quote && (
+        <dl className="kv">
+          <dt>Piante</dt><dd className="num">{quote.trees.toLocaleString('it-IT')} a {formatEuro(quote.pricePerTree, { cents: true })}</dd>
+          <dt>Costo piante</dt><dd className="num">{formatEuro(quote.treesCost, { cents: true })}</dd>
+          <dt>Preparazione e messa a dimora</dt><dd className="num">{formatEuro(quote.setupCost, { cents: true })}</dd>
+          <dt className="total">Totale</dt><dd className="num total">{formatEuro(quote.total, { cents: true })}</dd>
+        </dl>
+      )}
+      <p className="hint">Produttività iniziale in tradizionale: {productivity}% del potenziale. Le piante più vecchie soffrono di più il trapianto nella prima annata.</p>
+      {error && <div className="error-box" role="alert">{error}</div>}
+      <button className="btn" disabled={busy || !quote} onClick={async () => {
+        setBusy(true); setError(null);
+        try { await farmApi.plant({ plotId: plot.id, cultivarCode: cultivar, systemCode: system, age }, key); onChanged(); }
+        catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+      }}>{busy ? 'Messa a dimora…' : `Metti a dimora per ${quote ? formatEuro(quote.total) : '…'}`}</button>
+    </section>
+  );
+}
+
+function IrrigationInstall({ plot, onChanged }: { plot: PlotDto; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const key = useMemo(() => newIdempotencyKey(), []);
+  const cost = (Number(plot.areaHa) * 3500).toFixed(2);
+  return (
+    <div className="inline-action">
+      <span className="small">Impianto irriguo: {formatEuro(cost)} ({formatEuro('3500')}/ha). Necessario per irrigare.</span>
+      <button className="btn btn-quiet btn-small" disabled={busy} onClick={async () => {
+        setBusy(true); setError(null);
+        try { await farmApi.irrigation(plot.id, key); onChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+      }}>Installa impianto irriguo</button>
+      {error && <span className="error-box small" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: FarmCatalog; onChanged: () => void }) {
+  const o = plot.orchard!;
+  const [type, setType] = useState<string>('monitoring');
+  const [pruningType, setPruningType] = useState('ordinary');
+  const [treatmentCode, setTreatment] = useState(catalog.treatments[0]?.code ?? 'copper');
+  // null = volume proposto dal server: quanto manca per coprire il fabbisogno.
+  const [m3PerHa, setM3] = useState<number | null>(null);
+  const [method, setMethod] = useState('manual');
+  const [destination, setDestination] = useState<'table' | 'oil'>('oil');
+  const [quantity, setQuantity] = useState<string>('');
+  const [quote, setQuote] = useState<TaskQuote | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const req: TaskRequest = useMemo(() => ({
+    orchardId: o.id, type,
+    ...(quantity ? { quantity: Number(quantity) } : {}),
+    ...(type === 'pruning' ? { pruningType } : {}), ...(type === 'treatment' ? { treatmentCode } : {}),
+    ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination } : {}),
+  }), [o.id, type, quantity, pruningType, treatmentCode, m3PerHa, method, destination]);
+  const key = useMemo(() => newIdempotencyKey(), [req]);
+
+  useEffect(() => {
+    const t = setTimeout(() => farmApi.quoteTask(req).then((q) => { setQuote(q); setError(null); }).catch((e) => { setQuote(null); setError(errorText(e)); }), 200);
+    return () => clearTimeout(t);
+  }, [req]);
+
+  const tableOk = catalog.cultivars.find((c) => c.code === o.cultivarCode)?.tableSuitable;
+  if (o.activeOperation) {
+    return <aside className="task-box"><h3>Lavorazioni</h3><p className="small">{TASK_LABELS[o.activeOperation.type]} {o.activeOperation.status === 'blocked' ? 'bloccata' : 'in corso'}: seguila nel Centro operativo.</p></aside>;
+  }
+  return (
+    <aside className="task-box" aria-label="Avvia una lavorazione">
+      <h3>Avvia una lavorazione</h3>
+      <div className="field"><label htmlFor={`t-${o.id}`}>Lavorazione</label>
+        <select id={`t-${o.id}`} value={type} onChange={(e) => { setType(e.target.value); setQuantity(''); }}>
+          {Object.entries(TASK_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select></div>
+      {type === 'pruning' && <div className="field"><label htmlFor={`pt-${o.id}`}>Tipo</label>
+        <select id={`pt-${o.id}`} value={pruningType} onChange={(e) => setPruningType(e.target.value)}>{catalog.pruningTypes.map((p) => <option key={p.code} value={p.code}>{p.name}: quest’annata × {p.factorCurrent.replace('.', ',')}, prossima × {p.factorNext.replace('.', ',')}</option>)}</select></div>}
+      {type === 'treatment' && <div className="field"><label htmlFor={`tr-${o.id}`}>Prodotto</label>
+        <select id={`tr-${o.id}`} value={treatmentCode} onChange={(e) => setTreatment(e.target.value)}>{catalog.treatments.map((t) => <option key={t.code} value={t.code}>{t.name} ({t.targets.map((x) => catalog.risks.find((r) => r.code === x)?.name).join(', ')})</option>)}</select></div>}
+      {type === 'irrigation' && (() => {
+        const v = m3PerHa ?? quote?.params.m3PerHa ?? 500;
+        const gap = o.state?.water.irrigationNeededM3PerHa ?? 0;
+        return (
+          <div className="field"><label htmlFor={`m3-${o.id}`}>Volume: <span className="num">{v.toLocaleString('it-IT')} m³/ha ({(v / 10).toLocaleString('it-IT')} mm)</span></label>
+            <input id={`m3-${o.id}`} type="range" min={50} max={3000} step={50} value={v} onChange={(e) => setM3(Number(e.target.value))} />
+            <span className="hint">{gap > 0 ? `Mancano ${gap.toLocaleString('it-IT')} m³/ha per la resa massima` : 'Fabbisogno già coperto con la pioggia prevista'}{m3PerHa !== null ? ', ' : ''}
+              {m3PerHa !== null && <button type="button" className="linkish" onClick={() => setM3(null)}>usa il volume consigliato</button>}</span>
+          </div>
+        );
+      })()}
+      {type === 'harvest' && (
+        <>
+          <div className="field"><label htmlFor={`me-${o.id}`}>Metodo</label>
+            <select id={`me-${o.id}`} value={method} onChange={(e) => setMethod(e.target.value)}>{catalog.harvestMethods.map((m) => <option key={m.code} value={m.code}>{m.name}, {m.capacityKgH.toLocaleString('it-IT')} kg/h, € {m.costPerKg.replace('.', ',')}/kg</option>)}</select></div>
+          <div className="field"><label htmlFor={`de-${o.id}`}>Destinazione</label>
+            <select id={`de-${o.id}`} value={destination} onChange={(e) => setDestination(e.target.value as 'table' | 'oil')}>
+              <option value="oil">Olio</option>{tableOk && <option value="table">Mensa (classificata per calibro)</option>}</select></div>
+        </>
+      )}
+      <div className="field"><label htmlFor={`q-${o.id}`}>Quantità ({quote?.unit ?? (type === 'harvest' ? 'kg' : 'ha')})</label>
+        <input id={`q-${o.id}`} inputMode="decimal" placeholder={quote ? `tutto: ${quote.maxQuantity.toLocaleString('it-IT')}` : ''} value={quantity} onChange={(e) => setQuantity(e.target.value.replace(',', '.'))} /></div>
+      {quote && (
+        <dl className="kv">
+          <dt>Manodopera</dt><dd className="num">{formatEuro(quote.breakdown.labor, { cents: true })}</dd>
+          <dt>Materiali e acqua</dt><dd className="num">{formatEuro(quote.breakdown.materials, { cents: true })}</dd>
+          <dt>Mezzi ed energia</dt><dd className="num">{formatEuro(quote.breakdown.machinery, { cents: true })}</dd>
+          <dt className="total">Preventivo</dt><dd className="num total">{formatEuro(quote.estimate, { cents: true })}</dd>
+          <dt>Durata stimata</dt><dd className="num">{formatDuration(quote.durationSeconds)}</dd>
+        </dl>
+      )}
+      {quote?.blocking && <div className="error-box small" role="status">{quote.blocking.message}</div>}
+      {quote && !quote.blocking && <p className="hint">{quote.windowLabel}.</p>}
+      {quote?.warnings.map((w) => <p key={w} className="hint warn">{w}</p>)}
+      {error && <div className="error-box small" role="alert">{error}</div>}
+      <button className="btn" disabled={!quote || !!quote.blocking} onClick={() => setConfirming(true)}>Avvia {TASK_LABELS[type]?.toLowerCase()}</button>
+      {confirming && quote && (
+        <Dialog title={`Avviare ${TASK_LABELS[type]?.toLowerCase()} su ${plot.name}?`} onClose={() => !busy && setConfirming(false)} footer={
+          <><button className="btn btn-quiet" onClick={() => setConfirming(false)} disabled={busy}>Annulla</button>
+            <button className="btn" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await farmApi.startTask(req, key); setConfirming(false); onChanged(); }
+              catch (e) { setError(errorText(e)); setConfirming(false); } finally { setBusy(false); }
+            }}>{busy ? 'Avvio…' : `Avvia e impegna ${formatEuro(quote.estimate, { cents: true })}`}</button></>
+        }>
+          <p>{quote.quantity.toLocaleString('it-IT')} {quote.unit} in circa {formatDuration(quote.durationSeconds)}. La cassa viene impegnata ora e addebitata ogni 20 minuti sul lavoro effettivamente svolto; quello che resta torna disponibile se interrompi.</p>
+          {type === 'harvest' && <p className="hint">Le olive arrivano nei cassoni a bordo campo ogni 20 minuti. A cassoni pieni la raccolta si ferma finché non liberi spazio.</p>}
+        </Dialog>
+      )}
+    </aside>
+  );
+}
+
+/**
+ * Acqua dell'annata: fabbisogno per la resa massima, pioggia caduta e attesa, irrigazione fatta.
+ * La pioggia riduce l'irrigazione necessaria; oltre il fabbisogno l'acqua non aumenta la resa.
+ */
+function WaterPanel({ water: w, areaHa, irrigation, waterAccess }: { water: NonNullable<NonNullable<PlotDto['orchard']>['state']>['water']; areaHa: number; irrigation: boolean; waterAccess: string }) {
+  const pct = (mm: number) => `${Math.min(100, (mm / w.requirementMm) * 100)}%`;
+  const m3 = (mm: number) => `${Math.round(mm * 10).toLocaleString('it-IT')} m³/ha`;
+  return (
+    <section className="water" aria-label="Acqua dell’annata">
+      <div className="water-head">
+        <span>Acqua dell’annata</span>
+        <b className="num">{Math.round(w.ratio * 100)}% del fabbisogno{w.windowClosed ? '' : ' a fine finestra'}</b>
+      </div>
+      <div className="water-bar" role="img" aria-label={`Pioggia caduta ${m3(w.rainMm)}, irrigazione ${m3(w.irrigationMm)}, pioggia attesa ${m3(w.expectedRainMm)}, fabbisogno ${m3(w.requirementMm)}`}>
+        <span className="rain" style={{ width: pct(w.rainMm) }} />
+        <span className="irr" style={{ width: pct(w.irrigationMm) }} />
+        <span className="exp" style={{ width: pct(w.expectedRainMm) }} />
+      </div>
+      <dl className="water-legend">
+        <div><dt><i className="rain" />Pioggia caduta</dt><dd className="num">{m3(w.rainMm)}</dd></div>
+        <div><dt><i className="irr" />Irrigazione</dt><dd className="num">{m3(w.irrigationMm)}</dd></div>
+        <div><dt><i className="exp" />Pioggia attesa</dt><dd className="num">{m3(w.expectedRainMm)}</dd></div>
+        <div><dt>Fabbisogno</dt><dd className="num">{w.requirementM3PerHa.toLocaleString('it-IT')} m³/ha</dd></div>
+      </dl>
+      <p className="small">
+        {w.windowClosed ? 'Finestra di formazione chiusa: l’acqua non conta più per quest’annata.'
+          : w.irrigationNeededM3PerHa > 0
+            ? <>Per la resa massima mancano <b className="num">{w.irrigationNeededM3PerHa.toLocaleString('it-IT')} m³/ha</b> ({Math.round(w.irrigationNeededM3PerHa * areaHa).toLocaleString('it-IT')} m³ sull’appezzamento, acqua {formatEuro((w.irrigationNeededM3PerHa * areaHa * 0.15).toFixed(2))}). {irrigation ? 'Puoi irrigare dalla scheda Lavorazioni.' : waterAccess === 'none' ? 'Il terreno non ha risorsa idrica: si conta solo la pioggia.' : 'Serve prima l’impianto irriguo.'}</>
+            : 'Con la pioggia caduta e prevista il fabbisogno è coperto: altra acqua non aumenta la resa.'}
+      </p>
+    </section>
+  );
+}

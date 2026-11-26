@@ -1,0 +1,251 @@
+import { z } from 'zod';
+
+/** Importo monetario come stringa decimale (mai float). Max 2 decimali. */
+export const MoneyString = z.string().regex(/^-?\d+(\.\d{1,2})?$/, 'importo non valido');
+
+export const RegisterRequest = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(10, 'minimo 10 caratteri').max(200),
+  displayName: z.string().trim().min(2).max(60),
+  timezone: z.string().trim().min(1).max(64).default('Europe/Rome'),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequest>;
+
+export const LoginRequest = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string().min(1).max(200),
+});
+export type LoginRequest = z.infer<typeof LoginRequest>;
+
+export const CreateCompanyRequest = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3)
+    .max(60)
+    .regex(/^[\p{L}\p{N} .,'&-]+$/u, 'caratteri non ammessi'),
+  regionCode: z.string().trim().min(2).max(32),
+});
+export type CreateCompanyRequest = z.infer<typeof CreateCompanyRequest>;
+
+export const LandQuoteQuery = z.object({
+  regionCode: z.string().min(2).max(32),
+  hectares: z.coerce.number().int().min(1).max(30),
+});
+
+// ---- DTO di risposta (condivisi tra API e web) ----
+
+export interface UserDto {
+  id: string;
+  email: string;
+  displayName: string;
+  timezone: string;
+  plan: 'base' | 'premium';
+}
+
+export interface WorldClockDto {
+  serverNow: string;
+  epochAt: string;
+  seasonNo: number;
+  seasonStartsAt: string;
+  seasonEndsAt: string;
+  seasonElapsedSeconds: number;
+  /** Giorno server 0 = lunedì … 6 = domenica. */
+  serverDay: number;
+  phaseCode: string;
+  phaseName: string;
+  biologicalDayOfYear: number;
+}
+
+export interface WorldStateDto {
+  world: { id: string; name: string; status: string; balanceVersion: string; initialCapital: string; taxRate: string };
+  clock: WorldClockDto;
+  macro: {
+    seasonNo: number;
+    baseRate: string;
+    inflation: string;
+    outputGap: string;
+    demandIndex: string;
+    energyIndex: string;
+    laborIndex: string;
+  } | null;
+  regions: Array<{
+    code: string;
+    name: string;
+    country: string;
+    wageIndex: number;
+    waterRisk: number;
+    vocation: string;
+    alphaEnabled: boolean;
+  }>;
+}
+
+export interface CompanyDto {
+  id: string;
+  name: string;
+  regionCode: string;
+  regionName: string;
+  status: string;
+  createdAt: string;
+  cash: {
+    ledger: string;
+    reserved: string;
+    available: string;
+  };
+}
+
+export interface AccountBalanceDto {
+  code: string;
+  name: string;
+  type: 'asset' | 'contra_asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+  balance: string;
+}
+
+export interface JournalEntryDto {
+  id: string;
+  eventId: string;
+  postingKey: string;
+  effectiveAt: string;
+  description: string;
+  lines: Array<{ accountCode: string; accountName: string; debit: string; credit: string }>;
+}
+
+export interface LandQuoteDto {
+  templateId: string;
+  regionCode: string;
+  fertility: string;
+  water: string;
+  slope: string;
+  hectares: number;
+  basePricePerHa: string;
+  multipliers: { fertility: string; water: string; slope: string };
+  landValue: string;
+  acquisitionFee: string;
+  total: string;
+  balanceVersion: string;
+}
+
+export interface OutboxEventDto {
+  seq: number;
+  type: string;
+  companyId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+// ---- Milestone 2: agricoltura, inventario, mercato ufficiale ----
+
+const uuid = z.string().uuid();
+const hectaresInt = z.coerce.number().int().min(1).max(30);
+
+export const PurchaseLandRequest = z.object({
+  templateId: uuid,
+  hectares: hectaresInt,
+  name: z.string().trim().min(2).max(40).optional(),
+});
+
+export const PurchaseOrchardRequest = PurchaseLandRequest.extend({
+  cultivarCode: z.string().min(2).max(40),
+  systemCode: z.enum(['traditional', 'intensive', 'superintensive']),
+  age: z.coerce.number().int().min(10).max(80),
+});
+
+export const PlantOrchardRequest = z.object({
+  plotId: uuid,
+  cultivarCode: z.string().min(2).max(40),
+  systemCode: z.enum(['traditional', 'intensive', 'superintensive']),
+  age: z.coerce.number().int(),
+});
+
+export const FarmTaskRequest = z.object({
+  orchardId: uuid,
+  type: z.enum(['pruning', 'fertilization', 'treatment', 'mulching', 'irrigation', 'monitoring', 'harvest']),
+  quantity: z.coerce.number().positive().optional(),
+  pruningType: z.enum(['light', 'ordinary', 'intense', 'reform']).optional(),
+  treatmentCode: z.string().max(40).optional(),
+  m3PerHa: z.coerce.number().positive().optional(),
+  method: z.enum(['manual', 'assisted', 'mechanical', 'straddle']).optional(),
+  destination: z.enum(['table', 'oil']).optional(),
+});
+export type FarmTaskRequest = z.infer<typeof FarmTaskRequest>;
+
+export const OfficialTradeRequest = z.discriminatedUnion('side', [
+  z.object({ side: z.literal('sell'), lotId: uuid, quantityKg: z.coerce.number().positive(), categoryCode: z.string().min(2).max(32), quoteId: uuid }),
+  z.object({ side: z.literal('buy'), plotId: uuid, quantityKg: z.coerce.number().positive(), categoryCode: z.string().min(2).max(32), quoteId: uuid }),
+]);
+
+export const OrchardQuoteQuery = z.object({
+  regionCode: z.string().min(2).max(32),
+  hectares: hectaresInt,
+  cultivarCode: z.string().min(2).max(40),
+  systemCode: z.enum(['traditional', 'intensive', 'superintensive']),
+  age: z.coerce.number().int(),
+});
+
+export const NurseryQuoteQuery = z.object({
+  hectares: z.coerce.number().positive().max(30),
+  cultivarCode: z.string().min(2).max(40),
+  systemCode: z.enum(['traditional', 'intensive', 'superintensive']),
+  age: z.coerce.number().int(),
+});
+
+// ---- Milestone 3: industria ----
+
+export const FacilityRequest = z.object({
+  regionCode: z.string().min(2).max(32),
+  buildingCode: z.enum(['agri_shed', 'warehouse', 'food_plant']),
+  coveredM2: z.coerce.number().int().min(50).max(20000),
+  storageM2: z.coerce.number().int().min(0).max(20000),
+  name: z.string().trim().min(2).max(40).optional(),
+});
+
+export const InstallMachineRequest = z.object({ machineCode: z.string().min(2).max(40), size: z.enum(['S', 'M', 'L', 'XL']).default('M') });
+
+export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000) });
+
+export const ProcessRequestSchema = z.object({
+  process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'seasoning', 'jarring']),
+  lotIds: z.array(z.string().uuid()).min(1).max(20),
+  quantity: z.coerce.number().positive().optional(),
+  /** v2.9 §3: quantità esatta, percentuale o tutte le scorte disponibili all'avvio (snapshot). */
+  percent: z.coerce.number().positive().max(100).optional(),
+  /** v2.9 §8.2: segmento di lavorazione (costo, capacità, qualità minima). */
+  segment: z.enum(['economy', 'standard', 'premium', 'luxury']).optional(),
+  /** Olio EVO usato come ingrediente (patè, condite). */
+  oilLotId: z.string().uuid().optional(),
+  machineId: z.string().uuid().optional(),
+  outputLocationId: z.string().uuid().optional(),
+  destinationLocationId: z.string().uuid().optional(),
+  skuId: z.string().uuid().optional(),
+  /** Formato di confezionamento (codice prodotto, es. oil_bottle_500); con uno SKU vale quello della referenza. */
+  format: z.string().max(40).optional(),
+});
+
+// ---- Milestone 4: commerciale ----
+
+const money = z.union([z.string(), z.number()]).transform((v) => String(v)).refine((v) => /^\d+(\.\d{1,6})?$/.test(v) && Number(v) > 0, 'Prezzo non valido');
+
+export const MarketOrderRequest = z.discriminatedUnion('side', [
+  z.object({ side: z.literal('sell'), lotId: uuid, quantity: z.coerce.number().positive(), limitPrice: money, expiresInHours: z.coerce.number().int().min(1).max(168).optional() }),
+  z.object({ side: z.literal('buy'), specKey: z.string().min(3).max(60), quantity: z.coerce.number().positive(), limitPrice: money,
+    destinationLocationId: uuid, minQuality: z.coerce.number().min(0).max(100).optional(), expiresInHours: z.coerce.number().int().min(1).max(168).optional() }),
+]);
+export const BrandRequest = z.object({ name: z.string().trim().min(2).max(40) });
+export const SkuRequest = z.object({ brandId: uuid, name: z.string().trim().min(2).max(60), packagingCode: z.string().min(3).max(60), productCode: z.string().min(3).max(40).optional(), minQuality: z.coerce.number().min(0).max(100).default(0) });
+export const CertificationRequest = z.object({ scope: z.enum(['plot', 'facility']), targetId: uuid, scheme: z.enum(['bio', 'dop']).default('bio') });
+export const CampaignRequest = z.object({ brandId: uuid, type: z.string().min(2).max(30), budget: z.coerce.number().positive().max(1_000_000) });
+export const DeliveryRequest = z.object({ lots: z.array(z.object({ lotId: uuid, quantity: z.coerce.number().positive().optional() })).min(1).max(20) });
+const LotSelector = z.object({ locationId: uuid, productCode: z.string().min(2).max(40), categoryCodes: z.array(z.string().max(32)).max(10).optional() });
+export const CalendarRequest = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('farm_task'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: FarmTaskRequest }),
+  z.object({ kind: z.literal('process'), startAt: z.string().datetime(), label: z.string().max(80).optional(), request: z.object({
+    process: z.enum(['calibration', 'milling', 'debittering', 'fermentation', 'bottling', 'transfer', 'crushing', 'pitting', 'pate', 'jarring']),
+    lotIds: z.array(uuid).min(1).max(20).optional(), lotSelector: LotSelector.optional(),
+    quantity: z.coerce.number().positive().optional(), machineId: uuid.optional(), outputLocationId: uuid.optional(),
+    destinationLocationId: uuid.optional(), skuId: uuid.optional(),
+  }).refine((r) => (r.lotIds?.length ?? 0) > 0 || !!r.lotSelector, 'Indica i lotti o l’ubicazione') }),
+]);
+
+// ---- Milestone 5: finanza ----
+export const LoanRequest = z.object({ product: z.enum(['mortgage', 'industrial', 'working']), amount: z.coerce.number().positive().max(100_000_000), seasons: z.coerce.number().int().min(1).max(20) });
+export const RepayRequest = z.object({ amount: z.coerce.number().positive() });

@@ -1,0 +1,1064 @@
+/**
+ * Catalogo di bilanciamento versionato — versione 1.
+ *
+ * Fonte: Olive_Empire_Manuale_Claude_v1.2.md (25/11/2026).
+ * Ogni blocco riporta la classificazione del manuale:
+ *   R = requisito concordato (non modificabile senza autorizzazione)
+ *   B = bilanciamento iniziale (parametro, da verificare con simulazioni)
+ *   I = implementazione proposta
+ * Nessun valore qui è un dato di mercato reale.
+ *
+ * Tutti i numeri decimali sono stringhe per essere caricati in Decimal.js / NUMERIC
+ * senza passare per float.
+ */
+
+export const BALANCE_VERSION = '2.0.0';
+
+/** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
+export const BALANCE_CHANGELOG = [
+  { version: '1.0.0', notes: 'Catalogo iniziale dal manuale v1.2 (fondamenta).' },
+  { version: '1.1.0', notes: 'Milestone 2: clima regionale per fase, rischi e malattie, trattamenti, specifiche delle lavorazioni contoterzi, metodi di raccolta, buffer di campo, deterioramento, mercato ufficiale olive, uliveti radicati.' },
+  { version: '1.3.0', notes: 'Milestone 3: fabbricati €/m², macchine §9, prodotti, processi industriali (crivellatura, molitura, deamarizzazione, fermentazione, imbottigliamento, trasferimento), rese §10. Piante da vivaio: nessun frutto nell’annata d’impianto (decisione del proprietario).' },
+  { version: '1.4.0', notes: 'Milestone 4: mercato secondario (commissione 0,5%), prezzi fondamentali dei semilavorati, NPC fornitori e grossisti per regione Alpha, packaging per fascia, SKU e campagne, livelli della rete commerciale, commesse NPC con segmenti e canali, calendario premium 14 giorni, conto 5450.' },
+  { version: '1.5.0', notes: 'Milestone 5 (finanza): imposta al 20% dell’utile imponibile per decisione del proprietario, riporto perdite 5 annate, chiusura d’annata, ammortamenti per cespite, regola di Taylor e shock macro, prestiti con rating, stati di crisi e ristrutturazione.' },
+  { version: '1.6.0', notes: 'Milestone 5 (ampiezza): perimetro Beta con sei regioni e otto cultivar (volumi NPC e budget di domanda ripartiti sulle regioni); famiglie schiacciate, denocciolate e patè con schiacciatrice, denocciolatrice, trituratore, miscelatore, dosatrice e tappatrice vasetti, pastorizzatore; vasetti 300 g e 180 g; certificazione BIO con conversione, mantenimento e segmento BIO nelle commesse; conto 5350.' },
+  { version: '1.2.0', notes: 'Decisione del proprietario (25/11/2026): fabbisogno idrico stagionale per ettaro; pioggia e irrigazione si sommano mm per mm fino al fabbisogno; il giocatore sceglie quanto irrigare. Uliveti comprati a stagione avanzata: fruttificano nell’annata e pagano le lavorazioni standard già eseguite.' },
+  { version: '2.0.0', notes: 'Integrazione aggiornamenti v2.1, v2.9 e catalogo prezzi v3.0: classi di calibro nominali, qualità per cultivar con fattori sul fresco, macchine S/M/L/XL, ricette e tempi ritarati, condite, formati al dettaglio parametrici, listino per segmento, sconti volume, domanda per 1.000 attivi, BIO/DOP, logistica a tariffa, costi strutturali e amministrazione progressiva.' },
+] as const;
+
+export const worldRules = {
+  /** R §1 */ initialCapital: '250000.00',
+  /** R §3 */ seasonSeconds: 604_800,
+  /** R §4 */ outputTickSeconds: 1_200,
+  /** R §4 */ premiumHorizonSeconds: 14 * 24 * 3_600,
+  /** R — decisione del proprietario del 26/11/2026: 20% dell'utile imponibile (sostituisce il 25% B del §1/§17) */ taxRate: '0.20',
+  /** B §17 */ taxLossCarryforwardSeasons: 5,
+  /** B §17 — pagamento imposte entro le prime 24 h dell'annata successiva */ taxPaymentHours: 24,
+  /** I §3 — la epoch deve cadere di lunedì 00:00 UTC */ epochWeekday: 1,
+} as const;
+
+/** §3 — fasi per giorno server (0 = lunedì). R per struttura, testi descrittivi. */
+export const seasonPhases = [
+  { day: 0, code: 'dormancy', name: 'Riposo vegetativo', activities: 'Potatura se eleggibile, manutenzione, concimazione fondo' },
+  { day: 1, code: 'budbreak', name: 'Ripresa vegetativa', activities: 'Concimazione, terreno' },
+  { day: 2, code: 'flowering', name: 'Fioritura/allegagione', activities: 'Monitoraggio e trattamenti compatibili' },
+  { day: 3, code: 'growth', name: 'Crescita', activities: 'Irrigazione, nutrizione, rischio parassiti' },
+  { day: 4, code: 'ripening', name: 'Maturazione', activities: 'Valutazione calibri, raccolta mensa' },
+  { day: 5, code: 'harvest', name: 'Raccolta principale', activities: 'Mensa e olio, trasformazione' },
+  { day: 6, code: 'season_end', name: 'Fine annata', activities: 'Ultime raccolte, consuntivo' },
+] as const;
+
+/** B §3 — finestre operative in giorni dall'inizio annata [start, end). */
+export const operationWindows = {
+  pruning: ['0', '1'],
+  fertilization: ['0', '2'],
+  flowering: ['1.5', '3.1'],
+  irrigation: ['1', '5.5'],
+  treatments: ['1', '5.7'],
+  ripening: ['3.6', '6'],
+  harvestTable: ['4', '5.6'],
+  harvestOil: ['5', '7'],
+} as const;
+
+/**
+ * §3 — priorità degli eventi alla stessa execute_at (numero minore = prima).
+ * I: output e pagamenti in scadenza → chiusura annata → apertura annata → nuove partenze.
+ */
+export const eventPriorities = {
+  OPERATION_OUTPUT_TICK: 100,
+  OPERATION_COMPLETE: 110,
+  FACILITY_READY: 105,
+  FERMENTATION_COMPLETE: 120,
+  INVOICE_DUE: 130,
+  LOAN_PAYMENT: 140,
+  CONTRACT_DELIVERY: 150,
+  TAX_DUE: 135,
+  AGRICULTURE_UPDATE: 160,
+  WEATHER_UPDATE: 170,
+  MARKET_PRICE_UPDATE: 180,
+  SECONDARY_MATCH: 190,
+  NPC_DEMAND_UPDATE: 195,
+  NPC_DECISION: 198,
+  NETWORK_READY: 106,
+  SEASON_CLOSE: 200,
+  MACRO_UPDATE: 250,
+  SEASON_OPEN: 300,
+  SCHEDULED_START: 400,
+} as const;
+export type EventType = keyof typeof eventPriorities;
+
+/** Eventi globali di mondo che fungono da barriera di ordinamento (I §21). */
+export const barrierEventTypes: readonly EventType[] = ['SEASON_CLOSE', 'MACRO_UPDATE', 'SEASON_OPEN', 'MARKET_PRICE_UPDATE'];
+
+/**
+ * R §2 — fase del gioco. Alpha: Sicilia e Andalusia, tre cultivar. Beta: sei regioni e otto cultivar.
+ * `phase` indica da quale fase la voce è disponibile; il seed abilita le voci della fase corrente.
+ */
+export const GAME_PHASE: 'alpha' | 'beta' = 'beta';
+const PHASE_ORDER = { alpha: 0, beta: 1 } as const;
+export const enabledInPhase = (item: { phase: 'alpha' | 'beta' }) => PHASE_ORDER[item.phase] <= PHASE_ORDER[GAME_PHASE];
+
+/** B §5 — regioni. phase: perimetro in cui la regione entra (§2). */
+export const regions = [
+  { code: 'sicilia', name: 'Sicilia', country: 'IT', wageIndex: 100, waterRisk: 65, vocation: 'Mensa e premium', phase: 'alpha' as const },
+  { code: 'puglia', name: 'Puglia', country: 'IT', wageIndex: 95, waterRisk: 55, vocation: 'Olio', phase: 'beta' as const },
+  { code: 'andalusia', name: 'Andalusia', country: 'ES', wageIndex: 90, waterRisk: 70, vocation: 'Volumi e mensa', phase: 'alpha' as const },
+  { code: 'alentejo', name: 'Alentejo', country: 'PT', wageIndex: 85, waterRisk: 65, vocation: 'Alta densità', phase: 'beta' as const },
+  { code: 'peloponneso', name: 'Peloponneso', country: 'GR', wageIndex: 80, waterRisk: 50, vocation: 'Olio e mensa premium', phase: 'beta' as const },
+  { code: 'tunisia', name: 'Tunisia', country: 'TN', wageIndex: 45, waterRisk: 85, vocation: 'Olio sfuso', phase: 'beta' as const },
+] as const;
+
+/**
+ * B §6 — cultivar. meanFruitWeightG contiene la MEDIANA del peso del frutto (v2.1 §8), non la media.
+ * phase alpha = Nocellara, Coratina, Arbequina (§2); le altre entrano in Beta. */
+export const cultivars = [
+  { code: 'nocellara', name: 'Nocellara del Belice', use: 'mixed', yieldKgHa: 7000, oilYield: '0.16', meanFruitWeightG: '6.0', nurseryMultiplier: '1.15', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'bella_cerignola', name: 'Bella di Cerignola', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: '8.5', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'manzanilla', name: 'Manzanilla', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: '4.5', nurseryMultiplier: '1.00', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'kalamon', name: 'Kalamon', use: 'table', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '5.5', nurseryMultiplier: '1.10', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'biancolilla', name: 'Biancolilla', use: 'oil', yieldKgHa: 5500, oilYield: '0.18', meanFruitWeightG: '2.8', nurseryMultiplier: '0.95', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'coratina', name: 'Coratina', use: 'oil', yieldKgHa: 6500, oilYield: '0.22', meanFruitWeightG: '3.5', nurseryMultiplier: '1.00', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive'] },
+  // I §6: per l'Alpha il superintensivo è ammesso soltanto per Arbequina.
+  { code: 'arbequina', name: 'Arbequina', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: '1.8', nurseryMultiplier: '0.90', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive', 'superintensive'] },
+  { code: 'chemlali', name: 'Chemlali', use: 'oil', yieldKgHa: 4500, oilYield: '0.21', meanFruitWeightG: '1.5', nurseryMultiplier: '0.85', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+] as const;
+
+/** B §6 — sistemi d'impianto. setupCostHa esclude gli alberi. */
+export const plantingSystems = [
+  { code: 'traditional', name: 'Tradizionale', treesPerHa: 150, yieldMultiplier: '1', setupCostHa: '2000', fullProductionYears: 15 },
+  { code: 'intensive', name: 'Intensivo', treesPerHa: 400, yieldMultiplier: '1.45', setupCostHa: '3500', fullProductionYears: 9 },
+  { code: 'superintensive', name: 'Superintensivo', treesPerHa: 1600, yieldMultiplier: '1.75', setupCostHa: '6000', fullProductionYears: 5 },
+] as const;
+
+/** B §6 — impianto irriguo, separato. */
+export const irrigationSetupCostHa = '3500';
+
+/** B §6 — prezzi vivaio per età 1–10 e produttività tradizionale %. */
+export const nurseryPrices = [
+  { age: 1, pricePerTree: '8', traditionalProductivityPct: 0 },
+  { age: 2, pricePerTree: '14', traditionalProductivityPct: 0 },
+  { age: 3, pricePerTree: '22', traditionalProductivityPct: 5 },
+  { age: 4, pricePerTree: '35', traditionalProductivityPct: 15 },
+  { age: 5, pricePerTree: '50', traditionalProductivityPct: 25 },
+  { age: 6, pricePerTree: '75', traditionalProductivityPct: 35 },
+  { age: 7, pricePerTree: '105', traditionalProductivityPct: 45 },
+  { age: 8, pricePerTree: '140', traditionalProductivityPct: 55 },
+  { age: 9, pricePerTree: '185', traditionalProductivityPct: 60 },
+  { age: 10, pricePerTree: '240', traditionalProductivityPct: 67 },
+] as const;
+
+/** B §6 — prezzi base per pianta di uliveti radicati tradizionali (interpolazione lineare, I). */
+export const rootedTraditionalTreePrices = [
+  { age: 10, price: '120' },
+  { age: 15, price: '145' },
+  { age: 20, price: '160' },
+  { age: 30, price: '175' },
+  { age: 40, price: '190' },
+  { age: 60, price: '210' },
+  { age: 80, price: '230' },
+] as const;
+
+/** B §6 — curva età (% del potenziale per ettaro), interpolazione lineare. Valori a 80 per int/super = estensioni I. */
+export const ageCurve = [
+  { age: 0, traditional: 0, intensive: 0, superintensive: 0 },
+  { age: 2, traditional: 0, intensive: 10, superintensive: 20 },
+  { age: 3, traditional: 5, intensive: 25, superintensive: 55 },
+  { age: 5, traditional: 25, intensive: 65, superintensive: 100 },
+  { age: 9, traditional: 60, intensive: 100, superintensive: 100 },
+  { age: 10, traditional: 67, intensive: 100, superintensive: 100 },
+  { age: 15, traditional: 100, intensive: 100, superintensive: 95 },
+  { age: 20, traditional: 100, intensive: 100, superintensive: 80 },
+  { age: 25, traditional: 100, intensive: 95, superintensive: 60 },
+  { age: 35, traditional: 100, intensive: 85, superintensive: 30 },
+  { age: 50, traditional: 100, intensive: 65, superintensive: 10 },
+  { age: 80, traditional: 100, intensive: 30, superintensive: 5 },
+] as const;
+
+/** B §5 — terreni. Prezzo base unico (non regionale). */
+export const land = {
+  basePricePerHa: '7500',
+  acquisitionFeeRate: '0.02',
+  minHectares: 1,
+  maxHectares: 30,
+  fertility: [
+    { code: 'low', name: 'Bassa', multiplier: '0.80' },
+    { code: 'medium', name: 'Media', multiplier: '1' },
+    { code: 'high', name: 'Alta', multiplier: '1.20' },
+    { code: 'excellent', name: 'Eccellente', multiplier: '1.40' },
+  ],
+  water: [
+    { code: 'none', name: 'Assente', multiplier: '0.80' },
+    { code: 'medium', name: 'Media', multiplier: '1' },
+    { code: 'high', name: 'Elevata', multiplier: '1.25' },
+  ],
+  slope: [
+    { code: 'steep', name: 'Elevata', multiplier: '0.80' },
+    { code: 'moderate', name: 'Moderata', multiplier: '0.95' },
+    { code: 'flat', name: 'Pianeggiante', multiplier: '1.10' },
+  ],
+} as const;
+
+/** B §7 — potatura biennale. */
+export const pruningTypes = [
+  { code: 'light', name: 'Leggera', costHa: '200', factorCurrent: '0.95', factorNext: '1.08' },
+  { code: 'ordinary', name: 'Ordinaria', costHa: '350', factorCurrent: '0.85', factorNext: '1.25' },
+  { code: 'intense', name: 'Intensa', costHa: '550', factorCurrent: '0.65', factorNext: '1.40' },
+  { code: 'reform', name: 'Riforma', costHa: '900', factorCurrent: '0.35', factorNext: '1.45' },
+] as const;
+/** R §7 */ export const pruningCooldownSeasons = 2;
+/** B §7 — fattori senza potatura per anni 1–6, poi floor 0,50. */
+export const noPruningFactors = ['1.00', '1.00', '0.92', '0.85', '0.75', '0.65'] as const;
+export const noPruningFloor = '0.50';
+
+/** B §8 — costi lavorazioni contoterzi (manodopera inclusa, nessuno stipendio fisso). */
+export const operationCosts = [
+  { code: 'pruning_ordinary', name: 'Potatura ordinaria', unit: 'ha', labor: '280', materials: '10', machinery: '60', total: '350' },
+  { code: 'fertilization', name: 'Concimazione', unit: 'ha', labor: '35', materials: '180', machinery: '35', total: '250' },
+  { code: 'treatment', name: 'Trattamento', unit: 'ha', labor: '25', materials: '60', machinery: '15', total: '100' },
+  { code: 'mulching', name: 'Trinciatura', unit: 'ha', labor: '35', materials: '5', machinery: '50', total: '90' },
+  { code: 'irrigation_500m3', name: 'Irrigazione (esempio 500 m³/ha)', unit: 'ha', labor: '10', materials: '75', machinery: '15', total: '100' },
+  { code: 'harvest_manual', name: 'Raccolta manuale', unit: 'kg', labor: '0.22', materials: '0.01', machinery: '0.02', total: '0.25' },
+  { code: 'harvest_assisted', name: 'Raccolta agevolata', unit: 'kg', labor: '0.10', materials: '0.01', machinery: '0.04', total: '0.15' },
+  { code: 'harvest_mechanical', name: 'Raccolta meccanica', unit: 'kg', labor: '0.03', materials: '0.01', machinery: '0.04', total: '0.08' },
+] as const;
+/** B §7 */ export const waterCostPerM3 = '0.15';
+/** I §8 */ export const ownMachineryCostShare = '0.70';
+
+/**
+ * Catalogo prezzi v3.0 §9 (R nomi, B prezzi) — classi commerciali di calibro, contigue sul calibro
+ * continuo (frutti/kg): ogni classe va da maxFruits della precedente (escluso) al proprio maxFruits
+ * (incluso). Sotto 91 frutti/kg si aggrega al Super Mammouth. «oil» è una destinazione, non un calibro.
+ * transformedFactor: fattore calibro sui prodotti trasformati (intere, schiacciate, condite, denocciolate).
+ * referenceTonsPer1000: benchmark di prezzo per 1.000 giocatori, non limite.
+ */
+export const officialOliveCategories = [
+  { code: 'super_mammouth', name: 'Super Mammouth', short: '≤100/kg', minFruits: 0, maxFruits: 100, basePrice: '2.40', transformedFactor: '1.50', referenceTonsPer1000: 120 },
+  { code: 'mammouth', name: 'Mammouth', short: '101–110/kg', minFruits: 101, maxFruits: 110, basePrice: '2.10', transformedFactor: '1.35', referenceTonsPer1000: 200 },
+  { code: 'super_colossal', name: 'Super Colossal', short: '111–120/kg', minFruits: 111, maxFruits: 120, basePrice: '1.80', transformedFactor: '1.25', referenceTonsPer1000: 320 },
+  { code: 'colossal', name: 'Colossal', short: '121–140/kg', minFruits: 121, maxFruits: 140, basePrice: '1.50', transformedFactor: '1.15', referenceTonsPer1000: 640 },
+  { code: 'giants', name: 'Giants', short: '141–160/kg', minFruits: 141, maxFruits: 160, basePrice: '1.30', transformedFactor: '1.05', referenceTonsPer1000: 960 },
+  { code: 'extra_jumbo', name: 'Extra Jumbo', short: '161–180/kg', minFruits: 161, maxFruits: 180, basePrice: '1.10', transformedFactor: '1.00', referenceTonsPer1000: 1200 },
+  { code: 'jumbo', name: 'Jumbo', short: '181–200/kg', minFruits: 181, maxFruits: 200, basePrice: '0.95', transformedFactor: '0.95', referenceTonsPer1000: 1440 },
+  { code: 'extra_large', name: 'Extra Large', short: '201–230/kg', minFruits: 201, maxFruits: 230, basePrice: '0.85', transformedFactor: '0.90', referenceTonsPer1000: 1360 },
+  { code: 'large', name: 'Large', short: '231–260/kg', minFruits: 231, maxFruits: 260, basePrice: '0.75', transformedFactor: '0.85', referenceTonsPer1000: 960 },
+  { code: 'medium', name: 'Superior / Medium', short: '261–320/kg', minFruits: 261, maxFruits: 320, basePrice: '0.65', transformedFactor: '0.75', referenceTonsPer1000: 560 },
+  { code: 'small', name: 'Small / Bullets', short: '>320/kg', minFruits: 321, maxFruits: null, basePrice: '0.55', transformedFactor: '0.65', referenceTonsPer1000: 240 },
+  { code: 'oil', name: 'Destinazione molitura', short: 'molitura', minFruits: null, maxFruits: null, basePrice: '0.90', transformedFactor: '1.00', referenceTonsPer1000: 12000 },
+] as const;
+export const TABLE_CALIBRES = officialOliveCategories.filter((c) => c.code !== 'oil').map((c) => c.code);
+/** Fattore calibro sui trasformati (1 per patè, olio e specifiche senza calibro). */
+export const calibreFactor = (code: string | null | undefined) =>
+  officialOliveCategories.find((c) => c.code === code && c.code !== 'oil')?.transformedFactor ?? '1';
+
+/**
+ * v2.9 §7.1 / §8.1 (R soglia Premium > 85, B altre) — classi di qualità su punteggio intero e
+ * fattore di prezzo del fresco (quotazione dinamica × fattore). Sotto 40 non commercializzabile.
+ */
+export const qualityClasses = [
+  { min: 1, max: 39, code: 'unsaleable', name: 'Non commercializzabile', freshFactor: null },
+  { min: 40, max: 49, code: 'low', name: 'Bassa (solo molitura)', freshFactor: '0.60' },
+  { min: 50, max: 64, code: 'economy', name: 'Economy', freshFactor: '0.80' },
+  { min: 65, max: 75, code: 'economy_standard', name: 'Economy/Standard', freshFactor: '1.00' },
+  { min: 76, max: 85, code: 'standard_plus', name: 'Standard superiore', freshFactor: '1.05' },
+  { min: 86, max: 92, code: 'premium', name: 'Premium potenziale', freshFactor: '1.20' },
+  { min: 93, max: 100, code: 'exceptional', name: 'Eccezionale', freshFactor: '1.35' },
+] as const;
+/** Punteggio intero di qualità (confine 85,5 fra 85 e 86). */
+export const qualityScore = (q: number) => Math.max(0, Math.min(100, Math.round(q)));
+export const qualityClassOf = (q: number) => {
+  const s = qualityScore(q);
+  return qualityClasses.find((c) => s >= c.min && s <= c.max) ?? qualityClasses[0];
+};
+export const PREMIUM_MIN_QUALITY = 86;
+export const LUXURY_MIN_QUALITY = 93;
+
+export const officialPriceParams = {
+  /** B */ elasticityExponent: '0.65',
+  /** B */ clampMin: '0.45',
+  /** B */ clampMax: '2.50',
+  /** B — epsilon come frazione di Qref */ epsilonShareOfRef: '0.01',
+  /** I */ minEffectivePlayers: 100,
+  /** B (non obbligatorio) */ maxChangePerUpdate: '0.08',
+} as const;
+
+/** B §16 — stato macro iniziale. */
+export const macroInitial = {
+  baseRate: '0.03',
+  inflation: '0.02',
+  growth: '0.015',
+  outputGap: '0',
+  demandIndex: '100',
+  energyIndex: '100',
+  laborIndex: '100',
+  targetInflation: '0.02',
+  minRate: '0.005',
+  maxRate: '0.12',
+  neutralRealRate: '0.01',
+  maxRateChangePerSeason: '0.01',
+} as const;
+
+export type AccountType = 'asset' | 'contra_asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+
+/** R/I §17 — piano dei conti. normalSide determina il segno del saldo proiettato. */
+export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: AccountType }> = [
+  { code: '1000', name: 'Liquidità', type: 'asset' },
+  { code: '1100', name: 'Crediti clienti', type: 'asset' },
+  { code: '1200', name: 'Materie prime', type: 'asset' },
+  { code: '1210', name: 'WIP/semilavorati', type: 'asset' },
+  { code: '1220', name: 'Prodotti finiti', type: 'asset' },
+  { code: '1230', name: 'Packaging', type: 'asset' },
+  { code: '1240', name: 'Colture in corso', type: 'asset' },
+  { code: '1500', name: 'Terreni', type: 'asset' },
+  { code: '1510', name: 'Uliveti/impianti', type: 'asset' },
+  { code: '1520', name: 'Fabbricati', type: 'asset' },
+  { code: '1530', name: 'Macchinari', type: 'asset' },
+  { code: '1590', name: 'Fondi ammortamento', type: 'contra_asset' },
+  { code: '2000', name: 'Debiti fornitori', type: 'liability' },
+  { code: '2100', name: 'Debiti finanziari', type: 'liability' },
+  { code: '2200', name: 'Debiti tributari', type: 'liability' },
+  { code: '2300', name: 'Servizi maturati da pagare', type: 'liability' },
+  { code: '3000', name: 'Capitale sociale', type: 'equity' },
+  { code: '3100', name: 'Utili portati a nuovo', type: 'equity' },
+  { code: '4000', name: 'Ricavi agricoli', type: 'revenue' },
+  { code: '4100', name: 'Ricavi industriali', type: 'revenue' },
+  { code: '4200', name: 'Ricavi prodotti finiti', type: 'revenue' },
+  { code: '4300', name: 'Ricavi servizi', type: 'revenue' },
+  { code: '5000', name: 'Costo del venduto', type: 'expense' },
+  { code: '5100', name: 'Lavoro non capitalizzato', type: 'expense' },
+  { code: '5200', name: 'Energia non capitalizzata', type: 'expense' },
+  { code: '5300', name: 'Marketing', type: 'expense' },
+  { code: '5150', name: 'Costi amministrativi', type: 'expense' },
+  { code: '5350', name: 'Certificazioni e audit', type: 'expense' },
+  { code: '5400', name: 'Logistica non capitalizzata', type: 'expense' },
+  { code: '5450', name: 'Commissioni di mercato', type: 'expense' },
+  { code: '5500', name: 'Manutenzione', type: 'expense' },
+  { code: '5550', name: 'Costi strutturali', type: 'expense' },
+  { code: '5600', name: 'Ammortamenti', type: 'expense' },
+  { code: '5700', name: 'Oneri finanziari', type: 'expense' },
+  { code: '5800', name: 'Imposte', type: 'expense' },
+  { code: '5900', name: 'Svalutazioni/scarti/penali', type: 'expense' },
+];
+
+/** Conti a saldo naturale "Dare" (saldo = dare − avere); gli altri: avere − dare. */
+export const debitNormalTypes: readonly AccountType[] = ['asset', 'expense'];
+
+// =====================================================================
+// Milestone 2 — agricoltura (versione 1.1.0)
+// =====================================================================
+
+/**
+ * I/B §7 — clima per giorno server (= fase). Valori in mm per giorno reale, cioè per ~52 giorni
+ * biologici. Somme annue: Sicilia pioggia 500 / ET 760; Andalusia 440 / 805. Parametri di gioco,
+ * non dati climatici reali.
+ */
+export const regionClimate: Record<string, { rainMmPerDay: readonly number[]; etMmPerDay: readonly number[] }> = {
+  sicilia: { rainMmPerDay: [150, 90, 50, 10, 20, 80, 100], etMmPerDay: [40, 90, 140, 200, 160, 80, 50] },
+  puglia: { rainMmPerDay: [140, 85, 50, 15, 25, 85, 100], etMmPerDay: [35, 85, 130, 190, 150, 75, 45] },
+  andalusia: { rainMmPerDay: [130, 80, 45, 5, 15, 70, 95], etMmPerDay: [40, 95, 150, 215, 170, 85, 50] },
+  alentejo: { rainMmPerDay: [140, 85, 50, 5, 15, 75, 100], etMmPerDay: [38, 90, 145, 210, 165, 80, 48] },
+  peloponneso: { rainMmPerDay: [160, 90, 45, 10, 20, 85, 110], etMmPerDay: [38, 88, 135, 195, 155, 78, 46] },
+  tunisia: { rainMmPerDay: [90, 60, 30, 3, 10, 50, 70], etMmPerDay: [45, 100, 160, 230, 180, 90, 55] },
+};
+
+/**
+ * Decisione del proprietario (25/11/2026) — acqua.
+ * Ogni ettaro ha un fabbisogno stagionale (pioggia + irrigazione) per fruttificare al massimo.
+ * Pioggia e irrigazione contano 1:1 (1 mm su 1 ha = 10 m³) se cadono/arrivano nella finestra
+ * di formazione della resa; oltre il fabbisogno l'acqua non aumenta la resa (§7: l'eccesso non premia).
+ * B: valori proposti, crescono con la densità d'impianto.
+ */
+export const water = {
+  /** m³ per ettaro per annata per la resa massima, per sistema d'impianto. */
+  requirementM3PerHa: { traditional: 5500, intensive: 6500, superintensive: 7500 } as Record<string, number>,
+  /** Giorni dell'annata in cui pioggia e irrigazione contano per la resa [inizio, fine). */
+  accountingWindow: ['0', '5.5'],
+  /** 1 mm su 1 ha = 10 m³ (§7). */ m3PerMmHa: 10,
+} as const;
+
+/**
+ * Decisione del proprietario (25/11/2026) — uliveti comprati a stagione avanzata.
+ * Il sistema gestisce gli uliveti di catalogo con queste lavorazioni standard; chi compra dopo il
+ * giorno indicato paga la lavorazione (a costo contoterzi della regione) e riceve l'uliveto nello
+ * stato colturale che ne deriva. Nessuna irrigazione: gli uliveti di catalogo non hanno impianto irriguo.
+ */
+export const catalogCare = [
+  { code: 'fertilization', day: '0.5' },
+  { code: 'mulching', day: '1.0' },
+  { code: 'treatment', treatmentCode: 'copper', day: '1.6' },
+  { code: 'treatment', treatmentCode: 'fly_control', day: '3.6' },
+] as const;
+
+/** I §7 — stato colturale e dinamiche orarie (per ora reale). */
+export const cropDynamics = {
+  initial: { nutrition: 70, health: 90, vegetativeBalance: 70, energyReserves: 50 },
+  /** Punti di nutrizione persi per ora reale durante la crescita (giorni 1–6). */
+  nutritionDecayPerHour: '0.30',
+  /** Punti di equilibrio vegetativo persi per ora reale (competizione infestanti). */
+  vegetativeDecayPerHour: '0.15',
+  /** Recupero di salute per ora reale senza malattie attive. */
+  healthRecoveryPerHour: '0.10',
+  /** Punteggio di fertilità strutturale del suolo per classe di fertilità del terreno. */
+  soilFertilityScore: { low: 55, medium: 70, high: 85, excellent: 95 } as Record<string, number>,
+  /** Maturazione: da 0 a 100 tra i giorni [ripening]. */
+  /** Limite Qeff ≤ 1,5 × Qpot (I §7). */ maxQeffOverQpot: '1.5',
+  fClimateMin: '0', fClimateMax: '1.10',
+  /** Fioritura regionale: fattore annata ~ lognormale, sigma B. */ floweringSigma: '0.08',
+  /** I §6: fattore trapianto prima annata 1 − 0,025 (età − 1); seconda annata recupera metà. */
+  transplantPenaltyPerYear: '0.025',
+} as const;
+
+/** B §7 — rischi. window = finestra di rischio in giorni dall'inizio annata. scope = regionale/appezzamento. */
+export const cropRisks = [
+  { code: 'olive_fly', name: 'Mosca dell’olivo', kind: 'disease', pBase: '0.35', lossMin: '0.05', lossMax: '0.30', window: ['3', '7'], scope: 'orchard' },
+  { code: 'peacock_spot', name: 'Occhio di pavone', kind: 'disease', pBase: '0.20', lossMin: '0.03', lossMax: '0.15', window: ['0', '4'], scope: 'orchard' },
+  { code: 'anthracnose', name: 'Lebbra', kind: 'disease', pBase: '0.12', lossMin: '0.05', lossMax: '0.25', window: ['4', '7'], scope: 'orchard' },
+  { code: 'olive_knot', name: 'Rogna', kind: 'disease', pBase: '0.10', lossMin: '0.02', lossMax: '0.10', window: ['0', '3'], scope: 'orchard' },
+  { code: 'drought', name: 'Siccità significativa', kind: 'weather', pBase: '0.25', lossMin: '0.10', lossMax: '0.40', window: ['0', '7'], scope: 'region' },
+  { code: 'hail', name: 'Grandine', kind: 'weather', pBase: '0.05', lossMin: '0.10', lossMax: '0.60', window: ['3', '7'], scope: 'region' },
+  { code: 'frost', name: 'Gelata', kind: 'weather', pBase: '0.04', lossMin: '0.05', lossMax: '0.40', window: ['0', '2'], scope: 'region' },
+  { code: 'flowering_heat', name: 'Calore in fioritura', kind: 'weather', pBase: '0.15', lossMin: '0.10', lossMax: '0.35', window: ['1.5', '3.1'], scope: 'region' },
+] as const;
+export type CropRiskCode = (typeof cropRisks)[number]['code'];
+
+/** I — malattie: incubazione e progressione in ore reali. */
+export const diseaseTiming = { incubationHours: 12, progressionHours: 24 } as const;
+
+/**
+ * B — rischio regionale per evento (moltiplicatore di lambda). Per la siccità deriva dal rischio
+ * idrico (water_risk/60); gli altri valgono 1 salvo indicazione.
+ */
+export const regionRiskMultiplier = (regionWaterRisk: number, risk: CropRiskCode): string =>
+  risk === 'drought' ? (regionWaterRisk / 60).toFixed(4) : '1';
+
+/**
+ * B — suscettibilità per cultivar (1 = media). Valori di gioco, non agronomici certificati.
+ * droughtTolerance riduce lo stress idrico sul fattore acqua.
+ */
+/**
+ * fruitWeightSigma: sigma della lognormale del peso (v2.1 §8). qualityTable/qualityOil: potenziale
+ * qualitativo per destinazione (v2.9 §7.2, parametri di game design).
+ */
+export const cultivarTraits: Record<string, { susceptibility: Partial<Record<CropRiskCode, string>>; droughtTolerance: string; tableSuitable: boolean;
+  fruitWeightSigma: string; qualityTable: number; qualityOil: number }> = {
+  nocellara: { susceptibility: { olive_fly: '1.30', peacock_spot: '1.10', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.10', tableSuitable: true, fruitWeightSigma: '0.42', qualityTable: 97, qualityOil: 96 },
+  bella_cerignola: { susceptibility: { olive_fly: '1.40', peacock_spot: '1.00', anthracnose: '1.10', olive_knot: '1.00' }, droughtTolerance: '0.05', tableSuitable: true, fruitWeightSigma: '0.38', qualityTable: 98, qualityOil: 85 },
+  manzanilla: { susceptibility: { olive_fly: '1.20', peacock_spot: '1.10', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.10', tableSuitable: true, fruitWeightSigma: '0.35', qualityTable: 93, qualityOil: 91 },
+  kalamon: { susceptibility: { olive_fly: '1.10', peacock_spot: '1.00', anthracnose: '1.10', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: true, fruitWeightSigma: '0.35', qualityTable: 96, qualityOil: 88 },
+  biancolilla: { susceptibility: { olive_fly: '0.90', peacock_spot: '1.00', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 78, qualityOil: 97 },
+  coratina: { susceptibility: { olive_fly: '0.80', peacock_spot: '1.10', anthracnose: '0.80', olive_knot: '1.00' }, droughtTolerance: '0.20', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 80, qualityOil: 98 },
+  arbequina: { susceptibility: { olive_fly: '0.90', peacock_spot: '0.80', anthracnose: '1.00', olive_knot: '1.10' }, droughtTolerance: '0.05', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 75, qualityOil: 94 },
+  chemlali: { susceptibility: { olive_fly: '0.80', peacock_spot: '0.90', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.30', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 72, qualityOil: 92 },
+};
+
+/** B §7 — trattamenti specifici: nessun trattamento universale. */
+export const treatments = [
+  { code: 'copper', name: 'Trattamento rameico', targets: ['peacock_spot', 'olive_knot'], efficacy: '0.70', durationHours: 48, materialsHa: '40' },
+  { code: 'fly_control', name: 'Trattamento antimosca', targets: ['olive_fly'], efficacy: '0.75', durationHours: 36, materialsHa: '60' },
+  { code: 'systemic_fungicide', name: 'Antifungino sistemico', targets: ['anthracnose', 'peacock_spot'], efficacy: '0.65', durationHours: 48, materialsHa: '70' },
+] as const;
+
+/**
+ * B/I §8 — lavorazioni contoterzi (manodopera inclusa, nessuno stipendio fisso).
+ * Costi per unità: labor × indice regionale/100 + materiali + mezzi. Capacità di una squadra
+ * standard (operator_factor 1,0). window in giorni annata [start, end).
+ */
+export const farmOperations = {
+  pruning: { unit: 'ha', capacityPerHour: '0.5', setupSeconds: 900, window: ['0', '1'] },
+  fertilization: { unit: 'ha', capacityPerHour: '4', setupSeconds: 600, window: ['0', '2'], nutritionGain: 40, labor: '35', materials: '180', machinery: '35' },
+  treatment: { unit: 'ha', capacityPerHour: '3', setupSeconds: 600, window: ['1', '5.7'], labor: '25', machinery: '15' },
+  mulching: { unit: 'ha', capacityPerHour: '2', setupSeconds: 600, window: ['0', '5.5'], vegetativeGain: 25, labor: '35', materials: '5', machinery: '50' },
+  irrigation: { unit: 'ha', capacityPerHour: '2', setupSeconds: 300, window: ['1', '5.5'], labor: '10', machinery: '15', minM3PerHa: 50, maxM3PerHa: 3000 },
+  monitoring: { unit: 'ha', capacityPerHour: '10', setupSeconds: 300, window: ['0', '7'], labor: '20', materials: '0', machinery: '5' },
+  harvest: { unit: 'kg', setupSeconds: 900, windowTable: ['4', '5.6'], windowOil: ['5', '7'], window: ['4', '7'] },
+} as const;
+
+/** B §7/§8 — componenti di costo delle potature (proporzioni dell'ordinaria 280/10/60 su 350). */
+export const pruningCostSplit = { labor: '0.80', materials: '0.0285714', machinery: '0.1714286' } as const;
+
+/**
+ * B §8, v2.5 §4 — metodi di raccolta contoterzi con portate ritarate (×3). qualityDelta: v2.9 §7.4
+ * (manuale 0, agevolata −1…−3, intensiva −3…−8; valori centrali I). integrity resta per la salute dei frutti.
+ */
+export const harvestMethods = [
+  { code: 'manual', name: 'Raccolta manuale', capacityKgH: 300, labor: '0.22', materials: '0.01', machinery: '0.02', integrity: 100, qualityDelta: 0, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
+  { code: 'assisted', name: 'Raccolta agevolata (abbacchiatore)', capacityKgH: 1050, labor: '0.10', materials: '0.01', machinery: '0.04', integrity: 92, qualityDelta: -2, systems: ['traditional', 'intensive', 'superintensive'], maxSlope: 'steep' },
+  { code: 'mechanical', name: 'Raccolta meccanica (scuotitore)', capacityKgH: 7500, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 82, qualityDelta: -5, systems: ['traditional', 'intensive'], maxSlope: 'moderate' },
+  { code: 'straddle', name: 'Raccolta meccanica (scavallante)', capacityKgH: 24000, labor: '0.03', materials: '0.01', machinery: '0.04', integrity: 85, qualityDelta: -4, systems: ['superintensive'], maxSlope: 'moderate' },
+] as const;
+/** Ordine delle pendenze per i vincoli dei mezzi (dalla più dolce). */
+export const slopeOrder = ['flat', 'moderate', 'steep'] as const;
+
+/** B §8 — sopralluogo: migliora diagnosi e stima. */
+export const monitoring = { forecastSpreadWithout: '0.30', forecastSpreadWith: '0.10', validityHours: 48 } as const;
+
+/** I §4/§11 — buffer di campo (cassoni a bordo campo): capacità finita per ettaro. */
+export const fieldBufferKgPerHa = 1500;
+
+/** B §11 — deterioramento Q(t) = Q0·exp(−k·h). */
+export const decayPerHour = {
+  freshOrdinary: '0.030',
+  freshRefrigerated: '0.009',
+  treatedOlives: '0.0005',
+  oilSilosOrdinary: '0.0003',
+  oilSilosOptimized: '0.0001',
+  packaged: '0.00015',
+} as const;
+
+/**
+ * v2.9 §7.4 — qualità del raccolto: Q = potenziale cultivar/destinazione − penalità (massimi B).
+ * La salute dell'albero riassume malattie e grandine: una sola penalità, niente doppio conteggio.
+ * Soglie: < 40 non commercializzabile; 40–49 solo molitura; mensa da 50 (Economy).
+ */
+export const harvestQuality = {
+  penalties: { nutrition: 15, water: 15, health: 45, timing: 15, vegetative: 10 },
+  /** Nutrizione/equilibrio sotto questo livello (0–100) generano penalità proporzionali. */ nutritionTarget: 80, vegetativeTarget: 70,
+  /** Maturazione oltre la quale la mensa perde qualità (raccolta tardiva). */ tableLateMaturity: '0.85',
+  tableMinQuality: 50, tableMinHealth: 50, oilMinQuality: 40, saleMinQuality: 40,
+  /** I v2.1 §8: limiti biologici del peso del frutto come multipli della mediana (da calibrare per cultivar). */
+  fruitWeightMinFactor: '0.45', fruitWeightMaxFactor: '1.80',
+} as const;
+
+/** I §12 — mercato ufficiale olive fresche. */
+export const officialMarket = {
+  updateHours: 3,
+  /** Costo logistico esplicito di conferimento/ritiro (€/kg), separato dal prezzo. */ transportPerKg: '0.02',
+  /** Pool di domanda del sistema per annata: quota del riferimento scalato su N_effective. */ buyBudgetShare: '0.15',
+  /** Stock del sistema (NPC produttori aggregati) disponibile all'acquisto. */ sellStockShare: '0.05',
+  /** Qualità dei lotti venduti dal sistema al momento della consegna. */ marketLotQuality: 85,
+  /** Sigma del fattore produttivo stagionale degli NPC aggregati. */ npcSeasonSigma: '0.12',
+  /** Finestra di media mobile degli attivi per N_effective. */ activeAverageSeasons: 4,
+} as const;
+
+/** I §5/§6 — uliveti radicati: età ammesse a catalogo. */
+export const rootedOrchards = {
+  ages: [10, 15, 20, 30, 40, 60, 80],
+  /** Fattore residuo (floor) per intensivo/superintensivo nel valore piante. */ minAgeFactor: '0.10',
+} as const;
+
+// =====================================================================
+// Milestone 3 — industria (versione 1.3.0)
+// =====================================================================
+
+/** B §9 — fabbricati: costo €/m², tempo di costruzione (ore reali), uso alimentare. */
+export const buildingTypes = [
+  { code: 'agri_shed', name: 'Capannone agricolo', costM2: '250', constructionHours: 24, food: false },
+  { code: 'warehouse', name: 'Magazzino ordinario', costM2: '300', constructionHours: 24, food: false },
+  { code: 'food_plant', name: 'Stabilimento alimentare', costM2: '450', constructionHours: 48, food: true },
+] as const;
+export type BuildingCode = (typeof buildingTypes)[number]['code'];
+
+/** I §9 — regole di dimensionamento. */
+export const facilityRules = {
+  industrialLandM2: '25',
+  /** Terreno minimo = 1,5 × area coperta. */ landToCoveredRatio: '1.5',
+  minCoveredM2: 50,
+  stepM2: 10,
+  technicalAreaM2: 20,
+  footprintFactor: '1.35',
+  /** B: potenza elettrica disponibile inclusa nel fabbricato (kW per m² coperto). */ powerKwPerM2: '0.5',
+  /** B: capacità di stoccaggio dell'area di magazzino dedicata (kg per m²). */ storageKgPerM2: 300,
+} as const;
+
+/**
+ * v2.9 §2.4 (B) — taglie delle macchine: fattore sul costo operativo della fase, ingombro rispetto
+ * alla M, avviamento per macchina a ogni lotto (sostituisce la pulizia ordinaria, non si somma).
+ */
+export const machineSizes = {
+  S: { costFactor: '1.25', footprintFactor: '0.55', startupCost: '5' },
+  M: { costFactor: '1.00', footprintFactor: '1.00', startupCost: '15' },
+  L: { costFactor: '0.85', footprintFactor: '2.10', startupCost: '40' },
+  XL: { costFactor: '0.70', footprintFactor: '4.20', startupCost: '90' },
+} as const;
+export type MachineSize = keyof typeof machineSizes;
+const SIZES = ['S', 'M', 'L', 'XL'] as const;
+const sized = (capacity: readonly number[], price: readonly string[]) =>
+  Object.fromEntries(SIZES.map((s, k) => [s, { capacity: capacity[k]!, price: price[k]! }])) as Record<MachineSize, { capacity: number; price: string }>;
+
+/**
+ * v2.9 §2 / catalogo v3.0 — macchine a quattro taglie, portate GIÀ ritarate (non moltiplicare).
+ * Capacità per ora reale; vasche in kg per ciclo; silos in litri. Ingombro m² della taglia M
+ * (v1.2) × fattore taglia. kW della M proposti (I), scalati con l'ingombro.
+ * Il microfrantoio integrato ha una sola taglia (1.250 kg/h, €40.000) e non si amplia per componenti.
+ */
+export const machines = [
+  { code: 'micro_mill', name: 'Microfrantoio integrato', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 30, powerKw: 15, food: true, lifespanSeasons: 12, processes: ['milling'],
+    sizes: { M: { capacity: 1250, price: '40000' } } as Partial<Record<MachineSize, { capacity: number; price: string }>> },
+  // Linea olearia modulare (v2.9 §2.1): portata = minimo delle fasi convertite in kg di olive/h.
+  { code: 'washer', name: 'Lavatrice/defogliatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 10, powerKw: 4, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([2500, 7500, 20000, 50000], ['6000', '15000', '32000', '65000']) },
+  { code: 'oil_crusher', name: 'Frangitore', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 15, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([2000, 6000, 15000, 40000], ['8000', '18000', '40000', '85000']) },
+  { code: 'malaxer', name: 'Gramolatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 15, powerKw: 8, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([1250, 4000, 12500, 30000], ['10000', '22000', '55000', '120000']) },
+  { code: 'decanter', name: 'Decanter', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 15, powerKw: 20, food: true, lifespanSeasons: 12, processes: ['milling'],
+    sizes: sized([1500, 5000, 15000, 40000], ['28000', '65000', '150000', '320000']) },
+  { code: 'separator', name: 'Separatore centrifugo', kind: 'continuous', capacityUnit: 'kg olio/h', footprintM2: 8, powerKw: 6, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([500, 1250, 3750, 10000], ['9000', '18000', '40000', '85000']) },
+  { code: 'oil_silo', name: 'Silos inox', kind: 'storage', capacityUnit: 'l', footprintM2: 8, powerKw: 0.5, food: true, lifespanSeasons: 15, processes: [],
+    sizes: sized([2000, 10000, 50000, 200000], ['3000', '7000', '25000', '80000']) },
+  // Olive da mensa (v2.9 §2.2).
+  { code: 'calibrator', name: 'Calibratrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 15, powerKw: 3, food: false, lifespanSeasons: 12, processes: ['calibration'],
+    sizes: sized([2500, 10000, 25000, 60000], ['7000', '20000', '42000', '85000']) },
+  { code: 'crusher', name: 'Schiacciatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 2, food: true, lifespanSeasons: 12, processes: ['crushing'],
+    sizes: sized([1000, 3000, 10000, 25000], ['3000', '8000', '20000', '42000']) },
+  { code: 'treatment_tank', name: 'Vasca trattamento', kind: 'batch', capacityUnit: 'kg/ciclo', footprintM2: 6, powerKw: 0.5, food: true, lifespanSeasons: 15, processes: ['debittering'],
+    sizes: sized([1000, 4000, 20000, 50000], ['1500', '4000', '15000', '32000']) },
+  { code: 'fermentation_tank', name: 'Vasca fermentazione', kind: 'batch', capacityUnit: 'kg/ciclo', footprintM2: 8, powerKw: 0.3, food: true, lifespanSeasons: 15, processes: ['fermentation'],
+    sizes: sized([2000, 10000, 40000, 100000], ['1500', '5000', '16000', '35000']) },
+  { code: 'pitter', name: 'Denocciolatrice', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 12, powerKw: 4, food: true, lifespanSeasons: 12, processes: ['pitting'],
+    sizes: sized([500, 2000, 6000, 15000], ['9000', '25000', '60000', '130000']) },
+  { code: 'grinder', name: 'Trituratore', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 5, food: true, lifespanSeasons: 12, processes: ['pate'],
+    sizes: sized([500, 1500, 5000, 12500], ['5000', '12000', '32000', '70000']) },
+  { code: 'mixer', name: 'Miscelatore', kind: 'continuous', capacityUnit: 'kg/h', footprintM2: 8, powerKw: 3, food: true, lifespanSeasons: 12, processes: ['seasoning'],
+    sizes: sized([750, 2500, 7500, 20000], ['3500', '9000', '22000', '48000']) },
+  // Confezionamento (v2.9 §2.3).
+  { code: 'bottler', name: 'Imbottigliatrice', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 20, powerKw: 6, food: true, lifespanSeasons: 12, processes: ['bottling'],
+    sizes: sized([750, 2500, 10000, 30000], ['9000', '24000', '65000', '150000']) },
+  { code: 'capper_labeler', name: 'Tappatrice/etichettatrice', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 12, powerKw: 3, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([1000, 3000, 12500, 40000], ['6000', '16000', '45000', '100000']) },
+  { code: 'jar_filler', name: 'Dosatrice vasetti', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 15, powerKw: 4, food: true, lifespanSeasons: 12, processes: ['jarring'],
+    sizes: sized([1250, 4000, 12500, 30000], ['7000', '18000', '50000', '115000']) },
+  { code: 'jar_capper', name: 'Tappatrice vasetti', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 10, powerKw: 2, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([1500, 5000, 15000, 40000], ['5000', '12000', '35000', '80000']) },
+  { code: 'pasteurizer', name: 'Pastorizzatore', kind: 'continuous', capacityUnit: 'unità/h', footprintM2: 20, powerKw: 12, food: true, lifespanSeasons: 12, processes: [],
+    sizes: sized([1000, 3000, 10000, 25000], ['15000', '35000', '90000', '200000']) },
+] as const;
+export type MachineCode = (typeof machines)[number]['code'];
+export const machineSpec = (code: string, size: string = 'M') => {
+  const m = machines.find((x) => x.code === code);
+  if (!m) return null;
+  const v = (m.sizes as Partial<Record<string, { capacity: number; price: string }>>)[size];
+  if (!v) return null;
+  const f = machineSizes[size as MachineSize];
+  return { ...m, size: size as MachineSize, capacity: v.capacity, price: v.price, footprintM2: m.footprintM2 * Number(f.footprintFactor),
+    powerKw: Number((m.powerKw * Number(f.footprintFactor)).toFixed(2)), costFactor: f.costFactor, startupCost: f.startupCost };
+};
+
+/**
+ * Famiglie produttive (R v2.9 §5: olio, sivigliana, schiacciate, denocciolate, condite, patè)
+ * e i loro sfusi. Il calibro conta per le olive intere, schiacciate, denocciolate e condite.
+ */
+export const families = {
+  oil: { name: 'Olio', bulk: 'oil_bulk', unit: 'l', calibre: false },
+  sivigliana: { name: 'Olive alla sivigliana', bulk: 'olive_sivigliana', unit: 'kg', calibre: true },
+  schiacciate: { name: 'Olive schiacciate', bulk: 'olive_schiacciate', unit: 'kg', calibre: true },
+  denocciolate: { name: 'Olive denocciolate', bulk: 'olive_pitted', unit: 'kg', calibre: true },
+  condite: { name: 'Olive condite', bulk: 'olive_condite', unit: 'kg', calibre: true },
+  pate: { name: 'Patè di olive', bulk: 'pate_base', unit: 'kg', calibre: false },
+} as const;
+export type FamilyCode = keyof typeof families;
+
+/**
+ * Catalogo v3.0 §3 / v2.9 §1.8 — formati di vendita al dettaglio, generati per prodotto × formato.
+ * perUnit = litri d'olio, kg sgocciolati (olive) o kg netti (patè). packKg = peso del contenitore
+ * vuoto; gross = peso lordo della confezione piena (I: liquido di governo delle olive = 20% del
+ * contenuto, incluso nel contenitore «completo»). Prezzi del packaging per fascia (B §3).
+ * Formati industriali (secchielli, fusti, IBC, taniche) non ancora disponibili.
+ */
+const OLIVE_FAMILIES = ['sivigliana', 'schiacciate', 'denocciolate', 'condite'] as const;
+const formatDefs = [
+  { family: 'oil', key: '250', label: '250 ml', perUnit: '0.25', packKg: 0.25, prices: { economy: '0.30', standard: '0.60', premium: '1.10', luxury: '2.50' } },
+  { family: 'oil', key: '500', label: '500 ml', perUnit: '0.5', packKg: 0.4, prices: { economy: '0.45', standard: '0.85', premium: '1.50', luxury: '3.20' } },
+  { family: 'oil', key: '750', label: '750 ml', perUnit: '0.75', packKg: 0.5, prices: { economy: '0.55', standard: '1.00', premium: '1.80', luxury: '4.00' } },
+  { family: 'oil', key: '1000', label: '1 l', perUnit: '1', packKg: 0.6, prices: { economy: '0.65', standard: '1.20', premium: '2.10' } },
+  { family: 'oil', key: '5000', label: '5 l', perUnit: '5', packKg: 0.35, prices: { economy: '2.10', standard: '2.80', premium: '4.00' } },
+  ...OLIVE_FAMILIES.flatMap((family) => [
+    { family, key: '300', label: '300 g', perUnit: '0.3', packKg: 0.25, prices: { economy: '0.35', standard: '0.55', premium: '0.95' } },
+    { family, key: '500', label: '500 g', perUnit: '0.5', packKg: 0.32, prices: { economy: '0.45', standard: '0.70', premium: '1.20' } },
+    { family, key: '1000', label: '1 kg', perUnit: '1', packKg: 0.45, prices: { economy: '0.60', standard: '0.95', premium: '1.60' } },
+  ]),
+  { family: 'pate', key: '100', label: '100 g', perUnit: '0.1', packKg: 0.08, prices: { economy: '0.25', standard: '0.40', premium: '0.70' } },
+  { family: 'pate', key: '180', label: '180 g', perUnit: '0.18', packKg: 0.12, prices: { economy: '0.30', standard: '0.50', premium: '0.85' } },
+  { family: 'pate', key: '300', label: '300 g', perUnit: '0.3', packKg: 0.15, prices: { economy: '0.35', standard: '0.55', premium: '0.95' } },
+] as const;
+/** v2.9 §8.2 — fasce del packaging = segmenti: design minimo e sviluppo grafico della referenza. */
+export const packagingTiers = {
+  economy: { name: 'Economy', design: 20, developmentCost: '300' },
+  standard: { name: 'Standard', design: 45, developmentCost: '1000' },
+  premium: { name: 'Premium', design: 75, developmentCost: '3500' },
+  luxury: { name: 'Luxury', design: 95, developmentCost: '10000' },
+} as const;
+export type PackagingTier = keyof typeof packagingTiers;
+const packedCode = (family: string, key: string) => (family === 'oil' ? `oil_${key === '5000' ? 'tin' : 'bottle'}_${key}` : `${family}_jar_${key}`);
+const containerName = (family: string, key: string) => (family === 'oil' ? (key === '5000' ? 'Lattina' : 'Bottiglia') : 'Vasetto');
+
+export const packingFormats = Object.fromEntries(formatDefs.map((f) => {
+  const code = packedCode(f.family, f.key);
+  const bulk = families[f.family as FamilyCode].bulk;
+  const contentKg = f.family === 'oil' ? Number(f.perUnit) * 0.915 : Number(f.perUnit) * (f.family === 'pate' ? 1 : 1.2);
+  return [code, {
+    family: f.family as FamilyCode, input: bulk, perUnit: f.perUnit, format: f.label,
+    perUnitLabel: f.family === 'oil' ? f.label : f.family === 'pate' ? `${f.label} netti` : `${f.label} sgocciolati`,
+    process: f.family === 'oil' ? 'bottling' : 'jarring', pasteurize: f.family === 'pate',
+    grossKg: Number((f.packKg + contentKg).toFixed(3)),
+    packaging: Object.keys(f.prices).map((tier) => `pkg_${f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive'}_${f.key}_${tier}`),
+  }];
+})) as Record<string, { family: FamilyCode; input: string; perUnit: string; format: string; perUnitLabel: string; process: 'bottling' | 'jarring'; pasteurize: boolean; grossKg: number; packaging: string[] }>;
+export type PackedProduct = string;
+
+/** B §3 — packaging completo (contenitore, tappo, etichetta) dal fornitore NPC, per formato e fascia. */
+export const packagingCatalog = Array.from(new Map(formatDefs.flatMap((f) => Object.entries(f.prices).map(([tier, price]) => {
+  const group = f.family === 'oil' ? 'oil' : f.family === 'pate' ? 'pate' : 'olive';
+  const code = `pkg_${group}_${f.key}_${tier}`;
+  const what = group === 'oil' ? 'olio' : group === 'pate' ? 'patè' : 'olive';
+  return [code, { code, tier: tier as PackagingTier, name: `${containerName(f.family, f.key)} ${f.label} ${what} — ${packagingTiers[tier as PackagingTier].name}`,
+    price, design: packagingTiers[tier as PackagingTier].design, developmentCost: packagingTiers[tier as PackagingTier].developmentCost, kgPerUnit: f.packKg }] as const;
+}))).values());
+
+/** v2.9 §1.8 — sconti sull'acquisto di packaging per ordine (interpolazione lineare, B). */
+export const packagingDiscountPoints = [[1000, 0], [5000, 0.05], [10000, 0.10], [25000, 0.15], [50000, 0.20], [100000, 0.25], [250000, 0.30], [500000, 0.35]] as const;
+
+/**
+ * Prodotti (§2, §10, §11). account = conto delle rimanenze; decay = classe di deterioramento;
+ * kgPerUnit = peso lordo per unità (occupazione di spazio).
+ */
+export const products = [
+  { code: 'olive_fresh', name: 'Olive fresche', unit: 'kg', account: '1200', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
+  { code: 'olive_crushed', name: 'Olive schiacciate fresche (da trattare)', unit: 'kg', account: '1210', decay: 'freshOrdinary', kgPerUnit: 1, food: true },
+  { code: 'olive_debittered', name: 'Olive deamarizzate', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_crushed_treated', name: 'Schiacciate deamarizzate (in maturazione)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_sivigliana', name: 'Olive alla sivigliana (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_schiacciate', name: 'Olive schiacciate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_pitted', name: 'Olive denocciolate (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'olive_condite', name: 'Olive condite (sfuse)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1.02, food: true },
+  { code: 'pate_base', name: 'Base patè di olive (sfusa)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
+  { code: 'oil_bulk', name: 'Olio sfuso', unit: 'l', account: '1210', decay: 'oilSilosOrdinary', kgPerUnit: 0.915, food: true },
+  ...packagingCatalog.map((p) => ({ code: p.code, name: p.name, unit: 'unit', account: '1230', decay: null, kgPerUnit: p.kgPerUnit, food: false })),
+  ...Object.entries(packingFormats).map(([code, f]) => ({ code, name: `${families[f.family].name} — ${f.format}`, unit: 'unit', account: '1220', decay: 'packaged',
+    kgPerUnit: f.grossKg, food: true })),
+] as ReadonlyArray<{ code: string; name: string; unit: 'kg' | 'l' | 'unit'; account: string; decay: keyof typeof decayPerHour | null; kgPerUnit: number; food: boolean }>;
+export type ProductCode = string;
+
+/**
+ * I v2.9 §7.1 — classe dell'olio da qualità e acidità simulata. L'EVO copre i segmenti da Economy
+ * (≥ 50) in su: la soglia di qualità per l'EVO è quella Standard (65), il vergine da 50; sotto è lampante.
+ */
+export const oilClasses = { evoMin: 65, virginMin: 50 } as const;
+
+/**
+ * v2.9 §8.2 (B) — segmento di lavorazione scelto dal giocatore: costo operativo, capacità effettiva,
+ * qualità minima in ingresso e perdita di qualità (v2.9 §7.4: Standard −1…−4, Premium 0…−2; valori
+ * centrali I). Indipendente dall'abbonamento Premium.
+ */
+export const processingSegments = {
+  economy: { name: 'Economy', costFactor: '0.90', capacityFactor: '1.00', minQuality: 50, qualityDelta: -3 },
+  standard: { name: 'Standard', costFactor: '1.00', capacityFactor: '1.00', minQuality: 65, qualityDelta: -2.5 },
+  premium: { name: 'Premium', costFactor: '1.30', capacityFactor: '0.80', minQuality: 86, qualityDelta: -1 },
+  luxury: { name: 'Luxury (solo EVO)', costFactor: '1.60', capacityFactor: '0.65', minQuality: 93, qualityDelta: -0.5 },
+} as const;
+export type ProcessingSegment = keyof typeof processingSegments;
+
+/**
+ * v2.9 §1 / catalogo v3.0 §4 — ricette. Costi interni per unità di input (manodopera × indice
+ * regionale + altri costi), già comprensivi di consumabili, lavoro ed energia. Rese in massa.
+ * Il lavaggio/selezione (€0,030/kg) si addebita una volta, alla prima lavorazione delle olive fresche.
+ * Nessun sottoprodotto commerciabile né costo di smaltimento (v2.1 §11): le perdite di resa restano interne.
+ */
+export const processes = {
+  calibration: { name: 'Crivellatura (calibrazione)', kind: 'continuous', machine: 'calibrator', inputUnit: 'kg', labor: '0.010', other: '0.015', setupSeconds: 600,
+    contractor: { capacityKgH: 10000, pricePerKg: '0.080', setupSeconds: 1800 } },
+  /** Molitura + lavaggio €0,130/kg; microfrantoio integrato o linea modulare (decanter + lavatrice, frangitore, gramolatrice, separatore). */
+  milling: { name: 'Molitura', kind: 'continuous', machine: 'micro_mill', machines: ['micro_mill', 'decanter'], lineRequires: { decanter: ['washer', 'oil_crusher', 'malaxer', 'separator'] },
+    inputUnit: 'kg', labor: '0.052', other: '0.078', setupSeconds: 900 },
+  debittering: { name: 'Deamarizzazione', kind: 'batch', machine: 'treatment_tank', inputUnit: 'kg', labor: '0.020', other: '0.035', batchHours: 2, yield: '0.95', minQuality: 50 },
+  /** Sivigliana: fermentazione/maturazione 24 h (→ 85% complessivo). Schiacciate: maturazione 12 h (→ 88% complessivo). */
+  fermentation: { name: 'Fermentazione/maturazione', kind: 'batch', machine: 'fermentation_tank', inputUnit: 'kg', labor: '0.015', other: '0.045',
+    batchHours: 24, yield: '0.8947368', crushedBatchHours: 12, crushedYield: '0.9263158', minQuality: 50 },
+  crushing: { name: 'Schiacciatura', kind: 'continuous', machine: 'crusher', inputUnit: 'kg', labor: '0.025', other: '0.015', setupSeconds: 600, minQuality: 50 },
+  /** Denocciolatura + selezione ottica finale (€0,060 + €0,020/kg), solo da sivigliana; resa 82%. */
+  pitting: { name: 'Denocciolatura', kind: 'continuous', machine: 'pitter', inputUnit: 'kg', labor: '0.030', other: '0.050', setupSeconds: 900, yield: '0.82', minQuality: 50 },
+  /** Patè: triturazione + miscelazione €0,120/kg olive; 100 l di EVO ogni 1.000 kg; resa olive 96% (+ massa dell'olio). */
+  pate: { name: 'Patè (triturazione e miscelazione)', kind: 'continuous', machine: 'grinder', requires: ['mixer'], inputUnit: 'kg', labor: '0.050', other: '0.070', setupSeconds: 900,
+    yield: '0.96', oilLitresPerKg: '0.1', minQuality: 50 },
+  /** Condite: 20 l d'olio ogni 1.000 kg, miscelazione €0,080/kg, maturazione 1 h; uscita = kg sgocciolati in ingresso. */
+  seasoning: { name: 'Condimento (olive condite)', kind: 'continuous', machine: 'mixer', inputUnit: 'kg', labor: '0.040', other: '0.040', setupSeconds: 3600,
+    oilLitresPerKg: '0.02', minQuality: 50 },
+  bottling: { name: 'Imbottigliamento', kind: 'continuous', machine: 'bottler', requires: ['capper_labeler'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600 },
+  jarring: { name: 'Invasettamento', kind: 'continuous', machine: 'jar_filler', requires: ['jar_capper'], inputUnit: 'unit', labor: '0.040', other: '0.030', setupSeconds: 600,
+    pasteurizer: 'pasteurizer', pasteurizationPerUnit: '0.025' },
+  transfer: { name: 'Trasporto', kind: 'continuous', machine: null, inputUnit: 'kg', capacityKgH: 20000 },
+} as const;
+export type ProcessCode = keyof typeof processes;
+/** v2.9 §1 — lavaggio/selezione delle olive fresche da mensa, alla prima lavorazione. */
+export const washing = { labor: '0.015', other: '0.015' } as const;
+
+/**
+ * Catalogo v3.0 «Logistica» (B) — trasporto conto terzi: fisso per spedizione + €/kg lordo, tempo in
+ * ore reali secondo la distanza. Classe dalla coppia di regioni (I): stessa regione = locale, stesso
+ * paese = nazionale, UE = europeo, verso/da Tunisia = Mediterraneo extra UE. Refrigerato +35%.
+ */
+export const transportTariffs = {
+  local: { name: 'Locale', fixed: '25', perKg: '0.025', hours: 0.5 },
+  regional: { name: 'Regionale', fixed: '60', perKg: '0.045', hours: 1.5 },
+  national: { name: 'Nazionale', fixed: '150', perKg: '0.09', hours: 3 },
+  european: { name: 'Europeo', fixed: '300', perKg: '0.15', hours: 6 },
+  mediterranean: { name: 'Mediterraneo extra UE', fixed: '400', perKg: '0.20', hours: 9 },
+  refrigeratedSurcharge: '0.35',
+} as const;
+export const regionCountry: Record<string, string> = { sicilia: 'IT', puglia: 'IT', andalusia: 'ES', alentejo: 'PT', peloponneso: 'GR', tunisia: 'TN' };
+export function transportClass(fromRegion: string, toRegion: string): 'local' | 'national' | 'european' | 'mediterranean' {
+  if (fromRegion === toRegion) return 'local';
+  const a = regionCountry[fromRegion]; const b = regionCountry[toRegion];
+  if (a === b) return 'national';
+  if (a === 'TN' || b === 'TN') return 'mediterranean';
+  return 'european';
+}
+
+// =====================================================================
+// Commerciale (catalogo v3.0)
+// =====================================================================
+
+/**
+ * v2.9 §8.2 / catalogo v3.0 «Segmenti» (B). Reputazione minima = affidabilità commerciale (0–100) (I).
+ * commercial: % dei ricavi delle vendite NPC (marketing + distribuzione). Luxury solo EVO.
+ */
+export const segments = [
+  { code: 'economy', name: 'Economy', minQuality: 50, minDesign: 20, minReputation: 0, discountFactor: '1', commercial: { marketing: '0.01', distribution: '0.02' } },
+  { code: 'standard', name: 'Standard', minQuality: 65, minDesign: 40, minReputation: 15, discountFactor: '0.85', commercial: { marketing: '0.03', distribution: '0.04' } },
+  { code: 'premium', name: 'Premium', minQuality: 86, minDesign: 75, minReputation: 50, discountFactor: '0.60', commercial: { marketing: '0.03', distribution: '0.04' } },
+  { code: 'luxury', name: 'Luxury', minQuality: 93, minDesign: 90, minReputation: 80, discountFactor: '0.35', commercial: { marketing: '0.15', distribution: '0.10' }, oilOnly: true },
+] as const;
+export type SegmentCode = (typeof segments)[number]['code'];
+
+/** Catalogo v3.0 §2 (B) — listino base incassato dal produttore: €/l olio, €/kg sgocciolato olive, €/kg netto patè. */
+export const listPrices: Record<string, Partial<Record<SegmentCode, string>>> = {
+  virgin: { economy: '6', standard: '7' },
+  evo: { economy: '8', standard: '11', premium: '19', luxury: '38' },
+  evo_mono: { economy: '9', standard: '13', premium: '23', luxury: '45' },
+  sivigliana: { economy: '5', standard: '8', premium: '13' },
+  schiacciate: { economy: '6', standard: '10', premium: '16' },
+  denocciolate: { economy: '7', standard: '11', premium: '18' },
+  condite: { economy: '7.50', standard: '12', premium: '20' },
+  pate: { economy: '12', standard: '18', premium: '28' },
+};
+/** Catalogo v3.0 §2 — sfusi: riferimento industriale libero (secondario) e base NPC Ho.Re.Ca. (€/kg o €/l). */
+export const bulkReferences = {
+  oil_bulk: { virgin: '4.80', evo: '6.20', evo_premium: '7.44', evo_exceptional: '8.37' },
+  olive_sivigliana: { industrial: '2.80', horeca: '4.00' },
+  olive_schiacciate: { industrial: '3.40', horeca: '4.80' },
+  olive_pitted: { industrial: '4.20', horeca: '5.60' },
+  olive_condite: { industrial: '4.80', horeca: '6.00' },
+  pate_base: { industrial: '7.50', horeca: '9.50' },
+  /** I: semilavorato senza listino; 85% della sivigliana. */ olive_debittered: { industrial: '2.40', horeca: '2.40' },
+} as const;
+/** Catalogo v3.0 §2 — maggiorazioni di certificazione (non si moltiplicano fra loro). */
+export const certificationPremiums = { bio: '0.20', dop: '0.15', both: '0.30' } as const;
+/** Catalogo v3.0 §2 — sconto volume sulla quantità totale del contratto (kg o l), interpolato; × fattore segmento. */
+export const volumeDiscountPoints = [[100, 0], [500, 0.03], [1000, 0.06], [2500, 0.10], [5000, 0.15], [10000, 0.20], [25000, 0.25], [50000, 0.30], [100000, 0.35], [200000, 0.40]] as const;
+/** Catalogo v3.0 §2 — fattore qualità sul prezzo NPC (sulla qualità minima richiesta dalla commessa, I). */
+export const commissionQualityFactors = [[95, '1.30'], [90, '1.20'], [80, '1.10'], [70, '1.00'], [60, '0.90'], [0, '0.80']] as const;
+/** Catalogo v3.0 §2 — fattore mercato. */ export const marketFactorRange = ['0.85', '1.15'] as const;
+/** v2.9 §5.3 (B) — penale sul valore mancante a seconda della quota consegnata (bonus solo al 100%). */
+export const penaltyTiers = [[1, '0'], [0.95, '0.05'], [0.8, '0.10'], [0.5, '0.15'], [0, '0.20']] as const;
+
+/**
+ * R/B §13 — mercato secondario: solo semilavorati e prodotti finiti conformi (mai olive fresche).
+ * Specifiche: classe e grado dell'olio (vergine, EVO, EVO premium > 85, EVO eccezionale ≥ 93),
+ * calibro per le olive, «base» per il patè; suffisso _bio/_dop per i lotti certificati.
+ */
+export const OIL_SPECS = ['virgin', 'evo', 'evo_premium', 'evo_exceptional'] as const;
+export const secondaryMarket = {
+  /** B */ feeRate: '0.005',
+  /** I */ defaultOrderHours: 48,
+  /** I */ maxOrderHours: 168,
+  products: [
+    { code: 'oil_bulk', specBy: 'oilClass', specs: OIL_SPECS, revenueAccount: '4100', destination: 'silo' },
+    ...(['olive_debittered', 'olive_sivigliana', 'olive_schiacciate', 'olive_pitted', 'olive_condite'] as const).map((code) =>
+      ({ code, specBy: 'category', specs: TABLE_CALIBRES, revenueAccount: '4100', destination: 'facility_warehouse' })),
+    { code: 'pate_base', specBy: 'fixed', specs: ['base'], revenueAccount: '4100', destination: 'facility_warehouse' },
+    ...Object.entries(packingFormats).map(([code, f]) => ({ code, specBy: f.family === 'oil' ? 'oilClass' : f.family === 'pate' ? 'fixed' : 'category',
+      specs: f.family === 'oil' ? OIL_SPECS : f.family === 'pate' ? ['base'] : TABLE_CALIBRES, revenueAccount: '4200', destination: 'facility_warehouse' })),
+  ] as ReadonlyArray<{ code: string; specBy: 'oilClass' | 'category' | 'fixed'; specs: readonly string[]; revenueAccount: string; destination: 'silo' | 'facility_warehouse' }>,
+  bioSuffix: '_bio',
+  dopSuffix: '_dop',
+} as const;
+
+/**
+ * Prezzi di riferimento NPC sul secondario: ancorati ai riferimenti industriali del catalogo v3.0
+ * (sfuso) e al listino Standard × contenuto (confezionato); il calibro pesa con il suo fattore.
+ */
+export const fundamentalPricing = {
+  /** §13; ε minimo, poi scalato sul volume NPC di una finestra (I) */ reference: { mu: '0.15', alpha: '0.08', maxChange: '0.08', epsilon: '100' },
+} as const;
+
+/**
+ * B §16 — NPC per regione, con bilancio reale. Volumi per annata a N_effective = 100 tarati su
+ * 2 regioni e ripartiti sulle regioni abilitate. Fornitori: stock finito offerto sul secondario.
+ * Grossisti: budget finito di acquisto, rivenduto a clienti esterni al perimetro.
+ */
+export const npcActors = [
+  { role: 'supplier', name: 'Oleificio NPC', capital: '1500000', askMarkup: '0.04', windowShare: '0.25',
+    volumes: { 'oil_bulk:evo': 3000, 'oil_bulk:virgin': 2000, 'olive_sivigliana:giants': 1500, 'olive_sivigliana:extra_jumbo': 2000,
+      'olive_schiacciate:extra_jumbo': 800, 'olive_pitted:extra_jumbo': 800, 'denocciolate_jar_300:extra_jumbo': 1000, 'pate_jar_180:base': 800 } },
+  { role: 'wholesaler', name: 'Grossista NPC', capital: '1500000', bidDiscount: '0.06', windowShare: '0.25',
+    volumes: { 'oil_bulk:evo': 4000, 'oil_bulk:virgin': 3000, 'olive_sivigliana:giants': 2000, 'olive_sivigliana:extra_jumbo': 2500,
+      'olive_debittered:giants': 1500, 'olive_debittered:extra_jumbo': 1500, 'oil_bottle_500:evo': 3000,
+      'olive_schiacciate:extra_jumbo': 1000, 'olive_pitted:extra_jumbo': 1200, 'pate_base:base': 300, 'sivigliana_jar_300:extra_jumbo': 1500,
+      'denocciolate_jar_300:extra_jumbo': 1500, 'pate_jar_180:base': 1000 } },
+] as const;
+
+/**
+ * Catalogo v3.0 «Certificazioni» (R: solo BIO e DOP; B importi). Nessuna certificazione istantanea.
+ * BIO agricolo: €1.500 + €80/ha, rinnovo €500 + €25/ha, attesa 3 annate. BIO industriale: €2.500,
+ * rinnovo €900, 1 annata. DOP: €1.800, rinnovo €600, 1 annata, vincolata a regione e cultivar del
+ * disciplinare simulato (non attestazioni reali, I) e a trasformazione nella regione d'origine.
+ */
+export const certifications = {
+  bio: {
+    name: 'Biologico (BIO)',
+    plot: { applicationBase: '1500', applicationPerHa: '80', maintenanceBase: '500', maintenancePerHa: '25', conversionSeasons: 3 },
+    facility: { application: '2500', maintenance: '900', conversionSeasons: 1 },
+    /** I: i fitofarmaci di sintesi revocano la certificazione dell'appezzamento. */
+    forbiddenTreatments: ['systemic_fungicide'],
+  },
+  dop: {
+    name: 'DOP (disciplinare simulato)',
+    plot: { applicationBase: '1800', applicationPerHa: '0', maintenanceBase: '600', maintenancePerHa: '0', conversionSeasons: 1 },
+    /** I — disciplinari simulati: cultivar ammesse per regione d'origine. */
+    disciplinari: { sicilia: ['nocellara', 'biancolilla'], puglia: ['coratina', 'bella_cerignola'], andalusia: ['manzanilla', 'arbequina'],
+      alentejo: ['arbequina'], peloponneso: ['kalamon'], tunisia: ['chemlali'] } as Record<string, string[]>,
+  },
+} as const;
+
+/** I §2 — numero di regioni su cui sono tarati i volumi NPC (perimetro Alpha). */
+export const regionVolumeBase = 2;
+
+/** B §14 — rete commerciale: investimento incrementale e sviluppo (I) per livello. */
+export const networkLevels = [
+  { level: 1, name: 'Locale', cost: '0', devHours: 0, quantity: [100, 3000] },
+  { level: 2, name: 'Regionale', cost: '10000', devHours: 24, quantity: [1000, 10000] },
+  { level: 3, name: 'Nazionale', cost: '35000', devHours: 48, quantity: [5000, 50000] },
+  { level: 4, name: 'Europeo', cost: '85000', devHours: 72, quantity: [10000, 150000] },
+  { level: 5, name: 'Internazionale', cost: '180000', devHours: 96, quantity: [30000, 500000] },
+] as const;
+
+/** B §14 / catalogo v3.0 «Marketing» — campagne, K per livello di rete, decadimento della notorietà. */
+export const marketing = {
+  campaignTypes: [
+    { code: 'social', name: 'Social advertising', min: '500', max: '10000' },
+    { code: 'ecommerce', name: 'E-commerce', min: '1000', max: '20000' },
+    { code: 'fair', name: 'Fiera', min: '1000', max: '15000' },
+    { code: 'promo', name: 'GDO/promozione', min: '5000', max: '50000' },
+  ],
+  kByLevel: { 1: 10000, 2: 25000, 3: 60000, 4: 150000, 5: 300000 },
+  /** I */ awarenessDecayPerSeason: '0.05',
+  /** I */ reliabilityWeight: '0.2',
+  /** Catalogo v3.0: creazione del marchio. */ brandCost: '500',
+} as const;
+
+/**
+ * v2.9 §6 / catalogo v3.0 «Domanda potenziale» (B) — domanda finale annua per 1.000 attivi per
+ * famiglia e segmento (l per l'olio, kg per olive e patè). Olio: si parte dal riferimento effettivo
+ * di 2,8 milioni di litri (v2.9), non dal tetto di 6,5 milioni; Premium e Luxury in valori assoluti.
+ * Scala con N_effective (domanda = valore × N_effective / 1.000) e si divide fra le regioni abilitate.
+ */
+export const npcDemand = {
+  per1000: {
+    oil: { economy: 1260000, standard: 1120000, premium: 392000, luxury: 28000 },
+    sivigliana: { economy: 1350000, standard: 1200000, premium: 450000 },
+    schiacciate: { economy: 540000, standard: 480000, premium: 180000 },
+    denocciolate: { economy: 450000, standard: 400000, premium: 150000 },
+    condite: { economy: 270000, standard: 240000, premium: 90000 },
+    pate: { economy: 135000, standard: 120000, premium: 45000 },
+  } as Record<FamilyCode, Partial<Record<SegmentCode, number>>>,
+  /** B (proposta) — frazione delle commesse che chiede una certificazione (prezzo maggiorato). */
+  certificationShare: { bio: '0.08', dop: '0.05' },
+  /** Canali: forme ammesse (sfuso o confezionato), tempi di pagamento del manuale, rete minima. */
+  channels: [
+    { code: 'negozio', name: 'Negozio', paymentHours: [0, 0], minNetwork: 1, forms: ['packed'] },
+    { code: 'horeca', name: 'Ho.Re.Ca.', paymentHours: [12, 48], minNetwork: 1, forms: ['bulk', 'packed'] },
+    { code: 'gourmet', name: 'Gourmet', paymentHours: [12, 24], minNetwork: 1, forms: ['packed'] },
+    { code: 'grossisti', name: 'Grossista', paymentHours: [6, 24], minNetwork: 2, forms: ['bulk'] },
+    { code: 'gdo', name: 'GDO', paymentHours: [24, 72], minNetwork: 3, forms: ['packed'] },
+    { code: 'importatori', name: 'Importatore', paymentHours: [24, 72], minNetwork: 4, forms: ['packed', 'bulk'] },
+  ],
+  /** I — probabilità del livello minimo di rete della commessa. */
+  levelWeights: { 1: 60, 2: 25, 3: 10, 4: 5, 5: 0 },
+  /** I */ acceptHours: [4, 12],
+  /** I — v2.5 §4: commesse locali 4–24 h, nazionali 24–72 h, internazionali 48–120 h. */ deliveryHours: [24, 48],
+  /** I */ maxNewPerHour: 3,
+} as const;
+
+/** R §4 — programmazione premium. */
+export const premiumCalendar = { horizonDays: 14 } as const;
+
+// =====================================================================
+// Milestone 5 — finanza (versione 1.5.0)
+// =====================================================================
+
+/**
+ * I §9/§17 — vita utile per l'ammortamento lineare (in annate di gioco). Terreni non ammortizzabili.
+ * Gli uliveti si ammortizzano sulla vita economica residua (rinnovo §6 meno età all'acquisto, minimo 5).
+ */
+export const depreciation = {
+  buildingSeasons: 30,
+  irrigationSeasons: 15,
+  orchardRenewalAge: { traditional: 80, intensive: 45, superintensive: 22 },
+  orchardMinSeasons: 5,
+} as const;
+
+/** B §16 — dinamica macro: regola di Taylor semplificata e shock deterministici. */
+export const macroDynamics = {
+  rateSmoothing: '0.7', taylorInflation: '0.5', taylorGap: '0.5',
+  gapPersistence: '0.65', gapRateSensitivity: '0.20',
+  inflationPersistence: '0.6', inflationAnchor: '0.4', inflationGap: '0.2', inflationMin: '-0.02', inflationMax: '0.15',
+  baseGrowth: '0.015',
+  /** I — deviazioni standard degli shock per annata */ demandShockSd: '0.005', costShockSd: '0.003',
+  /** I — indice di domanda = 100 × (1 + elasticità × gap) */ demandGapElasticity: '2',
+} as const;
+
+/** B §17 — credito. Spread per classe; CCC solo ristrutturazione. */
+export const credit = {
+  spreads: { AAA: '0.008', AA: '0.012', A: '0.018', BBB: '0.028', BB: '0.045', B: '0.070' },
+  classes: [
+    { cls: 'AAA', min: 90 }, { cls: 'AA', min: 80 }, { cls: 'A', min: 70 }, { cls: 'BBB', min: 60 },
+    { cls: 'BB', min: 45 }, { cls: 'B', min: 30 }, { cls: 'CCC', min: 0 },
+  ],
+  weights: { debtToEbitda: 25, dscr: 25, equityRatio: 20, liquidity: 15, history: 15 },
+  /** I — rating provvisorio di una startup (nessuna annata chiusa) con patrimonio positivo. */
+  startupScore: 60,
+  /** I — haircut sulle garanzie per le startup senza EBITDA positivo (al posto del DSCR). */
+  startupHaircut: '0.5',
+  minDscr: '1.3',
+  products: [
+    { code: 'mortgage', name: 'Mutuo fondiario', maxSeasons: 20, ltv: '0.70', collateral: ['1500', '1510'], rateType: 'fixed' },
+    { code: 'industrial', name: 'Finanziamento industriale', maxSeasons: 10, ltv: '0.80', collateral: ['1520', '1530'], rateType: 'variable' },
+    { code: 'working', name: 'Credito circolante', maxSeasons: 1, ltv: '0.50', collateral: ['1100', '1200', '1210', '1220', '1230'], rateType: 'variable' },
+  ],
+  /** I — anti-svuotamento: in crisi non si vende sul secondario sotto questa quota del riferimento. */
+  distressMinPriceShare: '0.80',
+  /** I — ristrutturazione: rate sospese per un'annata e durata allungata di due. */
+  restructuring: { suspendSeasons: 1, extendSeasons: 2 },
+} as const;
+
+
+// =====================================================================
+// Catalogo v3.0 §5–§6 — amministrazione progressiva e costi strutturali
+// =====================================================================
+
+/**
+ * R principio, B scaglioni (v3.0 §6): costo amministrativo marginale sul fatturato esterno
+ * cumulato dell'annata; nessun costo fisso. A(R) = Σ max(0, min(R, sup) − inf) × aliquota.
+ */
+export const administration = {
+  brackets: [
+    { from: 0, to: 100_000, rate: '0' },
+    { from: 100_000, to: 250_000, rate: '0.01' },
+    { from: 250_000, to: 500_000, rate: '0.02' },
+    { from: 500_000, to: 1_000_000, rate: '0.03' },
+    { from: 1_000_000, to: 2_500_000, rate: '0.04' },
+    { from: 2_500_000, to: 5_000_000, rate: '0.05' },
+    { from: 5_000_000, to: 10_000_000, rate: '0.06' },
+    { from: 10_000_000, to: 25_000_000, rate: '0.07' },
+    { from: 25_000_000, to: 50_000_000, rate: '0.08' },
+    { from: 50_000_000, to: null, rate: '0.10' },
+  ] as ReadonlyArray<{ from: number; to: number | null; rate: string }>,
+} as const;
+
+/** B (v3.0 §5): mantenimento per annata, addebitato alla chiusura. Nessuna assicurazione. */
+export const structuralCosts = {
+  landPerHa: '25',
+  buildingRate: '0.005',
+  electricityPerFacility: '200',
+  inspectionsPerFacility: '150',
+} as const;

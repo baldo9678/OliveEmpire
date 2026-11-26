@@ -1,0 +1,184 @@
+/**
+ * Olive Empire — demo a turni (locale, un solo comando).
+ *
+ * Lo stesso codice del gioco (API, motore, scheduler, interfaccia) con due differenze:
+ * - il tempo di gioco è fermo e avanza solo quando il giocatore preme «Avanza»: lo scheduler
+ *   elabora in ordine tutti gli eventi fino al nuovo istante, come farebbe il worker in tempo reale;
+ * - PostgreSQL è incorporato (nessuna installazione): i dati vivono nella cartella `.demo`.
+ *
+ * Mai su mondi pubblici: il clock virtuale è ammesso solo qui, con NODE_ENV diverso da production.
+ */
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import fastifyStatic from '@fastify/static';
+import EmbeddedPostgres from 'embedded-postgres';
+import { buildApp, configFromEnv } from '@olive/api';
+import { createPool, drainDue, ensureWorld, migrate, seasonHandlers, simulationHandlers } from '@olive/database';
+import { VirtualClock } from '@olive/simulation';
+
+if (process.env.NODE_ENV === 'production') throw new Error('La demo non gira in produzione');
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const DATA = resolve(process.env.DEMO_DIR ?? join(ROOT, '.demo'));
+const WEB_DIST = join(ROOT, 'apps/web/dist');
+const PORT = Number(process.env.DEMO_PORT ?? 4000);
+const PG_PORT = Number(process.env.DEMO_PG_PORT ?? 54329);
+const WORLD = 'Demo Mediterraneo';
+const CLOCK_FILE = join(DATA, 'clock.json');
+const DAY = 86_400_000;
+/** Passi consentiti: al massimo una settimana (un'annata intera) per richiesta. */
+const MAX_ADVANCE_MS = 7 * DAY + 60_000;
+
+const reset = process.argv.includes('--reset');
+if (reset && existsSync(DATA)) rmSync(DATA, { recursive: true, force: true });
+mkdirSync(DATA, { recursive: true });
+// Da root PostgreSQL gira con un utente dedicato: la cartella dei dati deve essergli accessibile.
+if (process.getuid?.() === 0) chmodSync(DATA, 0o777);
+
+if (!existsSync(join(WEB_DIST, 'index.html'))) {
+  console.error('[demo] Interfaccia non compilata: esegui prima `pnpm build:web` (lo fa già `pnpm demo`).');
+  process.exit(1);
+}
+await assertPortFree(PORT, `La porta ${PORT} è occupata: chiudi l'altro programma o avvia con DEMO_PORT=4100 pnpm demo.`);
+
+// ---------------------------------------------------------------- database incorporato
+const pgDir = join(DATA, 'pg');
+const firstRun = !existsSync(join(pgDir, 'PG_VERSION'));
+const pg = new EmbeddedPostgres({ databaseDir: pgDir, user: 'postgres', password: 'demo', port: PG_PORT, persistent: true, onLog: () => undefined,
+  // Dati di prova: commit asincrono (al peggio si perde l'ultimo istante prima di un crash, mai la coerenza).
+  postgresFlags: ['-c', 'synchronous_commit=off', '-c', 'shared_buffers=128MB'] });
+await stopStalePostgres(pgDir);
+if (firstRun) {
+  console.log('[demo] Preparo il database (solo la prima volta)…');
+  await pg.initialise();
+}
+await pg.start();
+if (firstRun) await pg.createDatabase('olive_demo');
+const pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5);
+await migrate(pool, () => undefined);
+
+// ---------------------------------------------------------------- mondo e tempo di gioco
+// L'annata 1 si apre il lunedì 00:00 UTC della settimana corrente; il tempo di gioco parte da lì.
+const epoch = mondayUtc(new Date());
+const saved = existsSync(CLOCK_FILE) ? JSON.parse(readFileSync(CLOCK_FILE, 'utf8')) as { now: string; epoch: string } : null;
+const worldEpoch = saved ? new Date(saved.epoch) : epoch;
+await ensureWorld(pool, { name: WORLD, epochAt: worldEpoch, seed: `demo-${worldEpoch.toISOString().slice(0, 10)}`, now: worldEpoch, clockMode: 'virtual' });
+const clock = new VirtualClock(saved ? new Date(saved.now) : new Date(worldEpoch.getTime() + 60_000), { allowVirtual: true });
+const saveClock = () => writeFileSync(CLOCK_FILE, JSON.stringify({ now: clock.now().toISOString(), epoch: worldEpoch.toISOString() }));
+saveClock();
+
+const baseHandlers = { ...seasonHandlers, ...simulationHandlers } as Record<string, (...a: never[]) => Promise<unknown>>;
+// DEMO_PROFILE=1: tempo cumulato per tipo di evento, stampato dopo ogni avanzamento.
+const profile: Record<string, { n: number; ms: number }> = {};
+const handlers = (process.env.DEMO_PROFILE ? Object.fromEntries(Object.entries(baseHandlers).map(([k, f]) => [k, async (...a: never[]) => {
+  const t = performance.now();
+  try { return await f(...a); } finally { const p = (profile[k] ??= { n: 0, ms: 0 }); p.n++; p.ms += performance.now() - t; }
+}])) : baseHandlers) as typeof seasonHandlers & typeof simulationHandlers;
+// Eventi già dovuti all'istante salvato (per esempio l'apertura dell'annata alla prima partenza).
+await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
+
+// ---------------------------------------------------------------- server
+const config = { ...configFromEnv({ NODE_ENV: 'development' }), port: PORT, host: '127.0.0.1', defaultWorldName: WORLD, webOrigin: `http://localhost:${PORT}`, sessionTtlHours: 24 * 365 };
+// Niente diffusione in tempo reale: dopo ogni avanzamento l'interfaccia ricarica lo stato dal server.
+const { app } = await buildApp({ pool, clock, config, disableOutboxPolling: true });
+
+let busy = false;
+const demoState = () => ({ demo: true, now: clock.now().toISOString(), epoch: worldEpoch.toISOString(), busy });
+app.get('/api/v1/demo', async () => demoState());
+app.post<{ Body: { minutes?: number; until?: string } }>('/api/v1/demo/advance', async (req, reply) => {
+  if (busy) return reply.code(409).send({ error: { code: 'RESOURCE_BUSY', message: 'Simulazione già in corso' } });
+  const from = clock.now();
+  let target: Date;
+  if (req.body?.until) {
+    target = new Date(req.body.until);
+    if (Number.isNaN(target.getTime())) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Istante non valido' } });
+  } else {
+    const minutes = Number(req.body?.minutes);
+    if (!(minutes > 0)) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Indica di quanti minuti avanzare' } });
+    target = new Date(from.getTime() + minutes * 60_000);
+  }
+  if (target.getTime() <= from.getTime()) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Il tempo di gioco non torna indietro' } });
+  if (target.getTime() - from.getTime() > MAX_ADVANCE_MS) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Al massimo un’annata (7 giorni) per volta' } });
+  busy = true;
+  const t0 = Date.now();
+  let processed = 0;
+  try {
+    // A passi di 6 ore: stessa sequenza cronologica del worker, memoria contenuta.
+    for (let t = from.getTime(); t < target.getTime();) {
+      t = Math.min(target.getTime(), t + 6 * 3600_000);
+      clock.set(new Date(t));
+      const r = await drainDue(pool, handlers, { workerId: 'demo', now: clock.now(), leaseSeconds: 600, maxEvents: 1_000_000 });
+      processed += r.results.completed;
+      if (r.results.dead > 0) console.warn(`[demo] ${r.results.dead} eventi falliti: vedi scheduler_failures`);
+    }
+  } finally {
+    saveClock();
+    busy = false;
+    if (process.env.DEMO_PROFILE) console.log('[demo] profilo', JSON.stringify(Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, `${v.n}× ${Math.round(v.ms / v.n)} ms`]))));
+  }
+  return { ...demoState(), from: from.toISOString(), events: processed, seconds: Math.round((Date.now() - t0) / 100) / 10 };
+});
+
+// Solo demo: attiva o disattiva il premium dell'account (calendario a 14 giorni) senza un fornitore di pagamenti.
+app.post<{ Body: { premium?: boolean } }>('/api/v1/demo/premium', async (req, reply) => {
+  const user = (req as unknown as { user?: { id: string } }).user;
+  if (!user) return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Accedi prima' } });
+  const now = clock.now();
+  await pool.query(`UPDATE subscriptions SET valid_until = $2 WHERE user_id = $1 AND (valid_until IS NULL OR valid_until > $2)`, [user.id, now]);
+  if (req.body?.premium) await pool.query(`INSERT INTO subscriptions(user_id, plan, valid_from, provider_ref) VALUES ($1, 'premium', $2, 'demo')`, [user.id, new Date(now.getTime() - 1000)]);
+  return { premium: !!req.body?.premium };
+});
+
+await app.register(fastifyStatic, { root: WEB_DIST, wildcard: false });
+app.setNotFoundHandler((req, reply) => {
+  if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
+  return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Risorsa inesistente' } });
+});
+
+await app.listen({ host: '127.0.0.1', port: PORT });
+console.log('');
+console.log('  Olive Empire — demo a turni');
+console.log(`  Apri http://localhost:${PORT} nel browser e registrati (l'account resta in questa cartella).`);
+console.log(`  Tempo di gioco: ${clock.now().toISOString().replace('T', ' ').slice(0, 16)} UTC. Avanza con la barra in alto.`);
+console.log('  Per ricominciare da zero: pnpm demo:reset. Per uscire: Ctrl+C.');
+console.log('');
+
+const shutdown = async () => {
+  await app.close().catch(() => undefined);
+  await pool.end().catch(() => undefined);
+  await pg.stop().catch(() => undefined);
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+function mondayUtc(d: Date): Date {
+  const day = (d.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
+}
+
+function assertPortFree(port: number, message: string): Promise<void> {
+  return new Promise((ok) => {
+    const s = createServer();
+    s.once('error', () => { console.error(`[demo] ${message}`); process.exit(1); });
+    s.once('listening', () => s.close(() => ok()));
+    s.listen(port, '127.0.0.1');
+  });
+}
+
+/** Un database rimasto acceso da una chiusura brusca (terminale chiuso senza Ctrl+C) viene fermato prima di ripartire. */
+async function stopStalePostgres(dir: string): Promise<void> {
+  const pidFile = join(dir, 'postmaster.pid');
+  if (!existsSync(pidFile)) return;
+  const pid = Number(readFileSync(pidFile, 'utf8').split('\n')[0]);
+  if (pid > 0) {
+    try { process.kill(pid, 'SIGINT'); } catch { /* processo già terminato */ }
+  }
+  for (let i = 0; i < 50 && existsSync(pidFile); i++) {
+    try { if (pid > 0) process.kill(pid, 0); } catch { break; }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  if (existsSync(pidFile)) rmSync(pidFile, { force: true });
+}

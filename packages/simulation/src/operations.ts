@@ -1,0 +1,65 @@
+import { OUTPUT_TICK_SECONDS } from '@olive/shared';
+
+/**
+ * Motore dell'output progressivo (§4). Puro: riceve istanti in ms e quantità, restituisce
+ * quanto è lavorabile nell'intervallo. Non anticipa lavoro prima che gli input siano disponibili,
+ * non accumula capacità durante i blocchi.
+ */
+
+/** Tolleranza di completamento: somma massima dei residui di arrotondamento fra tick. */
+export const SNAP_TOLERANCE = 1e-4;
+
+export interface TickWindow {
+  /** Istante da cui è disponibile capacità di lavoro (fine setup, ultima ripresa o ultimo tick). */
+  workFrom: number;
+  /** Istante del tick. */
+  tickAt: number;
+}
+
+export interface TickInput extends TickWindow {
+  capacityPerHour: number;
+  remainingAuthorized: number;
+  /** Vincoli specifici (input disponibile, spazio di output in unità di input, fondi…). */
+  limits: Array<{ code: string; max: number }>;
+}
+
+export interface TickResult {
+  processable: number;
+  workHours: number;
+  /** Vincolo che ha limitato la quantità sotto la capacità, se presente. */
+  bindingLimit: string | null;
+}
+
+/** processable = min(rimanente autorizzato, capacità × ore effettive, vincoli…) (algoritmo I §4). */
+export function computeTick(i: TickInput): TickResult {
+  const workHours = Math.max(0, i.tickAt - i.workFrom) / 3_600_000;
+  let byCapacity = i.capacityPerHour * workHours;
+  // I residui di arrotondamento (≤ 1e-6 per tick) non devono lasciare un "resto" artificiale:
+  // se la capacità copre il rimanente a meno della tolleranza, si completa esattamente.
+  if (byCapacity >= i.remainingAuthorized - SNAP_TOLERANCE) byCapacity = Math.max(byCapacity, i.remainingAuthorized);
+  const candidates = [
+    { code: 'capacity', max: byCapacity },
+    { code: 'authorized', max: i.remainingAuthorized },
+    ...i.limits,
+  ];
+  let best = candidates[0]!;
+  for (const c of candidates) if (c.max < best.max) best = c;
+  // Arrotondamento per difetto al confine di persistenza (salvo completamento esatto del rimanente).
+  const processable = best.max === i.remainingAuthorized ? Math.max(0, best.max) : Math.max(0, Math.floor(best.max * 1e6) / 1e6);
+  return { processable, workHours, bindingLimit: best.code === 'capacity' ? null : best.code };
+}
+
+/** Durata stimata in secondi: quantità/capacità + setup (§8). */
+export function estimatedDurationSeconds(quantity: number, capacityPerHour: number, setupSeconds: number): number {
+  if (capacityPerHour <= 0) throw new Error('capacità non valida');
+  return Math.ceil((quantity / capacityPerHour) * 3600) + setupSeconds;
+}
+
+/**
+ * Istante del prossimo tick: ogni 1.200 s dall'avvio (o dalla ripresa), con l'ultimo tick
+ * parziale esattamente alla fine stimata.
+ */
+export function nextTickAt(anchorMs: number, intervalIndex: number, expectedEndMs: number): number {
+  const regular = anchorMs + intervalIndex * OUTPUT_TICK_SECONDS * 1000;
+  return Math.min(regular, expectedEndMs);
+}

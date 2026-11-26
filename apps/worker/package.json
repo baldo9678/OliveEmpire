@@ -1,0 +1,19 @@
+{
+  "name": "@olive/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "pg": "^8.16.0",
+    "decimal.js": "^10.6.0",
+    "@olive/balance": "workspace:*",
+    "@olive/shared": "workspace:*",
+    "@olive/simulation": "workspace:*",
+    "@olive/database": "workspace:*"
+  }
+}
