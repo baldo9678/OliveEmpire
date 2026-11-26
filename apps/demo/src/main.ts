@@ -32,6 +32,10 @@ const DAY = 86_400_000;
 /** Passi consentiti: al massimo una settimana (un'annata intera) per richiesta. */
 const MAX_ADVANCE_MS = 7 * DAY + 60_000;
 
+// Prima di toccare i dati: se c'è già una demo accesa (per esempio quella avviata all'apertura del
+// Codespace) non si cancella nulla sotto i suoi piedi.
+await assertPortFree(PORT);
+
 const CATALOG_FILE = join(DATA, 'catalog.json');
 let reset = process.argv.includes('--reset');
 // Catalogo di bilanciamento cambiato dopo un aggiornamento del codice: il mondo di prova non è più
@@ -56,7 +60,6 @@ if (!existsSync(join(WEB_DIST, 'index.html'))) {
   console.error('[demo] Interfaccia non compilata: esegui prima `pnpm build:web` (lo fa già `pnpm demo`).');
   process.exit(1);
 }
-await assertPortFree(PORT, `La porta ${PORT} è occupata: chiudi l'altro programma o avvia con DEMO_PORT=4100 pnpm demo.`);
 
 // ---------------------------------------------------------------- database incorporato
 const pgDir = join(DATA, 'pg');
@@ -174,10 +177,18 @@ function mondayUtc(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
 }
 
-function assertPortFree(port: number, message: string): Promise<void> {
+function assertPortFree(port: number): Promise<void> {
   return new Promise((ok) => {
     const s = createServer();
-    s.once('error', () => { console.error(`[demo] ${message}`); process.exit(1); });
+    s.once('error', async () => {
+      let ours = false;
+      try { ours = (await (await fetch(`http://127.0.0.1:${port}/api/v1/demo`)).json() as { demo?: boolean }).demo === true; } catch { /* non è la demo */ }
+      console.error(ours
+        ? `[demo] C'è già una demo accesa sulla porta ${port} (di solito quella partita all'apertura del Codespace).\n` +
+          '       Chiudila con Ctrl+C nel suo terminale, oppure esegui: pnpm demo:stop — poi di nuovo: pnpm demo'
+        : `[demo] La porta ${port} è occupata da un altro programma: chiudilo o avvia con DEMO_PORT=4100 pnpm demo.`);
+      process.exit(1);
+    });
     s.once('listening', () => s.close(() => ok()));
     s.listen(port, '127.0.0.1');
   });

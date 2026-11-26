@@ -17,6 +17,7 @@
     "build:web": "pnpm --filter @olive/web build",
     "demo": "pnpm build:web && pnpm --filter @olive/demo start",
     "demo:reset": "pnpm build:web && pnpm --filter @olive/demo start -- --reset",
+    "demo:stop": "pkill -f 'tsx src/main.ts' ; pkill -f '.demo/pg' ; echo 'Demo fermata.'",
     "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @olive/web typecheck",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

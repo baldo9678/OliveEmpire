@@ -12,6 +12,17 @@ La demo usa lo stesso codice del gioco (motore, mercati, NPC, commesse, finanza,
 3. La prima volta servono 2–3 minuti di preparazione; poi la demo parte da sola e si apre una scheda del browser con il gioco. Se la scheda non si apre, vai nel pannello **Porte**, riga 4000, e premi l'icona del globo.
 4. Quando hai finito chiudi la scheda: il codespace si ferma da solo dopo 30 minuti di inattività e la partita resta salvata. Per riprenderla riapri lo stesso codespace da **Code → Codespaces**.
 
+**Aggiornare alla versione nuova.** All'apertura il codespace avvia già una demo nel suo terminale. Per passare a una versione più recente, nel terminale libero scrivi:
+
+```
+pnpm demo:stop
+git pull
+pnpm install
+pnpm demo
+```
+
+`pnpm demo:stop` chiude la demo già accesa (equivale a Ctrl+C nel suo terminale). Se il catalogo è cambiato, la partita di prova riparte da zero da sola.
+
 Un account GitHub personale ha ogni mese ore gratuite di Codespaces, sufficienti per molte partite di prova.
 
 ## Sul proprio computer
