@@ -86,31 +86,32 @@ beforeAll(async () => {
 });
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
-describe('Beta — sei regioni e otto cultivar (§2)', () => {
+describe('Beta — nove regioni aperte e dodici cultivar (v3.5.3 consolidato)', () => {
   it('every region and cultivar is open; NPC volumes and demand are shared out so world totals stay as calibrated', async () => {
     const world = (await built.app.inject({ method: 'GET', url: '/api/v1/world/state' })).json();
-    expect(world.regions.filter((r: { alphaEnabled: boolean }) => r.alphaEnabled)).toHaveLength(6);
+    expect(world.regions.filter((r: { alphaEnabled: boolean }) => r.alphaEnabled)).toHaveLength(9);
+    expect(world.regions.find((r: { code: string }) => r.code === 'tunisia')?.alphaEnabled).toBe(false); // legacy
     const farm = (await call(P, 'GET', '/api/v1/catalog/farm')).json();
-    expect(farm.cultivars).toHaveLength(8);
+    expect(farm.cultivars).toHaveLength(12);
     expect(farm.cultivars.find((x: { code: string }) => x.code === 'arbequina').allowedSystems).toContain('superintensive');
-    // v3.5.3 §8: superintensivo per Arbequina e Lecciana; Chemlali legacy fuori catalogo; cultivar da mensa solo tradizionale.
-    expect(farm.cultivars.filter((x: { allowedSystems: string[] }) => x.allowedSystems.includes('superintensive')).map((x: { code: string }) => x.code).sort()).toEqual(['arbequina', 'lecciana']);
-    expect(farm.cultivars.map((x: { code: string }) => x.code)).not.toContain('chemlali');
+    // v3.5.3 consolidato §8: superintensivo per Arbequina e Koroneiki; Chemlali, Biancolilla e Lecciana legacy fuori catalogo.
+    expect(farm.cultivars.filter((x: { allowedSystems: string[] }) => x.allowedSystems.includes('superintensive')).map((x: { code: string }) => x.code).sort()).toEqual(['arbequina', 'koroneiki']);
+    for (const l of ['chemlali', 'biancolilla', 'lecciana']) expect(farm.cultivars.map((x: { code: string }) => x.code)).not.toContain(l);
     expect(farm.cultivars.find((x: { code: string }) => x.code === 'nocellara').allowedSystems).toEqual(['traditional']);
 
     const npcs = await many<{ role: string; company_id: string }>(pool, 'SELECT role, company_id FROM npc_profiles WHERE world_id = $1', [worldId]);
-    expect(npcs).toHaveLength(12);
+    expect(npcs).toHaveLength(18);
     const nEff = Number((await one<{ n: string }>(pool, 'SELECT n_effective AS n FROM season_activity WHERE world_id = $1 AND season_no = 1', [worldId])).n);
     const evo = await one<{ planned: string }>(pool, `SELECT sum(v.planned)::text AS planned FROM npc_season_volumes v JOIN npc_profiles p ON p.company_id = v.company_id
       WHERE p.world_id = $1 AND p.role = 'supplier' AND v.spec_key LIKE 'oil_bulk:evo@%' AND v.season_no = 1`, [worldId]); // un'origine per regione
     const base = npcActors.find((a) => a.role === 'supplier')!.volumes['oil_bulk:evo'];
-    // Totale mondo = 2 regioni tarate × volume; ripartito su 6 regioni (arrotondato per regione).
-    expect(Number(evo.planned)).toBeCloseTo(6 * Math.round(base * nEff / 100 * 2 / 6), 0);
+    // Totale mondo = 2 regioni tarate × volume; ripartito su 9 regioni (arrotondato per regione).
+    expect(Number(evo.planned)).toBeCloseTo(9 * Math.round(base * nEff / 100 * 2 / 9), 0);
     const budget = await one<{ b: string; regions: number }>(pool, `SELECT sum(budget)::text AS b, count(*)::int AS regions FROM npc_demand_budgets
       WHERE world_id = $1 AND season_no = 1 AND product_code = 'pate:standard'`, [worldId]);
-    expect(budget.regions).toBe(6);
+    expect(budget.regions).toBe(9);
     // Catalogo v3.0: domanda per 1.000 giocatori attivi × N_effective / 1.000, ripartita sulle regioni abilitate.
-    expect(Number(budget.b)).toBeCloseTo(6 * Math.round(npcDemand.per1000.pate.standard! * nEff / 1000 / 6), 0);
+    expect(Number(budget.b)).toBeCloseTo(9 * Math.round(npcDemand.per1000.pate.standard! * nEff / 1000 / 9), 0);
     for (const x of npcs) expect((await reconcile(pool, x.company_id)).ok).toBe(true);
   });
 });

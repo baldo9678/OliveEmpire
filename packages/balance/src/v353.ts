@@ -152,28 +152,53 @@ export const npcStabilizer = {
   maxCorrectionPerSeason: 0.10,
 } as const;
 
-/** §8 R — cultivar e compatibilità. Chemlali solo legacy: nessuna nuova generazione. */
+/**
+ * v3.5.3 consolidato §8 R — catalogo attivo di 12 cultivar (quattro per IT/ES/GR, due a vocazione mensa e due olio).
+ * Chemlali, Biancolilla e Lecciana solo legacy: nessuna nuova generazione, nessun relabel automatico.
+ */
 export const cultivarRules = {
-  legacy: ['chemlali'] as string[],
-  replacement: { chemlali: 'lecciana' } as Record<string, string>,
+  legacy: ['chemlali', 'biancolilla', 'lecciana'] as string[],
   /** R: impianti ammessi per cultivar (T = tradizionale, I = intensivo, S = superintensivo). */
   systems: {
-    nocellara: ['traditional'], bella_cerignola: ['traditional'], manzanilla: ['traditional'], kalamon: ['traditional'],
-    biancolilla: ['traditional', 'intensive'], coratina: ['traditional', 'intensive'],
-    arbequina: ['traditional', 'intensive', 'superintensive'], lecciana: ['traditional', 'intensive', 'superintensive'],
-    chemlali: ['traditional', 'intensive'],
+    nocellara: ['traditional'], bella_cerignola: ['traditional'], coratina: ['traditional', 'intensive'], leccino: ['traditional', 'intensive'],
+    picual: ['traditional', 'intensive'], arbequina: ['traditional', 'intensive', 'superintensive'], hojiblanca: ['traditional', 'intensive'],
+    manzanilla: ['traditional'], koroneiki: ['traditional', 'intensive', 'superintensive'], tsounati: ['traditional'],
+    kalamon: ['traditional'], chalkidiki: ['traditional'],
   } as Record<string, string[]>,
   /** R: intensivo e superintensivo esclusivamente olio. */
   oilOnlySystems: ['intensive', 'superintensive'] as string[],
   /** R: il mercato NPC vende solo terreno nudo e uliveto tradizionale. */
   npcOrchardSystems: ['traditional'] as string[],
-  /** B §8 — prezzi del fresco e EVO mono a Q90. */
+  /**
+   * B §8 — prezzi del fresco (mensa e olio €/kg) e EVO monovarietale €/L a Q90; frazione mensa media nel tradizionale
+   * (ipotesi media, non limite rigido); fattore prezzo mensa rispetto alla Nocellara (applicato una sola volta).
+   * Valori legacy conservati per leggere e liquidare lotti storici.
+   */
   prices: {
     nocellara: { table: 2.25, oil: 1.30, evoQ90: 10.50 }, bella_cerignola: { table: 2.40, oil: 0.65, evoQ90: 7.00 },
-    manzanilla: { table: 1.65, oil: 0.90, evoQ90: 7.50 }, kalamon: { table: 1.90, oil: 1.10, evoQ90: 8.50 },
-    biancolilla: { table: null, oil: 1.20, evoQ90: 8.75 }, coratina: { table: null, oil: 1.50, evoQ90: 9.00 },
-    arbequina: { table: null, oil: 0.95, evoQ90: 6.80 }, lecciana: { table: null, oil: 1.10, evoQ90: 8.00 },
+    coratina: { table: null, oil: 1.50, evoQ90: 9.00 }, leccino: { table: null, oil: 1.15, evoQ90: 8.50 },
+    picual: { table: null, oil: 1.15, evoQ90: 7.50 }, arbequina: { table: null, oil: 0.95, evoQ90: 6.80 },
+    hojiblanca: { table: 1.75, oil: 1.05, evoQ90: 7.80 }, manzanilla: { table: 1.65, oil: 0.90, evoQ90: 7.50 },
+    koroneiki: { table: null, oil: 1.05, evoQ90: 7.50 }, tsounati: { table: null, oil: 1.15, evoQ90: 8.00 },
+    kalamon: { table: 1.90, oil: 1.10, evoQ90: 8.50 }, chalkidiki: { table: 2.00, oil: 0.90, evoQ90: 7.50 },
+    biancolilla: { table: null, oil: 1.20, evoQ90: 8.75 }, lecciana: { table: null, oil: 1.10, evoQ90: 8.00 },
   } as Record<string, { table: number | null; oil: number; evoQ90: number }>,
+  tableFraction: { nocellara: 0.80, bella_cerignola: 0.85, hojiblanca: 0.70, manzanilla: 0.80, kalamon: 0.80, chalkidiki: 0.85 } as Record<string, number>,
+  tablePriceFactor: { nocellara: 1.0, bella_cerignola: 1.1, hojiblanca: 0.85, manzanilla: 0.8, kalamon: 0.95, chalkidiki: 1.0 } as Record<string, number>,
+} as const;
+
+/**
+ * v3.5.3 consolidato §8 B — quote strutturali di domanda per cultivar, normalizzate separatamente per settore:
+ * w = ln(1+q)·k (q in punti percentuali, k = 1,30 per l'Italia, 1 altrove), quota = w/Σw. Gli input q sono stime di
+ * rappresentatività di gioco, non statistiche ufficiali. Olio = contributo varietale inclusi i blend.
+ */
+export const marketShares = {
+  q: {
+    table: { nocellara: 3, bella_cerignola: 2, coratina: 0, leccino: 0, picual: 0, arbequina: 0, hojiblanca: 28, manzanilla: 22, koroneiki: 0, tsounati: 0, kalamon: 10, chalkidiki: 12 },
+    oil: { nocellara: 0.5, bella_cerignola: 0, coratina: 3, leccino: 3, picual: 32, arbequina: 12, hojiblanca: 10, manzanilla: 1, koroneiki: 9, tsounati: 2, kalamon: 1, chalkidiki: 0 },
+  } as Record<'table' | 'oil', Record<string, number>>,
+  countryWeight: { IT: 1.30 } as Record<string, number>,
+  defaultWeight: 1,
 } as const;
 
 /** §8 B — impianti. */
@@ -187,8 +212,6 @@ export const plantingRules = {
   nurseryAges: { traditional: [1, 10], intensive: [1, 10], superintensive: [1, 3] } as Record<string, [number, number]>,
   firstProduction: { traditional: 3, intensive: 2, superintensive: 2 } as Record<string, number>,
   fullProduction: { traditional: 15, intensive: 9, superintensive: 5 } as Record<string, number>,
-  /** Lecciana superintensivo: 2/3/4 anni → 20/60/100%. */
-  leccianaSuperintensiveCurve: [[0, 0], [1, 0], [2, 20], [3, 60], [4, 100]] as Array<[number, number]>,
   /** master: stress da trapianto, prima annata 1 − 0,025 × (età − 1), seconda metà della perdita, terza nessuna. */
   transplantStressPerYearOfAge: 0.025,
 } as const;
@@ -197,7 +220,8 @@ export const plantingRules = {
 export const landPrices = {
   bareBasePerHa: 7500,
   nurseryPerTree: [3, 5, 8, 12, 17, 23, 30, 38, 47, 58],
-  nurseryMultiplier: { nocellara: 1.15, bella_cerignola: 1.20, manzanilla: 1.00, kalamon: 1.10, biancolilla: 0.95, coratina: 1.00, arbequina: 0.90, lecciana: 1.20, chemlali: 0.85 } as Record<string, number>,
+  nurseryMultiplier: { nocellara: 1.15, bella_cerignola: 1.20, coratina: 1.00, leccino: 1.00, picual: 1.00, arbequina: 0.90, hojiblanca: 1.00,
+    manzanilla: 1.00, koroneiki: 1.00, tsounati: 1.00, kalamon: 1.10, chalkidiki: 1.10 } as Record<string, number>,
   traditionalOrchardPerHa: [[0, 7500], [1, 14000], [3, 17000], [5, 20000], [7, 23000], [10, 27000], [15, 30000], [40, 30000], [50, 28500], [60, 27000], [80, 24000], [100, 21000]] as Array<[number, number]>,
   /** I: i moltiplicatori di fertilità, acqua e pendenza si applicano alla sola componente terreno; lo stato biologico alla sola componente biologica. */
   biologicalState: { excellent: [1.05, 1.10], good: [1, 1], neglected: [0.75, 0.85], degraded: [0.50, 0.65] } as Record<string, [number, number]>,
@@ -207,10 +231,36 @@ export const landPrices = {
 /** §8.2 B — moltiplicatori di rischio malattie per età e costi colturali medi €/ha (verifica, non tassa forfettaria). */
 export const orchardHealth = {
   ageRisk: [[5, 1], [15, 0.85], [30, 1], [40, 1.15], [50, 1.35], [60, 1.60], [80, 2], [100, 2.5], [Infinity, 3]] as Array<[number, number]>,
-  careCostHa: { traditional: 2600, intensive: 4000, superintensive: 2800, biancolilla_traditional: 2210, biancolilla_intensive: 3000, coratina_intensive: 4600 } as Record<string, number>,
+  /** v3.5.3 consolidato §8: costi colturali a regime (esclusa raccolta) per cultivar e impianto — target da ottenere con interventi veri. */
+  careCostHa: {
+    nocellara: { traditional: 2600 }, bella_cerignola: { traditional: 2600 }, coratina: { traditional: 2600, intensive: 4600 },
+    leccino: { traditional: 2200, intensive: 3200 }, picual: { traditional: 2200, intensive: 3400 },
+    arbequina: { traditional: 2600, intensive: 4000, superintensive: 2800 }, hojiblanca: { traditional: 2400, intensive: 3200 },
+    manzanilla: { traditional: 2600 }, koroneiki: { traditional: 2300, intensive: 3400, superintensive: 2800 }, tsounati: { traditional: 1700 },
+    kalamon: { traditional: 2600 }, chalkidiki: { traditional: 2600 },
+  } as Record<string, Partial<Record<'traditional' | 'intensive' | 'superintensive', number>>>,
   harvest: { shakerPerHa: 750, straddlePerHa: 850 },
   /** B: ipotesi di trasporto fino a revisione. */
   transportPerKg: 0.05,
+} as const;
+
+/**
+ * v3.5.3 consolidato §8.2 — ipotesi del modello finanziario di benchmark (`olive_v353_cultivar.py`), B configurabili.
+ * Non è un test integrato: niente malattie per età, logistica, invenduto, finanziamenti, certificazioni, Q effettiva, alternanza.
+ */
+export const tirModel = {
+  /** costo colturale × (base + quota × fattore età di crescita). */
+  careBase: 0.45, careGrowthShare: 0.55,
+  /** raccolta manuale della mensa: kg/albero → kg/giornata (interpolazione), giornata a 90 €. */
+  manualKgPerTree: [18.333, 25.667, 36.667, 46.667, 56.667], manualKgPerDay: [180, 200, 225, 250, 270], manualDayCost: 90,
+  /** irrigazione inclusa nell'investimento di ogni nuovo impianto nel benchmark (obbligatoria solo nel superintensivo). */
+  irrigationInCapex: true,
+  /** rinnovo: età e costo (preparazione + piante età 1 + 1.000 €/ha), terreno e irrigazione conservati. */
+  renewAge: { intensive: 45, superintensive: 25 } as Record<string, number>, renewExtraHa: 1000,
+  /** valore residuo prudenziale: terreno nudo + min(cap, investito − terreno) × fattore impianto × fattore età, × haircut. */
+  residualImprovementCap: 22500, residualFactor: { traditional: 0.85, intensive: 0.65, superintensive: 0.5 } as Record<string, number>, residualHaircut: 0.9,
+  adultAge: 30, horizons: [10, 20, 30], discountRate: 0.15,
+  scenarios: { bad: { price: 0.85, yield: 0.8, cost: 1.1 }, base: { price: 1, yield: 1, cost: 1 }, good: { price: 1.15, yield: 1.1, cost: 1 } } as Record<string, { price: number; yield: number; cost: number }>,
 } as const;
 
 /** §9 B — manutenzione, vita strutturale, usato. */
@@ -251,4 +301,4 @@ export const achievements = {
 } as const;
 
 /** Versione della configurazione v3.5.3 (cambia con ogni ritaratura dei B). */
-export const V353_CONFIG_VERSION = '3.5.3-b1';
+export const V353_CONFIG_VERSION = '3.5.3-c1';

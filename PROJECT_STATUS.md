@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **addendum v3.5.3 parte 1 (prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.20.0` (configurazione v3.5.3 `3.5.3-b1`)
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato (sostituisce l'addendum parte 1, prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.21.0` (configurazione v3.5.3 `3.5.3-c1`)
 
 ## Milestone
 
@@ -19,6 +19,7 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **addendum v3.5.3 parte 1 (prevalen
 | — | v3.5.1 M21b/M21c: percorsi completi, evidenziazione, «Mostra calcolo», guida contestuale | **Completata** (27/11/2026); restano le lezioni che dipendono da funzioni non ancora nel gioco (blend B07, fornitori con consegna D01 → M16) |
 | — | v3.5.2 M0: audit, matrice vecchio→nuovo, gate economico §10.4 (1.000 imprese × 20 annate) | **Completata** (27/11/2026); listini v3.5.2 **non attivi** fino alle decisioni in `docs/simulations/v3.5.2/CONCLUSIONI.md` |
 | — | v3.5.3 M1–M4: configurazione e motore (A01–A34), fresco/cultivar/impianti/terreni/pagamenti, banca NPC, coda di molitura e traguardi | **Completate** (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`); staging in `docs/v3.5.3/STATO.md` |
+| — | v3.5.3 consolidato C1: catalogo 12 cultivar e 20 combinazioni, legacy Chemlali/Biancolilla/Lecciana, quote logaritmiche, nuove regioni con hub e distanze, partenza per cultivar, TIR riproducibile (A24, A26, A27, A34, A37, A69) | **Completata** (27/11/2026, catalogo 2.21.0); roadmap C2–C8 in `docs/v3.5.3/AUDIT_CONSOLIDATO.md` |
 | — | v3.5.2 M22a/M22b/M22c (raccolta a giornate, listini cultivar/qualità, costi industriali, blend, fido rotativo) | Da fare dopo le decisioni |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
@@ -193,7 +194,12 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
 
-## v3.5.3 — addendum audit parte 1 (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`)
+## v3.5.3 — aggiornamento consolidato (27/11/2026, catalogo 2.21.0)
+
+Sostituisce l'addendum parte 1. Audit, conflitti e roadmap C1–C8 in `docs/v3.5.3/AUDIT_CONSOLIDATO.md`; stato in `docs/v3.5.3/STATO.md`.
+- **C1** catalogo di 12 cultivar (4 per IT/ES/GR) e 20 combinazioni dalla fixture CSV; Chemlali, Biancolilla e Lecciana legacy senza relabel; quote di domanda logaritmiche; curve d'età del consolidato; regioni Italia centrale, Catalogna, Creta, Macedonia greca (aperte anche nei mondi esistenti), Tunisia legacy; partenza per cultivar nella regione dove è predominante, con hub e distanza di gioco; zone DOP di gioco; TIR riproducibile identico al modello Python (1.782 righe); onboarding e tutorial A01; registro asset con UL09–UL14 da produrre. 327 test verdi.
+
+## v3.5.3 — addendum audit parte 1 (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`) — superato dal consolidato per le parti incompatibili
 
 Dettaglio completo, staging e punti aperti in `docs/v3.5.3/STATO.md`.
 - **M1** configurazione versionata `packages/balance/src/v353.ts` (B configurabili, R come vincoli) e motore puro `packages/simulation/src/v353.ts`; test di accettazione A01–A34 sul motore (`tests/unit/v353-acceptance.test.ts`); report TIR delle 14 combinazioni (`docs/simulations/v3.5.3/tir-report.md`).

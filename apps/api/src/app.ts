@@ -186,7 +186,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     const result = await withTx(pool, (tx) =>
       runIdempotent(tx, { actorId: user.id, command: 'company.create', key, body }, async () => ({
         statusCode: 201,
-        body: await createInitialCompany(tx, { worldId, userId: user.id, name: body.name, regionCode: body.regionCode, now: clock.now() }),
+        body: await createInitialCompany(tx, { worldId, userId: user.id, name: body.name, ...(body.regionCode !== undefined ? { regionCode: body.regionCode } : {}), ...(body.cultivarCode !== undefined ? { cultivarCode: body.cultivarCode } : {}), now: clock.now() }),
       })),
     );
     if (result.replayed) reply.header('Idempotent-Replayed', 'true');

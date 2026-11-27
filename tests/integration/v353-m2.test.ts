@@ -8,7 +8,7 @@ import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './hel
 
 /**
  * v3.5.3 M2 — integrazione nel gioco: fresco (A05/A06 coefficiente per metodo, fotografia all'attivazione),
- * compatibilità impianti (A24), mercato terreni (A25), Chemlali legacy (A27), pagamenti dei clienti (A19/A20).
+ * compatibilità impianti (A24), mercato terreni (A25), cultivar legacy (A27), partenza per cultivar, pagamenti dei clienti (A19/A20).
  */
 const DAY = 86_400_000;
 const handlers = { ...seasonHandlers, ...simulationHandlers };
@@ -24,9 +24,9 @@ async function advanceTo(days: number) {
   const r = await drainDue(pool, handlers, { workerId: 'w', now: target, leaseSeconds: 300, maxEvents: 100_000 });
   expect(r.results.dead).toBe(0);
 }
-async function company(name: string, region: string) {
+async function company(name: string, start: { regionCode?: string; cultivarCode?: string }) {
   const p = await registerAndLogin(built.app, name);
-  const c = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': `co-${name}` }), payload: { name, regionCode: region } });
+  const c = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': `co-${name}` }), payload: { name, ...start } });
   expect(c.statusCode, c.body).toBe(201);
   return { token: p.token, companyId: c.json().id as string };
 }
@@ -39,37 +39,53 @@ beforeAll(async () => {
   ({ pool, epoch, worldId } = await freshDatabase('2026-11-23T00:00:00.000Z', { regions: 'all', starterKit: true }));
   clock = testClock(new Date(epoch.getTime() + 0.02 * DAY));
   built = await testApp(pool, clock);
-  S = await company('Siciliana', 'sicilia');
-  T = await company('Tunisina', 'tunisia');
+  S = await company('Siciliana', { regionCode: 'sicilia' });
+  T = await company('Cretese', { cultivarCode: 'tsounati' });
 });
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
 describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
-  it('A27/§8: la dotazione in Tunisia è Lecciana; la Chemlali non si pianta, non si compra, non si convoca', async () => {
-    const o = await one<{ code: string }>(pool, 'SELECT cv.code FROM orchards o JOIN cultivars cv ON cv.id = o.cultivar_id WHERE o.company_id = $1', [T.companyId]);
-    expect(o.code).toBe('lecciana');
-    const land = await post(T.token, '/api/v1/land/purchase', { templateId: await templateId('tunisia', 'medium', 'medium', 'flat'), hectares: 1 });
+  it('Partenza per cultivar: sede nella regione dove la cultivar è predominante; legacy e regioni non vocate rifiutate', async () => {
+    const hq = await one<{ code: string }>(pool, 'SELECT r.code FROM companies c JOIN regions r ON r.id = c.headquarters_region_id WHERE c.id = $1', [T.companyId]);
+    expect(hq.code).toBe('creta');
+    const o = await one<{ code: string; region: string }>(pool, `SELECT cv.code, r.code AS region FROM orchards o JOIN cultivars cv ON cv.id = o.cultivar_id
+      JOIN land_plots p ON p.id = o.plot_id JOIN regions r ON r.id = p.region_id WHERE o.company_id = $1`, [T.companyId]);
+    expect(o).toEqual({ code: 'tsounati', region: 'creta' });
+    const A = await company('Alentejana', { cultivarCode: 'arbequina', regionCode: 'alentejo' });
+    expect((await one<{ code: string }>(pool, 'SELECT r.code FROM companies c JOIN regions r ON r.id = c.headquarters_region_id WHERE c.id = $1', [A.companyId])).code).toBe('alentejo');
+    const bad = async (name: string, payload: object) => {
+      const p = await registerAndLogin(built.app, name);
+      return built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': `co-${name}` }), payload: { name, ...payload } });
+    };
+    expect((await bad('Fuori zona', { cultivarCode: 'nocellara', regionCode: 'andalusia' })).json().error.code).toBe('REGION_NOT_AVAILABLE');
+    expect((await bad('Legacy Uno', { cultivarCode: 'lecciana' })).statusCode).toBe(422);
+    expect((await bad('Tunisi Due', { regionCode: 'tunisia' })).json().error.code).toBe('REGION_NOT_AVAILABLE');
+  });
+
+  it('A27: Chemlali, Biancolilla e Lecciana legacy non si piantano, non si comprano, non si convocano; nessun relabel', async () => {
+    const land = await post(T.token, '/api/v1/land/purchase', { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1 });
     expect(land.statusCode, land.body).toBe(201);
-    const plant = await post(T.token, '/api/v1/orchards/plant', { plotId: land.json().plotId, cultivarCode: 'chemlali', systemCode: 'traditional', age: 3 });
-    expect(plant.statusCode).toBe(422);
-    const rooted = await post(T.token, '/api/v1/orchards/purchase', { templateId: await templateId('tunisia', 'medium', 'medium', 'flat'), hectares: 1, cultivarCode: 'chemlali', systemCode: 'traditional', age: 30 });
-    expect(rooted.statusCode).toBe(422);
-    // Un agricoltore NPC legacy già presente non si convoca e non compare nell'elenco; nessun cambio di nome della cultivar.
-    const region = await one<{ id: string }>(pool, `SELECT r.id FROM regions r JOIN worlds w ON w.balance_version_id = r.balance_version_id WHERE w.id = $1 AND r.code = 'tunisia'`, [worldId]);
+    for (const cultivarCode of ['chemlali', 'biancolilla', 'lecciana']) {
+      const plant = await post(T.token, '/api/v1/orchards/plant', { plotId: land.json().plotId, cultivarCode, systemCode: 'traditional', age: 3 });
+      expect(plant.statusCode).toBe(422);
+      const rooted = await post(T.token, '/api/v1/orchards/purchase', { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1, cultivarCode, systemCode: 'traditional', age: 30 });
+      expect(rooted.statusCode).toBe(422);
+    }
+    const region = await one<{ id: string }>(pool, `SELECT r.id FROM regions r JOIN worlds w ON w.balance_version_id = r.balance_version_id WHERE w.id = $1 AND r.code = 'creta'`, [worldId]);
     await withTx(pool, (tx) => tx.query(`INSERT INTO farmer_npcs(id, world_id, region_id, seq, name, hectares, cultivar_code, harvest_method)
-      VALUES (gen_random_uuid(), $1, $2, 999, 'Legacy (999)', 4, 'chemlali', 'manual')`, [worldId, region.id]));
+      VALUES (gen_random_uuid(), $1, $2, 999, 'Legacy (999)', 4, 'biancolilla', 'manual')`, [worldId, region.id]));
     const list = (await get(T.token, '/api/v1/farmers')).json();
     const farmers = (list.farmers ?? list) as Array<{ cultivarCode: string }>;
     expect(farmers.length).toBeGreaterThan(0);
-    expect(farmers.some((f) => f.cultivarCode === 'chemlali')).toBe(false);
+    expect(farmers.some((f) => ['chemlali', 'biancolilla', 'lecciana'].includes(f.cultivarCode))).toBe(false);
     const legacy = await one<{ id: string; cultivar_code: string }>(pool, `SELECT id, cultivar_code FROM farmer_npcs WHERE world_id = $1 AND seq = 999`, [worldId]);
-    expect(legacy.cultivar_code).toBe('chemlali');
-    const fac = await post(T.token, '/api/v1/facilities', { regionCode: 'tunisia', buildingCode: 'agri_shed', coveredM2: 80, storageM2: 40 });
+    expect(legacy.cultivar_code).toBe('biancolilla');
+    const fac = await post(T.token, '/api/v1/facilities', { regionCode: 'creta', buildingCode: 'agri_shed', coveredM2: 80, storageM2: 40 });
     const book = await post(T.token, `/api/v1/farmers/${legacy.id}/bookings`, { facilityId: fac.json().facilityId, categories: 'oil' });
     expect([404, 410]).toContain(book.statusCode);
   });
 
-  it('A24: Nocellara solo tradizionale; intensivo/superintensivo solo olio; Lecciana superintensiva ammessa', async () => {
+  it('A24: Nocellara solo tradizionale; intensivo/superintensivo solo olio; Koroneiki superintensiva ammessa', async () => {
     const land = await post(S.token, '/api/v1/land/purchase', { templateId: await templateId('sicilia', 'medium', 'high', 'flat'), hectares: 2 });
     expect(land.statusCode, land.body).toBe(201);
     const plotId = land.json().plotId;
@@ -78,10 +94,10 @@ describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
       expect(r.statusCode).toBe(422);
     }
     expect((await post(S.token, `/api/v1/plots/${plotId}/irrigation`)).statusCode).toBe(201);
-    const ok = await post(S.token, '/api/v1/orchards/plant', { plotId, cultivarCode: 'lecciana', systemCode: 'superintensive', age: 2 });
+    const ok = await post(S.token, '/api/v1/orchards/plant', { plotId, cultivarCode: 'koroneiki', systemCode: 'superintensive', age: 2 });
     expect(ok.statusCode, ok.body).toBe(201);
-    // Vivaio v3.5.3: 2 ha × 1.600 piante × 5 €/pianta (età 2) × 1,20 (Lecciana).
-    expect(ok.json().treesCost).toBe('19200.00');
+    // Vivaio v3.5.3: 2 ha × 1.600 piante × 5 €/pianta (età 2) × 1,00 (Koroneiki).
+    expect(ok.json().treesCost).toBe('16000.00');
   });
 
   it('A25: il mercato vende solo uliveti tradizionali; intensivo rifiutato', async () => {

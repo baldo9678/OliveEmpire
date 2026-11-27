@@ -1,10 +1,10 @@
 /**
- * v3.5.3 — motore puro (nessun I/O) per le regole dell'addendum audit parte 1.
+ * v3.5.3 — motore puro (nessun I/O) per le regole dell'aggiornamento consolidato (sostituisce l'addendum parte 1).
  * Ogni funzione legge i parametri B dalla configurazione versionata `@olive/balance` (v353.ts), così le
  * simulazioni possono ritararli senza toccare il codice. I servizi del database usano queste funzioni.
  */
 import {
-  achievements, bank, cultivarRules, customerPayment, fairs, freshDecay, landPrices, maintenance, marketingV353 as marketing, npcStabilizer, oilQualityCurve,
+  achievements, bank, cultivarHomeRegions, cultivarRules, cultivars as cultivarCatalog, marketShares, regions as regionCatalog, customerPayment, fairs, freshDecay, landPrices, maintenance, marketingV353 as marketing, npcStabilizer, oilQualityCurve,
   oilRetention168h, orders, orchardHealth, plantingRules, tableShelfLife,
 } from '@olive/balance';
 import { uniform as hashUnit } from './rng';
@@ -263,10 +263,58 @@ export function plantingAllowed(cultivar: string, system: string): { ok: boolean
   return { ok: true };
 }
 export const tableDestinationAllowed = (system: string) => !cultivarRules.oilOnlySystems.includes(system);
-/** Fattore età (0–1): curva master (prima produzione T3/I2/S2, piena T15/I9/S5); Lecciana superintensivo 2/3/4 → 20/60/100%. */
-export function ageShare(cultivar: string, system: string, age: number) {
-  if (cultivar === 'lecciana' && system === 'superintensive') return interp(plantingRules.leccianaSuperintensiveCurve, age) / 100;
+/** Fattore età (0–1): curve v3.5.3 consolidato (prima produzione T3/I2/S2, piena T15/I9/S5), uguali per tutte le cultivar. */
+export function ageShare(_cultivar: string, system: string, age: number) {
   return ageFactor(system as 'traditional' | 'intensive' | 'superintensive', age);
+}
+
+/**
+ * §8 B — quote strutturali di domanda per cultivar e settore: w = ln(1+q)·k, quota = w/Σw (precisione piena, somma 1).
+ * Le cultivar legacy non hanno quota.
+ */
+export function cultivarMarketShares(sector: 'table' | 'oil'): Record<string, number> {
+  const q = marketShares.q[sector];
+  const w: Record<string, number> = {};
+  for (const c of cultivarCatalog) {
+    if (c.legacy) continue;
+    w[c.code] = Math.log1p(q[c.code] ?? 0) * (marketShares.countryWeight[c.country ?? ''] ?? marketShares.defaultWeight);
+  }
+  const sum = Object.values(w).reduce((a, b) => a + b, 0);
+  return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, sum > 0 ? v / sum : 0]));
+}
+
+/** Combinazioni cultivar × impianto attive (§8: 20). */
+export const activeCombinations = () => cultivarCatalog.filter((c) => !c.legacy)
+  .flatMap((c) => (cultivarRules.systems[c.code] ?? []).map((system) => ({ cultivar: c.code, system })));
+
+// ------------------------------------------------------------------ sede iniziale e distanze (§11, §13)
+/**
+ * Decisione del titolare (27/11/2026): la sede iniziale va in una regione dove la cultivar scelta è predominante.
+ * Se il giocatore indica una regione, deve essere fra quelle della cultivar; altrimenti la prima aperta.
+ */
+export function startRegionFor(cultivar: string, opts: { requested?: string; open: readonly string[] }): { ok: true; region: string } | { ok: false; reason: string } {
+  if (cultivarRules.legacy.includes(cultivar)) return { ok: false, reason: 'CULTIVAR_LEGACY' };
+  const home = (cultivarHomeRegions[cultivar] ?? []).filter((r) => opts.open.includes(r));
+  if (home.length === 0) return { ok: false, reason: 'NESSUNA_REGIONE_APERTA' };
+  if (opts.requested !== undefined) return home.includes(opts.requested) ? { ok: true, region: opts.requested } : { ok: false, reason: 'REGIONE_NON_VOCATA' };
+  return { ok: true, region: home[0]! };
+}
+
+/** B §13 — fattore stradale applicato alla distanza in linea d'aria fra gli hub (I, deterministico). */
+export const ROAD_FACTOR = 1.25;
+/** Distanza di gioco (km) fra due punti [lat, lon]: ortodromica × fattore stradale, arrotondata al km. */
+export function gameDistanceKm(a: readonly [number, number], b: readonly [number, number]): number {
+  const rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad; const dLon = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h))) * ROAD_FACTOR);
+}
+/** Distanza di gioco fra gli hub di due regioni (0 nella stessa regione: zona dello stabilimento). */
+export function regionDistanceKm(from: string, to: string): number {
+  if (from === to) return 0;
+  const a = regionCatalog.find((r) => r.code === from); const b = regionCatalog.find((r) => r.code === to);
+  if (!a || !b) throw new Error(`Regione sconosciuta: ${!a ? from : to}`);
+  return gameDistanceKm(a.hub, b.hub);
 }
 export const potentialKgHa = (yieldKgHa: number, cultivar: string, system: string, age: number) => yieldKgHa * (plantingRules.yieldMultiplier[system] ?? 1) * ageShare(cultivar, system, age);
 export const nurseryTreePrice = (cultivar: string, age: number) => landPrices.nurseryPerTree[clamp(Math.round(age), 1, 10) - 1]! * (landPrices.nurseryMultiplier[cultivar] ?? 1);

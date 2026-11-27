@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  TABLE_ELIGIBLE_CALIBRES, activeCultivars, advanceFor, cultivarRules, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
+  TABLE_ELIGIBLE_CALIBRES, activeCultivars, advanceFor, regionCultivars, cultivarRules, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
@@ -46,9 +46,10 @@ export async function ensureFarmers(tx: Tx, worldId: string) {
       let u = uniform(`${key}:size`) * total; let band = bands[0]!;
       for (const b of bands) { if (u < b[2]) { band = b; break; } u -= b[2]; }
       const ha = Math.round(uniformBetween(`${key}:ha`, band[0], band[1]) * 100) / 100;
-      const regional = starterKit.cultivarByRegion[r.code];
-      const pool = activeCultivars().filter((c) => c.code === regional || uniform(`${key}:cv:${c.code}`) < 0.15).map((c) => c.code);
-      const cultivar = pool[Math.floor(uniform(`${key}:cv`) * pool.length)] ?? regional ?? cultivars[0]!.code;
+      // v3.5.3 consolidato: gli agricoltori coltivano soprattutto le cultivar predominanti della regione.
+      const regional = regionCultivars[r.code] ?? [];
+      const pool = activeCultivars().filter((c) => regional.includes(c.code) || uniform(`${key}:cv:${c.code}`) < 0.15).map((c) => c.code);
+      const cultivar = pool[Math.floor(uniform(`${key}:cv`) * pool.length)] ?? regional[0] ?? activeCultivars()[0]!.code;
       const method = ha > farmerNetwork.mechanicalFromHa ? 'mechanical' : uniform(`${key}:m`) < 0.5 ? 'manual' : 'assisted';
       const name = farmerNetwork.names[(seq + r.code.length) % farmerNetwork.names.length]!;
       await tx.query(`INSERT INTO farmer_npcs(id, world_id, region_id, seq, name, hectares, cultivar_code, harvest_method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)

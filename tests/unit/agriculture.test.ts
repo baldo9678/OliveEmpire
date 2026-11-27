@@ -17,8 +17,10 @@ describe('age curve (§6)', () => {
     expect(ageFactor('superintensive', 20)).toBeCloseTo(0.8);
     expect(ageFactor('intensive', 2)).toBeCloseTo(0.1);
   });
-  it('beyond 80 years decays slowly to the floors (70% traditional, 5% others)', () => {
-    expect(ageFactor('traditional', 100)).toBeCloseTo(0.9);
+  it('beyond 80 years decays slowly to the floors (v3.5.3: traditional 95% at 100, floor 70%; others 5%)', () => {
+    expect(ageFactor('traditional', 90)).toBeCloseTo(0.975);
+    expect(ageFactor('traditional', 100)).toBeCloseTo(0.95);
+    expect(ageFactor('traditional', 120)).toBeCloseTo(0.9);
     expect(ageFactor('traditional', 200)).toBeCloseTo(0.7);
     expect(ageFactor('intensive', 200)).toBeCloseTo(0.05);
   });

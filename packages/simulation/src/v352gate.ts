@@ -683,7 +683,11 @@ function planNpc(ctx: YearCtx, c: Company, plan: Plan) {
 // ------------------------------------------------------------------ mondo
 export interface WorldConfig { e: Econ; seed: string; years: number; nCompanies: number; mix: Partial<Record<Strategy, number>>; probes: boolean; monoculture?: Strategy; probeReplicas?: number }
 export const DEFAULT_MIX: Record<Strategy, number> = { FARM: 0.30, FARM_MECH: 0.10, MILL: 0.15, MILL_BOTTLE: 0.05, BASES: 0.08, PACKER: 0.04, INTEGRATED: 0.20, BRAND: 0.08 };
-export const PROBE_CULTIVARS = cultivars.map((c) => c.code);
+/** Gate storico v3.5.2: solo le cultivar che hanno listino v3.5.2 (il catalogo v3.5.3 consolidato non è ritarato qui). */
+/** Regioni e cultivar tipiche del gate v3.5.2 (storico, invariato). */
+const GATE_REGION_CV: Record<string, string> = { sicilia: 'nocellara', puglia: 'coratina', andalusia: 'manzanilla', alentejo: 'arbequina', peloponneso: 'kalamon', tunisia: 'lecciana' };
+export const GATE_CULTIVARS = cultivars.filter((c) => c.code in V352.cultivar);
+export const PROBE_CULTIVARS = GATE_CULTIVARS.map((c) => c.code);
 
 export interface WorldResult {
   scenario: string; seed: string;
@@ -693,12 +697,12 @@ export interface WorldResult {
 
 function buildWorld(cfg: WorldConfig): Company[] {
   const out: Company[] = [];
-  const regionsList = Object.keys(starterKit.cultivarByRegion);
+  const regionsList = Object.keys(GATE_REGION_CV);
   const mix = cfg.monoculture ? { [cfg.monoculture]: 1 } as Record<Strategy, number> : { ...DEFAULT_MIX, ...cfg.mix };
   const entries = Object.entries(mix) as Array<[Strategy, number]>;
   for (let i = 0; i < cfg.nCompanies; i++) {
     const region = regionsList[i % regionsList.length]!;
-    const cv = starterKit.cultivarByRegion[region]!;
+    const cv = GATE_REGION_CV[region]!;
     let u = uniform(`${cfg.seed}:mix:${i}`); let strat: Strategy = entries[0]![0];
     for (const [s, w] of entries) { if (u < w) { strat = s; break; } u -= w; }
     if (TABLE_STRATEGIES.includes(strat) && !cultivarTraits[cv]!.tableSuitable) strat = cfg.monoculture ? strat : (uniform(`${cfg.seed}:re:${i}`) < 0.5 ? 'MILL' : 'FARM');
@@ -724,7 +728,7 @@ export function runWorld(cfg: WorldConfig): WorldResult {
   let prevSell: Record<string, number> = {};
   for (let year = 1; year <= cfg.years; year++) {
     const weather: Record<string, number> = {};
-    for (const r of Object.keys(starterKit.cultivarByRegion)) weather[r] = Math.min(1.35, lognormalMeanOne(`${cfg.seed}:wx:${r}:${year}`, 0.15));
+    for (const r of Object.keys(GATE_REGION_CV)) weather[r] = Math.min(1.35, lognormalMeanOne(`${cfg.seed}:wx:${r}:${year}`, 0.15));
     const demandNoise = lognormalMeanOne(`${cfg.seed}:dem:${year}`, 0.08) * e.demandShock;
     const npcNow = npcPool(e, nEff);
     // 1. piani agricoli
@@ -740,15 +744,15 @@ export function runWorld(cfg: WorldConfig): WorldResult {
     }
     const supTot = { table: refTot.table * e.yieldShock + sumCat(harvestByCv, 'table') + npcNow.table, oil: refTot.oil * e.yieldShock + sumCat(harvestByCv, 'oil') + npcNow.oil };
     const freshPrice: MarketState['freshPrice'] = {};
-    const tableCvs = cultivars.filter((x) => cultivarTraits[x.code]!.tableSuitable).map((x) => x.code);
-    for (const cv of cultivars.map((x) => x.code)) {
+    const tableCvs = GATE_CULTIVARS.filter((x) => cultivarTraits[x.code]!.tableSuitable).map((x) => x.code);
+    for (const cv of GATE_CULTIVARS.map((x) => x.code)) {
       if (e.freshPrices === 'v351') {
         const f = (cat: 'table' | 'oil') => clamp((refTot[cat] / Math.max(refTot[cat] * 0.01, supTot[cat])) ** 0.65, 0.45, 2.5);
         freshPrice[cv] = { table: cultivarTraits[cv]!.tableSuitable ? Number(freshMarket.categories[0].basePrice) * f('table') : 0, oil: Number(freshMarket.categories[1].basePrice) * f('oil') };
       } else {
         const v = V352.cultivar[cv]!;
         const spec = (cat: 'table' | 'oil') => {
-          const n = cat === 'table' ? tableCvs.length : cultivars.length;
+          const n = cat === 'table' ? tableCvs.length : GATE_CULTIVARS.length;
           const refC = refTot[cat] / n; const supC = refC * e.yieldShock + (harvestByCv[cv]?.[cat] ?? 0) + (cat === 'table' ? npcNow.table : npcNow.oil) / n;
           const [eg, es] = V352.elasticity[cat];
           return clamp((refTot[cat] / Math.max(refTot[cat] * 0.01, supTot[cat])) ** eg * (refC / Math.max(refC * 0.01, supC)) ** es, 0.45, 2.5);
@@ -769,7 +773,7 @@ export function runWorld(cfg: WorldConfig): WorldResult {
     for (const f of FAMS) famDemand[f] = FAM_DEMAND_KG[f]! * ds * per1000 * demandNoise;
     famDemand.oil_bulk = e.oilDemandPer1000L * 0.6 * ds * per1000 * demandNoise;
     famDemand.oil_bottled = e.oilDemandPer1000L * 0.4 * ds * per1000 * demandNoise;
-    for (const cv of cultivars.map((x) => x.code)) {
+    for (const cv of GATE_CULTIVARS.map((x) => x.code)) {
       const base = e.oilPrices === 'v352' ? V352.cultivar[cv]!.evo : Number(OIL_ORIGINS[cultivarOilOrigin[cv] ?? 'italiana'].evo);
       m.oilBulkPrice[cv] = base;
     }

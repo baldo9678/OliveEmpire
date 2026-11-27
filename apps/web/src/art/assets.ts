@@ -30,7 +30,7 @@ export const SPRITES = {
   LN02: def('LN02', 1100, 555, false, 'Linea olive da mensa: tramoggia, lavaggio, calibratrice, snocciolatrice, condimento'),
   ST03: def('ST03', 260, 484, true, 'Fusto rosso 220 L chiuso'),
   VS06: def('VS06', 360, 382, true, 'Cassone 240 kg pieno'),
-  'UL00-B': def('UL00-B', 420, 453, true, 'Ulivo generico fascia B; varianti per cultivar UL01–UL08 non ancora consegnate'),
+  'UL00-B': def('UL00-B', 420, 453, true, 'Ulivo generico fascia B; varianti per cultivar UL01–UL14 non ancora consegnate'),
   'UL00-D': def('UL00-D', 520, 532, true, 'Ulivo generico fascia C/D (C ridotto in scala)'),
 } as const satisfies Record<string, SpriteDef>;
 
@@ -48,3 +48,13 @@ export function buildingSprite(size: 'S' | 'M' | 'L' | 'XL'): SpriteDef {
 export function treeSprite(stage: 0 | 1 | 2 | 3): SpriteDef | null {
   return stage === 0 ? null : stage === 1 ? SPRITES['UL00-B'] : SPRITES['UL00-D'];
 }
+
+/**
+ * v3.5.3 consolidato — codice di registro dell'ulivo per cultivar (docs/assets/Olive_Empire_Registro_Asset.csv).
+ * Finché la variante non è consegnata la scena usa l'ulivo generico UL00. Le cultivar legacy conservano il proprio codice
+ * (UL05 Biancolilla, UL08 Chemlali) per gli uliveti esistenti; la Lecciana non ha immagini dedicate e non usa quelle della Chemlali.
+ */
+export const CULTIVAR_TREE_CODE: Record<string, string> = {
+  nocellara: 'UL01', bella_cerignola: 'UL02', manzanilla: 'UL03', kalamon: 'UL04', biancolilla: 'UL05', coratina: 'UL06', arbequina: 'UL07',
+  chemlali: 'UL08', leccino: 'UL09', picual: 'UL10', hojiblanca: 'UL11', koroneiki: 'UL12', tsounati: 'UL13', chalkidiki: 'UL14',
+};

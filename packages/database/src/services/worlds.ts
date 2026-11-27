@@ -1,4 +1,4 @@
-import { land } from '@olive/balance';
+import { cultivarHomeRegions, cultivars, land } from '@olive/balance';
 import { DomainError, type LandQuoteDto, type WorldStateDto } from '@olive/shared';
 import { quoteEmptyLand, seasonAt, toMoneyString } from '@olive/simulation';
 import { many, maybeOne, type Queryable } from '../db';
@@ -49,10 +49,10 @@ export async function worldState(q: Queryable, worldId: string, now: Date): Prom
     [worldId, Math.max(pos.seasonNo, 1)],
   );
   const regions = await many<{
-    code: string; name: string; country: string; wage_index: string; water_risk: string; vocation: string; enabled: boolean;
+    code: string; name: string; country: string; wage_index: string; water_risk: string; vocation: string; enabled: boolean; alpha_enabled: boolean;
   }>(
     q,
-    `SELECT r.code, r.name, r.country, r.wage_index, r.water_risk, r.vocation, wr.enabled
+    `SELECT r.code, r.name, r.country, r.wage_index, r.water_risk, r.vocation, wr.enabled, r.alpha_enabled
        FROM regions r JOIN world_regions wr ON wr.region_id = r.id WHERE wr.world_id = $1 ORDER BY r.name`,
     [worldId],
   );
@@ -89,7 +89,13 @@ export async function worldState(q: Queryable, worldId: string, now: Date): Prom
       waterRisk: Number(r.water_risk),
       vocation: r.vocation,
       alphaEnabled: r.enabled,
+      startable: r.enabled && r.alpha_enabled,
     })),
+    // v3.5.3 consolidato: cultivar di partenza con le regioni aperte dove sono predominanti (sede e hub delle distanze).
+    startCultivars: cultivars.filter((c) => !c.legacy).map((c) => ({
+      code: c.code, name: c.name, country: c.country ?? '', use: c.use,
+      regions: (cultivarHomeRegions[c.code] ?? []).filter((code) => regions.some((r) => r.code === code && r.enabled && r.alpha_enabled)),
+    })).filter((c) => c.regions.length > 0),
   };
 }
 

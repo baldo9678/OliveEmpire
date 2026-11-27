@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { V353_CONFIG_VERSION, bank, cultivarRules } from '@olive/balance';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { V353_CONFIG_VERSION, activeCultivars, bank, cultivarHomeRegions, cultivarRules, cultivars, regions } from '@olive/balance';
 import {
-  achievementPayouts, aggregateHeadroom, blend, bulkOilValuePerLitre, committedCredit, counterOfferOutcome, decayFresh, decayFreshSegments, drawFairContacts,
+  achievementPayouts, activeCombinations, aggregateHeadroom, cultivarMarketShares, regionDistanceKm, startRegionFor, blend, bulkOilValuePerLitre, committedCredit, counterOfferOutcome, decayFresh, decayFreshSegments, drawFairContacts,
   feasibility, fidoGrantable, fidoProductLimit, maintain, newCreditAllowed, nominalLifeTons, npcControllerStep, npcTargetHa, offersFromResidualDemand,
   parallelThroughput, partialRepayment, paymentDueAt, personalNetworks, plantingAllowed, potentialKgHa, scheduleMilling, scoreTender, securedAssetSale,
   simpleInterest, stabilizerCheck, structuralDisbursement, structuralEffect, tableAgeDiscount, tableDestinationAllowed, traditionalOrchardPricePerHa,
@@ -9,7 +11,7 @@ import {
 } from '@olive/simulation';
 
 /**
- * Test di accettazione v3.5.3 §11 (A01–A34) sul motore puro e sulla configurazione versionata.
+ * Test di accettazione v3.5.3 consolidato §20 (A01–A70) sul motore puro e sulla configurazione versionata.
  * I test che richiedono il database (persistenza, eventi, ledger) sono in tests/integration/v353-*.test.ts.
  */
 describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
@@ -84,7 +86,7 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
       { lotId: 'y', litres: 100, q: 92, cost: 1000, composition: { coratina: 1 }, vintages: { '7': 1 } },
     ]);
     const b2 = blend([{ lotId: 'b1', litres: b1.litres, q: b1.q, cost: b1.cost, composition: b1.composition, vintages: b1.vintages, components: b1.components },
-      { lotId: 'z', litres: 200, q: 88, cost: 1700, composition: { lecciana: 1 }, vintages: { '7': 1 } }]);
+      { lotId: 'z', litres: 200, q: 88, cost: 1700, composition: { leccino: 1 }, vintages: { '7': 1 } }]);
     expect(b2.vintages).toEqual({ '6': 0.25, '7': 0.75 });
     expect(b2.components).toEqual(['b1', 'x', 'y', 'z']);
     expect(b2.cost).toBe(3600);
@@ -179,10 +181,11 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
     expect(f1).toMatchObject({ reserveFromStock: 800, warning: null });
     expect(f2).toMatchObject({ reserveFromStock: 200, needsProduction: 600, warning: 'OLTRE_CAPACITA' });
   });
-  it('A24 Nocellara I o S rifiutate, Lecciana S ammessa solo olio', () => {
+  it('A24 Nocellara I o S rifiutate, Koroneiki S ammessa solo olio', () => {
     expect(plantingAllowed('nocellara', 'intensive').ok).toBe(false);
     expect(plantingAllowed('nocellara', 'superintensive').ok).toBe(false);
-    expect(plantingAllowed('lecciana', 'superintensive').ok).toBe(true);
+    expect(plantingAllowed('koroneiki', 'superintensive').ok).toBe(true);
+    expect(plantingAllowed('lecciana', 'superintensive')).toEqual({ ok: false, reason: 'CULTIVAR_LEGACY' });
     expect(tableDestinationAllowed('superintensive')).toBe(false);
     expect(tableDestinationAllowed('traditional')).toBe(true);
   });
@@ -191,15 +194,20 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
     expect(traditionalOrchardPricePerHa(4)).toBeCloseTo(18500, 6);
     expect(cultivarRules.npcOrchardSystems).toEqual(['traditional']);
   });
-  it('A26 vivaio Lecciana S all\'anno 4: piena resa potenziale 13 t/ha, non garantita', () => {
-    expect(potentialKgHa(6500, 'lecciana', 'superintensive', 4)).toBe(13000);
-    expect(potentialKgHa(6500, 'lecciana', 'superintensive', 3)).toBeCloseTo(7800, 6);
-    expect(potentialKgHa(6500, 'lecciana', 'superintensive', 2)).toBeCloseTo(2600, 6);
+  it('A26 vivaio Koroneiki S all\'anno 5: piena resa potenziale 13 t/ha, non garantita', () => {
+    expect(potentialKgHa(6500, 'koroneiki', 'superintensive', 5)).toBe(13000);
+    expect(potentialKgHa(6500, 'koroneiki', 'superintensive', 3)).toBeCloseTo(6500 * 2 * 0.55, 6);
+    expect(potentialKgHa(6500, 'koroneiki', 'superintensive', 2)).toBeCloseTo(2600, 6);
+    expect(potentialKgHa(6500, 'koroneiki', 'superintensive', 4)).toBeCloseTo(6500 * 2 * 0.775, 6);
   });
-  it('A27 Chemlali legacy: nessuna nuova generazione, nessun cambio di nome', () => {
-    expect(plantingAllowed('chemlali', 'traditional')).toEqual({ ok: false, reason: 'CULTIVAR_LEGACY' });
-    expect(cultivarRules.replacement.chemlali).toBe('lecciana');
+  it('A27 Chemlali, Biancolilla e Lecciana legacy: nessuna nuova generazione, nessun cambio di nome', () => {
+    for (const cv of ['chemlali', 'biancolilla', 'lecciana']) {
+      for (const sys of ['traditional', 'intensive', 'superintensive']) expect(plantingAllowed(cv, sys)).toEqual({ ok: false, reason: 'CULTIVAR_LEGACY' });
+      expect(cultivars.find((c) => c.code === cv)).toMatchObject({ legacy: true, allowedSystems: [] });
+      expect(startRegionFor(cv, { open: regions.map((r) => r.code) })).toEqual({ ok: false, reason: 'CULTIVAR_LEGACY' });
+    }
     expect(cultivarRules.prices.chemlali).toBeUndefined();
+    expect(Object.keys(cultivarMarketShares('oil'))).not.toContain('lecciana');
   });
   it('A28 frantoio M: 32k t → 80% malus 0; 40k t → 100% malus 7', () => {
     const life = nominalLifeTons(5000, 8000);
@@ -240,11 +248,62 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
     expect(later.running.map((x) => x.lot)).toEqual(['b']);
     expect(later.running.length + later.waiting.length).toBe(1);
   });
-  it('A34 TIR 14 combinazioni: report riproducibile (vedi scripts/sim/v353-tir.ts)', async () => {
-    const { tirReport } = await import('../../scripts/sim/v353-tir');
-    const a = tirReport(); const b = tirReport();
-    expect(a.rows).toHaveLength(14 + 8);
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-    for (const r of a.rows) expect(r.flows.length).toBe(21);
+  it('A34 TIR 20 combinazioni: report riproducibile con flussi e ipotesi, identico alla fixture Python', async () => {
+    const { tirTable, tirReport } = await import('../../scripts/sim/v353-tir');
+    const rows = tirTable();
+    expect(rows).toHaveLength(1782);
+    expect(JSON.stringify(rows)).toBe(JSON.stringify(tirTable()));
+    expect(tirReport().best).toHaveLength(20);
+    const csv = readFileSync(join(__dirname, '../../docs/simulations/v3.5.3-consolidato/Olive_Empire_12cultivar_TIR.csv'), 'utf8').trim().split('\n');
+    const head = csv[0]!.split(',');
+    expect(csv.length - 1).toBe(rows.length);
+    const name = (c: string) => cultivars.find((x) => x.code === c)!.name.replace('Bella di ', '').replace(' del Belice', '');
+    const sys = { traditional: 'T', intensive: 'I', superintensive: 'S', adult: 'adult' } as const;
+    csv.slice(1).forEach((line, i) => {
+      const f = Object.fromEntries(line.split(',').map((v, k) => [head[k]!, v]));
+      const r = rows[i]!;
+      expect([name(r.cultivar), sys[r.system], r.age, r.horizon, r.scenario]).toEqual([f.cultivar, f.system, Number(f.age), Number(f.horizon), f.scenario]);
+      expect(r.cap).toBeCloseTo(Number(f.cap), 6);
+      expect(r.van).toBeCloseTo(Number(f.van), 4);
+      expect(r.working).toBeCloseTo(Number(f.working), 4);
+      expect(r.residual).toBeCloseTo(Number(f.residual), 4);
+      if (f.tir === '' || f.tir === 'nan') expect(r.tir).toBeNull(); else expect(r.tir!).toBeCloseTo(Number(f.tir), 6);
+      expect(r.payback).toBe(f.payback === '' ? null : Number(f.payback));
+      expect(r.flows).toHaveLength(r.horizon + 1);
+    });
+  });
+  it('A37 quote logaritmiche: somma 1 per settore, Italia × 1,30, dodici cultivar e venti combinazioni', () => {
+    const csv = readFileSync(join(__dirname, '../../docs/simulations/v3.5.3-consolidato/Olive_Empire_12cultivar_catalogo.csv'), 'utf8').trim().split('\n');
+    const head = csv[0]!.split(',');
+    for (const sector of ['table', 'oil'] as const) {
+      const sh = cultivarMarketShares(sector);
+      expect(Object.keys(sh)).toHaveLength(12);
+      expect(Object.values(sh).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
+    }
+    expect(cultivarMarketShares('oil').nocellara! / cultivarMarketShares('oil').manzanilla!).toBeCloseTo(1.3 * Math.log1p(0.5) / Math.log1p(1), 12);
+    const code = (n: string) => cultivars.find((c) => !c.legacy && c.name.replace('Bella di ', '').replace(' del Belice', '') === n)!.code;
+    for (const line of csv.slice(1)) {
+      const cells = line.match(/("[^"]*"|[^,]+|(?<=,)(?=,))/g)!;
+      const f = Object.fromEntries(cells.map((v, k) => [head[k]!, v]));
+      expect(cultivarMarketShares('table')[code(f.cultivar!)]).toBeCloseTo(Number(f.share_m), 12);
+      expect(cultivarMarketShares('oil')[code(f.cultivar!)]).toBeCloseTo(Number(f.share_o), 12);
+      expect(cultivars.find((c) => c.code === code(f.cultivar!))!.yieldKgHa).toBe(Number(f.yield_T));
+    }
+    expect(activeCombinations()).toHaveLength(20);
+    expect(activeCultivars().map((c) => c.country).sort()).toEqual(['ES', 'ES', 'ES', 'ES', 'GR', 'GR', 'GR', 'GR', 'IT', 'IT', 'IT', 'IT']);
+  });
+  it('Partenza: sede in una regione dove la cultivar è predominante (hub per le distanze)', () => {
+    const open = regions.filter((r) => !r.retired).map((r) => r.code);
+    for (const c of activeCultivars()) {
+      const r = startRegionFor(c.code, { open });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(cultivarHomeRegions[c.code]).toContain(r.region);
+    }
+    expect(startRegionFor('arbequina', { open, requested: 'alentejo' })).toEqual({ ok: true, region: 'alentejo' });
+    expect(startRegionFor('nocellara', { open, requested: 'andalusia' })).toEqual({ ok: false, reason: 'REGIONE_NON_VOCATA' });
+    expect(regionDistanceKm('sicilia', 'sicilia')).toBe(0);
+    expect(regionDistanceKm('sicilia', 'puglia')).toBe(regionDistanceKm('puglia', 'sicilia'));
+    const d = regionDistanceKm('sicilia', 'macedonia');
+    expect(d).toBeGreaterThan(1000); expect(d).toBeLessThan(1600);
   });
 });

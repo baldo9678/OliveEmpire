@@ -3,8 +3,8 @@ import { DomainError, type CompanyDto } from '@olive/shared';
 import { maybeOne, one, type Queryable, type Tx } from '../db';
 import { cashPosition, ensureChartOfAccounts, postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
-import { starterKit } from '@olive/balance';
-import { D } from '@olive/simulation';
+import { cultivars, starterKit } from '@olive/balance';
+import { D, startRegionFor } from '@olive/simulation';
 import { purchaseRootedOrchard } from './land';
 import { buildFacility, completeFacility } from './industry';
 
@@ -42,7 +42,7 @@ async function toDto(q: Queryable, c: CompanyRow): Promise<CompanyDto> {
  */
 export async function createInitialCompany(
   tx: Tx,
-  input: { worldId: string; userId: string; name: string; regionCode: string; now: Date },
+  input: { worldId: string; userId: string; name: string; regionCode?: string; cultivarCode?: string; now: Date },
 ): Promise<CompanyDto> {
   const world = await maybeOne<{ status: string; initial_capital: string; balance_version_id: string; starter_kit: boolean }>(
     tx,
@@ -52,13 +52,25 @@ export async function createInitialCompany(
   if (!world) throw new DomainError('NOT_FOUND', 'Mondo inesistente');
   if (world.status !== 'active') throw new DomainError('WORLD_NOT_ACTIVE', 'Il mondo non accetta nuove aziende');
 
-  const region = await maybeOne<{ id: string }>(
-    tx,
-    `SELECT r.id FROM regions r JOIN world_regions wr ON wr.region_id = r.id
-      WHERE wr.world_id = $1 AND wr.enabled AND r.code = $2 AND r.balance_version_id = $3`,
-    [input.worldId, input.regionCode, world.balance_version_id],
-  );
-  if (!region) throw new DomainError('REGION_NOT_AVAILABLE', 'Regione non disponibile in questo mondo', { regionCode: input.regionCode });
+  // Decisione del titolare (27/11/2026): il giocatore sceglie la cultivar; la sede va in una regione dove è predominante
+  // (hub per le distanze). Senza cultivar (API precedente) vale la regione indicata con la sua cultivar tipica.
+  const openRegions = (await tx.query<{ code: string }>(
+    `SELECT r.code FROM regions r JOIN world_regions wr ON wr.region_id = r.id
+      WHERE wr.world_id = $1 AND wr.enabled AND r.alpha_enabled AND r.balance_version_id = $2`, [input.worldId, world.balance_version_id])).rows.map((r) => r.code);
+  let regionCode: string; let cultivarCode: string;
+  if (input.cultivarCode !== undefined) {
+    if (!cultivars.some((c) => c.code === input.cultivarCode && !c.legacy)) throw new DomainError('VALIDATION_ERROR', 'Cultivar non disponibile per le nuove aziende', { cultivarCode: input.cultivarCode });
+    const r = startRegionFor(input.cultivarCode, { open: openRegions, ...(input.regionCode !== undefined ? { requested: input.regionCode } : {}) });
+    if (!r.ok) throw new DomainError('REGION_NOT_AVAILABLE', r.reason === 'REGIONE_NON_VOCATA'
+      ? 'La sede deve essere in una regione dove la cultivar scelta è predominante' : 'Nessuna regione vocata a questa cultivar è aperta in questo mondo',
+      { cultivarCode: input.cultivarCode, regionCode: input.regionCode });
+    regionCode = r.region; cultivarCode = input.cultivarCode;
+  } else {
+    if (input.regionCode === undefined) throw new DomainError('VALIDATION_ERROR', 'Indica la cultivar (o la regione) di partenza');
+    if (!openRegions.includes(input.regionCode)) throw new DomainError('REGION_NOT_AVAILABLE', 'Regione non disponibile in questo mondo', { regionCode: input.regionCode });
+    regionCode = input.regionCode; cultivarCode = starterKit.cultivarByRegion[regionCode] ?? 'arbequina';
+  }
+  const region = await one<{ id: string }>(tx, 'SELECT id FROM regions WHERE code = $1 AND balance_version_id = $2', [regionCode, world.balance_version_id]);
 
   // Serializza le creazioni dello stesso utente nello stesso mondo.
   await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`company-initial:${input.worldId}:${input.userId}`]);
@@ -100,7 +112,7 @@ export async function createInitialCompany(
       { accountCode: '3000', credit: world.initial_capital },
     ],
   });
-  if (world.starter_kit) await grantStarterKit(tx, { worldId: input.worldId, companyId: company.id, regionCode: input.regionCode, at: input.now });
+  if (world.starter_kit) await grantStarterKit(tx, { worldId: input.worldId, companyId: company.id, regionCode, cultivarCode, at: input.now });
   await reviewCreditLine(tx, company.id, input.now); // v3.5.3 §5: fido accordato dalla costituzione
   await writeOutbox(tx, {
     worldId: input.worldId,
@@ -108,7 +120,7 @@ export async function createInitialCompany(
     type: 'COMPANY_CREATED',
     aggregateType: 'company',
     aggregateId: company.id,
-    payload: { name: input.name, regionCode: input.regionCode, initialCapital: world.initial_capital },
+    payload: { name: input.name, regionCode, cultivarCode, initialCapital: world.initial_capital },
     actor: `user:${input.userId}`,
   });
   await notify(tx, {
@@ -149,7 +161,7 @@ export async function getCompany(q: Queryable, companyId: string): Promise<Compa
  * di stoccaggio già operativo, acquistati ai prezzi di catalogo e coperti da un conferimento in natura
  * di pari importo (D attività / A 3000), così la cassa resta il capitale iniziale.
  */
-export async function grantStarterKit(tx: Tx, i: { worldId: string; companyId: string; regionCode: string; at: Date }) {
+export async function grantStarterKit(tx: Tx, i: { worldId: string; companyId: string; regionCode: string; cultivarCode?: string; at: Date }) {
   const k = starterKit;
   const cash = async () => D((await one<{ balance: string }>(tx, `SELECT balance FROM accounts WHERE company_id = $1 AND code = '1000'`, [i.companyId])).balance);
   // Il conferimento in natura deve precedere gli acquisti (che verificano la cassa): si apporta un importo
@@ -163,7 +175,7 @@ export async function grantStarterKit(tx: Tx, i: { worldId: string; companyId: s
     `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id JOIN worlds w ON w.id = $1 AND w.balance_version_id = p.balance_version_id
       WHERE r.code = $2 AND p.land_type = 'empty' AND p.fertility = $3 AND p.water_access = $4 AND p.slope = $5 LIMIT 1`,
     [i.worldId, i.regionCode, k.orchard.fertility, k.orchard.water, k.orchard.slope]);
-  const cultivar = k.cultivarByRegion[i.regionCode] ?? 'arbequina';
+  const cultivar = i.cultivarCode ?? k.cultivarByRegion[i.regionCode] ?? 'arbequina';
   const orchard = await purchaseRootedOrchard(tx, { worldId: i.worldId, companyId: i.companyId, templateId: tpl.id, hectares: k.orchard.hectares,
     cultivarCode: cultivar, systemCode: k.orchard.system, age: k.orchard.age, name: k.orchard.name, at: i.at });
   const wh = await buildFacility(tx, { worldId: i.worldId, companyId: i.companyId, regionCode: i.regionCode, buildingCode: k.warehouse.buildingCode,

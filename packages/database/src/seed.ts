@@ -45,7 +45,7 @@ async function insertCatalogRows(tx: Tx, bv: string): Promise<void> {
       tx,
       `INSERT INTO regions(balance_version_id, code, name, country, wage_index, water_risk, vocation, alpha_enabled)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [bv, r.code, r.name, r.country, r.wageIndex, r.waterRisk, r.vocation, B.enabledInPhase(r)],
+      [bv, r.code, r.name, r.country, r.wageIndex, r.waterRisk, r.vocation, B.regionOpen(r)],
     );
     regionIds.set(r.code, id);
   }
@@ -210,10 +210,11 @@ export async function upgradeWorldsToCurrentBalance(pool: pg.Pool, log: (m: stri
           remapped += r.rowCount ?? 0;
         }
       }
-      // Regioni del perimetro presenti solo nella nuova versione: aggiunte disabilitate (nessuna apertura implicita).
+      // Regioni presenti solo nella nuova versione: aggiunte disabilitate (nessuna apertura implicita), salvo quelle che la
+      // versione apre esplicitamente (v3.5.3 consolidato: Italia centrale, Catalogna, Creta, Macedonia per le nuove cultivar).
       await tx.query(`INSERT INTO world_regions(world_id, region_id, enabled)
-        SELECT $1, r.id, false FROM regions r WHERE r.balance_version_id = $2
-          AND NOT EXISTS (SELECT 1 FROM world_regions wr WHERE wr.world_id = $1 AND wr.region_id = r.id)`, [w.id, bv]);
+        SELECT $1, r.id, r.code = ANY($3::text[]) FROM regions r WHERE r.balance_version_id = $2
+          AND NOT EXISTS (SELECT 1 FROM world_regions wr WHERE wr.world_id = $1 AND wr.region_id = r.id)`, [w.id, bv, B.regionsOpenedOnUpgrade]);
       await snapshotFreshDecayV353(tx, w.id);
       await tx.query('UPDATE worlds SET balance_version_id = $2 WHERE id = $1', [w.id, bv]);
       await tx.query(`INSERT INTO world_balance_upgrades(world_id, from_version, to_version, remapped_rows) VALUES ($1,$2,$3,$4)

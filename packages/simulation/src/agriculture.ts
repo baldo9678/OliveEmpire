@@ -25,9 +25,8 @@ function interp(points: Array<[number, number]>, x: number): number {
 }
 
 /**
- * Fattore età (0–1) per sistema d'impianto (§6). Per il tradizionale usa anche i punti
- * intermedi della tabella vivaio (età 1–10). Oltre 80 anni: tradizionale −0,5 pt/anno fino a
- * floor 70%, gli altri fino a floor 5% (estensioni I).
+ * Fattore età (0–1) per sistema d'impianto. Per il tradizionale usa anche i punti intermedi della tabella
+ * vivaio (età 1–10). Curve v3.5.3 consolidato §8, lineari tra i nodi.
  */
 export function ageFactor(system: SystemCode, age: number): number {
   if (age < 0) return 0;
@@ -40,10 +39,10 @@ export function ageFactor(system: SystemCode, age: number): number {
     pts = ageCurve.map((p) => [p.age, p[system]] as [number, number]);
   }
   let pct = interp(pts, age);
-  if (age > 80) {
-    const floor = system === 'traditional' ? 70 : 5;
-    pct = Math.max(floor, pct - 0.5 * (age - 80));
-  }
+  // v3.5.3 consolidato §8: tradizionale lineare tra i nodi fino a 95% a 100 anni, poi −0,25 pt/anno (pendenza del tratto
+  // 80–100) fino al floor 70% (I). Intensivo e superintensivo: −0,5 pt/anno oltre 80 fino al floor 5% (I master).
+  if (system === 'traditional' && age > 100) pct = Math.max(70, pct - 0.25 * (age - 100));
+  if (system !== 'traditional' && age > 80) pct = Math.max(5, pct - 0.5 * (age - 80));
   return pct / 100;
 }
 

@@ -24,8 +24,11 @@ export const CreateCompanyRequest = z.object({
     .min(3)
     .max(60)
     .regex(/^[\p{L}\p{N} .,'&-]+$/u, 'caratteri non ammessi'),
-  regionCode: z.string().trim().min(2).max(32),
-});
+  /** v3.5.3: cultivar di partenza; la sede va in una regione dove è predominante. */
+  cultivarCode: z.string().trim().min(2).max(32).optional(),
+  /** Regione: facoltativa con la cultivar (scelta fra le regioni vocate), obbligatoria senza. */
+  regionCode: z.string().trim().min(2).max(32).optional(),
+}).refine((b) => b.cultivarCode !== undefined || b.regionCode !== undefined, { message: 'Indica la cultivar o la regione' });
 export type CreateCompanyRequest = z.infer<typeof CreateCompanyRequest>;
 
 export const LandQuoteQuery = z.object({
@@ -77,7 +80,11 @@ export interface WorldStateDto {
     waterRisk: number;
     vocation: string;
     alphaEnabled: boolean;
+    /** v3.5.3: aperta alle nuove aziende (le regioni legacy restano visibili per gli asset esistenti). */
+    startable: boolean;
   }>;
+  /** v3.5.3 consolidato: cultivar di partenza e regioni aperte in cui sono predominanti. */
+  startCultivars: Array<{ code: string; name: string; country: string; use: string; regions: string[] }>;
 }
 
 export interface CompanyDto {

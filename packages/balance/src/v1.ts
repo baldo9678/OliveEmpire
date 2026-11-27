@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.20.0';
+export const BALANCE_VERSION = '2.21.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -33,6 +33,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.19.0', notes: 'Decisione del proprietario (27/11/2026, Fase 4 punto 1B): starter kit invariato, MARKET_SCALE = 10 su riferimenti del fresco, domanda finale delle commesse e acquisti dei grossisti NPC. Simulazione: mondo simmetrico a 1.000 attivi in utile per tutte le strategie, fresco ~7%.' },
+  { version: '2.21.0', notes: 'v3.5.3 consolidato C1: catalogo di 12 cultivar (Nocellara, Bella di Cerignola, Coratina, Leccino, Picual, Arbequina, Hojiblanca, Manzanilla, Koroneiki, Tsounati, Kalamon, Chalkidiki) e 20 combinazioni; Chemlali, Biancolilla e Lecciana legacy senza relabel; quote logaritmiche di domanda; nuove regioni Italia centrale, Catalogna, Creta, Macedonia greca con hub e distanze di gioco; Tunisia solo legacy; partenza per cultivar nella regione dove è predominante; curva tradizionale fino a 95% a 100 anni; zone DOP di gioco per cultivar.' },
   { version: '2.20.0', notes: 'v3.5.3 M2: fresco k 0,010/h e cella 0,001/h × moltiplicatore del metodo (fotografia dei lotti esistenti all’attivazione); Lecciana al posto della Chemlali (legacy: nessun impianto, vivaio, NPC, commessa nuovi); compatibilità impianti (mensa solo tradizionale, intensivo/superintensivo solo olio); superintensivo resa ×2; vivaio 3…58 €/pianta; uliveto tradizionale adulto 30.000 €/ha; pagamenti clienti alla partenza, GDO +72 h; configurazione v3.5.3 nel catalogo.' },
   { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
   { version: '2.17.0', notes: 'Decisioni del proprietario (27/11/2026): raccolta agevolata a squadra (N abbacchiatori × 1.050 kg/h, € 45 fissi per abbacchiatore del contoterzista, B; avviso della quota fuori finestra mensa); fido di cassa pari al 30% del fatturato più alto fra ultima annata chiusa e corrente (B), interessi 8% per annata sullo scoperto maturati ogni ora (B).' },
@@ -117,32 +118,64 @@ export const enabledInPhase = (item: { phase: 'alpha' | 'beta' }) => PHASE_ORDER
 
 /** B §5 — regioni. phase: perimetro in cui la regione entra (§2). */
 export const regions = [
-  { code: 'sicilia', name: 'Sicilia', country: 'IT', wageIndex: 100, waterRisk: 65, vocation: 'Mensa e premium', phase: 'alpha' as const },
-  { code: 'puglia', name: 'Puglia', country: 'IT', wageIndex: 95, waterRisk: 55, vocation: 'Olio', phase: 'beta' as const },
-  { code: 'andalusia', name: 'Andalusia', country: 'ES', wageIndex: 90, waterRisk: 70, vocation: 'Volumi e mensa', phase: 'alpha' as const },
-  { code: 'alentejo', name: 'Alentejo', country: 'PT', wageIndex: 85, waterRisk: 65, vocation: 'Alta densità', phase: 'beta' as const },
-  { code: 'peloponneso', name: 'Peloponneso', country: 'GR', wageIndex: 80, waterRisk: 50, vocation: 'Olio e mensa premium', phase: 'beta' as const },
-  { code: 'tunisia', name: 'Tunisia', country: 'TN', wageIndex: 45, waterRisk: 85, vocation: 'Olio sfuso', phase: 'beta' as const },
-] as const;
+  { code: 'sicilia', name: 'Sicilia', country: 'IT', wageIndex: 100, waterRisk: 65, vocation: 'Mensa e premium', phase: 'alpha' as const, hub: [37.68, 12.79], retired: false },
+  { code: 'puglia', name: 'Puglia', country: 'IT', wageIndex: 95, waterRisk: 55, vocation: 'Olio e mensa', phase: 'beta' as const, hub: [41.23, 15.98], retired: false },
+  { code: 'italia_centrale', name: 'Italia centrale', country: 'IT', wageIndex: 105, waterRisk: 40, vocation: 'Olio', phase: 'beta' as const, hub: [42.95, 12.55], retired: false },
+  { code: 'andalusia', name: 'Andalusia', country: 'ES', wageIndex: 90, waterRisk: 70, vocation: 'Volumi, olio e mensa', phase: 'alpha' as const, hub: [37.80, -4.30], retired: false },
+  { code: 'catalogna', name: 'Catalogna', country: 'ES', wageIndex: 95, waterRisk: 60, vocation: 'Olio e alta densità', phase: 'beta' as const, hub: [41.45, 0.85], retired: false },
+  { code: 'alentejo', name: 'Alentejo', country: 'PT', wageIndex: 85, waterRisk: 65, vocation: 'Alta densità', phase: 'beta' as const, hub: [38.02, -7.86], retired: false },
+  { code: 'peloponneso', name: 'Peloponneso', country: 'GR', wageIndex: 80, waterRisk: 50, vocation: 'Olio e mensa premium', phase: 'beta' as const, hub: [37.04, 22.11], retired: false },
+  { code: 'creta', name: 'Creta', country: 'GR', wageIndex: 78, waterRisk: 60, vocation: 'Olio', phase: 'beta' as const, hub: [35.30, 24.60], retired: false },
+  { code: 'macedonia', name: 'Macedonia greca', country: 'GR', wageIndex: 82, waterRisk: 45, vocation: 'Mensa', phase: 'beta' as const, hub: [40.38, 23.44], retired: false },
+  // v3.5.3 consolidato: territori europei, nessuna cultivar attiva in Tunisia. Resta per i salvataggi esistenti (asset, lotti, ledger),
+  // non si apre nei nuovi mondi né per le nuove aziende.
+  { code: 'tunisia', name: 'Tunisia', country: 'TN', wageIndex: 45, waterRisk: 85, vocation: 'Olio sfuso (legacy)', phase: 'beta' as const, hub: [34.74, 10.76], retired: true },
+] as const satisfies ReadonlyArray<{ code: string; name: string; country: string; wageIndex: number; waterRisk: number; vocation: string; phase: 'alpha' | 'beta'; hub: readonly [number, number]; retired: boolean }>;
+/** v3.5.3 consolidato — regioni nuove aperte anche nei mondi esistenti all'aggiornamento del catalogo (§11). */
+export const regionsOpenedOnUpgrade: string[] = ['italia_centrale', 'catalogna', 'creta', 'macedonia'];
+/** v3.5.3 consolidato — regione aperta alle nuove aziende e ai nuovi mondi. */
+export const regionOpen = (r: { phase: 'alpha' | 'beta'; retired: boolean }) => enabledInPhase(r) && !r.retired;
 
 /**
- * B §6 — cultivar. meanFruitWeightG contiene la MEDIANA del peso del frutto (v2.1 §8), non la media.
- * phase alpha = Nocellara, Coratina, Arbequina (§2); le altre entrano in Beta. */
-export const cultivars = [
-  { code: 'nocellara', name: 'Nocellara del Belice', use: 'mixed', yieldKgHa: 7000, oilYield: '0.16', meanFruitWeightG: '6.0', nurseryMultiplier: '1.15', phase: 'alpha' as const, allowedSystems: ['traditional'] },
-  { code: 'bella_cerignola', name: 'Bella di Cerignola', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: '8.5', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional'] },
-  { code: 'manzanilla', name: 'Manzanilla', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: '4.5', nurseryMultiplier: '1.00', phase: 'beta' as const, allowedSystems: ['traditional'] },
-  { code: 'kalamon', name: 'Kalamon', use: 'table', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '5.5', nurseryMultiplier: '1.10', phase: 'beta' as const, allowedSystems: ['traditional'] },
-  { code: 'biancolilla', name: 'Biancolilla', use: 'oil', yieldKgHa: 5500, oilYield: '0.18', meanFruitWeightG: '2.8', nurseryMultiplier: '0.95', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
-  { code: 'coratina', name: 'Coratina', use: 'oil', yieldKgHa: 6500, oilYield: '0.22', meanFruitWeightG: '3.5', nurseryMultiplier: '1.00', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive'] },
-  // I §6: per l'Alpha il superintensivo è ammesso soltanto per Arbequina.
-  { code: 'arbequina', name: 'Arbequina', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: '1.8', nurseryMultiplier: '0.90', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive', 'superintensive'] },
-  // v3.5.3 §8 R: Lecciana prende il posto della Chemlali (olio, T/I/S). Peso del frutto B da confermare.
-  { code: 'lecciana', name: 'Lecciana', use: 'oil', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '1.9', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive', 'superintensive'] },
-  // v3.5.3 §8 R: Chemlali solo legacy (lotti e uliveti esistenti leggibili e liquidabili): nessun impianto, vivaio, NPC o commessa nuovi.
-  { code: 'chemlali', name: 'Chemlali (legacy)', use: 'oil', yieldKgHa: 4500, oilYield: '0.21', meanFruitWeightG: '1.5', nurseryMultiplier: '0.85', phase: 'beta' as const, allowedSystems: [] as string[], legacy: true },
-] as ReadonlyArray<{ code: string; name: string; use: string; yieldKgHa: number; oilYield: string; meanFruitWeightG: string; nurseryMultiplier: string; phase: 'alpha' | 'beta'; allowedSystems: readonly string[]; legacy?: boolean }>;
-/** v3.5.3 §8 — cultivar per nuove produzioni (escluse le legacy). */
+ * v3.5.3 consolidato §8 — catalogo delle 12 cultivar attive (quattro per Italia, Spagna e Grecia: due a vocazione
+ * mensa e due a vocazione olio), parametri B dalla fixture `Olive_Empire_12cultivar_catalogo.csv`.
+ * meanFruitWeightG contiene la MEDIANA del peso del frutto (v2.1 §8): I — il «frutto g» del catalogo è il peso medio,
+ * convertito in mediana della lognormale con la sigma della cultivar (mediana = media / e^(σ²/2)).
+ * Chemlali, Biancolilla e Lecciana restano solo legacy (ID e lineage storici leggibili e liquidabili, nessuna nuova
+ * generazione, nessun relabel).
+ */
+export const fruitWeightSigma: Record<string, number> = {
+  nocellara: 0.42, bella_cerignola: 0.38, coratina: 0.30, leccino: 0.28, picual: 0.30, arbequina: 0.25,
+  hojiblanca: 0.35, manzanilla: 0.35, koroneiki: 0.25, tsounati: 0.28, kalamon: 0.35, chalkidiki: 0.38,
+  biancolilla: 0.30, lecciana: 0.25, chemlali: 0.25,
+};
+/** Peso medio del frutto (g) del catalogo v3.5.3 consolidato (B). */
+export const fruitWeightMeanG: Record<string, number> = {
+  nocellara: 8.0, bella_cerignola: 11.0, coratina: 4.0, leccino: 3.0, picual: 3.5, arbequina: 2.0,
+  hojiblanca: 5.0, manzanilla: 5.0, koroneiki: 1.5, tsounati: 3.0, kalamon: 6.0, chalkidiki: 9.0,
+};
+const medianOf = (code: string) => (fruitWeightMeanG[code]! / Math.exp(fruitWeightSigma[code]! ** 2 / 2)).toFixed(2);
+type CultivarDef = { code: string; name: string; country: 'IT' | 'ES' | 'GR' | null; use: string; yieldKgHa: number; oilYield: string; meanFruitWeightG: string;
+  nurseryMultiplier: string; phase: 'alpha' | 'beta'; allowedSystems: readonly string[]; legacy?: boolean };
+export const cultivars: ReadonlyArray<CultivarDef> = [
+  { code: 'nocellara', name: 'Nocellara del Belice', country: 'IT', use: 'mixed', yieldKgHa: 7000, oilYield: '0.16', meanFruitWeightG: medianOf('nocellara'), nurseryMultiplier: '1.15', phase: 'alpha', allowedSystems: ['traditional'] },
+  { code: 'bella_cerignola', name: 'Bella di Cerignola', country: 'IT', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: medianOf('bella_cerignola'), nurseryMultiplier: '1.20', phase: 'beta', allowedSystems: ['traditional'] },
+  { code: 'coratina', name: 'Coratina', country: 'IT', use: 'oil', yieldKgHa: 6500, oilYield: '0.22', meanFruitWeightG: medianOf('coratina'), nurseryMultiplier: '1.00', phase: 'alpha', allowedSystems: ['traditional', 'intensive'] },
+  { code: 'leccino', name: 'Leccino', country: 'IT', use: 'oil', yieldKgHa: 7000, oilYield: '0.18', meanFruitWeightG: medianOf('leccino'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
+  { code: 'picual', name: 'Picual', country: 'ES', use: 'oil', yieldKgHa: 7500, oilYield: '0.22', meanFruitWeightG: medianOf('picual'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
+  { code: 'arbequina', name: 'Arbequina', country: 'ES', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: medianOf('arbequina'), nurseryMultiplier: '0.90', phase: 'alpha', allowedSystems: ['traditional', 'intensive', 'superintensive'] },
+  { code: 'hojiblanca', name: 'Hojiblanca', country: 'ES', use: 'mixed', yieldKgHa: 7500, oilYield: '0.18', meanFruitWeightG: medianOf('hojiblanca'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
+  { code: 'manzanilla', name: 'Manzanilla', country: 'ES', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: medianOf('manzanilla'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional'] },
+  { code: 'koroneiki', name: 'Koroneiki', country: 'GR', use: 'oil', yieldKgHa: 6500, oilYield: '0.21', meanFruitWeightG: medianOf('koroneiki'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive', 'superintensive'] },
+  { code: 'tsounati', name: 'Tsounati', country: 'GR', use: 'oil', yieldKgHa: 8000, oilYield: '0.22', meanFruitWeightG: medianOf('tsounati'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional'] },
+  { code: 'kalamon', name: 'Kalamon', country: 'GR', use: 'table', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: medianOf('kalamon'), nurseryMultiplier: '1.10', phase: 'beta', allowedSystems: ['traditional'] },
+  { code: 'chalkidiki', name: 'Chalkidiki', country: 'GR', use: 'table', yieldKgHa: 7500, oilYield: '0.16', meanFruitWeightG: medianOf('chalkidiki'), nurseryMultiplier: '1.10', phase: 'beta', allowedSystems: ['traditional'] },
+  // Legacy (v3.5.3 consolidato §8/§20): parametri storici invariati, nessun impianto, vivaio, NPC o commessa nuovi.
+  { code: 'biancolilla', name: 'Biancolilla (legacy)', country: null, use: 'oil', yieldKgHa: 5500, oilYield: '0.18', meanFruitWeightG: '2.8', nurseryMultiplier: '0.95', phase: 'beta', allowedSystems: [], legacy: true },
+  { code: 'lecciana', name: 'Lecciana (legacy)', country: null, use: 'oil', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '1.9', nurseryMultiplier: '1.20', phase: 'beta', allowedSystems: [], legacy: true },
+  { code: 'chemlali', name: 'Chemlali (legacy)', country: null, use: 'oil', yieldKgHa: 4500, oilYield: '0.21', meanFruitWeightG: '1.5', nurseryMultiplier: '0.85', phase: 'beta', allowedSystems: [], legacy: true },
+];
+/** v3.5.3 — cultivar per nuove produzioni (escluse le legacy). */
 export const activeCultivars = () => cultivars.filter((c) => !c.legacy);
 
 /** B §6 — sistemi d'impianto. setupCostHa esclude gli alberi. */
@@ -204,6 +237,8 @@ export const ageCurve = [
   { age: 35, traditional: 100, intensive: 85, superintensive: 30 },
   { age: 50, traditional: 100, intensive: 65, superintensive: 10 },
   { age: 80, traditional: 100, intensive: 30, superintensive: 5 },
+  // v3.5.3 consolidato §8: tradizionale lineare fino a 95% a 100 anni.
+  { age: 100, traditional: 95, intensive: 30, superintensive: 5 },
 ] as const;
 
 /** B §5 — terreni. Prezzo base unico (non regionale). */
@@ -422,6 +457,11 @@ export const regionClimate: Record<string, { rainMmPerDay: readonly number[]; et
   alentejo: { rainMmPerDay: [140, 85, 50, 5, 15, 75, 100], etMmPerDay: [38, 90, 145, 210, 165, 80, 48] },
   peloponneso: { rainMmPerDay: [160, 90, 45, 10, 20, 85, 110], etMmPerDay: [38, 88, 135, 195, 155, 78, 46] },
   tunisia: { rainMmPerDay: [90, 60, 30, 3, 10, 50, 70], etMmPerDay: [45, 100, 160, 230, 180, 90, 55] },
+  // v3.5.3 consolidato: nuove regioni (parametri di gioco B, non dati climatici reali).
+  italia_centrale: { rainMmPerDay: [170, 110, 70, 30, 40, 110, 130], etMmPerDay: [30, 75, 120, 170, 135, 65, 38] },
+  catalogna: { rainMmPerDay: [120, 85, 55, 15, 25, 80, 95], etMmPerDay: [35, 85, 135, 195, 155, 75, 45] },
+  creta: { rainMmPerDay: [150, 80, 35, 3, 10, 70, 110], etMmPerDay: [42, 95, 150, 215, 170, 85, 52] },
+  macedonia: { rainMmPerDay: [140, 95, 60, 25, 30, 90, 115], etMmPerDay: [30, 80, 125, 180, 140, 70, 40] },
 };
 
 /**
@@ -511,6 +551,14 @@ export const cultivarTraits: Record<string, { susceptibility: Partial<Record<Cro
   biancolilla: { susceptibility: { olive_fly: '0.90', peacock_spot: '1.00', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 78, qualityOil: 97 },
   coratina: { susceptibility: { olive_fly: '0.80', peacock_spot: '1.10', anthracnose: '0.80', olive_knot: '1.00' }, droughtTolerance: '0.20', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 80, qualityOil: 98 },
   arbequina: { susceptibility: { olive_fly: '0.90', peacock_spot: '0.80', anthracnose: '1.00', olive_knot: '1.10' }, droughtTolerance: '0.05', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 75, qualityOil: 94 },
+  // v3.5.3 consolidato B — nuove cultivar: Q potenziali dal catalogo; sensibilità ai patogeni e tolleranza alla siccità NEUTRE
+  // (1,00 / 0,15) in attesa della parametrizzazione sanitaria e fenologica (§8, «da definire»), nessuna eredità da varietà eliminate.
+  leccino: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.28', qualityTable: 75, qualityOil: 95 },
+  picual: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 75, qualityOil: 95 },
+  hojiblanca: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: true, fruitWeightSigma: '0.35', qualityTable: 94, qualityOil: 94 },
+  koroneiki: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 75, qualityOil: 96 },
+  tsounati: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.28', qualityTable: 75, qualityOil: 95 },
+  chalkidiki: { susceptibility: { olive_fly: '1.00', peacock_spot: '1.00', anthracnose: '1.00', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: true, fruitWeightSigma: '0.38', qualityTable: 97, qualityOil: 89 },
   // v3.5.3 B: Lecciana — parametri propri (non ereditati dalla Chemlali), da calibrare: Q olio potenziale 96, tollerante ai patogeni principali.
   lecciana: { susceptibility: { olive_fly: '0.90', peacock_spot: '0.70', anthracnose: '0.80', olive_knot: '0.90' }, droughtTolerance: '0.45', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 70, qualityOil: 96 },
   chemlali: { susceptibility: { olive_fly: '0.80', peacock_spot: '0.90', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.30', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 72, qualityOil: 92 },
@@ -656,10 +704,30 @@ export const monitoring = { forecastSpreadWithout: '0.30', forecastSpreadWith: '
  * gestire. Con il capitale il giocatore sceglie poi se trasformare o espandere i terreni.
  * Valori ai prezzi di catalogo, registrati come conferimento in natura (attività / A3000).
  */
+/**
+ * Decisione del titolare (27/11/2026) e v3.5.3 consolidato §8/§11/§14.2 — regioni in cui ogni cultivar attiva è predominante
+ * (B, parametro di gioco). La prima è la zona DOP di gioco. La sede iniziale viene posta in una di queste regioni e fa da hub
+ * per le distanze (§13).
+ */
+export const cultivarHomeRegions: Record<string, readonly string[]> = {
+  nocellara: ['sicilia'], bella_cerignola: ['puglia'], coratina: ['puglia'], leccino: ['italia_centrale'],
+  picual: ['andalusia'], arbequina: ['catalogna', 'alentejo'], hojiblanca: ['andalusia'], manzanilla: ['andalusia'],
+  koroneiki: ['peloponneso', 'creta'], tsounati: ['creta'], kalamon: ['peloponneso'], chalkidiki: ['macedonia'],
+};
+/** Cultivar predominanti per regione (derivate da cultivarHomeRegions). */
+export const regionCultivars: Record<string, string[]> = Object.entries(cultivarHomeRegions).reduce((m, [cv, rs]) => {
+  for (const r of rs) (m[r] ??= []).push(cv);
+  return m;
+}, {} as Record<string, string[]>);
+
 export const starterKit = {
   orchard: { hectares: 10, age: 30, system: 'traditional', fertility: 'medium', water: 'medium', slope: 'flat', name: 'Uliveto di famiglia' },
-  /** Cultivar tipica della regione (una del disciplinare DOP simulato). */
-  cultivarByRegion: { sicilia: 'nocellara', puglia: 'coratina', andalusia: 'manzanilla', alentejo: 'arbequina', peloponneso: 'kalamon', tunisia: 'lecciana' } as Record<string, string>,
+  /**
+   * Cultivar di default della regione quando la richiesta non la indica (compatibilità API). v3.5.3 consolidato: il giocatore
+   * sceglie la cultivar e la sede viene posta in una regione dove quella cultivar è predominante (cultivarHomeRegions).
+   */
+  cultivarByRegion: { sicilia: 'nocellara', puglia: 'coratina', italia_centrale: 'leccino', andalusia: 'manzanilla', catalogna: 'arbequina',
+    alentejo: 'arbequina', peloponneso: 'kalamon', creta: 'tsounati', macedonia: 'chalkidiki' } as Record<string, string>,
   warehouse: { buildingCode: 'warehouse', coveredM2: 200, storageM2: 180, name: 'Magazzino aziendale' },
 } as const;
 
@@ -1313,7 +1381,7 @@ export const transportTariffs = {
   mediterranean: { name: 'Mediterraneo extra UE', fixed: '400', perKg: '0.20', hours: 9 },
   refrigeratedSurcharge: '0.35',
 } as const;
-export const regionCountry: Record<string, string> = { sicilia: 'IT', puglia: 'IT', andalusia: 'ES', alentejo: 'PT', peloponneso: 'GR', tunisia: 'TN' };
+export const regionCountry: Record<string, string> = Object.fromEntries(regions.map((r) => [r.code, r.country]));
 export function transportClass(fromRegion: string, toRegion: string): 'local' | 'national' | 'european' | 'mediterranean' {
   if (fromRegion === toRegion) return 'local';
   const a = regionCountry[fromRegion]; const b = regionCountry[toRegion];
@@ -1456,10 +1524,12 @@ export const OIL_ORIGIN_RANK: readonly OilOrigin[] = ['tunisina', 'iberica', 'gr
 export const cultivarOilOrigin: Record<string, OilOrigin> = {
   nocellara: 'nocellara', biancolilla: 'italiana', coratina: 'italiana', bella_cerignola: 'italiana',
   kalamon: 'greca', manzanilla: 'iberica', arbequina: 'iberica', chemlali: 'tunisina', lecciana: 'italiana',
+  leccino: 'italiana', picual: 'iberica', hojiblanca: 'iberica', koroneiki: 'greca', tsounati: 'greca', chalkidiki: 'greca',
 };
 /** Origine dell'olio dei fornitori NPC per regione (producono l'olio tipico della zona). */
 export const regionOilOrigin: Record<string, OilOrigin> = {
   sicilia: 'nocellara', puglia: 'italiana', andalusia: 'iberica', alentejo: 'iberica', peloponneso: 'greca', tunisia: 'italiana',
+  italia_centrale: 'italiana', catalogna: 'iberica', creta: 'greca', macedonia: 'greca',
 };
 /** Fattori di grado sul riferimento dell'origine (B): vergine come 6,50/7,80; premium ed eccezionale solo per origini premium. */
 export const oilGradeFactor: Record<string, string> = { virgin: '0.83', evo: '1', evo_premium: '1.03', evo_exceptional: '1.05' };
@@ -1541,8 +1611,13 @@ export const certifications = {
     name: 'DOP (disciplinare simulato)',
     plot: { applicationBase: '1800', applicationPerHa: '0', maintenanceBase: '600', maintenancePerHa: '0', conversionSeasons: 1 },
     /** I — disciplinari simulati: cultivar ammesse per regione d'origine. */
-    disciplinari: { sicilia: ['nocellara', 'biancolilla'], puglia: ['coratina', 'bella_cerignola'], andalusia: ['manzanilla', 'arbequina'],
-      alentejo: ['arbequina'], peloponneso: ['kalamon'], tunisia: ['lecciana'] } as Record<string, string[]>,
+    /** v3.5.3 consolidato §14.2 — una zona DOP di gioco per cultivar (semplificazione di game design, non disciplinari reali). */
+    disciplinari: { sicilia: ['nocellara'], puglia: ['bella_cerignola', 'coratina'], italia_centrale: ['leccino'],
+      andalusia: ['picual', 'hojiblanca', 'manzanilla'], catalogna: ['arbequina'], peloponneso: ['koroneiki', 'kalamon'],
+      creta: ['tsounati'], macedonia: ['chalkidiki'] } as Record<string, string[]>,
+    /** §14.2 — prodotti ammessi alla DOP per cultivar. */
+    products: { nocellara: ['table', 'oil'], bella_cerignola: ['table'], coratina: ['oil'], leccino: ['oil'], picual: ['oil'], arbequina: ['oil'],
+      hojiblanca: ['table', 'oil'], manzanilla: ['table'], koroneiki: ['oil'], tsounati: ['oil'], kalamon: ['table'], chalkidiki: ['table'] } as Record<string, string[]>,
   },
 } as const;
 

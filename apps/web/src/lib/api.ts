@@ -62,7 +62,7 @@ export const api = {
   logout: () => request<{ ok: true }>('POST', '/auth/logout', {}),
   me: () => request<{ user: UserDto; company: CompanyDto | null; worldId: string; tutorial?: boolean }>('GET', '/me'),
   worldState: () => request<WorldStateDto & { tutorial?: boolean }>('GET', '/world/state'),
-  createCompany: (b: { name: string; regionCode: string }, key: string) =>
+  createCompany: (b: { name: string; cultivarCode?: string; regionCode?: string }, key: string) =>
     request<CompanyDto>('POST', '/companies', b, { 'idempotency-key': key }),
   company: (id: string) => request<CompanyDto>('GET', `/companies/${id}`),
   accounts: (id: string) => request<{ accounts: AccountBalanceDto[] }>('GET', `/companies/${id}/accounts`),

@@ -1,4 +1,5 @@
 import {
+  activeCultivars, cultivarRules,
   BALANCE_VERSION, applicationModes, decayPerHour, freshDecay, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
 } from '@olive/balance';
 
@@ -51,7 +52,7 @@ export const LESSONS: LessonDef[] = [
   // ---------------------------------------------------------------- Percorso A — Coltivazione (§11.3)
   L('A01', 'A', 'land', 'land-quote', 'Terreno, cultivar e densità', 'Apri il preventivo di un terreno o di un uliveto e confronta le combinazioni.',
     'Scegliere dove e cosa coltivare decide resa, costi e mezzi utilizzabili per decenni.',
-    'In Terreni confronta regione, fertilità, acqua e pendenza; un uliveto radicato produce già nell’annata, un vivaio no.',
+    'In Terreni confronta regione, fertilità, acqua e pendenza; un uliveto radicato produce già nell’annata, un vivaio no. Cultivar e impianti ammessi: {cultivarSystems}. Intensivo e superintensivo producono solo olio; il mercato vende solo terreno nudo e uliveti tradizionali.',
     'Il preventivo è immediato; le piante crescono in annate (prima produzione tradizionale/intensivo/superintensivo: 3/2/2).',
     'Costo dell’investimento, numero di piante e produzione potenziale: nessun acquisto senza conferma.', observe),
   L('A02', 'A', 'agriculture', 'orchard-folder', 'Cartella dell’uliveto', 'Apri la cartella del tuo uliveto e leggi salute, acqua, nutrizione e doppia qualità.',
@@ -223,6 +224,7 @@ export function lessonFacts(): Record<string, string> {
   const prune = Number(pruning.capacityPerHour);
   const cycle = (code: string) => Number(p[code]?.batchHours ?? 0);
   return {
+    cultivarSystems: activeCultivars().map((c) => `${c.name} ${(cultivarRules.systems[c.code] ?? []).map((x) => ({ traditional: 'T', intensive: 'I', superintensive: 'S' } as Record<string, string>)[x]).join('/')}`).join(', '),
     pruningCapacity: fmt(prune), pruningSetup: fmt(pruning.setupSeconds / 60, 0),
     pruning10ha: fmt(10 / prune + pruning.setupSeconds / 3600, 2),
     pruningWindow: `giorni ${pruning.window.join('–')} dell’annata`,
