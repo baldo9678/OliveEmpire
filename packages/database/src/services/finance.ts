@@ -167,7 +167,8 @@ export async function closeCompanySeason(tx: Tx, worldId: string, companyId: str
   const m = await periodMovements(tx, companyId, new Date(s.starts_at), new Date(s.ends_at));
   const revenue = REVENUE.reduce((t, c) => t.minus(m.get(c) ?? 0), D(0));
   const expenses = EXPENSE.filter((c) => c !== '5800').reduce((t, c) => t.plus(m.get(c) ?? 0), D(0));
-  const otherIncome = D(0).minus(m.get('4900') ?? 0); // v3.5.3 §10: premi dei traguardi, imponibili ma non operativi
+  // v3.5.3 §10/§9: premi dei traguardi e plus/minusvalenze da cessione di cespiti, imponibili ma non operativi.
+  const otherIncome = D(0).minus(m.get('4900') ?? 0).minus(m.get('4950') ?? 0).minus(m.get('5950') ?? 0);
   const pretax = revenue.plus(otherIncome).minus(expenses);
   const ebitda = pretax.minus(otherIncome).plus(m.get('5600') ?? 0).plus(m.get('5700') ?? 0);
   // Perdite riportabili non scadute (FIFO).

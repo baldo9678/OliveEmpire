@@ -305,6 +305,25 @@ export const maintenance = {
   /** usato: valore nuovo × curva(W) × C/100 × 0,99^età. */
   usedCurve: [[0, 0.85], [0.10, 0.80], [0.20, 0.75], [0.40, 0.60], [0.60, 0.45], [0.80, 0.25], [0.90, 0.15], [1.00, 0.05], [1.20, 0.02]] as Array<[number, number]>,
   usedAgeFactor: 0.99,
+  /** C4 B: ore di lavoro di un'annata a uso normale (frantoio M ≈ 60 h): l'usura riparabile annua si ripartisce su queste ore. */
+  normalHoursPerSeason: 60,
+  /** C4 I: categoria di ogni macchina, mezzo o contenitore (usura, costo di ripristino, vita strutturale). */
+  machineCategory: {
+    micro_mill: 'mill', washer: 'mill', oil_crusher: 'mill', malaxer: 'mill', decanter: 'mill', separator: 'mill',
+    calibrator: 'table', crusher: 'table', pitter: 'table', grinder: 'table', mixer: 'table',
+    bottler: 'packaging', capper_labeler: 'packaging', jar_filler: 'packaging', jar_capper: 'packaging', pasteurizer: 'packaging',
+    retail_tray_sealer: 'packaging', bucket_filler: 'packaging', bucket_closer: 'packaging', olive_drum_filler: 'packaging',
+    oil_drum_filler: 'packaging', ibc_filler: 'packaging', cartoner: 'packaging',
+    oil_silo: 'tank', fiberglass_tank: 'tank', manual_bulk_station: 'none', truck: 'transport',
+  } as Record<string, string>,
+  /** Macchine di estrazione: il malus Q strutturale del frantoio è il massimo fra queste, non la somma della linea. */
+  extractionMachines: ['micro_mill', 'decanter'] as string[],
+  /** R: nessun guasto casuale frequente (§9). I guasti del catalogo v3.0 restano disattivati. */
+  randomBreakdowns: false,
+  /** B: ore di fermo del ripristino a C 100. */
+  restoreHours: 2,
+  /** B: il ritiro NPC dell'usato paga questa quota del valore d'usato; il rivenditore lo rivende al valore pieno (nessun profitto circolare). */
+  npcBuyBackShare: 0.80,
 } as const;
 
 /** §10 B — traguardi una tantum (premi separati dai ricavi operativi). */
@@ -358,4 +377,4 @@ export const logistics = {
 } as const;
 
 /** Versione della configurazione v3.5.3 (cambia con ogni ritaratura dei B). */
-export const V353_CONFIG_VERSION = '3.5.3-c3';
+export const V353_CONFIG_VERSION = '3.5.3-c4';

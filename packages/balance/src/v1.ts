@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.21.0';
+export const BALANCE_VERSION = '2.22.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -33,6 +33,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.19.0', notes: 'Decisione del proprietario (27/11/2026, Fase 4 punto 1B): starter kit invariato, MARKET_SCALE = 10 su riferimenti del fresco, domanda finale delle commesse e acquisti dei grossisti NPC. Simulazione: mondo simmetrico a 1.000 attivi in utile per tutte le strategie, fresco ~7%.' },
+  { version: '2.22.0', notes: 'v3.5.3 consolidato C3–C4: logistica (tariffe agricole €/kg e commerciali a pallet per distanza, autocarro proprio); ritenzione dell’olio per 168 h inox 0,90, climatizzato 0,95, fusti/taniche/IBC 0,85 (k = −ln r ÷ 168); conti 4950/5950 plusvalenze e minusvalenze da cessione di cespiti.' },
   { version: '2.21.0', notes: 'v3.5.3 consolidato C1: catalogo di 12 cultivar (Nocellara, Bella di Cerignola, Coratina, Leccino, Picual, Arbequina, Hojiblanca, Manzanilla, Koroneiki, Tsounati, Kalamon, Chalkidiki) e 20 combinazioni; Chemlali, Biancolilla e Lecciana legacy senza relabel; quote logaritmiche di domanda; nuove regioni Italia centrale, Catalogna, Creta, Macedonia greca con hub e distanze di gioco; Tunisia solo legacy; partenza per cultivar nella regione dove è predominante; curva tradizionale fino a 95% a 100 anni; zone DOP di gioco per cultivar.' },
   { version: '2.20.0', notes: 'v3.5.3 M2: fresco k 0,010/h e cella 0,001/h × moltiplicatore del metodo (fotografia dei lotti esistenti all’attivazione); Lecciana al posto della Chemlali (legacy: nessun impianto, vivaio, NPC, commessa nuovi); compatibilità impianti (mensa solo tradizionale, intensivo/superintensivo solo olio); superintensivo resa ×2; vivaio 3…58 €/pianta; uliveto tradizionale adulto 30.000 €/ha; pagamenti clienti alla partenza, GDO +72 h; configurazione v3.5.3 nel catalogo.' },
   { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
@@ -424,6 +425,8 @@ export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: 
   { code: '4300', name: 'Ricavi servizi', type: 'revenue' },
   // v3.5.3 §10: premi dei traguardi, separati dai ricavi operativi (nel patrimonio, non nel fatturato).
   { code: '4900', name: 'Premi e traguardi (non operativi)', type: 'revenue' },
+  // v3.5.3 §9: cessione di macchine e mezzi (usato), fuori dai ricavi operativi.
+  { code: '4950', name: 'Plusvalenze da cessione di cespiti', type: 'revenue' },
   { code: '5000', name: 'Costo del venduto', type: 'expense' },
   { code: '5100', name: 'Lavoro non capitalizzato', type: 'expense' },
   { code: '5200', name: 'Energia non capitalizzata', type: 'expense' },
@@ -438,6 +441,7 @@ export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: 
   { code: '5700', name: 'Oneri finanziari', type: 'expense' },
   { code: '5800', name: 'Imposte', type: 'expense' },
   { code: '5900', name: 'Svalutazioni/scarti/penali', type: 'expense' },
+  { code: '5950', name: 'Minusvalenze da cessione di cespiti', type: 'expense' },
 ];
 
 /** Conti a saldo naturale "Dare" (saldo = dare − avere); gli altri: avere − dare. */
@@ -742,8 +746,11 @@ export const decayPerHour = {
   freshOrdinary: '0.010',
   freshRefrigerated: '0.001',
   treatedOlives: '0.0005',
-  oilSilosOrdinary: '0.0003',
-  oilSilosOptimized: '0.0001',
+  /** v3.5.3 §4 B: ritenzione Q per 168 h inox ordinario 0,90 e climatizzato 0,95 → k = −ln r ÷ 168. */
+  oilSilosOrdinary: '0.000627',
+  oilSilosOptimized: '0.000305',
+  /** v3.5.3 §4 B: fusti, taniche e IBC d'olio ordinari 0,85 per 168 h. */
+  oilDrumsIbc: '0.000967',
   packaged: '0.00015',
 } as const;
 
@@ -1178,7 +1185,8 @@ export const products = [
   { code: 'pate_base', name: 'Base patè di olive (sfusa)', unit: 'kg', account: '1210', decay: 'treatedOlives', kgPerUnit: 1, food: true },
   { code: 'oil_bulk', name: 'Olio sfuso', unit: 'l', account: '1210', decay: 'oilSilosOrdinary', kgPerUnit: 0.915, food: true },
   ...packagingCatalog.map((p) => ({ code: p.code, name: p.name, unit: 'unit', account: '1230', decay: null, kgPerUnit: p.kgPerUnit, food: false })),
-  ...Object.entries(packingFormats).map(([code, f]) => ({ code, name: `${families[f.family].name} — ${f.format}`, unit: 'unit', account: '1220', decay: 'packaged',
+  ...Object.entries(packingFormats).map(([code, f]) => ({ code, name: `${families[f.family].name} — ${f.format}`, unit: 'unit', account: '1220',
+    decay: (/^oil_(tank|drum|ibc)_/.test(code) ? 'oilDrumsIbc' : 'packaged') as 'oilDrumsIbc' | 'packaged',
     kgPerUnit: f.grossKg, food: true })),
 ] as ReadonlyArray<{ code: string; name: string; unit: 'kg' | 'l' | 'unit'; account: string; decay: keyof typeof decayPerHour | null; kgPerUnit: number; food: boolean }>;
 export type ProductCode = string;

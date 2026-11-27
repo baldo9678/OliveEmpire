@@ -29,6 +29,8 @@ export * from './services/statements';
 export * from './services/finance';
 export * from './services/certifications';
 export * from './services/machines';
+export * from './services/used-machines';
+export * from './services/blend';
 export * from './services/growers';
 export * from './services/farm-equipment';
 export * from './services/containers';

@@ -1,8 +1,7 @@
-import { machineSpec, machineWear } from '@olive/balance';
+import { machineSpec, maintenance } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
-  conditionAfterMaintenance, extraCostShare, machineFactor, rollBreakdown, roundCent, seasonAt, structuralLimit, toMoneyString,
-  wearPerHour, D,
+  machineCategoryOf, machineEffects, restoreCost, rollBreakdown, roundCent, seasonAt, toMoneyString, wearPerWorkHour, wIncrement, wShareOf, D,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, loadWorldCtx } from './context';
@@ -22,6 +21,8 @@ export interface AssetRow {
   id: string; world_id: string; company_id: string; facility_id: string; asset_code: string; size: string;
   acquisition_cost: string; installation_cost: string; condition: string; state: 'installing' | 'ready' | 'maintenance' | 'broken';
   available_at: Date | null; work_hours: string; acquired_at: Date;
+  /** v3.5.3 §9: vita strutturale consumata (quota), seriale e data del primo acquisto (persistono con l'usato). */
+  w_share: string; serial: string; origin_acquired_at: Date | null;
 }
 
 export const STATE_LABELS: Record<AssetRow['state'], string> = {
@@ -34,10 +35,16 @@ export const isAvailable = (a: Pick<AssetRow, 'state' | 'available_at'>, at: Dat
 
 export const effectiveState = (a: Pick<AssetRow, 'state' | 'available_at'>, at: Date): AssetRow['state'] => (isAvailable(a, at) ? 'ready' : a.state);
 
-/** Età della macchina in annate di gioco intere dall'acquisto. */
-export async function machineAge(q: Queryable, a: Pick<AssetRow, 'world_id' | 'acquired_at'>, at: Date): Promise<number> {
+/** Età della macchina in annate di gioco intere dal primo acquisto (l'usato conserva l'età). */
+export async function machineAge(q: Queryable, a: Pick<AssetRow, 'world_id' | 'acquired_at'> & { origin_acquired_at?: Date | null }, at: Date): Promise<number> {
   const ctx = await loadWorldCtx(q, a.world_id);
-  return Math.max(0, seasonAt(ctx.epoch, at).seasonNo - seasonAt(ctx.epoch, new Date(a.acquired_at)).seasonNo);
+  return Math.max(0, seasonAt(ctx.epoch, at).seasonNo - seasonAt(ctx.epoch, new Date(a.origin_acquired_at ?? a.acquired_at)).seasonNo);
+}
+
+/** Effetti di condizione C e vita strutturale W (§9) per una macchina; W dei beni a vita in annate dall'età. */
+export function assetEffects(a: Pick<AssetRow, 'asset_code' | 'size' | 'condition' | 'w_share'>, ageSeasons = 0) {
+  const w = wShareOf(a.asset_code, a.size, Number(a.w_share ?? 0), ageSeasons);
+  return { ...machineEffects(a.asset_code, Number(a.condition), w), wShare: w };
 }
 
 /** Verifica che la macchina possa lavorare ora (motivo leggibile altrimenti). */
@@ -46,17 +53,22 @@ export function assertUsable(a: AssetRow, at: Date, name: string) {
     const until = a.available_at ? new Date(a.available_at).toISOString().slice(11, 16) : '';
     throw new DomainError('RESOURCE_BUSY', `${name} ${STATE_LABELS[a.state]}${until ? ` fino alle ${until} UTC` : ''}`);
   }
-  if (Number(a.condition) < machineWear.minOperating) {
-    throw new DomainError('RESOURCE_BUSY', `${name}: stato ${Number(a.condition).toFixed(0)}%, sotto il ${machineWear.minOperating}% la macchina è ferma. Serve una manutenzione.`);
+  const e = assetEffects(a);
+  if (e.stopReason === 'condition') {
+    throw new DomainError('RESOURCE_BUSY', `${name}: condizione ${Number(a.condition).toFixed(0)}%, sotto il 20% la macchina è ferma. Serve un ripristino.`);
+  }
+  if (e.stopReason === 'structural') {
+    throw new DomainError('RESOURCE_BUSY', `${name}: vita strutturale esaurita (${Math.round(e.wShare * 100)}% della vita nominale): va sostituita o rottamata.`);
   }
 }
 
 export const assetSelect = `SELECT id, world_id, company_id, facility_id, asset_code, size, acquisition_cost, installation_cost, condition, state,
-  available_at, work_hours, acquired_at FROM company_assets`;
+  available_at, work_hours, acquired_at, w_share, serial, origin_acquired_at FROM company_assets`;
 
-/** Fattore di capacità e maggiori consumi per lo stato della macchina. */
-export function conditionEffects(condition: number) {
-  return { factor: machineFactor(condition), extraCost: extraCostShare(condition) };
+/** Fattore di capacità e sovracosto di lavorazione per condizione e vita strutturale (§9). */
+export function conditionEffects(condition: number, code = 'decanter', wShare = 0) {
+  const e = machineEffects(code, condition, wShare);
+  return { factor: e.capacity, extraCost: e.surcharge };
 }
 
 /**
@@ -65,7 +77,7 @@ export function conditionEffects(condition: number) {
  * resta ferma per le ore del guasto; l'operazione riprende da sola a riparazione conclusa.
  */
 export async function wearMachines(
-  tx: Tx, i: { assetIds: string[]; operationId: string; hours: number; at: Date; tickKey: string; failures: boolean },
+  tx: Tx, i: { assetIds: string[]; operationId: string; hours: number; at: Date; tickKey: string; failures: boolean; processedKg?: number },
 ): Promise<{ assetId: string; name: string; until: Date; cost: string } | null> {
   if (i.hours <= 0 || i.assetIds.length === 0) return null;
   let broke: { assetId: string; name: string; until: Date; cost: string } | null = null;
@@ -74,10 +86,20 @@ export async function wearMachines(
     if (!a) continue;
     const m = machineSpec(a.asset_code, a.size);
     if (!m) continue;
+    // v3.5.3 §9: usura riparabile per ora di lavoro effettivo (annua a uso normale ÷ ore normali); W conta la quantità
+    // realmente lavorata (frantoio, in t) o le ore di lavoro, mai l'inattività.
     const before = Number(a.condition);
-    let after = Math.max(0, before - wearPerHour(m.kind) * i.hours);
-    await tx.query('UPDATE company_assets SET condition = $2, work_hours = work_hours + $3 WHERE id = $1', [id, after.toFixed(2), i.hours.toFixed(4)]);
-    if (!i.failures || broke) continue;
+    let after = Math.max(0, before - wearPerWorkHour(a.asset_code) * i.hours);
+    const dW = wIncrement(a.asset_code, a.size, { processedKg: i.processedKg, hours: i.hours });
+    await tx.query('UPDATE company_assets SET condition = $2, work_hours = work_hours + $3, w_share = w_share + $4 WHERE id = $1',
+      [id, after.toFixed(2), i.hours.toFixed(4), dW.toFixed(6)]);
+    const w = Number(a.w_share) + dW;
+    if (Number(a.w_share) < maintenance.warnAt && w >= maintenance.warnAt) {
+      await notify(tx, { worldId: a.world_id, companyId: a.company_id, type: 'MACHINE_LIFE_WARNING',
+        message: `${m.name} ${a.size} (${a.serial}): consumato l'${Math.round(maintenance.warnAt * 100)}% della vita nominale. Oltre l'80% calano capacità e, nel frantoio, la qualità; pianifica la sostituzione.` });
+    }
+    // R §9: nessun guasto casuale frequente; i guasti del catalogo v3.0 restano solo dietro configurazione.
+    if (!maintenance.randomBreakdowns || !i.failures || broke) continue;
     const key = `${i.tickKey}:${id}`;
     const age = await machineAge(tx, a, i.at);
     const b = rollBreakdown(key, before, age, i.hours);
@@ -89,7 +111,7 @@ export async function wearMachines(
       `INSERT INTO machine_events(world_id, company_id, asset_id, kind, code, cost, condition_before, condition_after, operation_id, rng_key, started_at, ends_at)
        VALUES ($1,$2,$3,'breakdown',$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING id`,
       [a.world_id, a.company_id, id, b.code, toMoneyString(cost), before.toFixed(2), after.toFixed(2), i.operationId, key, i.at, until]);
-    if (!ev) continue; // stesso tick già elaborato
+    if (!ev) continue;
     await tx.query(`UPDATE company_assets SET condition = $2, state = 'broken', available_at = $3 WHERE id = $1`, [id, after.toFixed(2), until]);
     if (cost.gt(0)) {
       await postEntry(tx, { companyId: a.company_id, eventId: `machine-repair:${ev.id}`, postingKey: 'repair', effectiveAt: i.at,
@@ -99,7 +121,7 @@ export async function wearMachines(
     await scheduleEvent(tx, { worldId: a.world_id, companyId: a.company_id, type: 'MACHINE_AVAILABLE', executeAt: until,
       payload: { assetId: id, resumeOperationId: i.operationId }, idempotencyKey: `machine-available:${ev.id}` });
     await notify(tx, { worldId: a.world_id, companyId: a.company_id, type: 'MACHINE_BREAKDOWN',
-      message: `${b.name} su ${m.name} ${a.size}: ferma circa ${b.hours < 1 ? `${Math.round(b.hours * 60)} min` : `${b.hours.toFixed(1).replace('.', ',')} h`}, riparazione € ${toMoneyString(cost)} (pagata a fine annata). La lavorazione riprende da sola.` });
+      message: `${b.name} su ${m.name} ${a.size}: ferma, riparazione € ${toMoneyString(cost)} (pagata a fine annata). La lavorazione riprende da sola.` });
     broke = { assetId: id, name: m.name, until, cost: toMoneyString(cost) };
   }
   return broke;
@@ -114,12 +136,14 @@ export async function maintenanceOptions(q: Queryable, companyId: string, assetI
   if (!a) throw new DomainError('NOT_FOUND', 'Macchina inesistente');
   const age = await machineAge(q, a, at);
   const cond = Number(a.condition);
-  const options: MaintenanceOption[] = machineWear.maintenance.map((m) => {
-    const after = conditionAfterMaintenance(m.code, cond, age);
-    return { code: m.code, name: m.name, cost: toMoneyString(roundCent(D(a.acquisition_cost).times(m.pct))), hours: m.hours,
-      conditionAfter: Number(after.toFixed(2)), gain: Number((after - cond).toFixed(2)) };
-  });
-  return { asset: a, age, condition: cond, structuralLimit: structuralLimit(age), options };
+  const m = machineSpec(a.asset_code, a.size);
+  // v3.5.3 §9: un solo intervento, ripristino a C 100 con costo proporzionale ai punti mancanti; W (vita strutturale) invariato.
+  const cost = roundCent(D(restoreCost(a.asset_code, Number(m?.price ?? a.acquisition_cost), cond).toFixed(4)));
+  const options: MaintenanceOption[] = [{ code: 'restore', name: 'Ripristino della condizione', cost: toMoneyString(cost), hours: maintenance.restoreHours,
+    conditionAfter: 100, gain: Number((100 - cond).toFixed(2)) }];
+  const e = assetEffects(a, age);
+  return { asset: a, age, condition: cond, structuralLimit: 100, options, category: machineCategoryOf(a.asset_code),
+    wShare: Number(e.wShare.toFixed(4)), lifeRemaining: Number(e.lifeRemaining.toFixed(4)), lifeWarning: e.warn, qMalus: Number(e.qMalus.toFixed(2)) };
 }
 
 /** Manutenzione avviata dal giocatore: pagata subito, macchina ferma per le ore dell'intervento. */
@@ -127,12 +151,13 @@ export async function maintainMachine(tx: Tx, i: { worldId: string; companyId: s
   await tx.query('SELECT id FROM company_assets WHERE id = $1 FOR UPDATE', [i.assetId]);
   const { asset: a, options, condition } = await maintenanceOptions(tx, i.companyId, i.assetId, i.at);
   const m = machineSpec(a.asset_code, a.size)!;
-  const opt = options.find((o) => o.code === i.code);
+  // Compatibilità: i codici storici (leggera, ordinaria, straordinaria, rigenerazione) eseguono il ripristino unico.
+  const opt = options.find((o) => o.code === i.code) ?? (['light', 'ordinary', 'extraordinary', 'regeneration'].includes(i.code) ? options[0] : undefined);
   if (!opt) throw new DomainError('VALIDATION_ERROR', 'Tipo di manutenzione sconosciuto');
   if (!isAvailable(a, i.at)) throw new DomainError('RESOURCE_BUSY', `${m.name} ${STATE_LABELS[a.state]}`);
   const busy = await maybeOne(tx, `SELECT 1 FROM operations WHERE (machine_id = $1 OR payload->'lineMachineIds' ? $1::text) AND status IN ('running','blocked','paused','queued')`, [a.id]);
   if (busy) throw new DomainError('RESOURCE_BUSY', `${m.name} sta lavorando: interrompi o attendi la fine della lavorazione`);
-  if (opt.gain <= 0) throw new DomainError('VALIDATION_ERROR', `Stato già al limite strutturale dell’età (${Math.round(opt.conditionAfter)}%)`);
+  if (opt.gain <= 0) throw new DomainError('VALIDATION_ERROR', 'Condizione già al 100%: la vita strutturale non si ripristina con la manutenzione');
   await assertFunds(tx, i.companyId, opt.cost);
   const until = new Date(i.at.getTime() + opt.hours * HOUR);
   const ev = await one<{ id: string }>(tx,

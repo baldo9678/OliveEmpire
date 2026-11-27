@@ -81,10 +81,10 @@ describe('mezzi agricoli propri', () => {
     const eq = await equipment();
     const mulcher = eq.find((e) => e.code === 'mulcher')!;
     const tractor = eq.find((e) => e.code === 'tractor_compact')!;
-    // 10 ha a 2 ha/h = 5 ore di lavoro × 0,25 punti/ora.
+    // 10 ha a 2 ha/h = 5 ore di lavoro; v3.5.3 §9: impianti agricoli 5 punti per annata a uso normale (60 h) → 5/60 per ora.
     expect(mulcher.workHours).toBeCloseTo(5, 3);
-    expect(mulcher.condition).toBeCloseTo(100 - 1.25, 1);
-    expect(tractor.condition).toBeCloseTo(100 - 1.25, 1);
+    expect(mulcher.condition).toBeCloseTo(100 - 5 * 5 / 60, 1);
+    expect(tractor.condition).toBeCloseTo(100 - tractor.workHours * 5 / 60, 1);
     expect(mulcher.busy).toBeNull();
   });
 
@@ -101,9 +101,11 @@ describe('mezzi agricoli propri', () => {
     const spreader = (await equipment()).find((e) => e.code === 'spreader')!;
     await pool.query('UPDATE company_assets SET condition = 15 WHERE id = $1', [spreader.id]);
     expect((await quote({ type: 'fertilization', productCode: 'mineral', mode: 'own' })).blocking.message).toContain('20%');
-    const m = await call('POST', `/api/v1/machines/${spreader.id}/maintenance`, { code: 'extraordinary' });
+    // v3.5.3 §9: un solo ripristino a C 100, costo proporzionale ai punti mancanti (2% del nuovo per 5 punti).
+    const m = await call('POST', `/api/v1/machines/${spreader.id}/maintenance`, { code: 'restore' });
     expect(m.statusCode, m.body).toBe(201);
-    expect(m.json().conditionAfter).toBe(75);
+    expect(m.json().conditionAfter).toBe(100);
+    expect(Number(m.json().cost)).toBeCloseTo(4000 * 0.02 * 85 / 5, 2);
   });
 
   it('harvest with an own beater (no tractor needed); depreciation on the catalogue life; ledger reconciles', async () => {

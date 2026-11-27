@@ -36,7 +36,7 @@ function incomeStatement(m: Map<string, { debit: Decimal; credit: Decimal }>) {
   const ebit = ebitda.minus(da);
   const interest = debit('5700');
   const taxes = debit('5800');
-  const otherIncome = credit('4900'); // v3.5.3 §10: premi dei traguardi, fuori dai ricavi operativi
+  const otherIncome = credit('4900').plus(credit('4950')).minus(debit('5950')); // v3.5.3 §10/§9: premi e plus/minusvalenze, fuori dai ricavi operativi
   const net = ebit.plus(otherIncome).minus(interest).minus(taxes);
   const pct = (a: Decimal) => (revenue.gt(0) ? a.div(revenue).times(100).toFixed(1) : null);
   const m2 = (d: Decimal) => toMoneyString(d);

@@ -170,7 +170,7 @@ export const PlantOrchardRequest = z.object({
 export const GrowerDeliveryRequest = z.object({ facilityId: z.string().uuid(), quantityKg: z.coerce.number().positive().max(1_000_000) });
 export type GrowerDeliveryRequest = z.infer<typeof GrowerDeliveryRequest>;
 
-export const MaintenanceRequest = z.object({ code: z.enum(['light', 'ordinary', 'extraordinary', 'regeneration']) });
+export const MaintenanceRequest = z.object({ code: z.enum(['restore', 'light', 'ordinary', 'extraordinary', 'regeneration']) });
 export type MaintenanceRequest = z.infer<typeof MaintenanceRequest>;
 
 export const FarmTaskRequest = z.object({

@@ -374,6 +374,8 @@ describe('M4 — calendario premium (§4)', () => {
     await pool.query(`INSERT INTO subscriptions(user_id, plan, valid_from, valid_until) VALUES ($1, 'premium', $2, $3)`,
       [A.userId, new Date(clock.now().getTime() - HOUR), new Date(clock.now().getTime() + 10 * HOUR)]);
     const f = await facilityOf(A);
+    // v3.5.3 §11.3: l'olio in silo perde qualità più in fretta; il test riguarda il calendario, non il decadimento → olio fresco.
+    await pool.query(`UPDATE inventory_lots SET quality_score = 85, last_quality_at = $2 WHERE location_id = $1 AND product_code = 'oil_bulk'`, [f.silos[0].id, clock.now()]);
     const bottler = f.machines.find((m: { code: string }) => m.code === 'bottler').id;
     const req = (qty: number) => ({ process: 'bottling', lotSelector: { locationId: f.silos[0].id, productCode: 'oil_bulk' }, machineId: bottler, quantity: qty, skuId });
     const far = await call(A, 'POST', '/api/v1/calendar/operations', { kind: 'process', startAt: new Date(clock.now().getTime() + 15 * DAY).toISOString(), request: req(10) });

@@ -85,14 +85,32 @@ Tutorial D01 aggiornato (tempi di consegna dai parametri). API: `GET /suppliers/
 - Refrigerato +30% disponibile nel motore, non ancora selezionabile (servono le celle frigo, C4).
 - Export extra-continentale non abilitato (nessun preventivo separato).
 
+## C4 — blend, ciclo di vita delle macchine e usato (parziale, chiusa per la v3.5.5)
+
+La v3.5.5 §6.6 conferma con gli stessi valori la condizione C, la vita W e l'usato: il lavoro è stato chiuso qui e verrà riusato
+sulle linee `LINE:*` della v3.5.5. Catalogo `2.22.0`, configurazione `3.5.3-c4`, migrazione `0026`.
+
+| Punto | Regola | Test |
+|---|---|---|
+| 3 R | Blend di oli sfusi dei propri silos dello stesso stabilimento e della stessa classe: Q e composizione per cultivar/annata ponderate per volume, costo = somma dei valori, nessun bonus né perdita, lineage, origine più bassa; anteprima senza effetti | A08, A09 (`v353-c4`) |
+| 9 R/B | Usura per ora di lavoro = punti per annata della categoria ÷ 60 h; W in tonnellate lavorate (frantoio), ore (altre linee) o annate (contenitori, mezzi); effetti C × W su capacità, sovracosto, fermo sotto 20% C o oltre 120% W, malus Q strutturale solo sull'estrazione | A28, A29 (`v353-lifecycle`, `machines`, `farm-equipment`) |
+| 9 R | Un solo intervento: ripristino a C 100 in 2 h, costo proporzionale ai punti mancanti, W invariato; i codici v2.1 (leggera…rigenerazione) sono accettati e mappati sul ripristino; niente guasti casuali | A30 |
+| 9 R/B | Vendita: ritiro NPC all'80% del valore d'usato (curva W × C × 0,99^età), plus/minusvalenza sul valore contabile (conti 4950/5950); l'offerta conserva seriale, C, W, ore e data d'origine; il rivenditore rivende al valore pieno (vendi-ricompra costa sempre) | A31 (`v353-c4`) |
+| 4 B | Ritenzione dell'olio: silos ordinario 0,90/168 h, climatizzato 0,95, fusti/IBC 0,85 | commerce |
+| 5 R | Linee in parallelo con macchina condivisa: la capacità usata da altre lavorazioni si sottrae (A30 parallelismo) | industry |
+
+Limiti dichiarati: nessuna interfaccia ancora per blend, vendita e usato (solo API: `POST /api/v1/blends[/preview]`,
+`GET/POST /api/v1/machines/:id/sale-quote|sell`, `GET /api/v1/used-machines`, `POST /api/v1/used-machines/:id/buy`); vita commerciale delle
+olive da mensa e celle frigo (A10, A11) e più sedi (A55) non fatti: passano alla v3.5.5 (D3–D4). 350 test verdi.
+
 ## Già verificati e confermati dal consolidato
 
 A05, A06 (fresco), A07, A33 (coda di molitura), A12, A13, A17, A18 (banca), A19, A20 (incassi), A25 (mercato terreni), A32 (traguardi).
 
 ## Motore puro pronto, integrazione da fare
 
-Blend e prezzo per composizione (A08, A09), vita commerciale e ritenzione (A10, A11), mutui finalizzati (A14–A16), fiere, controproposte,
-domanda residua, fattibilità, gare (A03, A04, A21–A23), manutenzione C/W e usato (A28–A31): funzioni in `packages/simulation/src/v353.ts`,
+Vita commerciale e ritenzione (A10, A11), mutui finalizzati (A14–A16), fiere, controproposte,
+domanda residua, fattibilità, gare (A03, A04, A21–A23): funzioni in `packages/simulation/src/v353.ts`,
 testate, non ancora collegate a database e interfaccia (milestone C4–C5).
 
 ## Da fare (roadmap C4–C8)

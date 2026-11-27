@@ -3,7 +3,7 @@ import type { BuiltApp } from '@olive/api/src/app';
 import {
   assertUsable, assetSelect, drainDue, many, one, reconcile, type AssetRow, seasonHandlers, simulationHandlers, wearMachines, withTx, type Pool,
 } from '@olive/database';
-import { rollBreakdown, type VirtualClock } from '@olive/simulation';
+import type { VirtualClock } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
 /** Catalogo v3.0 §5 / manuale v1.2 §8 — installazione, manutenzione, usura e guasti delle macchine. */
@@ -52,69 +52,54 @@ describe('installazione (catalogo v3.0 §5)', () => {
     expect(await bal('1530')).toBe(21000);
     expect(await machine()).toMatchObject({ state: 'installing', condition: 100 });
     // In installazione non si fa manutenzione.
-    expect((await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'light' })).json().error.code).toBe('RESOURCE_BUSY');
+    expect((await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'restore' })).json().error.code).toBe('RESOURCE_BUSY');
     await advanceTo(new Date(clock.now().getTime() + 1.7 * HOUR));
     expect(await machine()).toMatchObject({ state: 'ready', availableAt: null });
   });
 });
 
-describe('manutenzione (v2.1: leggera 1%/+10 … rigenerazione 20%)', () => {
-  it('restores condition up to the structural limit, is paid at once and stops the machine for its hours', async () => {
+describe('manutenzione (v3.5.3 §9 / v3.5.5 §6.6: un solo ripristino a C 100)', () => {
+  it('restore costs the missing points at the category rate, is paid at once and stops the machine for its hours', async () => {
     await pool.query('UPDATE company_assets SET condition = 50 WHERE id = $1', [assetId]);
     const o = (await call('GET', `/api/v1/machines/${assetId}/maintenance`)).json();
-    expect(o).toMatchObject({ condition: 50, ageSeasons: 0, structuralLimit: 100 });
+    expect(o).toMatchObject({ condition: 50, ageSeasons: 0, structuralLimit: 100, category: 'table' });
+    // Linea olive da mensa: 1,5% del nuovo per 4 punti → 20000 × 0,015 × 50 ÷ 4 = 3750.
     expect(o.options.map((x: { code: string; cost: string; conditionAfter: number }) => [x.code, x.cost, x.conditionAfter])).toEqual([
-      ['light', '200.00', 60], ['ordinary', '600.00', 80], ['extraordinary', '1600.00', 100], ['regeneration', '4000.00', 100],
+      ['restore', '3750.00', 100],
     ]);
     const cash = await bal('1000');
-    const r = await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'ordinary' });
+    const r = await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'restore' });
     expect(r.statusCode, r.body).toBe(201);
-    expect(await bal('1000')).toBeCloseTo(cash - 600, 2);
-    expect(await bal('5500')).toBe(600);
-    expect(await machine()).toMatchObject({ state: 'maintenance', condition: 80 });
-    expect((await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'light' })).json().error.code).toBe('RESOURCE_BUSY');
-    await advanceTo(new Date(clock.now().getTime() + 3 * HOUR + 60_000));
-    expect(await machine()).toMatchObject({ state: 'ready', condition: 80, capacityFactor: 0.92 });
+    expect(await bal('1000')).toBeCloseTo(cash - 3750, 2);
+    expect(await bal('5500')).toBe(3750);
+    expect(await machine()).toMatchObject({ state: 'maintenance', condition: 100 });
+    expect((await call('POST', `/api/v1/machines/${assetId}/maintenance`, { code: 'restore' })).json().error.code).toBe('RESOURCE_BUSY');
+    await advanceTo(new Date(clock.now().getTime() + 2 * HOUR + 60_000));
+    expect(await machine()).toMatchObject({ state: 'ready', condition: 100, capacityFactor: 1 });
   });
 });
 
-describe('usura e guasti (manuale v1.2 §8, RNG persistente)', () => {
-  it('a breakdown stops the machine, accrues the repair as a service, is recorded once and resumes the operation', async () => {
+describe('usura (v3.5.3 §9: niente guasti casuali, usura per ora di lavoro)', () => {
+  it('work wears C by the category rate per hour and accrues W; no random breakdown is rolled', async () => {
     const at = clock.now();
-    // Chiave persistente che produce un guasto con stato 30% e 2 ore di lavoro (stesso esito su ogni worker).
-    let k = 0;
-    while (!rollBreakdown(`probe-${k}:${assetId}`, 30, 0, 2)) k++;
-    const expected = rollBreakdown(`probe-${k}:${assetId}`, 30, 0, 2)!;
     await pool.query('UPDATE company_assets SET condition = 30 WHERE id = $1', [assetId]);
-    const op = await one<{ id: string }>(pool,
-      `INSERT INTO operations(world_id, company_id, type, season_no, unit, authorized_quantity, capacity_per_hour, setup_seconds, unit_cost, cost_estimate,
-         status, blocked_reason, anchor_at, work_from, started_at, expected_end_at, facility_id, machine_id)
-       VALUES ($1,$2,'calibration',1,'kg',1000,1000,0,0,0,'blocked','MACHINE_BREAKDOWN',$3,$3,$3,$4,$5,$6) RETURNING id`,
-      [worldId, P.companyId, at, new Date(at.getTime() + HOUR), facilityId, assetId]);
-    const b = await withTx(pool, (tx) => wearMachines(tx, { assetIds: [assetId], operationId: op.id, hours: 2, at, tickKey: `probe-${k}`, failures: true }));
-    expect(b).not.toBeNull();
-    const cond = 30 - 0.25 * 2 - expected.conditionLoss;
+    const before = await one<{ w_share: string }>(pool, 'SELECT w_share FROM company_assets WHERE id = $1', [assetId]);
+    const b = await withTx(pool, (tx) => wearMachines(tx, { assetIds: [assetId], operationId: '00000000-0000-0000-0000-000000000000', hours: 2, at, tickKey: 'probe-1', failures: true }));
+    expect(b).toBeNull();
     const m = await machine();
-    expect(m.state).toBe('broken');
-    expect(m.condition).toBeCloseTo(Math.max(0, cond), 2);
-    expect(await bal('2300')).toBeCloseTo(Number(b!.cost), 2); // riparazione da pagare a fine annata
-    expect(Number(b!.cost)).toBeCloseTo(20000 * expected.costPct, 1);
-    // Retry della stessa chiave: nessun secondo guasto.
-    expect(await withTx(pool, (tx) => wearMachines(tx, { assetIds: [assetId], operationId: op.id, hours: 2, at, tickKey: `probe-${k}`, failures: true }))).toBeNull();
-    expect(await many(pool, `SELECT 1 FROM machine_events WHERE asset_id = $1 AND kind = 'breakdown'`, [assetId])).toHaveLength(1);
-    await advanceTo(new Date(b!.until.getTime() + 60_000));
-    expect((await machine()).state).toBe('ready');
-    const after = await one<{ status: string }>(pool, 'SELECT status FROM operations WHERE id = $1', [op.id]);
-    expect(after.status).toBe('running');
-    await pool.query(`UPDATE operations SET status = 'cancelled', ended_at = $2 WHERE id = $1`, [op.id, clock.now()]);
+    expect(m.state).toBe('ready');
+    expect(m.condition).toBeCloseTo(30 - 2 * 4 / 60, 2); // linea mensa: 4 punti per annata (60 h)
+    const after = await one<{ w_share: string }>(pool, 'SELECT w_share FROM company_assets WHERE id = $1', [assetId]);
+    expect(Number(after.w_share) - Number(before.w_share)).toBeCloseTo(2 / 10000, 6); // vita nominale 10.000 h
+    expect(await many(pool, `SELECT 1 FROM machine_events WHERE asset_id = $1 AND kind = 'breakdown'`, [assetId])).toHaveLength(0);
   });
 
-  it('below 20% the machine is stopped until maintained; maintenance brings it back', async () => {
+  it('below 20% the machine is stopped until restored; the restore brings it back to 100', async () => {
     await pool.query('UPDATE company_assets SET condition = 15 WHERE id = $1', [assetId]);
     const a = await one<AssetRow>(pool, `${assetSelect} WHERE id = $1`, [assetId]);
-    expect(() => assertUsable(a, clock.now(), 'Calibratrice')).toThrow(/sotto il 20%/);
+    expect(() => assertUsable(a, clock.now(), 'Calibratrice')).toThrow(/20%/);
     const o = (await call('GET', `/api/v1/machines/${assetId}/maintenance`)).json();
-    expect(o.options.find((x: { code: string }) => x.code === 'light').conditionAfter).toBe(25);
+    expect(o.options[0]).toMatchObject({ code: 'restore', conditionAfter: 100 });
     expect((await reconcile(pool, P.companyId)).ok).toBe(true);
   });
 });

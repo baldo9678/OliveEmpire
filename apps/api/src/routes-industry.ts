@@ -1,5 +1,5 @@
 import {
-  buildFacility, buyDrums, buyPackaging, packagingSupplierQuotes, shipmentsOf, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
+  buildFacility, buyDrums, buyPackaging, machineSaleQuote, sellMachine, usedOffers, buyFarmEquipment, one, blendOils, packagingSupplierQuotes, shipmentsOf, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
   enqueueMilling, cancelQueued, listMillingQueue, listAchievements,
@@ -80,7 +80,44 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
   app.get<{ Params: { id: string } }>('/api/v1/machines/:id/maintenance', async (req) => {
     const { companyId } = await requireCompany(req);
     const r = await maintenanceOptions(pool, companyId, req.params.id, clock.now());
-    return { assetId: r.asset.id, condition: r.condition, ageSeasons: r.age, structuralLimit: r.structuralLimit, options: r.options };
+    return { assetId: r.asset.id, serial: r.asset.serial, condition: r.condition, ageSeasons: r.age, structuralLimit: r.structuralLimit, options: r.options,
+      category: r.category, wShare: r.wShare, lifeRemaining: r.lifeRemaining, lifeWarning: r.lifeWarning, qMalus: r.qMalus };
+  });
+
+  // v3.5.3 §9: usato — cessione al rivenditore NPC e acquisto dalle sue offerte (storico, seriale, condizione e vita invariati).
+  app.get<{ Params: { id: string } }>('/api/v1/machines/:id/sale-quote', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const s = await machineSaleQuote(pool, companyId, req.params.id, clock.now());
+    return { assetId: s.asset.id, serial: s.asset.serial, offer: toMoneyString(s.offer), resale: toMoneyString(s.resale), book: toMoneyString(s.book),
+      wShare: Number(s.wShare.toFixed(4)), ageSeasons: s.ageSeasons, scrapOnly: s.scrapOnly };
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/machines/:id/sell', async (req, reply) => {
+    const assetId = req.params.id;
+    return command(req, reply, 'machine.sell', { assetId }, (tx, c) => sellMachine(tx, { worldId: W(), companyId: c.companyId, assetId, at: c.at }));
+  });
+  // v3.5.3 §3: blend di oli sfusi dei propri silos (anteprima e conferma).
+  app.post('/api/v1/blends/preview', async (req) => {
+    const c = await requireCompany(req);
+    const body = req.body as { lots: Array<{ lotId: string; litres?: number }>; destinationSiloId: string };
+    return withTx(pool, (tx) => blendOils(tx, { worldId: W(), companyId: c.companyId, lots: body.lots ?? [], destinationSiloId: body.destinationSiloId, at: clock.now(), preview: true }));
+  });
+  app.post('/api/v1/blends', async (req, reply) => {
+    const body = req.body as { lots: Array<{ lotId: string; litres?: number }>; destinationSiloId: string };
+    return command(req, reply, 'oil.blend', body, (tx, c) => blendOils(tx, { worldId: W(), companyId: c.companyId, lots: body.lots ?? [], destinationSiloId: body.destinationSiloId, at: c.at }));
+  });
+  app.get('/api/v1/used-machines', async (req) => { await requireCompany(req); return { offers: await usedOffers(pool, W()) }; });
+  app.post<{ Params: { id: string }; Body: { facilityId?: string; regionCode?: string } }>('/api/v1/used-machines/:id/buy', async (req, reply) => {
+    const offerId = req.params.id;
+    const body = (req.body ?? {}) as { facilityId?: string; regionCode?: string };
+    return command(req, reply, 'used.buy', { offerId, ...body }, async (tx, c) => {
+      const o = await one<{ kind: string; asset_code: string }>(tx, 'SELECT kind, asset_code FROM used_machine_offers WHERE id = $1', [offerId]);
+      if (o.kind === 'farm') {
+        if (!body.regionCode) throw new DomainError('VALIDATION_ERROR', 'Scegli la regione di ricovero del mezzo');
+        return buyFarmEquipment(tx, { worldId: W(), companyId: c.companyId, code: o.asset_code, regionCode: body.regionCode, at: c.at, usedOfferId: offerId });
+      }
+      if (!body.facilityId) throw new DomainError('VALIDATION_ERROR', 'Scegli lo stabilimento in cui installare la macchina');
+      return installMachine(tx, { worldId: W(), companyId: c.companyId, facilityId: body.facilityId, machineCode: o.asset_code, at: c.at, usedOfferId: offerId });
+    });
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/machines/:id/maintenance', async (req, reply) => {
