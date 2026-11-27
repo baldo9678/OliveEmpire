@@ -186,7 +186,8 @@ function ForecastPanel({ forecast, timezone, withQuote }: { forecast: CashForeca
   // Scala sui valori (non da zero), così i movimenti si vedono; lo zero entra solo se la cassa va in negativo.
   const vMin = Math.min(...vals); const vMax = Math.max(...vals);
   const margin = Math.max((vMax - vMin) * 0.2, Math.abs(vMax) * 0.01, 1);
-  const lo = vMin < 0 ? Math.min(0, vMin - margin) : Math.max(0, vMin - margin); const hi = vMax + margin;
+  const fido = Number(forecast.overdraftLimit ?? 0);
+  const lo = vMin < 0 ? Math.min(0, vMin - margin, fido > 0 ? -fido * 1.05 : 0) : Math.max(0, vMin - margin); const hi = vMax + margin;
   const W = 640; const H = 180; const pad = 28;
   const x = (t: number) => pad + ((t - t0) / (t1 - t0)) * (W - pad * 2);
   const y = (v: number) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - pad * 2);
@@ -198,9 +199,12 @@ function ForecastPanel({ forecast, timezone, withQuote }: { forecast: CashForeca
     <section className="panel" aria-labelledby="fc-h">
       <h2 id="fc-h">Previsione di cassa{withQuote ? ' con le convocazioni scelte' : ''}</h2>
       <p className="small muted">Fino al {formatDateTime(forecast.horizon, timezone)}. Minimo {formatEuro(forecast.min, { cents: true })} il {formatDateTime(forecast.minAt, timezone)};
-        senza incassi (non garantiti) {formatEuro(forecast.minWithoutReceipts, { cents: true })}.</p>
+        senza incassi (non garantiti) {formatEuro(forecast.minWithoutReceipts, { cents: true })}.
+        {fido > 0 ? ` Fido ${formatEuro(fido.toFixed(2))}: sotto zero paghi interessi settimanali solo sullo scoperto.` : ' Nessun fido finché non fatturi: il fido è una quota del fatturato.'}</p>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Andamento previsto della cassa disponibile" style={{ width: '100%', maxWidth: W, height: 'auto' }}>
-        {lo < 0 && <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--danger)" strokeDasharray="4 3" strokeWidth="1" />}
+        {lo < 0 && <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeDasharray="4 3" strokeWidth="1" />}
+        {lo < 0 && fido > 0 && <><line x1={pad} x2={W - pad} y1={y(-fido)} y2={y(-fido)} stroke="var(--danger)" strokeDasharray="4 3" strokeWidth="1" />
+          <text x={W - pad - 4} y={y(-fido) - 4} fontSize="11" textAnchor="end" fill="var(--danger)">limite del fido</text></>}
         <line x1={pad} x2={pad} y1={pad / 2} y2={H - pad} stroke="var(--line)" />
         <line x1={pad} x2={W - pad} y1={H - pad} y2={H - pad} stroke="var(--line)" />
         <path d={d} fill="none" stroke={negative ? 'var(--danger)' : 'var(--olive)'} strokeWidth="2" />

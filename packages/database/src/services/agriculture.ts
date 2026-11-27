@@ -13,6 +13,7 @@ import { many, maybeOne, type Queryable, type Tx } from '../db';
 import { loadWorldCtx, type WorldCtx } from './context';
 import { postEntry } from './ledger';
 import { processConferments } from './farmers';
+import { accrueOverdraftInterest } from './overdraft';
 import { notify, writeOutbox } from './outbox';
 
 const HOUR = 3_600_000;
@@ -213,6 +214,7 @@ export async function agricultureUpdate(tx: Tx, worldId: string, at: Date): Prom
   const season = pos.seasonNo;
   // v3.5.1 §6: consegne del sabato e saldi agli agricoltori in scadenza (anche a giocatore offline).
   await processConferments(tx, worldId, at);
+  await accrueOverdraftInterest(tx, worldId, at); // interessi orari sullo scoperto di cassa (fido)
   await ensureSeasonClimate(tx, ctx, season);
   const climate = await regionalClimate(tx, worldId, season);
   const orchards = await many<OrchardRow>(tx, `${ORCHARD_SELECT} WHERE o.world_id = $1 AND o.status = 'active' ORDER BY o.id`, [worldId]);

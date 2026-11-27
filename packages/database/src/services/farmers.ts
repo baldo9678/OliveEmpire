@@ -5,7 +5,7 @@ import {
 import { DomainError } from '@olive/shared';
 import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
-import { loadWorldCtx, lockAvailableCash, releaseReservation, reserveCash } from './context';
+import { loadWorldCtx, lockAvailableCash, overdraftLimit, releaseReservation, reserveCash } from './context';
 import { locationUsageKg } from './inventory';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
@@ -333,7 +333,8 @@ export async function cashForecast(q: Queryable, worldId: string, companyId: str
     points.push({ at: e.at.toISOString(), balance: toMoneyString(bal), label: e.label, amount: toMoneyString(e.amount) });
   }
   const outflowsOnly = inWindow.filter((e) => e.kind === 'out').reduce((a, e) => a.plus(e.amount), D(cash.v));
-  return { start: toMoneyString(D(cash.v)), horizon: horizon.toISOString(), points, min: toMoneyString(min), minAt: minAt.toISOString(),
+  const limit = await overdraftLimit(q, companyId);
+  return { start: toMoneyString(D(cash.v)), overdraftLimit: toMoneyString(limit), horizon: horizon.toISOString(), points, min: toMoneyString(min), minAt: minAt.toISOString(),
     /** Senza contare gli incassi (non garantiti). */
     minWithoutReceipts: toMoneyString(outflowsOnly) };
 }
@@ -368,10 +369,14 @@ export async function quoteBookings(tx: Tx, i: { worldId: string; companyId: str
   if (first) extra.push({ at: new Date(first.deliverAt), amount: firstCash.neg(), label: 'Anticipi e classificazione (nuove convocazioni)' });
   const forecast = await cashForecast(tx, i.worldId, i.companyId, i.at, extra);
   const warnings: string[] = [];
+  const fido = D(forecast.overdraftLimit);
   if (D(forecast.minWithoutReceipts).lt(0)) {
-    warnings.push(`Deficit prospettico: senza incassi la cassa scende a € ${D(forecast.minWithoutReceipts).toFixed(2)} prima del sabato successivo. Prevedi vendite o riduci le convocazioni.`);
+    const beyond = D(forecast.minWithoutReceipts).neg().gt(fido);
+    warnings.push(`Deficit prospettico: senza incassi la cassa scende a € ${D(forecast.minWithoutReceipts).toFixed(2)} prima del sabato successivo. ${beyond
+      ? `Oltre il fido (€ ${fido.toFixed(2)}): i saldi potrebbero scadere. Prevedi vendite o riduci le convocazioni.`
+      : `Coperto dal fido (€ ${fido.toFixed(2)}), con interessi settimanali sullo scoperto.`}`);
   }
-  if (D(forecast.min).lt(0)) warnings.push(`Anche contando gli incassi attesi (non garantiti) la cassa scende a € ${D(forecast.min).toFixed(2)}.`);
+  if (D(forecast.min).lt(0)) warnings.push(`Anche contando gli incassi attesi (non garantiti) la cassa scende a € ${D(forecast.min).toFixed(2)}${D(forecast.min).neg().gt(fido) ? ', oltre il fido' : ', dentro il fido'}.`);
   const afterAdvance = available.minus(firstCash);
   if (afterAdvance.gte(0) && afterAdvance.lt(D(available).times('0.10'))) warnings.push('Dopo gli anticipi resta meno del 10% della cassa disponibile per le lavorazioni della tua annata.');
   return { kg, invoice: toMoneyString(invoice), advance: toMoneyString(adv), credit: toMoneyString(cred), classification: toMoneyString(cls),

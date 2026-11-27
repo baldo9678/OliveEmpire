@@ -231,9 +231,9 @@ export function App() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="#C5A361" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2" stroke="#C5A361" strokeWidth="1.6" /></svg>
           <span><b>Annata {world.clock.seasonNo}</b><small className="num">{DAY_SHORT[Math.min(6, Math.max(0, Math.floor((serverNow - new Date(world.clock.seasonStartsAt).getTime()) / 86_400_000)))]} {new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).format(serverNow)} UTC</small></span>
         </div>
-        <div className="cash" title={`${formatEuro(company.cash.available)} disponibili${company.cash.reserved !== '0.00' ? `, ${formatEuro(company.cash.reserved)} impegnati` : ''}`}>
+        <div className="cash" title={`${formatEuro(company.cash.available)} disponibili${company.cash.reserved !== '0.00' ? `, ${formatEuro(company.cash.reserved)} impegnati` : ''}${Number(company.cash.overdraftLimit ?? 0) > 0 ? `; fido ${formatEuro(company.cash.overdraftLimit ?? '0')} (quota del fatturato), in uso ${formatEuro(company.cash.overdraftUsed ?? '0')}: interessi settimanali solo sull’utilizzo` : ''}`}>
           <b className="num">{formatEuro(company.cash.available)}</b>
-          <span>{company.cash.reserved !== '0.00' ? `${formatEuro(company.cash.reserved)} impegnati` : 'disponibile'}</span>
+          <span>{company.cash.reserved !== '0.00' ? `${formatEuro(company.cash.reserved)} impegnati` : 'disponibile'}{Number(company.cash.overdraftLimit ?? 0) > 0 ? ` · fido ${formatEuro(Math.max(0, Number(company.cash.overdraftLimit) - Number(company.cash.overdraftUsed ?? 0)).toFixed(2))}` : ''}</span>
         </div>
         <button className={`icon-btn${screen === 'tutorial' ? ' on' : ''}`} aria-label="Tutorial" title="Tutorial" onClick={() => setScreen('tutorial')}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z M6 11v5c3 2 9 2 12 0v-5 M22 9v6" /></svg>

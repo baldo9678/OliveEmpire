@@ -115,7 +115,13 @@ describe('mezzi agricoli propri', () => {
     expect(q.params.equipment).toMatchObject({ implement: 'Abbacchiatore', tractor: null });
     const contractor = await quote({ type: 'harvest', method: 'assisted', destination: 'oil', quantity: 2000 });
     // Mezzi del contoterzista €0,04/kg → gasolio dell'abbacchiatore 1 l/h × €1,10 ÷ 1.050 kg/h.
-    expect(Number(contractor.estimate) - Number(q.estimate)).toBeCloseTo(2000 * (0.04 - 1.1 / 1050), 1);
+    // Il contoterzista aggiunge il costo fisso di un abbacchiatore (squadra standard da 1, decisione del 27/11/2026).
+    expect(Number(contractor.estimate) - Number(q.estimate)).toBeCloseTo(2000 * (0.04 - 1.1 / 1050) + 45, 1);
+    // Squadra di 3 abbacchiatori: 3.150 kg/h, tre costi fissi.
+    const team = await quote({ type: 'harvest', method: 'assisted', destination: 'oil', quantity: 2000, crewSize: 3 });
+    expect(team.capacityPerHour).toBe(3150);
+    expect(Number(team.estimate) - Number(contractor.estimate)).toBeCloseTo(90, 1);
+    expect(team.durationSeconds).toBeLessThan(contractor.durationSeconds);
     const r = await call('POST', '/api/v1/farm/tasks', { orchardId, type: 'harvest', method: 'assisted', mode: 'own', destination: 'oil', quantity: 2000 });
     expect(r.statusCode, r.body).toBe(201);
     await advanceTo(5.05 + 3 / 24);

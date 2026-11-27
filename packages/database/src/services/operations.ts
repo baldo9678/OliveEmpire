@@ -9,7 +9,7 @@ import {
   D, calibreMassShares, computeTick, estimatedDurationSeconds, fruitWeightModifier, harvestQualityScore,
   pruningAllowed, roundCent, roundQty, seasonAt, toMoneyString, waterTerm, type Decimal, type WaterBalance,
   applicationCostPerHa, doseForDensity, equivalentDose, fertilizerExcessFactor, fertilizerGain, fertilizerOf, maxTreatmentDose,
-  modeOf, totalExposure, manualHarvestCrew, maxHarvestCrew, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
+  modeOf, totalExposure, manualHarvestCrew, maxHarvestCrew, assistedHarvestCrew, maxAssistedCrew, treatmentEfficacy, treatmentResiduePenalty, type ApplicationKind,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { forecastFor, formationAverages, harvestOutlook, ORCHARD_SELECT, rainfallMultiplier, waterBalanceFor, type CropStateRow, type OrchardRow } from './agriculture';
@@ -91,7 +91,8 @@ export interface FarmTaskQuote {
     equipment?: { implementId: string; implement: string; tractorId: string | null; tractor: string | null; condition: number };
     /** Con quali mezzi si può eseguire: contoterzi sempre, mezzi propri se l'azienda li ha nella regione. */
     own?: { possible: boolean; reason: string | null };
-    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string; adminCost: string } };
+    crew?: { size: number; min: number; max: number; standard: number; capacityKgH: number; laborPerKg: string; adminCost: string };
+    tableWindow?: { inWindowKg: number; outsideKg: number; share: number } };
   /** Motivo bloccante (codice errore §19) se l'avvio non è possibile adesso. */
   blocking: { code: string; message: string } | null;
   warnings: string[];
@@ -321,6 +322,20 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
           adminCost: r.adminCost.toFixed(2) };
         labor = labor.plus(D(r.adminCost).div(qty));
       }
+      if (m.code === 'assisted' && !own) {
+        // Squadra di abbacchiatori del contoterzista: N × 1.050 kg/h, costo fisso per abbacchiatore.
+        const c = harvestCrew.assisted;
+        const max = maxAssistedCrew(Number(l.o.area_ha));
+        const crew = i.crewSize ?? Math.min(c.standardCrew, max);
+        if (!Number.isInteger(crew) || crew < c.minCrew) throw new DomainError('VALIDATION_ERROR', `Squadra minima ${c.minCrew} abbacchiatore`);
+        if (crew > max) block('VALIDATION_ERROR', `Al massimo ${max} abbacchiatori su ${Number(l.o.area_ha).toLocaleString('it-IT')} ha (${c.maxPerHa} per ettaro)`);
+        const r = assistedHarvestCrew(crew);
+        capacity = r.capacityKgH;
+        const qty = Math.max(1, i.quantity ?? maxQuantity);
+        params.crew = { size: crew, min: c.minCrew, max, standard: c.standardCrew, capacityKgH: r.capacityKgH, laborPerKg: labor.toFixed(4),
+          adminCost: r.fixedCost.toFixed(2) };
+        machinery = machinery.plus(D(r.fixedCost).div(qty));
+      }
       if (available <= 0) block('NO_STOCK', l.s && !l.s.crop_available ? 'Piante messe a dimora in quest’annata: il primo raccolto arriva dall’annata successiva' : 'Nessun frutto da raccogliere');
       if (i.destination === 'table') {
         const tw = windowCheck(l.day, farmOperations.harvest.windowTable, 'Raccolta da mensa');
@@ -347,6 +362,16 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
   const duration = quantity > 0 ? estimatedDurationSeconds(quantity, capacity, setup) : setup;
   const endDay = l.day + duration / 86400;
   if (win.open && endDay > win.endDay) warnings.push('La durata stimata supera la fine della finestra: valuta di suddividere il lavoro.');
+  if (i.type === 'harvest' && i.destination === 'table' && quantity > 0) {
+    // Quanto resta fuori dalla finestra mensa con questa capacità (decisione del 27/11/2026: si dice prima di confermare).
+    const tEnd = Number(farmOperations.harvest.windowTable[1]);
+    const hoursLeft = Math.max(0, (tEnd - l.day) * 24 - setup / 3600);
+    const inWindow = Math.min(quantity, hoursLeft * capacity);
+    if (inWindow < quantity - 1e-6) {
+      params.tableWindow = { inWindowKg: roundQty(inWindow), outsideKg: roundQty(quantity - inWindow), share: Number((inWindow / quantity).toFixed(4)) };
+      warnings.push(`Con ${capacity.toLocaleString('it-IT')} kg/h solo ${Math.round(inWindow).toLocaleString('it-IT')} kg su ${Math.round(quantity).toLocaleString('it-IT')} (${Math.round(inWindow / quantity * 100)}%) si raccolgono entro la finestra mensa; il resto sarà idoneo solo all’olio. Aumenta la squadra o cambia metodo.`);
+    }
+  }
   return {
     type: i.type, unit, quantity: roundQty(Math.max(0, quantity)), maxQuantity: roundQty(maxQuantity),
     unitCost: unitCost.toFixed(6), estimate: toMoneyString(estimate),

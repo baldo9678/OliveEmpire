@@ -449,7 +449,7 @@ export interface ConfermentSchedule {
   payables: Array<{ id: string; farmer: string; amount: string; residual: string; dueAt: string; status: 'open' | 'overdue' | 'paid' }>;
 }
 export interface CashForecast {
-  start: string; horizon: string; min: string; minAt: string; minWithoutReceipts: string;
+  start: string; overdraftLimit?: string; horizon: string; min: string; minAt: string; minWithoutReceipts: string;
   points: Array<{ at: string; balance: string; label: string; amount: string }>;
 }
 export interface FarmerQuote {

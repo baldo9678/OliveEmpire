@@ -1,3 +1,4 @@
+import { overdraft } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, seasonAt, toMoneyString, type Decimal, type DecimalLike, type SeasonPosition } from '@olive/simulation';
 import { maybeOne, one, type Queryable, type Tx } from '../db';
@@ -24,9 +25,22 @@ export const seasonOf = (ctx: WorldCtx, at: Date): SeasonPosition => seasonAt(ct
 
 /**
  * Blocca il conto Liquidità dell'azienda (serializza le spese concorrenti) e restituisce
- * la cassa disponibile = ledger − prenotazioni attive (§17).
+ * la cassa spendibile = ledger − prenotazioni attive (§17) + fido (decisione del 27/11/2026: limite
+ * proporzionale al fatturato; il conto può andare sotto zero fino al limite, con interessi sull'utilizzo).
  */
 export async function lockAvailableCash(tx: Tx, companyId: string): Promise<Decimal> {
+  return (await lockOwnCash(tx, companyId)).plus(await overdraftLimit(tx, companyId));
+}
+
+/** Fido: quota del fatturato esterno più alto fra l'ultima annata chiusa e quella in corso. */
+export async function overdraftLimit(q: Queryable, companyId: string): Promise<Decimal> {
+  const r = await one<{ rev: string }>(q, `SELECT coalesce(max(r.revenue), 0)::text AS rev FROM company_season_revenue r
+    WHERE r.company_id = $1 AND r.season_no >= (SELECT coalesce(max(s.season_no), 1) FROM seasons s JOIN companies c ON c.world_id = s.world_id WHERE c.id = $1) - 1`, [companyId]);
+  return D(r.rev).times(overdraft.revenueShare).toDecimalPlaces(2);
+}
+
+/** Solo cassa propria (senza fido): ledger − prenotazioni, con il blocco del conto. */
+export async function lockOwnCash(tx: Tx, companyId: string): Promise<Decimal> {
   const acc = await maybeOne<{ balance: string }>(tx, `SELECT balance FROM accounts WHERE company_id = $1 AND code = '1000' FOR UPDATE`, [companyId]);
   if (!acc) throw new DomainError('NOT_FOUND', 'Azienda senza piano dei conti');
   const r = await one<{ reserved: string }>(
@@ -40,7 +54,7 @@ export async function lockAvailableCash(tx: Tx, companyId: string): Promise<Deci
 export async function assertFunds(tx: Tx, companyId: string, amount: DecimalLike): Promise<void> {
   const available = await lockAvailableCash(tx, companyId);
   if (available.lt(amount)) {
-    throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità disponibile insufficiente', {
+    throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità disponibile insufficiente (cassa e fido)', {
       required: toMoneyString(amount),
       available: toMoneyString(available),
     });

@@ -79,6 +79,16 @@ export function manualHarvestCrew(crew: number) {
 }
 
 /** Squadra massima su una superficie: 15 persone per ettaro, al massimo 150. */
+/** Squadra di abbacchiatori (decisione del 27/11/2026): capacità e costo fisso crescono con la squadra. */
+export function assistedHarvestCrew(units: number) {
+  const c = harvestCrew.assisted;
+  return { capacityKgH: units * c.kgPerUnitHour, fixedCost: units * Number(c.fixedPerUnit) };
+}
+export function maxAssistedCrew(areaHa: number): number {
+  const c = harvestCrew.assisted;
+  return Math.max(c.minCrew, Math.min(c.maxCrew, Math.floor(c.maxPerHa * areaHa)));
+}
+
 export function maxHarvestCrew(areaHa: number): number {
   const c = harvestCrew.manual;
   return Math.max(c.minCrew, Math.min(c.maxCrew, Math.floor(c.maxPerHa * areaHa)));

@@ -1,6 +1,7 @@
 import { chartOfAccounts } from '@olive/balance';
 import { DomainError, type AccountBalanceDto, type JournalEntryDto } from '@olive/shared';
 import { D, normalizePosting, type PostingDraft } from '@olive/simulation';
+import { overdraftLimit } from './context';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 
 /** Crea il piano dei conti per una nuova azienda (idempotente). */
@@ -81,6 +82,9 @@ export interface CashPosition {
   ledger: string;
   reserved: string;
   available: string;
+  /** Fido (decisione del 27/11/2026): limite, scoperto in uso e residuo spendibile. */
+  overdraftLimit: string;
+  overdraftUsed: string;
 }
 
 /** Cassa contabile, prenotata e disponibile (§17: non spendere cash già riservato). */
@@ -93,7 +97,9 @@ export async function cashPosition(q: Queryable, companyId: string): Promise<Cas
   );
   const ledger = D(r.ledger ?? 0);
   const reserved = D(r.reserved ?? 0);
-  return { ledger: ledger.toFixed(2), reserved: reserved.toFixed(2), available: ledger.minus(reserved).toFixed(2) };
+  const limit = await overdraftLimit(q, companyId);
+  return { ledger: ledger.toFixed(2), reserved: reserved.toFixed(2), available: ledger.minus(reserved).toFixed(2),
+    overdraftLimit: limit.toFixed(2), overdraftUsed: (ledger.lt(0) ? ledger.neg() : D(0)).toFixed(2) };
 }
 
 export async function accountBalances(q: Queryable, companyId: string): Promise<AccountBalanceDto[]> {

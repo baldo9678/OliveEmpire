@@ -436,7 +436,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     ...(type === 'fertilization' ? { productCode } : {}),
     ...(type === 'fertilization' || type === 'treatment' ? { mode, ...(Number(dose) > 0 ? { dosePerTree: Number(dose) } : {}) } : {}),
     ...((type === 'pruning' || type === 'mulching' || (type === 'harvest' && method !== 'manual')) && ownMode ? { mode: 'own' } : {}),
-    ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination, ...(method === 'manual' && crew !== null ? { crewSize: crew } : {}) } : {}),
+    ...(type === 'irrigation' && m3PerHa !== null ? { m3PerHa } : {}), ...(type === 'harvest' ? { method, destination, ...((method === 'manual' || (method === 'assisted' && !ownMode)) && crew !== null ? { crewSize: crew } : {}) } : {}),
   }), [o.id, type, quantity, pruningType, treatmentCode, productCode, dose, mode, m3PerHa, method, destination, crew, ownMode]);
   const dosing = quote?.params.dosing;
   const dosed = type === 'fertilization' || type === 'treatment';
@@ -501,7 +501,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
       {type === 'harvest' && (
         <>
           <div className="field"><label htmlFor={`me-${o.id}`}>Metodo</label>
-            <select id={`me-${o.id}`} value={method} onChange={(e) => setMethod(e.target.value)}>{catalog.harvestMethods.map((m) => <option key={m.code} value={m.code}>{m.name}, {m.capacityKgH.toLocaleString('it-IT')} kg/h, € {m.costPerKg.replace('.', ',')}/kg</option>)}</select></div>
+            <select id={`me-${o.id}`} value={method} onChange={(e) => { setMethod(e.target.value); setCrew(null); }}>{catalog.harvestMethods.map((m) => <option key={m.code} value={m.code}>{m.name}, {m.capacityKgH.toLocaleString('it-IT')} kg/h, € {m.costPerKg.replace('.', ',')}/kg</option>)}</select></div>
           <div className="field"><label htmlFor={`de-${o.id}`}>Destinazione</label>
             <select id={`de-${o.id}`} value={destination} onChange={(e) => setDestination(e.target.value as 'table' | 'oil')}>
               <option value="oil">Olio</option>{tableOk && <option value="table">Mensa (classificata per calibro)</option>}</select></div>
@@ -513,6 +513,16 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
                 <input id={`cr-${o.id}`} type="range" min={c.min} max={c.max} step={1} value={Math.min(n, c.max)} onChange={(e) => setCrew(Number(e.target.value))} />
                 <span className="hint">Ogni addetto raccoglie 25 kg/h reali; un’ora di gioco vale circa 10 ore di lavoro. Ogni addetto in più aggiunge un piccolo costo amministrativo. Massimo {c.max} su questo uliveto.
                   {crew !== null && <> <button type="button" className="linkish" onClick={() => setCrew(null)}>squadra standard ({c.standard})</button></>}</span>
+              </div>
+            );
+          })()}
+          {method === 'assisted' && !ownMode && quote?.params.crew && (() => {
+            const c = quote.params.crew;
+            const n = crew ?? c.size;
+            return (
+              <div className="field"><label htmlFor={`ab-${o.id}`}>Squadra: <span className="num">{n} {n === 1 ? 'abbacchiatore' : 'abbacchiatori'}, {c.capacityKgH.toLocaleString('it-IT')} kg/h, + {formatEuro(c.adminCost, { cents: true })} di noleggio e trasporto</span></label>
+                <input id={`ab-${o.id}`} type="range" min={c.min} max={c.max} step={1} value={Math.min(n, c.max)} onChange={(e) => setCrew(Number(e.target.value))} />
+                <span className="hint">Ogni abbacchiatore raccoglie 1.050 kg/h: più abbacchiatori, meno tempo e un po’ più di spesa. Massimo {c.max} su questo uliveto.</span>
               </div>
             );
           })()}

@@ -91,6 +91,9 @@ export interface CompanyDto {
     ledger: string;
     reserved: string;
     available: string;
+    /** Fido (decisione del 27/11/2026). */
+    overdraftLimit?: string;
+    overdraftUsed?: string;
   };
 }
 

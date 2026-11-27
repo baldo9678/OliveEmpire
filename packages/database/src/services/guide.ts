@@ -32,7 +32,9 @@ export async function contextualGuide(q: Queryable, worldId: string, companyId: 
   // Previsione di cassa negativa senza incassi.
   const fc = await cashForecast(q, worldId, companyId, at);
   if (Number(fc.minWithoutReceipts) < 0) {
-    out.push({ id: 'cash', level: 'alert', title: 'Deficit di cassa previsto', text: `Senza nuovi incassi la cassa scende a ${fmtEur(Number(fc.minWithoutReceipts))} prima del sabato successivo.`,
+    const beyond = -Number(fc.minWithoutReceipts) > Number(fc.overdraftLimit);
+    out.push({ id: 'cash', level: beyond ? 'alert' : 'warn', title: beyond ? 'Deficit di cassa oltre il fido' : 'Cassa sotto zero coperta dal fido',
+      text: `Senza nuovi incassi la cassa scende a ${fmtEur(Number(fc.minWithoutReceipts))} prima del sabato successivo; fido ${fmtEur(Number(fc.overdraftLimit))}${beyond ? ': i pagamenti oltre il fido non passano' : ', con interessi settimanali sullo scoperto'}.`,
       screen: 'farmers', action: 'Vedi la previsione' });
   }
   // Olive fresche in magazzino: perdono qualità ogni ora.
