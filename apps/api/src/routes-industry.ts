@@ -9,12 +9,14 @@ import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /** Endpoint industriali (§21): stabilimenti, macchine, packaging, processi. */
-export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; worldId: string }) {
-  const { pool, clock, worldId } = deps;
+export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; world: () => string }) {
+  const { pool, clock } = deps;
+  /** Mondo della richiesta: pubblico, oppure il sandbox del tutorial (v3.5.1 §11) con il suo clock. */
+  const W = deps.world;
   const requireCompany = async (req: FastifyRequest) => {
     const user = req.user as UserDto | null;
     if (!user) throw new DomainError('UNAUTHENTICATED', 'Autenticazione richiesta');
-    const company = await companyForUser(pool, worldId, user.id);
+    const company = await companyForUser(pool, W(), user.id);
     if (!company) throw new DomainError('NOT_FOUND', 'Costituisci prima un’azienda');
     return { user, companyId: company.id };
   };
@@ -46,31 +48,31 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
 
   app.post('/api/v1/facilities', async (req, reply) => {
     const body = FacilityRequest.parse(req.body);
-    return command(req, reply, 'facility.build', body, (tx, c) => buildFacility(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'facility.build', body, (tx, c) => buildFacility(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/machines', async (req, reply) => {
     const body = InstallMachineRequest.parse(req.body);
     const facilityId = req.params.id;
     return command(req, reply, 'facility.machine', { ...body, facilityId }, (tx, c) =>
-      installMachine(tx, { worldId, companyId: c.companyId, facilityId, machineCode: body.machineCode, size: body.size, at: c.at }));
+      installMachine(tx, { worldId: W(), companyId: c.companyId, facilityId, machineCode: body.machineCode, size: body.size, at: c.at }));
   });
 
   // Conferimento dai produttori della zona (decisione del proprietario 26/11/2026).
   app.get('/api/v1/growers/offer', async (req) => {
     await requireCompany(req);
-    return growerOffer(pool, worldId, clock.now());
+    return growerOffer(pool, W(), clock.now());
   });
 
   app.post('/api/v1/growers/deliveries', async (req, reply) => {
     const body = GrowerDeliveryRequest.parse(req.body);
     return command(req, reply, 'growers.delivery', body, (tx, c) =>
-      conferFromGrowers(tx, { worldId, companyId: c.companyId, facilityId: body.facilityId, quantityKg: body.quantityKg, at: c.at }));
+      conferFromGrowers(tx, { worldId: W(), companyId: c.companyId, facilityId: body.facilityId, quantityKg: body.quantityKg, at: c.at }));
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/growers/deliveries/:id/return', async (req, reply) => {
     const lotId = req.params.id;
-    return command(req, reply, 'growers.return', { lotId }, (tx, c) => returnConsignment(tx, { worldId, companyId: c.companyId, lotId, at: c.at }));
+    return command(req, reply, 'growers.return', { lotId }, (tx, c) => returnConsignment(tx, { worldId: W(), companyId: c.companyId, lotId, at: c.at }));
   });
 
   // Manutenzione delle macchine (manuale v1.2 §8, catalogo v3.0 §5): opzioni con costo e stato risultante.
@@ -84,14 +86,14 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = MaintenanceRequest.parse(req.body);
     const assetId = req.params.id;
     return command(req, reply, 'machine.maintenance', { ...body, assetId }, (tx, c) =>
-      maintainMachine(tx, { worldId, companyId: c.companyId, assetId, code: body.code, at: c.at }));
+      maintainMachine(tx, { worldId: W(), companyId: c.companyId, assetId, code: body.code, at: c.at }));
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/packaging', async (req, reply) => {
     const body = PackagingRequest.parse(req.body);
     const facilityId = req.params.id;
     return command(req, reply, 'facility.packaging', { ...body, facilityId }, (tx, c) =>
-      buyPackaging(tx, { worldId, companyId: c.companyId, facilityId, code: body.code, units: body.units, at: c.at }));
+      buyPackaging(tx, { worldId: W(), companyId: c.companyId, facilityId, code: body.code, units: body.units, at: c.at }));
   });
 
   // v3.1 §2.2: fusti alimentari riutilizzabili, acquistati in quantità (ognuno è un contenitore).
@@ -99,7 +101,7 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = DrumPurchaseRequest.parse(req.body);
     const facilityId = req.params.id;
     return command(req, reply, 'facility.drums', { ...body, facilityId }, (tx, c) =>
-      buyDrums(tx, { worldId, companyId: c.companyId, facilityId, nominal: body.nominal, count: body.count, at: c.at }));
+      buyDrums(tx, { worldId: W(), companyId: c.companyId, facilityId, nominal: body.nominal, count: body.count, at: c.at }));
   });
 
   app.post('/api/v1/processes/quote', async (req) => {
@@ -110,35 +112,35 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
 
   app.post('/api/v1/processes', async (req, reply) => {
     const body = ProcessRequestSchema.parse(req.body);
-    return command(req, reply, 'process.start', body, (tx, c) => startProcess(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+    return command(req, reply, 'process.start', body, (tx, c) => startProcess(tx, { ...body, worldId: W(), companyId: c.companyId, userId: c.userId, at: c.at }));
   });
 
   // v3.5.1 §6: rete di agricoltori, conferimenti del sabato e scadenzario dei saldi.
   app.get('/api/v1/farmers', async (req) => {
     const { companyId } = await requireCompany(req);
-    return withTx(pool, (tx) => listFarmers(tx, worldId, companyId, clock.now()));
+    return withTx(pool, (tx) => listFarmers(tx, W(), companyId, clock.now()));
   });
   app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/bookings', async (req, reply) => {
     const body = FarmerBookingSchema.parse(req.body);
     return command(req, reply, 'farmer.book', { ...body, farmerId: req.params.id }, (tx, c) =>
-      bookFarmer(tx, { ...body, farmerId: req.params.id, worldId, companyId: c.companyId, at: c.at }));
+      bookFarmer(tx, { ...body, farmerId: req.params.id, worldId: W(), companyId: c.companyId, at: c.at }));
   });
   // Rosa personale (§6.2): aggiunta entro il limite della rete, rimozione, rinnovo annuo esplicito.
   app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/roster', async (req, reply) =>
-    command(req, reply, 'farmer.roster.add', { farmerId: req.params.id }, (tx, c) => addToRoster(tx, { worldId, companyId: c.companyId, farmerId: req.params.id, at: c.at })));
+    command(req, reply, 'farmer.roster.add', { farmerId: req.params.id }, (tx, c) => addToRoster(tx, { worldId: W(), companyId: c.companyId, farmerId: req.params.id, at: c.at })));
   app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/roster/remove', async (req, reply) =>
-    command(req, reply, 'farmer.roster.remove', { farmerId: req.params.id }, (tx, c) => removeFromRoster(tx, { worldId, companyId: c.companyId, farmerId: req.params.id, at: c.at })));
+    command(req, reply, 'farmer.roster.remove', { farmerId: req.params.id }, (tx, c) => removeFromRoster(tx, { worldId: W(), companyId: c.companyId, farmerId: req.params.id, at: c.at })));
   app.post('/api/v1/farmers/roster/renew', async (req, reply) =>
-    command(req, reply, 'farmer.roster.renew', {}, (tx, c) => renewRoster(tx, { worldId, companyId: c.companyId, at: c.at })));
+    command(req, reply, 'farmer.roster.renew', {}, (tx, c) => renewRoster(tx, { worldId: W(), companyId: c.companyId, at: c.at })));
   // Preventivo della convocazione (stesso calcolo della conferma, nessun effetto): fattura, anticipo, saldo, avvisi T36.
   app.post('/api/v1/farmers/quote', async (req) => {
     const { companyId } = await requireCompany(req);
     const body = FarmerQuoteSchema.parse(req.body);
-    return withTx(pool, (tx) => quoteBookings(tx, { ...body, worldId, companyId, at: clock.now() }));
+    return withTx(pool, (tx) => quoteBookings(tx, { ...body, worldId: W(), companyId, at: clock.now() }));
   });
   app.get('/api/v1/cash/forecast', async (req) => {
     const { companyId } = await requireCompany(req);
-    return cashForecast(pool, worldId, companyId, clock.now());
+    return cashForecast(pool, W(), companyId, clock.now());
   });
   app.post<{ Params: { id: string } }>('/api/v1/conferments/:id/cancel', async (req, reply) =>
     command(req, reply, 'farmer.cancel', { id: req.params.id }, (tx, c) => cancelBooking(tx, { companyId: c.companyId, bookingId: req.params.id })));
@@ -156,7 +158,7 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
   });
   app.post('/api/v1/production-orders', async (req, reply) => {
     const body = ProductionOrderSchema.parse(req.body);
-    return command(req, reply, 'production_order.start', body, (tx, c) => startProductionOrder(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+    return command(req, reply, 'production_order.start', body, (tx, c) => startProductionOrder(tx, { ...body, worldId: W(), companyId: c.companyId, userId: c.userId, at: c.at }));
   });
   app.get('/api/v1/production-orders', async (req) => {
     const { companyId } = await requireCompany(req);

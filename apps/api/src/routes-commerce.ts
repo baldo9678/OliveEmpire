@@ -11,12 +11,14 @@ import type { Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /** Endpoint commerciali (§13–§15, §4 calendario, §17 rendiconti). */
-export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; worldId: string }) {
-  const { pool, clock, worldId } = deps;
+export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; world: () => string }) {
+  const { pool, clock } = deps;
+  /** Mondo della richiesta: pubblico, oppure il sandbox del tutorial (v3.5.1 §11) con il suo clock. */
+  const W = deps.world;
   const requireCompany = async (req: FastifyRequest) => {
     const user = req.user as UserDto | null;
     if (!user) throw new DomainError('UNAUTHENTICATED', 'Autenticazione richiesta');
-    const company = await companyForUser(pool, worldId, user.id);
+    const company = await companyForUser(pool, W(), user.id);
     if (!company) throw new DomainError('NOT_FOUND', 'Costituisci prima un’azienda');
     return { user, companyId: company.id };
   };
@@ -35,19 +37,19 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   // ---- Mercato secondario
   app.get<{ Querystring: { spec?: string } }>('/api/v1/market/secondary/book', async (req) => {
     await requireCompany(req);
-    return { orders: await orderBook(pool, worldId, clock.now(), req.query.spec || undefined), serverNow: clock.now().toISOString() };
+    return { orders: await orderBook(pool, W(), clock.now(), req.query.spec || undefined), serverNow: clock.now().toISOString() };
   });
   app.get('/api/v1/market/secondary/reference', async (req) => {
     await requireCompany(req);
-    return { specs: tradableSpecs(), reference: await latestReferencePrices(pool, worldId), trades: await recentTrades(pool, worldId, null, 40) };
+    return { specs: tradableSpecs(), reference: await latestReferencePrices(pool, W()), trades: await recentTrades(pool, W(), null, 40) };
   });
   app.get('/api/v1/market/secondary/orders', async (req) => {
     const { companyId } = await requireCompany(req);
-    return { orders: await companyOrders(pool, companyId), trades: await recentTrades(pool, worldId, companyId, 50) };
+    return { orders: await companyOrders(pool, companyId), trades: await recentTrades(pool, W(), companyId, 50) };
   });
   app.post('/api/v1/market/secondary/orders', async (req, reply) => {
     const body = MarketOrderRequest.parse(req.body);
-    return command(req, reply, 'market.order', body, (tx, c) => placeOrder(tx, { ...body, worldId, companyId: c.companyId, at: c.at, actor: `user:${c.userId}` }));
+    return command(req, reply, 'market.order', body, (tx, c) => placeOrder(tx, { ...body, worldId: W(), companyId: c.companyId, at: c.at, actor: `user:${c.userId}` }));
   });
   app.delete<{ Params: { id: string } }>('/api/v1/market/secondary/orders/:id', async (req, reply) => {
     const orderId = req.params.id;
@@ -61,21 +63,21 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   });
   app.post('/api/v1/brands', async (req, reply) => {
     const body = BrandRequest.parse(req.body);
-    return command(req, reply, 'brand.create', body, (tx, c) => createBrand(tx, { worldId, companyId: c.companyId, name: body.name, at: c.at }));
+    return command(req, reply, 'brand.create', body, (tx, c) => createBrand(tx, { worldId: W(), companyId: c.companyId, name: body.name, at: c.at }));
   });
   app.post('/api/v1/skus', async (req, reply) => {
     const body = SkuRequest.parse(req.body);
-    return command(req, reply, 'sku.create', body, (tx, c) => createSku(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'sku.create', body, (tx, c) => createSku(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
   app.post('/api/v1/campaigns', async (req, reply) => {
     const body = CampaignRequest.parse(req.body);
     return command(req, reply, 'campaign.run', body, async (tx, c) => {
-      const ctx = await loadWorldCtx(tx, worldId);
-      return runCampaign(tx, { worldId, companyId: c.companyId, ...body, season: Math.max(1, seasonOf(ctx, c.at).seasonNo), at: c.at });
+      const ctx = await loadWorldCtx(tx, W());
+      return runCampaign(tx, { worldId: W(), companyId: c.companyId, ...body, season: Math.max(1, seasonOf(ctx, c.at).seasonNo), at: c.at });
     });
   });
   app.post('/api/v1/networks/upgrade', async (req, reply) =>
-    command(req, reply, 'network.upgrade', {}, (tx, c) => upgradeNetwork(tx, { worldId, companyId: c.companyId, at: c.at })));
+    command(req, reply, 'network.upgrade', {}, (tx, c) => upgradeNetwork(tx, { worldId: W(), companyId: c.companyId, at: c.at })));
 
   // ---- Commesse
   app.get('/api/v1/contracts/opportunities', async (req) => {
@@ -88,12 +90,12 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   });
   app.post<{ Params: { id: string } }>('/api/v1/contracts/:id/accept', async (req, reply) => {
     const orderId = req.params.id;
-    return command(req, reply, 'contract.accept', { orderId }, (tx, c) => acceptCommission(tx, { worldId, companyId: c.companyId, orderId, at: c.at }));
+    return command(req, reply, 'contract.accept', { orderId }, (tx, c) => acceptCommission(tx, { worldId: W(), companyId: c.companyId, orderId, at: c.at }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/contracts/:id/deliver', async (req, reply) => {
     const body = DeliveryRequest.parse(req.body);
     const orderId = req.params.id;
-    return command(req, reply, 'contract.deliver', { ...body, orderId }, (tx, c) => deliverCommission(tx, { worldId, companyId: c.companyId, orderId, lots: body.lots, at: c.at }));
+    return command(req, reply, 'contract.deliver', { ...body, orderId }, (tx, c) => deliverCommission(tx, { worldId: W(), companyId: c.companyId, orderId, lots: body.lots, at: c.at }));
   });
 
   // ---- Calendario premium
@@ -104,7 +106,7 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   app.post('/api/v1/calendar/operations', async (req, reply) => {
     const body = CalendarRequest.parse(req.body);
     return command(req, reply, 'calendar.schedule', body, (tx, c) =>
-      scheduleOperation(tx, { worldId, companyId: c.companyId, userId: c.userId, at: c.at, startAt: new Date(body.startAt), label: body.label,
+      scheduleOperation(tx, { worldId: W(), companyId: c.companyId, userId: c.userId, at: c.at, startAt: new Date(body.startAt), label: body.label,
         ...(body.kind === 'farm_task' ? { kind: 'farm_task' as const, request: body.request } : { kind: 'process' as const, request: body.request }) }));
   });
   app.delete<{ Params: { id: string } }>('/api/v1/calendar/operations/:id', async (req, reply) => {
@@ -115,15 +117,15 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   // ---- Finanza (M5): credito, imposte, chiusure d'annata, crisi
   app.get('/api/v1/finance/overview', async (req) => {
     const { companyId } = await requireCompany(req);
-    return financeOverview(pool, worldId, companyId, clock.now());
+    return financeOverview(pool, W(), companyId, clock.now());
   });
   app.post('/api/v1/loans/quote', async (req) => {
     const { companyId } = await requireCompany(req);
-    return loanQuote(pool, worldId, companyId, LoanRequest.parse(req.body), clock.now());
+    return loanQuote(pool, W(), companyId, LoanRequest.parse(req.body), clock.now());
   });
   app.post('/api/v1/loans/apply', async (req, reply) => {
     const body = LoanRequest.parse(req.body);
-    return command(req, reply, 'loan.apply', body, (tx, c) => applyLoan(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'loan.apply', body, (tx, c) => applyLoan(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/loans/:id/repay', async (req, reply) => {
     const body = RepayRequest.parse(req.body);
@@ -131,7 +133,7 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
     return command(req, reply, 'loan.repay', { ...body, loanId }, (tx, c) => repayLoan(tx, { companyId: c.companyId, loanId, amount: body.amount, at: c.at }));
   });
   app.post('/api/v1/finance/restructure', async (req, reply) =>
-    command(req, reply, 'finance.restructure', {}, (tx, c) => restructure(tx, { worldId, companyId: c.companyId, at: c.at })));
+    command(req, reply, 'finance.restructure', {}, (tx, c) => restructure(tx, { worldId: W(), companyId: c.companyId, at: c.at })));
 
   // ---- Rendiconti
   app.get('/api/v1/finance/statements', async (req) => {
@@ -152,7 +154,7 @@ export function registerCommerceRoutes(app: FastifyInstance, deps: { pool: Pool;
   });
   app.post('/api/v1/certifications', async (req, reply) => {
     const body = CertificationRequest.parse(req.body);
-    return command(req, reply, 'certification.apply', body, (tx, c) => applyCertification(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'certification.apply', body, (tx, c) => applyCertification(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/certifications/:id/withdraw', async (req, reply) => {
     const certificationId = req.params.id;

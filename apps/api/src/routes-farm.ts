@@ -15,8 +15,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * Endpoint della vertical slice agricola (§21). Ogni comando mutante: autenticazione, appartenenza,
  * idempotenza, validazione server-side; l'interfaccia invia solo intenti, mai rese o saldi.
  */
-export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; worldId: string }) {
-  const { pool, clock, worldId } = deps;
+export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clock: Clock; world: () => string }) {
+  const { pool, clock } = deps;
+  /** Mondo della richiesta: pubblico, oppure il sandbox del tutorial (v3.5.1 §11) con il suo clock. */
+  const W = deps.world;
 
   const requireUser = (req: FastifyRequest): UserDto => {
     if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Autenticazione richiesta');
@@ -24,7 +26,7 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   };
   const requireCompany = async (req: FastifyRequest) => {
     const user = requireUser(req);
-    const company = await companyForUser(pool, worldId, user.id);
+    const company = await companyForUser(pool, W(), user.id);
     if (!company) throw new DomainError('NOT_FOUND', 'Costituisci prima un’azienda');
     return { user, companyId: company.id };
   };
@@ -51,9 +53,9 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   app.get('/api/v1/catalog/orchards', async (req) => {
     requireUser(req);
     const q = OrchardQuoteQuery.parse(req.query);
-    const lands = await landQuotes(pool, worldId, q.regionCode, q.hectares);
+    const lands = await landQuotes(pool, W(), q.regionCode, q.hectares);
     // Le lavorazioni già eseguite dipendono dal momento dell'annata: il preventivo vale ora.
-    const care = await careQuote(pool, worldId, q.regionCode, q.hectares, clock.now());
+    const care = await careQuote(pool, W(), q.regionCode, q.hectares, clock.now());
     return {
       quotedAt: clock.now().toISOString(),
       quotes: lands.map((l) => ({ templateId: l.templateId, fertility: l.fertility, water: l.water, slope: l.slope,
@@ -70,40 +72,40 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   // ---------------------------------------------------------------- terreni e impianti
   app.post('/api/v1/land/purchase', async (req, reply) => {
     const body = PurchaseLandRequest.parse(req.body);
-    return command(req, reply, 'land.purchase', body, (tx, c) => purchaseEmptyLand(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'land.purchase', body, (tx, c) => purchaseEmptyLand(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 
   app.post('/api/v1/orchards/purchase', async (req, reply) => {
     const body = PurchaseOrchardRequest.parse(req.body);
-    return command(req, reply, 'orchard.purchase', body, (tx, c) => purchaseRootedOrchard(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'orchard.purchase', body, (tx, c) => purchaseRootedOrchard(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 
   app.post('/api/v1/orchards/plant', async (req, reply) => {
     const body = PlantOrchardRequest.parse(req.body);
-    return command(req, reply, 'orchard.plant', body, (tx, c) => plantNursery(tx, { worldId, companyId: c.companyId, ...body, at: c.at }));
+    return command(req, reply, 'orchard.plant', body, (tx, c) => plantNursery(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/plots/:id/irrigation', async (req, reply) => {
     const plotId = req.params.id;
-    return command(req, reply, 'plot.irrigation', { plotId }, (tx, c) => installIrrigation(tx, { worldId, companyId: c.companyId, plotId, at: c.at }));
+    return command(req, reply, 'plot.irrigation', { plotId }, (tx, c) => installIrrigation(tx, { worldId: W(), companyId: c.companyId, plotId, at: c.at }));
   });
 
   app.get('/api/v1/plots', async (req) => {
     const { companyId } = await requireCompany(req);
     const at = clock.now();
-    return { plots: await listPlots(pool, worldId, companyId, at), regionalEvents: await regionalEvents(pool, worldId, at) };
+    return { plots: await listPlots(pool, W(), companyId, at), regionalEvents: await regionalEvents(pool, W(), at) };
   });
 
   // ---------------------------------------------------------------- lavorazioni e operazioni
   app.post('/api/v1/farm/tasks/quote', async (req) => {
     const { companyId } = await requireCompany(req);
     const body = FarmTaskRequest.parse(req.body);
-    return quoteFarmTask(pool, worldId, companyId, body, clock.now());
+    return quoteFarmTask(pool, W(), companyId, body, clock.now());
   });
 
   app.post('/api/v1/farm/tasks', async (req, reply) => {
     const body = FarmTaskRequest.parse(req.body);
-    return command(req, reply, 'farm.task', body, (tx, c) => startFarmTask(tx, { ...body, worldId, companyId: c.companyId, userId: c.userId, at: c.at }));
+    return command(req, reply, 'farm.task', body, (tx, c) => startFarmTask(tx, { ...body, worldId: W(), companyId: c.companyId, userId: c.userId, at: c.at }));
   });
 
   // ---------------------------------------------------------------- mezzi agricoli propri
@@ -113,7 +115,7 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   });
   app.post('/api/v1/farm/equipment', async (req, reply) => {
     const body = FarmEquipmentPurchase.parse(req.body);
-    return command(req, reply, 'farm.equipment.buy', body, (tx, c) => buyFarmEquipment(tx, { ...body, worldId, companyId: c.companyId, at: c.at }));
+    return command(req, reply, 'farm.equipment.buy', body, (tx, c) => buyFarmEquipment(tx, { ...body, worldId: W(), companyId: c.companyId, at: c.at }));
   });
 
   app.get<{ Querystring: { active?: string } }>('/api/v1/operations', async (req) => {
@@ -145,14 +147,14 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
 
   // ---------------------------------------------------------------- mercato ufficiale
   // v3.5.1 §6.1/§7: regole di idoneità del fresco servite dal catalogo versionato (nessuna costante nel client).
-  app.get('/api/v1/market/official/prices', async () => ({ quotes: await latestOfficialQuotes(pool, worldId), serverNow: clock.now().toISOString(),
+  app.get('/api/v1/market/official/prices', async () => ({ quotes: await latestOfficialQuotes(pool, W()), serverNow: clock.now().toISOString(),
     rules: { tableEligibleCalibres: TABLE_ELIGIBLE_CALIBRES, tableMinQuality: harvestQuality.tableMinQuality, oilMinQuality: harvestQuality.oilMinQuality } }));
 
   app.post('/api/v1/market/official/trades', async (req, reply) => {
     const body = OfficialTradeRequest.parse(req.body);
     return command<Record<string, unknown>>(req, reply, 'official.trade', body, (tx, c) =>
       body.side === 'sell'
-        ? sellToOfficialMarket(tx, { worldId, companyId: c.companyId, lotId: body.lotId, quantityKg: body.quantityKg, categoryCode: body.categoryCode, quoteId: body.quoteId, at: c.at })
-        : buyFromOfficialMarket(tx, { worldId, companyId: c.companyId, plotId: body.plotId, quantityKg: body.quantityKg, categoryCode: body.categoryCode, quoteId: body.quoteId, at: c.at }));
+        ? sellToOfficialMarket(tx, { worldId: W(), companyId: c.companyId, lotId: body.lotId, quantityKg: body.quantityKg, categoryCode: body.categoryCode, quoteId: body.quoteId, at: c.at })
+        : buyFromOfficialMarket(tx, { worldId: W(), companyId: c.companyId, plotId: body.plotId, quantityKg: body.quantityKg, categoryCode: body.categoryCode, quoteId: body.quoteId, at: c.at }));
   });
 }

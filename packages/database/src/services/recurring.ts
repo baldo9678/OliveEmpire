@@ -51,7 +51,7 @@ export async function ensureRecurringEvents(q: Queryable, worldId: string, now: 
 }
 
 export async function ensureRecurringForAllWorlds(pool: pg.Pool, now: Date): Promise<void> {
-  const worlds = await many<{ id: string }>(pool, `SELECT id FROM worlds WHERE status = 'active'`);
+  const worlds = await many<{ id: string }>(pool, `SELECT id FROM worlds WHERE status = 'active' AND kind = 'public'`);
   for (const w of worlds) await withTx(pool, (tx) => ensureRecurringEvents(tx, w.id, now));
 }
 

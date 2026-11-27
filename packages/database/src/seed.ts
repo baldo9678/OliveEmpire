@@ -128,6 +128,9 @@ export interface EnsureWorldInput {
   regionCodes?: string[];
   /** Dotazione iniziale (uliveto + magazzino) ai nuovi giocatori. Default: sì. */
   starterKit?: boolean;
+  /** v3.5.1 §11: mondo pubblico (default) o tutorial isolato di un giocatore (esclusi dal worker pubblico). */
+  kind?: 'public' | 'tutorial';
+  ownerUserId?: string;
 }
 
 /**
@@ -142,10 +145,10 @@ export async function ensureWorld(pool: pg.Pool, input: EnsureWorldInput): Promi
     if (existing) return existing.id;
     const { id: worldId } = await one<{ id: string }>(
       tx,
-      `INSERT INTO worlds(name, epoch_at, tax_rate, balance_version_id, seed, clock_mode, initial_capital, starter_kit)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      `INSERT INTO worlds(name, epoch_at, tax_rate, balance_version_id, seed, clock_mode, initial_capital, starter_kit, kind, owner_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [input.name, input.epochAt, B.worldRules.taxRate, bv, input.seed, input.clockMode ?? 'real',
-       roundCent(B.worldRules.initialCapital).toFixed(2), input.starterKit ?? true],
+       roundCent(B.worldRules.initialCapital).toFixed(2), input.starterKit ?? true, input.kind ?? 'public', input.ownerUserId ?? null],
     );
     // Perimetro del mondo: le regioni della fase corrente, oppure un sottoinsieme esplicito
     // (mondi di prova o apertura graduale). Volumi NPC e domanda si ripartiscono sulle regioni abilitate.

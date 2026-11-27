@@ -761,3 +761,27 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .line-fig { margin: 0; background: #f4efe4; border: 1px solid #e3dccb; border-radius: 10px; padding: 10px 12px; }
 .line-fig img { width: 100%; height: 150px; object-fit: contain; display: block; }
 .line-fig figcaption { color: #4b5248; margin-top: 6px; }
+
+/* v3.5.1 §11 — tutorial isolato ed enciclopedia */
+.icon-btn.on { background: #35503c; border-color: var(--gold); }
+.tutorial-bar { position: sticky; top: 0; z-index: 6; margin: -0.25rem 0 1.25rem; padding: 0.75rem 1rem; background: #eef1e6; border: 1px solid #c9d2b5;
+  border-left: 4px solid var(--olive); border-radius: var(--r-md); display: grid; gap: 0.5rem; box-shadow: var(--shadow); }
+.tb-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; }
+.tb-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tb-lesson { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.7rem 0.9rem; display: grid; gap: 0.5rem; }
+.tb-lesson-head { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.tb-blocks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin: 0; }
+.tb-blocks dt { font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-soft); }
+.tb-blocks dd { margin: 0.2rem 0 0; font-size: var(--t-sm); }
+.tb-lesson .spacer { flex: 1; }
+@media (max-width: 1100px) { .tb-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .tb-blocks { grid-template-columns: 1fr; } }
+.tutorial-paths { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+.lesson-list { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.2rem; }
+.encyclopedia { width: min(460px, calc(100vw - 24px)); max-height: 80vh; }
+.encyclopedia .enc-list li { display: block; }
+.encyclopedia .linkish { text-decoration: none; text-align: left; }
+.enc-entry h3 { margin: 0.5rem 0 0.25rem; }
+.onboard-tutorial { text-align: center; margin: -1rem auto 2rem; }
+/* Tutorial ed enciclopedia aggiungono due pulsanti alla barra: si compattano le aree sugli schermi medi. */
+@media (max-width: 1560px) { .topbar { gap: 0.6rem; } .sections button { padding: 0 0.65rem; } }

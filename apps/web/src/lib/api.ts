@@ -8,11 +8,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * v3.5.1 §11 — mondo delle richieste: pubblico o tutorial isolato. In modalità tutorial ogni chiamata porta
+ * l'header di scope e il server risponde con il mondo e il clock del sandbox (stesso motore, stesse schermate).
+ * La scelta sopravvive al refresh della scheda (sessionStorage, con ripiego in memoria).
+ */
+let scope: 'public' | 'tutorial' = (() => { try { return sessionStorage.getItem('oe-scope') === 'tutorial' ? 'tutorial' : 'public'; } catch { return 'public'; } })();
+export const getScope = () => scope;
+export function setScope(s: 'public' | 'tutorial') {
+  scope = s;
+  try { sessionStorage.setItem('oe-scope', s); } catch { /* memoria della scheda */ }
+}
+
 async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'include',
-    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(scope === 'tutorial' ? { 'x-olive-scope': 'tutorial' } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -48,8 +60,8 @@ export const api = {
     request<{ user: UserDto }>('POST', '/auth/register', b),
   login: (b: { email: string; password: string }) => request<{ user: UserDto }>('POST', '/auth/login', b),
   logout: () => request<{ ok: true }>('POST', '/auth/logout', {}),
-  me: () => request<{ user: UserDto; company: CompanyDto | null; worldId: string }>('GET', '/me'),
-  worldState: () => request<WorldStateDto>('GET', '/world/state'),
+  me: () => request<{ user: UserDto; company: CompanyDto | null; worldId: string; tutorial?: boolean }>('GET', '/me'),
+  worldState: () => request<WorldStateDto & { tutorial?: boolean }>('GET', '/world/state'),
   createCompany: (b: { name: string; regionCode: string }, key: string) =>
     request<CompanyDto>('POST', '/companies', b, { 'idempotency-key': key }),
   company: (id: string) => request<CompanyDto>('GET', `/companies/${id}`),
@@ -457,4 +469,31 @@ export const farmersApi = {
   book: (farmerId: string, b: Record<string, unknown>, key: string) => request<unknown>('POST', `/farmers/${farmerId}/bookings`, b, { 'idempotency-key': key }),
   cancel: (id: string, key: string) => request<unknown>('POST', `/conferments/${id}/cancel`, {}, { 'idempotency-key': key }),
   pay: (id: string, key: string) => request<unknown>('POST', `/payables/${id}/pay`, {}, { 'idempotency-key': key }),
+};
+
+/** v3.5.1 §11 — tutorial isolato ed enciclopedia contestuale. */
+export interface TutorialLesson {
+  id: string; path: 'A' | 'B' | 'C' | 'D'; title: string; objective: string; screen: string; highlight: string;
+  blocks: { purpose: string; how: string; duration: string; result: string };
+  completion: 'observe' | 'commit'; status: 'pending' | 'completed' | 'skipped';
+}
+export interface TutorialStatus {
+  version: string; total: number; lessons: TutorialLesson[];
+  paths: Array<{ code: 'A' | 'B' | 'C' | 'D'; name: string; summary: string; lessons: number; done: number }>;
+  session: null | { id: string; path: 'A' | 'B' | 'C' | 'D'; pathName: string; worldId: string; companyId: string; virtualNow: string; seasonNo: number; day: number; expiresAt: string; publicNow: string };
+}
+export const tutorialApi = {
+  status: () => request<TutorialStatus>('GET', '/tutorial'),
+  start: (path: string, restart = false) => request<{ sessionId: string; virtualNow: string }>('POST', '/tutorial/sessions', { path, ...(restart ? { restart } : {}) }),
+  advance: (b: { minutes?: number; mode?: 'next_event' | 'next_phase' }) => request<{ from: string; to: string; events: number }>('POST', '/tutorial/advance', b),
+  close: () => request<{ closed: boolean }>('POST', '/tutorial/close', {}),
+  complete: (id: string) => request<{ completed: boolean }>('POST', `/tutorial/lessons/${id}/complete`, {}),
+  skip: (id: string) => request<{ skipped: boolean }>('POST', `/tutorial/lessons/${id}/skip`, {}),
+};
+export interface EncyclopediaEntry {
+  id: string; kind: string; title: string; synonyms: string[]; purpose: string; howInGame: string; prerequisites: string[]; inputs: string;
+  durationFormula: string; outputs: string; qualityEffects: string; costComponents: string[]; commonErrors: string[]; relatedLessons: string[]; recipeVersion: string;
+}
+export const encyclopediaApi = {
+  search: (q: string) => request<{ recipeVersion: string; entries: EncyclopediaEntry[] }>('GET', `/encyclopedia${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 };

@@ -67,14 +67,17 @@ export type HandlerRegistry = Partial<Record<EventType, EventHandler>>;
  * Riprende i lease scaduti (worker crashato o bloccato). Gli eventi tornano pending
  * senza perdere l'ordine logico; se i tentativi sono esauriti vanno in dead-letter.
  */
-export async function reclaimExpiredLeases(pool: pg.Pool, now: Date): Promise<number> {
+export async function reclaimExpiredLeases(pool: pg.Pool, now: Date, worldId?: string): Promise<number> {
+  // Con un mondo indicato (tutorial a clock virtuale) si toccano solo i suoi eventi: un clock virtuale
+  // avanti nel tempo non deve mai riprendere i lease del mondo pubblico, né il contrario.
   const r = await pool.query(
     `UPDATE scheduled_events
         SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::event_status ELSE 'pending'::event_status END,
             locked_by = NULL, locked_until = NULL,
             last_error = coalesce(last_error, '') || ' | lease scaduto ' || $1::text
-      WHERE status = 'running' AND locked_until < $1`,
-    [now],
+      WHERE status = 'running' AND locked_until < $1
+        AND ${worldId ? 'world_id = $2' : `world_id NOT IN (SELECT id FROM worlds WHERE kind = 'tutorial')`}`,
+    worldId ? [now, worldId] : [now],
   );
   return r.rowCount ?? 0;
 }
@@ -98,7 +101,7 @@ export async function requeueOrphanedEvents(pool: pg.Pool): Promise<number> {
  */
 export async function claimNext(
   pool: pg.Pool,
-  opts: { workerId: string; now: Date; leaseSeconds: number },
+  opts: { workerId: string; now: Date; leaseSeconds: number; worldId?: string },
 ): Promise<ScheduledEventRow | null> {
   return withTx(pool, async (tx) => {
     return maybeOne<ScheduledEventRow>(
@@ -109,6 +112,7 @@ export async function claimNext(
           WHERE e.status = 'pending'
             AND e.execute_at <= $1
             AND e.available_at <= $1
+            AND ${opts.worldId ? 'e.world_id = $4' : `e.world_id NOT IN (SELECT id FROM worlds WHERE kind = 'tutorial')`}
             AND NOT EXISTS (
               SELECT 1 FROM scheduled_events b
                WHERE b.world_id = e.world_id
@@ -126,7 +130,7 @@ export async function claimNext(
          FROM cand
         WHERE s.id = cand.id
        RETURNING s.*`,
-      [opts.now, opts.workerId, opts.leaseSeconds],
+      opts.worldId ? [opts.now, opts.workerId, opts.leaseSeconds, opts.worldId] : [opts.now, opts.workerId, opts.leaseSeconds],
     );
   });
 }
@@ -208,9 +212,10 @@ export async function executeClaimed(
 export async function drainDue(
   pool: pg.Pool,
   handlers: HandlerRegistry,
-  opts: { workerId: string; now: Date; leaseSeconds: number; maxEvents?: number },
+  /** worldId: solo gli eventi di quel mondo (tutorial isolato). Senza, i mondi tutorial sono esclusi. */
+  opts: { workerId: string; now: Date; leaseSeconds: number; maxEvents?: number; worldId?: string },
 ): Promise<{ processed: number; results: Record<ExecutionResult, number> }> {
-  await reclaimExpiredLeases(pool, opts.now);
+  await reclaimExpiredLeases(pool, opts.now, opts.worldId);
   const results: Record<ExecutionResult, number> = { completed: 0, retry: 0, dead: 0, lease_lost: 0 };
   let processed = 0;
   const max = opts.maxEvents ?? 10_000;

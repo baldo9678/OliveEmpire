@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.14.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.15.0`
 
 ## Milestone
 
@@ -14,6 +14,8 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementa
 | — | Integrazione v2.1 / v2.9 / catalogo v3.0 nelle milestone 2–5 | **Completata** (catalogo 2.0.0, migrazione `0008`); vedi sotto |
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
 | — | Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa | **Completato** (catalogo 2.9.0, migrazione `0014`); vedi sotto |
+| — | v3.5.1 M1c: agricoltori NPC, conferimenti, credito commerciale | **Completata** (27/11/2026, catalogo 2.15.0, migrazione `0019`); vedi sotto |
+| — | v3.5.1 M21a: motore del tutorial isolato, definizioni, avanzamento, guida, enciclopedia | **Completata** (27/11/2026, migrazione `0020`); M21b/M21c (contenuti completi dei percorsi) da fare |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
 
@@ -205,6 +207,27 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
 | §11 tutorial isolato | assente | M21 (da fare) |
 
+## M21a — tutorial nel motore reale, in un mondo isolato (27/11/2026, migrazione `0020`)
+
+- **Isolamento (§11.1, I)**: ogni sessione crea un mondo proprio (`worlds.kind = 'tutorial'`, proprietario il giocatore, sola Sicilia) con l'azienda didattica e la dotazione reale (10 ha + magazzino). Il clock virtuale è salvato nella sessione e avanza solo dal tutorial: «+1 h», «+6 h», «Avanza al prossimo evento» (fine lavorazione, consegna, saldo, contenitore) e «Fase successiva», a passi di 6 ore con lo scheduler reale (`drainDue` con `worldId`). Il worker pubblico e la demo escludono i mondi tutorial; il recupero dei lease è limitato al mondo indicato (un clock virtuale avanti non tocca mai i lease pubblici).
+- **Stesso motore, stesse schermate**: l'header `x-olive-scope: tutorial` fa rispondere tutte le rotte con mondo e istante del sandbox (scope per richiesta con `AsyncLocalStorage`); le rotte non hanno codice parallelo. Nel sandbox non si crea una seconda azienda; il live WebSocket resta del mondo pubblico.
+- **Percorsi e fixture**: A Coltivazione (lunedì 00:20), B Frantoio, C Olive da mensa, D trasversale (venerdì 12:00). B/C/D hanno uno «Stabilimento didattico» alimentare da 200 m² costruito con i servizi reali e reso operativo all'istante (solo nel sandbox): B microfrantoio M + silos inox S; C/D calibratrice S + silo PRFV S + 8 fusti rossi; rosa con i 4 agricoltori più piccoli della zona.
+- **Definizioni versionate** (`tutorial-1.0.0+<catalogo>`): 36 lezioni (A01–A11, B01–B09, C01–C09, D01–D07) con obiettivo, schermata, quattro blocchi («A cosa serve», «Come si fa», «Quanto dura», «Risultato e costo»). I numeri sono segnaposto riempiti dal catalogo in esecuzione (capacità, preparazioni, cicli DO/SV, rese, prezzi del fresco, condizioni del credito). Lezioni di lettura: «Avanti»; lezioni con esito: completate solo dal server quando l'esito c'è nel sandbox (lavorazione conclusa, consegna, ordine completato, vendita, saldo pagato, chiusura d'annata). Eventi idempotenti (`tutorial_events`), avanzamento per versione (`tutorial_progress`), nessuna ricompensa economica. B07 (blend) è dichiarata testuale: il blend non esiste ancora nel gioco.
+- **Sessioni**: una attiva per giocatore, 14 giorni reali; «Nuovo sandbox» = replay da zero con l'avanzamento conservato; «Ripeti da capo» azzera l'avanzamento del solo percorso; «Torna al mondo pubblico» in qualunque momento. La modalità sopravvive al refresh (sessionStorage).
+- **Enciclopedia (§11.7)**: `GET /encyclopedia?q=` con schede generate dal catalogo (processi industriali, lavorazioni in campagna, concetti: sottocrivello, doppia qualità, credito commerciale), ricerca per nome e sinonimi, `recipeVersion` = catalogo. Pulsante «?» nella barra.
+- **Interfaccia**: pulsante Tutorial nella barra (anche dall'onboarding, prima di costituire l'azienda), schermata dei percorsi con avanzamento, barra del tutorial con lezione corrente, «Prova nel tutorial» (porta alla schermata), «Avanti», «Salta», navigazione fra le lezioni; barra delle aree compattata sotto i 1560 px.
+- Test `tutorial.test.ts` (T22–T25, T37, percorso B, enciclopedia): mondo pubblico identico prima e dopo (registrazioni, eventi, prezzi, lotti, aziende, agricoltori), worker pubblico che non elabora eventi del tutorial anche quando sono «scaduti», nessun doppio avanzamento, testi uguali al preventivo del motore, replay, credito fino al saldo automatico nel sandbox con riconciliazione. Verifica nel browser (Chrome headless 1440×1000, demo con PostgreSQL esterno): schermata dei percorsi, lezione A01 sulla schermata Terreni, percorso C con preventivo e previsione di cassa, enciclopedia; nessun errore JavaScript.
+- **Da fare (M21b/M21c)**: guide contestuali con evidenziazione dei controlli (`highlight` è già nelle definizioni), «Mostra calcolo», esercizi guidati con i seed dei §11.3–11.6 (es. 2.400 kg in 10 cassoni), lezioni con esito anche per D01–D06; pulizia programmata dei mondi tutorial chiusi o scaduti (oggi restano nel database con stato `closed`).
+
+## M1c — chiusura (27/11/2026, catalogo 2.15.0, migrazione `0019`)
+
+- **Rosa personale (§6.2, B)**: 4 nominativi locali iniziali, scelti in modo deterministico e non esclusivi, +3 per ogni livello della rete commerciale oltre il primo; aggiungi/togli dalla schermata Agricoltori. **Rinnovo annuo esplicito**: senza rinnovo per l'annata l'agricoltore non si convoca (nessun obbligo automatico). Le aziende esistenti ricevono la rosa iniziale alla prima apertura, compresi gli agricoltori già convocati.
+- **Classificazione a carico del primo stabilimento che classifica**: chi convoca la mensa paga alla consegna la classificazione del sottocrivello (i calibri idonei si crivellano poi come lavorazione); chi convoca solo l'olio di un raccolto misto paga la classificazione di tutta la massa (i calibri idonei restano all'agricoltore); ricalcolata alla consegna (se la mensa viene annullata la paga chi compra l'olio). Tariffa della calibratrice propria installata (manodopera × indice salari + altri costi) o del contoterzista (€ 0,08/kg); capitalizzata nel lotto (D1200), pagata in cassa o, se manca, a servizi maturati (2300). Esempio T30: con calibratrice propria 4.500 × 0,025 alla consegna + 25.500 × 0,025 in crivellatura = € 750.
+- **Preventivo e previsione di cassa (T36)**: `POST /farmers/quote` (stesso calcolo della conferma) per più agricoltori insieme: kg, fattura, anticipo, classificazione, saldo, cassa dopo l'anticipo, plafond; **blocchi** inderogabili (cassa per anticipi, plafond, spazio) e **avvisi** (deficit prospettico senza incassi, deficit anche con gli incassi attesi, meno del 10% di cassa dopo gli anticipi). `GET /cash/forecast`: cassa disponibile fino al sabato successivo con saldi, convocazioni non consegnate, rate dei prestiti e incassi delle fatture emesse (non garantiti). Grafico a gradini e tabella nella schermata Agricoltori.
+- **Conferimento per calibro ritirato**: `POST /growers/deliveries` → `RULE_RETIRED` (410), offerta chiusa con motivo; i lotti legacy in conferimento si crivellano (pagati per calibro) o si restituiscono da un pannello che compare solo se ce ne sono.
+- Test: `farmers-v351` esteso (rosa, rinnovo, crescita con la rete, classificazione una sola volta, T30, solo olio da raccolto misto, T36), `growers` riscritto come legacy (le consegne di prova usano la funzione interna). 270 test verdi.
+- Proposte mie da confermare: dimensione della rosa (4 + 3 per livello), soglia del 10% di cassa residua per l'avviso, orizzonte della previsione (sabato successivo, massimo 21 giorni), classificazione alla consegna senza tempo macchina.
+
 ## Fase 4 — simulazione economica della prima annata (27/11/2026, catalogo 2.14.0)
 
 - Modello `packages/simulation/src/startup.ts`: starter kit (10 ha Nocellara, 30 anni) + €250.000, cinque strategie (fresco, basi DO/SV a stock, integrato HoReCa, microfrantoio, integrato + conferimenti NPC). Prezzi, costi, rese, capacità, finestre e domanda dal catalogo; calibri e fabbricati dalle funzioni del motore; ipotesi fuori catalogo dichiarate (B/I).
@@ -241,7 +264,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - **Credito (§6.3, B)**: affidabilità commerciale iniziale 65 (colonna `companies.commercial_reliability`); anticipo per fascia (≥90 20%, ≥75 30%, ≥60 50%, ≥40 70%, sotto 100%) o pagamento immediato; saldo mercoledì (+4 giorni) con anticipo ≥ 50%, altrimenti giovedì (+5). Registrazioni: D1200 fattura / A1000 anticipo / A2000 debito; saldo D2000 / A1000, nessun nuovo costo o ricavo (T32). Saldo automatico ogni ora anche offline, una sola volta (T33); scaduto persistente, −10 di affidabilità una sola volta, ritentato ogni ora, estinto senza duplicazioni al ritorno della cassa (T34); +2 per saldo puntuale. Plafond (prototipo B): 50% di (cassa disponibile + scorte − debiti aperti), contando anche l'esposizione delle convocazioni non ancora fatturate; oltre il plafond la convocazione a credito è rifiutata (T35).
 - API: `GET /farmers`, `POST /farmers/:id/bookings`, `POST /conferments/:id/cancel`, `GET /conferments`, `POST /payables/:id/pay`. Interfaccia «Agricoltori» (area Stabilimento): elenco con superficie, cultivar, metodo, Q mensa/olio, kg stimati per categoria e disponibilità; selettore non convocare / mensa / olio / entrambe; riepilogo con fattura stimata, anticipo e saldo; scadenzario con convocazioni, saldi e «Paga ora».
 - Test `farmers-v351.test.ts` (T02, T29–T35); 256 test verdi; mondo demo 2.13.0 → 2.14.0 senza reset; verifica nel browser senza errori.
-- Da completare: crivellatura/costo di classificazione a carico del primo stabilimento in fattura (oggi il lotto mensa arriva da crivellare e la crivellatura si paga come lavorazione); rosa personale 3–5 nominativi e rinnovo annuo dei rapporti; vecchio «conferimento dai produttori della zona» (per calibro) da ritirare dall'interfaccia; previsione di cassa fino al sabato successivo come grafico.
+- Completato il 27/11/2026: vedi «M1c — chiusura».
 
 ## M1b.3 — ordine commerciale di produzione, confezionamento facoltativo (26/11/2026, migrazione `0017`)
 
@@ -972,6 +995,8 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 - Healthcheck Docker e backup non ancora testati; `docker compose` mai eseguito in questo ambiente.
 
 ## Prossimi passi
+
+Ordine proposto (v3.5.1 §13): M21b/M21c (contenuti dei percorsi e guide contestuali); M16–M20 fornitori e scorte fisiche (concimi, fitofarmaci, packaging con consegne e prezzi dinamici); decisioni del proprietario sulla Fase 4 (ritaratura di domanda/starter kit, prezzo dell'olio sfuso) e poi il gate §10.3 (1.000 imprese × 20 annate); M2 configuratori e notifiche; M10–M15 cartella uliveto avanzata.
 
 0. Validare i valori B/TBD del v3.1 (tariffa e portate manuali, banco, fattori dei contenitori, capienze dei fusti, consumabili, resa delle schiacciate, vaschette) e decidere il costo di preparazione alla spedizione dei fusti venduti interi.
 

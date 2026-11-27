@@ -1,8 +1,9 @@
 import type { CompanyDto, OutboxEventDto, UserDto, WorldStateDto } from '@olive/shared';
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { DemoBar } from './components/DemoBar';
+import { Encyclopedia, TutorialBar, TutorialHub } from './components/Tutorial';
 import { SeasonBand } from './components/SeasonBand';
-import { api, ApiError, demoApi, farmApi, type FarmCatalog, type NotificationDto } from './lib/api';
+import { api, ApiError, demoApi, farmApi, getScope, setScope, tutorialApi, type FarmCatalog, type NotificationDto, type TutorialStatus } from './lib/api';
 import { useServerNow } from './lib/clock';
 import { formatDateTime, formatEuro, formatKg, tzAbbrev } from './lib/format';
 import { useLive } from './lib/live';
@@ -23,7 +24,7 @@ import { Onboarding } from './screens/Onboarding';
 import { Operations } from './screens/Operations';
 import { Warehouse } from './screens/Warehouse';
 
-type Screen = 'farmers' | 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
+type Screen = 'tutorial' | 'farmers' | 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
 
 const EVENT_LABELS: Record<string, string> = {
   COMPANY_CREATED: 'azienda costituita',
@@ -92,7 +93,7 @@ const SECTIONS: Array<{ id: string; label: string; icon: string; items: Array<{ 
   { id: 'trade', label: 'Mercato', icon: 'market', items: [{ id: 'market', label: 'Mercato agricolo' }, { id: 'secondary', label: 'Mercato secondario' }, { id: 'contracts', label: 'Commesse' }, { id: 'marketing', label: 'Marketing e rete' }] },
   { id: 'money', label: 'Finanze', icon: 'finance', items: [{ id: 'finance', label: 'Conti e credito' }] },
 ];
-const sectionOf = (screen: Screen) => SECTIONS.find((s) => s.items.some((i) => i.id === screen))!;
+const sectionOf = (screen: Screen) => SECTIONS.find((s) => s.items.some((i) => i.id === screen)) ?? SECTIONS[0]!;
 const Icon = ({ name }: { name: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">{ICONS[name]}</svg>
 );
@@ -116,6 +117,17 @@ export function App() {
   const [opsSummary, setOpsSummary] = useState<{ active: number; blocked: number; bufferKg: number } | null>(null);
   const [demo, setDemo] = useState(false);
   useEffect(() => { void demoApi.state().then((d) => setDemo(!!d)); }, []);
+  // v3.5.1 §11 — tutorial isolato: stato della sessione e modalità delle richieste (pubblico/sandbox).
+  const [tutorial, setTutorial] = useState<TutorialStatus | null>(null);
+  const [inTutorial, setInTutorial] = useState(getScope() === 'tutorial');
+  const [tutorialBusy, setTutorialBusy] = useState(false);
+  const [encyclopedia, setEncyclopedia] = useState(false);
+  const loadTutorial = useCallback(() => tutorialApi.status().then((t) => {
+    setTutorial(t);
+    // Sessione scaduta o chiusa altrove: si torna al mondo pubblico.
+    if (!t.session && getScope() === 'tutorial') { setScope('public'); setInTutorial(false); }
+    return t;
+  }).catch(() => null), []);
 
   const loadWorld = useCallback(() => api.worldState().then(setWorld).catch(() => setFatal('Server di gioco non raggiungibile.')), []);
   const loadSession = useCallback(async () => {
@@ -130,10 +142,26 @@ export function App() {
   }, []);
 
   useEffect(() => { void loadWorld(); void loadSession(); }, [loadWorld, loadSession]);
+  useEffect(() => { if (session.state === 'ready') void loadTutorial(); }, [session.state, loadTutorial]);
+  const switchScope = useCallback(async (next: 'public' | 'tutorial') => {
+    setScope(next); setInTutorial(next === 'tutorial'); setCatalog(null);
+    await Promise.all([loadWorld(), loadSession(), loadTutorial()]);
+    setRevision((r) => r + 1);
+  }, [loadWorld, loadSession, loadTutorial]);
+  const startTutorial = useCallback(async (path: string, restart: boolean) => {
+    setTutorialBusy(true);
+    try {
+      await tutorialApi.start(path, restart);
+      await switchScope('tutorial');
+      const t = await loadTutorial();
+      const first = t?.lessons.find((l) => l.path === path && l.status === 'pending') ?? t?.lessons.find((l) => l.path === path);
+      if (first) setScreen(first.screen as Screen);
+    } catch (e) { setFatal(e instanceof Error ? e.message : 'Avvio del tutorial non riuscito'); } finally { setTutorialBusy(false); }
+  }, [switchScope, loadTutorial]);
   // Riallinea l'orologio e l'annata al server ogni minuto.
   useEffect(() => { const t = setInterval(loadWorld, 60_000); return () => clearInterval(t); }, [loadWorld]);
 
-  const serverNow = useServerNow(world, 1000, demo);
+  const serverNow = useServerNow(world, 1000, demo || inTutorial);
   // Al cambio d'annata ricarica lo stato del mondo.
   useEffect(() => {
     if (world && serverNow >= new Date(world.clock.seasonEndsAt).getTime() + 2000) void loadWorld();
@@ -146,7 +174,7 @@ export function App() {
     if (e.type.startsWith('SEASON_')) void loadWorld();
     if (e.companyId) resync();
   }, [loadWorld, resync]);
-  const live = useLive(ready, onEvent, resync);
+  const live = useLive(ready && !inTutorial, onEvent, resync);
 
   useEffect(() => { if (ready && !catalog) farmApi.catalog().then(setCatalog).catch(() => undefined); }, [ready, catalog]);
   // Barra operativa: dati reali del server, ricaricati a ogni evento.
@@ -158,12 +186,23 @@ export function App() {
       bufferKg: i.lots.filter((l) => l.unit === 'kg').reduce((s, l) => s + Number(l.quantityKg), 0),
     })).catch(() => setOpsSummary(null));
   }, [ready, revision]);
-  const changed = useCallback(() => { setRevision((r) => r + 1); void loadSession(); }, [loadSession]);
+  const changed = useCallback(() => {
+    setRevision((r) => r + 1); void loadSession();
+    if (getScope() === 'tutorial') { void loadWorld(); void loadTutorial(); }
+  }, [loadSession, loadWorld, loadTutorial]);
 
   if (fatal) return <main className="onboard"><div className="error-box" role="alert">{fatal} Riprova tra poco ricaricando la pagina.</div></main>;
   if (session.state === 'loading' || !world) return <main className="onboard"><p className="muted">Connessione al mondo di gioco…</p></main>;
   if (session.state === 'anonymous') return <Gate world={world} onAuthenticated={loadSession} />;
-  if (!session.company) return <Onboarding user={session.user} world={world} onCreated={loadSession} />;
+  if (!session.company) {
+    return (
+      <>
+        <Onboarding user={session.user} world={world} onCreated={loadSession} />
+        <p className="onboard-tutorial small">Vuoi prima capire come funziona? <button className="btn btn-quiet btn-small" disabled={tutorialBusy}
+          onClick={() => void startTutorial('A', false)}>Prova il tutorial di coltivazione</button> (mondo didattico isolato, gratuito)</p>
+      </>
+    );
+  }
 
   const { user, company } = session;
   const tz = user.timezone;
@@ -196,6 +235,12 @@ export function App() {
           <b className="num">{formatEuro(company.cash.available)}</b>
           <span>{company.cash.reserved !== '0.00' ? `${formatEuro(company.cash.reserved)} impegnati` : 'disponibile'}</span>
         </div>
+        <button className={`icon-btn${screen === 'tutorial' ? ' on' : ''}`} aria-label="Tutorial" title="Tutorial" onClick={() => setScreen('tutorial')}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z M6 11v5c3 2 9 2 12 0v-5 M22 9v6" /></svg>
+        </button>
+        <button className="icon-btn" aria-label="Enciclopedia" title="Enciclopedia (?)" aria-expanded={encyclopedia} onClick={() => setEncyclopedia((o) => !o)}>
+          <span aria-hidden="true" style={{ fontWeight: 700 }}>?</span>
+        </button>
         <button className="icon-btn" aria-label={`Notifiche${unread ? ', non lette presenti' : ''}`} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0" /></svg>
           {unread && <span className="dot" />}
@@ -224,7 +269,14 @@ export function App() {
       </nav>
 
       <main className="main" id="main">
-        {demo && <DemoBar world={world} timezone={tz} premium={user.plan === 'premium'} onAdvanced={() => { void loadWorld(); changed(); }} />}
+        {demo && !inTutorial && <DemoBar world={world} timezone={tz} premium={user.plan === 'premium'} onAdvanced={() => { void loadWorld(); changed(); }} />}
+        {inTutorial && tutorial?.session && (
+          <TutorialBar status={tutorial} timezone={tz} onNavigate={(sc) => setScreen(sc as Screen)} onChanged={changed} onExit={() => void switchScope('public')} />
+        )}
+        {screen === 'tutorial' && tutorial && (
+          <TutorialHub status={tutorial} busy={tutorialBusy} onStart={(p, r) => void startTutorial(p, r)}
+            onResume={() => { void switchScope('tutorial'); const l = tutorial.lessons.find((x) => x.path === tutorial.session?.path && x.status === 'pending'); if (l) setScreen(l.screen as Screen); }} />
+        )}
         {screen === 'estate' && <Estate company={company} world={world} revision={revision} onNavigate={setScreen} />}
         {screen === 'land' && <LandCatalog company={company} world={world} catalog={catalog} onChanged={changed} />}
         {screen === 'agriculture' && <Agriculture catalog={catalog} revision={revision} timezone={tz} onChanged={changed} />}
@@ -242,7 +294,7 @@ export function App() {
       </main>
 
       <footer className="strip" aria-label="Centro operativo">
-        <span className="live" data-status={demo ? 'live' : live}><i />{demo ? 'Demo a turni' : live === 'live' ? 'In tempo reale' : live === 'connecting' ? 'Connessione…' : 'Disconnesso, riconnessione in corso'}</span>
+        <span className="live" data-status={demo || inTutorial ? 'live' : live}><i />{inTutorial ? 'Tutorial (mondo isolato)' : demo ? 'Demo a turni' : live === 'live' ? 'In tempo reale' : live === 'connecting' ? 'Connessione…' : 'Disconnesso, riconnessione in corso'}</span>
         {opsSummary && (
           <>
             <button className="strip-link" onClick={() => setScreen('operations')}>Operazioni in corso: <b>{opsSummary.active}</b>{opsSummary.blocked > 0 && <>, bloccate: <b className="bad">{opsSummary.blocked}</b></>}</button>
@@ -253,6 +305,7 @@ export function App() {
         {lastEvent && <span className="muted">Ultimo evento: {lastEvent}</span>}
       </footer>
 
+      {encyclopedia && <Encyclopedia onClose={() => setEncyclopedia(false)} />}
       {drawer && (
         <div className="drawer" role="dialog" aria-label="Notifiche">
           <header><b>Notifiche</b><button className="btn btn-quiet" onClick={() => setDrawer(false)}>Chiudi</button></header>

@@ -183,7 +183,10 @@ function ForecastPanel({ forecast, timezone, withQuote }: { forecast: CashForeca
   const pts = forecast.points.map((p) => ({ ...p, t: new Date(p.at).getTime(), v: Number(p.balance) }));
   const t0 = pts[0]!.t; const t1 = Math.max(new Date(forecast.horizon).getTime(), t0 + 3_600_000);
   const vals = pts.map((p) => p.v);
-  const lo = Math.min(0, ...vals); const hi = Math.max(1, ...vals);
+  // Scala sui valori (non da zero), così i movimenti si vedono; lo zero entra solo se la cassa va in negativo.
+  const vMin = Math.min(...vals); const vMax = Math.max(...vals);
+  const margin = Math.max((vMax - vMin) * 0.2, Math.abs(vMax) * 0.01, 1);
+  const lo = vMin < 0 ? Math.min(0, vMin - margin) : Math.max(0, vMin - margin); const hi = vMax + margin;
   const W = 640; const H = 180; const pad = 28;
   const x = (t: number) => pad + ((t - t0) / (t1 - t0)) * (W - pad * 2);
   const y = (v: number) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - pad * 2);

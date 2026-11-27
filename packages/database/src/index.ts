@@ -35,3 +35,6 @@ export * from './services/containers';
 export * from './services/lot-ops';
 export * from './services/production-orders';
 export * from './services/farmers';
+export * from './services/tutorial';
+export * from './services/tutorial-content';
+export * from './services/encyclopedia';

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
@@ -5,9 +6,10 @@ import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
   assertWorldsOnCurrentBalance, upgradeWorldsToCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
   schedulerStats, withTx, worldState, type Pool,
+  tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, seasonHandlers, simulationHandlers,
 } from '@olive/database';
 import {
-  CreateCompanyRequest, DomainError, LandQuoteQuery, LoginRequest, RegisterRequest,
+  CreateCompanyRequest, DomainError, LandQuoteQuery, LoginRequest, RegisterRequest, TutorialAdvanceSchema, TutorialStartSchema,
   type ApiErrorBody, type UserDto,
 } from '@olive/shared';
 import type { Clock } from '@olive/simulation';
@@ -20,11 +22,14 @@ import { registerIndustryRoutes } from './routes-industry';
 import { registerCommerceRoutes } from './routes-commerce';
 
 export const SESSION_COOKIE = 'oe_session';
+/** Header con cui il client chiede di operare nel proprio tutorial isolato (v3.5.1 §11). */
+export const SCOPE_HEADER = 'x-olive-scope';
 
 declare module 'fastify' {
   interface FastifyRequest {
     user: UserDto | null;
     sessionToken: string | null;
+    olScope: { worldId: string; now: Date; tutorial: true } | null;
   }
 }
 
@@ -51,6 +56,14 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
   const world = await getWorldByName(pool, config.defaultWorldName);
   if (!world) throw new Error(`Mondo "${config.defaultWorldName}" inesistente: eseguire pnpm db:seed`);
   const worldId = world.id;
+  /**
+   * Scope della richiesta (v3.5.1 §11): mondo pubblico, oppure il mondo isolato del tutorial dell'utente con
+   * il suo clock virtuale. Stesso motore e stesse rotte: cambiano solo mondo e istante logico.
+   */
+  const scope = new AsyncLocalStorage<{ worldId: string; now: Date; tutorial: true }>();
+  const W = () => scope.getStore()?.worldId ?? worldId;
+  const scopedClock: Clock = { now: () => scope.getStore()?.now ?? clock.now() };
+  const handlers = { ...seasonHandlers, ...simulationHandlers };
 
   await app.register(cookie);
   await app.register(cors, { origin: config.webOrigin, credentials: true });
@@ -62,6 +75,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
 
   app.decorateRequest('user', null);
   app.decorateRequest('sessionToken', null);
+  app.decorateRequest('olScope', null);
 
   // Autenticazione verificata server-side a ogni richiesta (cookie httpOnly o Bearer).
   app.addHook('onRequest', async (req) => {
@@ -71,6 +85,17 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
       req.user = await authenticate(pool, token, clock.now());
       req.sessionToken = req.user ? token : null;
     }
+    if (req.headers[SCOPE_HEADER] === 'tutorial' && !req.url.startsWith('/api/v1/tutorial') && req.user) {
+      const t = await tutorialScope(pool, req.user.id, clock.now());
+      if (!t) throw new DomainError('NOT_FOUND', 'Nessun tutorial attivo: avvia un percorso o torna al mondo pubblico');
+      req.olScope = { worldId: t.worldId, now: t.now, tutorial: true };
+    }
+  });
+  // Il resto del ciclo della richiesta (hook successivi e handler) gira dentro lo scope: callback esplicita,
+  // così il contesto asincrono si propaga con certezza.
+  app.addHook('preHandler', (req, _reply, done) => {
+    if (req.olScope) scope.run(req.olScope, done);
+    else done();
   });
 
   app.setErrorHandler((err, req, reply) => {
@@ -140,21 +165,22 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
 
   app.get('/api/v1/me', async (req) => {
     const user = requireUser(req);
-    return { user, company: await companyForUser(pool, worldId, user.id), worldId };
+    return { user, company: await companyForUser(pool, W(), user.id), worldId: W(), tutorial: !!scope.getStore() };
   });
 
   // ------------------------------------------------------------------ mondo e cataloghi
-  app.get('/api/v1/world/state', async () => worldState(pool, worldId, clock.now()));
+  app.get('/api/v1/world/state', async () => ({ ...(await worldState(pool, W(), scopedClock.now())), tutorial: !!scope.getStore() }));
 
   app.get('/api/v1/catalog/land', async (req) => {
     requireUser(req);
     const q = LandQuoteQuery.parse(req.query);
-    return { quotes: await landQuotes(pool, worldId, q.regionCode, q.hectares) };
+    return { quotes: await landQuotes(pool, W(), q.regionCode, q.hectares) };
   });
 
   // ------------------------------------------------------------------ aziende
   app.post('/api/v1/companies', async (req, reply) => {
     const user = requireUser(req);
+    if (scope.getStore()) throw new DomainError('FORBIDDEN', 'Nel tutorial l’azienda didattica esiste già');
     const key = idempotencyKey(req);
     const body = CreateCompanyRequest.parse(req.body);
     const result = await withTx(pool, (tx) =>
@@ -193,9 +219,30 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     };
   });
 
-  registerFarmRoutes(app, { pool, clock, worldId });
-  registerIndustryRoutes(app, { pool, clock, worldId });
-  registerCommerceRoutes(app, { pool, clock, worldId });
+  registerFarmRoutes(app, { pool, clock: scopedClock, world: W });
+  registerIndustryRoutes(app, { pool, clock: scopedClock, world: W });
+  registerCommerceRoutes(app, { pool, clock: scopedClock, world: W });
+
+  // ------------------------------------------------------------------ tutorial (v3.5.1 §11) ed enciclopedia (§11.7)
+  // Le rotte del tutorial usano sempre il tempo reale: gestiscono la sessione, non il mondo di gioco.
+  app.get('/api/v1/tutorial', async (req) => tutorialStatus(pool, requireUser(req).id, clock.now()));
+  app.post('/api/v1/tutorial/sessions', async (req, reply) => {
+    const user = requireUser(req);
+    const body = TutorialStartSchema.parse(req.body ?? {});
+    const s = await startTutorial(pool, handlers, { userId: user.id, path: body.path, restart: body.restart, realNow: clock.now() });
+    return reply.status(201).send(s);
+  });
+  app.post('/api/v1/tutorial/advance', async (req) => {
+    const user = requireUser(req);
+    const body = TutorialAdvanceSchema.parse(req.body ?? {});
+    return advanceTutorial(pool, handlers, { userId: user.id, ...body, realNow: clock.now() });
+  });
+  app.post('/api/v1/tutorial/close', async (req) => closeTutorial(pool, requireUser(req).id, clock.now()));
+  app.post<{ Params: { id: string } }>('/api/v1/tutorial/lessons/:id/complete', async (req) =>
+    completeLesson(pool, { userId: requireUser(req).id, lessonId: req.params.id, realNow: clock.now() }));
+  app.post<{ Params: { id: string } }>('/api/v1/tutorial/lessons/:id/skip', async (req) =>
+    skipLesson(pool, { userId: requireUser(req).id, lessonId: req.params.id, realNow: clock.now() }));
+  app.get<{ Querystring: { q?: string } }>('/api/v1/encyclopedia', async (req) => { requireUser(req); return encyclopedia(req.query.q); });
 
   // ------------------------------------------------------------------ live (WebSocket)
   app.get('/api/v1/ws', { websocket: true }, async (socket, req) => {
@@ -204,7 +251,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
       socket.close(4401, 'unauthenticated');
       return;
     }
-    const company = await companyForUser(pool, worldId, req.user.id);
+    const company = await companyForUser(pool, worldId, req.user.id); // il live riguarda solo il mondo pubblico
     hub.attach(socket, company?.id ?? null);
   });
 

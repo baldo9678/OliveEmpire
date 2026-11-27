@@ -308,3 +308,10 @@ export const CalendarRequest = z.discriminatedUnion('kind', [
 // ---- Milestone 5: finanza ----
 export const LoanRequest = z.object({ product: z.enum(['mortgage', 'industrial', 'working']), amount: z.coerce.number().positive().max(100_000_000), seasons: z.coerce.number().int().min(1).max(20) });
 export const RepayRequest = z.object({ amount: z.coerce.number().positive() });
+
+/** v3.5.1 §11 — tutorial isolato: avvio (o replay) di un percorso e avanzamento del clock del sandbox. */
+export const TutorialStartSchema = z.object({ path: z.enum(['A', 'B', 'C', 'D']), restart: z.boolean().optional() }).strict();
+export const TutorialAdvanceSchema = z.object({
+  minutes: z.coerce.number().int().min(1).max(4320).optional(),
+  mode: z.enum(['next_event', 'next_phase']).optional(),
+}).strict().refine((b) => (b.minutes === undefined) !== (b.mode === undefined), { message: 'Indica minuti oppure modalità' });
