@@ -3,7 +3,7 @@ import type { BuiltApp } from '@olive/api/src/app';
 import { drainDue, many, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { officialOliveCategories } from '@olive/balance';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyRootedOrchard } from './helpers';
 
 const DAY = 86_400_000;
 const handlers = { ...seasonHandlers, ...simulationHandlers };
@@ -52,7 +52,7 @@ describe('M3 — filiera industriale', () => {
   it('rooted orchard and a food plant sized in m² (§9), under construction for 48 h', async () => {
     const tpl = await one<{ id: string }>(pool, `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id
       WHERE r.code = 'sicilia' AND p.fertility = 'medium' AND p.water_access = 'medium' AND p.slope = 'moderate'`);
-    const o = await post('/api/v1/orchards/purchase', { templateId: tpl.id, hectares: 1, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 });
+    const o = await legacyRootedOrchard(built, pool, A.token, { templateId: tpl.id, hectares: 1, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 }, clock.now());
     expect(o.statusCode, o.body).toBe(201);
     orchardId = o.json().orchardId;
 

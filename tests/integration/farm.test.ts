@@ -6,7 +6,7 @@ import {
 } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { TABLE_ELIGIBLE_CALIBRES } from '@olive/balance';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand, legacyRootedOrchard, legacyNursery } from './helpers';
 
 const DAY = 86_400_000;
 const handlers = { ...seasonHandlers, ...simulationHandlers };
@@ -83,7 +83,7 @@ describe('M2 — vertical slice agricola', () => {
   });
 
   it('nursery planting on an owned empty plot (§6) with all validations', async () => {
-    const plant = (body: object, token = A.token) => post(token, '/api/v1/orchards/plant', body);
+    const plant = (body: { plotId: string; cultivarCode: string; systemCode: string; age: number }, token = A.token) => legacyNursery(built, pool, token, body, clock.now());
     expect((await plant({ plotId: plotA, cultivarCode: 'nocellara', systemCode: 'traditional', age: 11 })).statusCode).toBe(422);
     expect((await plant({ plotId: plotA, cultivarCode: 'coratina', systemCode: 'superintensive', age: 3 })).statusCode).toBe(422);
     expect((await plant({ plotId: plotA, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 }, B.token)).json().error.code).toBe('NOT_FOUND');
@@ -106,9 +106,9 @@ describe('M2 — vertical slice agricola', () => {
   });
 
   it('rooted orchard bought before flowering includes tree value and has a crop this season', async () => {
-    const r = await post(A.token, '/api/v1/orchards/purchase', {
+    const r = await legacyRootedOrchard(built, pool, A.token, {
       templateId: await templateId('sicilia', 'medium', 'medium', 'moderate'), hectares: 3, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30,
-    });
+    }, clock.now());
     expect(r.statusCode).toBe(201);
     // v3.5.3: terreno 3 × 7.500 × 0,95 = 21.375; piante 450 × 150 = 67.500; oneri 2% = 1.777,50.
     expect(r.json()).toMatchObject({ trees: 450, total: '90652.50', cropThisSeason: true });
@@ -122,9 +122,9 @@ describe('M2 — vertical slice agricola', () => {
 
   it('insufficient funds: rejected with INSUFFICIENT_FUNDS and no debit', async () => {
     const before = await cash(A.token);
-    const r = await post(A.token, '/api/v1/orchards/purchase', {
+    const r = await legacyRootedOrchard(built, pool, A.token, {
       templateId: await templateId('sicilia', 'high', 'high', 'flat'), hectares: 30, cultivarCode: 'coratina', systemCode: 'traditional', age: 80,
-    });
+    }, clock.now());
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe('INSUFFICIENT_FUNDS');
     expect(await cash(A.token)).toEqual(before);
@@ -172,9 +172,10 @@ describe('M2 — vertical slice agricola', () => {
   let orchardB: string;
   it('mid-season purchase pays the standard care already done and fruits this season (owner decision)', async () => {
     const cash0 = Number(await balance(B.companyId, '1000'));
-    const r = await post(B.token, '/api/v1/orchards/purchase', {
-      templateId: await templateId('andalusia', 'medium', 'high', 'flat'), hectares: 1, cultivarCode: 'arbequina', systemCode: 'traditional', age: 20,
-    });
+    const r = await legacyRootedOrchard(built, pool, B.token, {
+      // v3.5.5: Arbequina non è più tradizionale (18 combinazioni); stessa prova con la Manzanilla tradizionale andalusa.
+      templateId: await templateId('andalusia', 'medium', 'high', 'flat'), hectares: 1, cultivarCode: 'manzanilla', systemCode: 'traditional', age: 20,
+    }, clock.now());
     expect(r.statusCode, r.body).toBe(201);
     const body = r.json();
     // Giovedì: concimazione (lun), trinciatura (mar), rameico (mar) già eseguiti; antimosca (gio 14:24) non ancora.

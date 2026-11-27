@@ -29,18 +29,19 @@ const call = async (method: 'GET' | 'POST', url: string, token?: string, payload
 const reg = await call('POST', '/api/v1/auth/register', undefined, { email: 'qa@example.test', password: 'password-sicura-123', displayName: 'Baldassare', timezone: 'Europe/Rome' });
 const t = reg.token as string;
 await call('POST', '/api/v1/companies', t, { name: 'Oleificio Valle del Belice', regionCode: 'sicilia' });
-const land = await call('GET', '/api/v1/catalog/land?regionCode=sicilia&hectares=5', t);
-const empty = land.quotes.find((q: { fertility: string; water: string; slope: string }) => q.fertility === 'high' && q.water === 'high' && q.slope === 'flat');
-// v3.5.5: niente terra nuda né vivaio; un uliveto radicato al posto dell'impianto da vivaio.
-const plot = await call('POST', '/api/v1/orchards/purchase', t, { templateId: empty.templateId, hectares: 5, cultivarCode: 'nocellara', systemCode: 'traditional', age: 10, name: 'Contrada Giacalone' });
+// v3.5.5 D2: uliveti per categoria e distretto (preventivo + conferma); niente terra nuda, vivaio né listino storico.
+const buy = async (token: string, categoryId: string, districtId: string) => {
+  const q = await call('POST', '/api/v1/land/quotes', token, { categoryId, districtId, units: 1 });
+  return (await call('POST', `/api/v1/land/quotes/${q.quoteId}/accept`, token, {})).plots[0] as { plotId: string; orchardId: string };
+};
+const plot = await buy(t, 'LAND:nocellara:T:10:XS', 'IT-NOCELLARA-01');
 await call('POST', `/api/v1/plots/${plot.plotId}/irrigation`, t);
-const med = land.quotes.find((q: { fertility: string; water: string; slope: string }) => q.fertility === 'medium' && q.water === 'medium' && q.slope === 'moderate');
-const rooted = await call('POST', '/api/v1/orchards/purchase', t, { templateId: med.templateId, hectares: 3, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30, name: 'Uliveto Sant’Anna' });
+const rooted = await buy(t, 'LAND:nocellara:T:30:XS', 'IT-NOCELLARA-01');
 // Secondo account (filiera M3): 1 ha di uliveto adulto + stabilimento alimentare, cantiere di 48 h (§9).
 const reg2 = await call('POST', '/api/v1/auth/register', undefined, { email: 'frantoio@example.test', password: 'password-sicura-123', displayName: 'Baldassare', timezone: 'Europe/Rome' });
 const t2 = reg2.token as string;
 await call('POST', '/api/v1/companies', t2, { name: 'Frantoio Belice', regionCode: 'sicilia' });
-const r2 = await call('POST', '/api/v1/orchards/purchase', t2, { templateId: med.templateId, hectares: 1, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30, name: 'Uliveto Belice' });
+const r2 = await buy(t2, 'LAND:nocellara:T:30:XS', 'IT-NOCELLARA-02');
 const plant = await call('POST', '/api/v1/facilities', t2, { regionCode: 'sicilia', buildingCode: 'food_plant', coveredM2: 180, storageM2: 30, name: 'Frantoio Belice' });
 for (const machineCode of ['micro_mill', 'oil_silo', 'oil_silo', 'treatment_tank', 'fermentation_tank', 'bottler', 'capper_labeler']) {
   await call('POST', `/api/v1/facilities/${plant.facilityId}/machines`, t2, { machineCode });
@@ -64,9 +65,7 @@ const nurseryOrchard = plots.plots.find((p: { id: string }) => p.id === plot.plo
 await advance(2.0);
 await call('POST', '/api/v1/farm/tasks', t, { orchardId: nurseryOrchard, type: 'irrigation', m3PerHa: 1000 });
 await advance(3.2);
-const sic = await call('GET', '/api/v1/catalog/land?regionCode=andalusia&hectares=1', t);
-const tpl = sic.quotes.find((q: { fertility: string; water: string; slope: string }) => q.fertility === 'low' && q.water === 'none' && q.slope === 'steep');
-await call('POST', '/api/v1/orchards/purchase', t, { templateId: tpl.templateId, hectares: 1, cultivarCode: 'arbequina', systemCode: 'traditional', age: 10, name: 'Uliveto del giovedì' });
+await buy(t, 'LAND:manzanilla:T:10:XS', 'ES-MANZANILLA-01');
 await advance(4.04);
 // Raccolta per mensa → crivellatura del contoterzista → trasporto allo stabilimento → scelta per calibro.
 await call('POST', `/api/v1/facilities/${plant.facilityId}/packaging`, t2, { code: 'pkg_oil_500_standard', units: 400 });

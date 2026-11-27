@@ -1,5 +1,6 @@
 import { reviewWorldCreditLines } from './credit';
 import { updateStructuralMarket } from './structural-market';
+import { districtSeasonOpen } from './land-market';
 import { renewCertifications } from './certifications';
 import { macroInitial } from '@olive/balance';
 import { seasonEnd, seasonStart } from '@olive/simulation';
@@ -62,6 +63,8 @@ export async function openSeason(tx: Tx, worldId: string, seasonNo: number, logi
   await reviewWorldCreditLines(tx, worldId, logicalNow);
   // v3.5.3 §1.1: controller NPC per segmento e osservatorio (prezzi per segmento dietro feature flag).
   await updateStructuralMarket(tx, worldId, seasonNo, logicalNow);
+  // v3.5.5 D2: crescita e rinnovo NPC sul registro dei distretti, pool starter ricostituito (v3.5.9 §4).
+  await districtSeasonOpen(tx, worldId, logicalNow);
   await ensureDemandBudgets(tx, worldId, seasonNo);
   // Certificazioni (M5): mantenimento dell'annata e fine delle conversioni.
   await renewCertifications(tx, worldId, seasonNo, logicalNow);

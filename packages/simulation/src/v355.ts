@@ -107,6 +107,26 @@ export function lineEquivalentTonsPerHour(sku: string) {
   if (l.family === 'ST') return v355.lineIntake.stPayloadTons[l.size] / 2;
   return l.cycleHours ? l.capacity / l.cycleHours / 1000 : l.capacity / 1000;
 }
+/**
+ * v3.5.9 §2 — capacità annua di una linea: fisica e operativa (× utilizzo, una sola volta), con il vincolo che la limita.
+ * Batch: cicli interi `floor(168 / ciclo)` × kg/ciclo, ma mai oltre il ricevimento del fresco nella finestra di raccolta.
+ */
+export function lineAnnualCapacity(sku: string) {
+  const l = v355.lineBySku.get(sku);
+  if (!l) throw new Error(`Linea sconosciuta: ${sku}`);
+  const c = v355.annualCapacity;
+  let physical: number; let limitedBy: 'cycles' | 'receiving' | 'hours';
+  if (v355.lineFamilies[l.family].kind === 'batch') {
+    const cycles = l.capacity * Math.floor(c.seasonHours / l.cycleHours!);
+    const receiving = v355.lineIntake.freshTonsPerHour[l.size] * 1000 * c.receivingWindowHours;
+    physical = Math.min(cycles, receiving);
+    limitedBy = receiving < cycles ? 'receiving' : 'cycles';
+  } else {
+    physical = l.capacity * c.continuousHours;
+    limitedBy = 'hours';
+  }
+  return { sku, physical, operational: physical * c.utilisation, limitedBy };
+}
 /** §6.3: capacità netta del confezionamento per formato: `min(rate_ref, unit_rate × netto_per_unità)`, unit_rate = rate_ref ÷ 1. */
 export const packagingNetRate = (rateRef: number, netPerUnit: number) => Math.min(rateRef, rateRef * netPerUnit);
 

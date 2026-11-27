@@ -1,3 +1,4 @@
+import { v355 } from '@olive/balance';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { freshDecay, npcDemand } from '@olive/balance';
 const channels = npcDemand.channels;
@@ -65,12 +66,12 @@ describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
   it('A27: Chemlali, Biancolilla e Lecciana legacy non si piantano, non si comprano, non si convocano; nessun relabel', async () => {
     const land = await legacyBareLand(built, pool, T.token, { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1 }, clock.now());
     expect(land.statusCode, land.body).toBe(201);
+    // v3.5.5: niente vivaio né listino storico; neanche il completamento del terreno nudo accetta le cultivar legacy.
     for (const cultivarCode of ['chemlali', 'biancolilla', 'lecciana']) {
-      const plant = await post(T.token, '/api/v1/orchards/plant', { plotId: land.json().plotId, cultivarCode, systemCode: 'traditional', age: 3 });
+      const plant = await post(T.token, `/api/v1/plots/${land.json().plotId}/renewal`, { cultivarCode, technology: 'traditional' });
       expect(plant.statusCode).toBe(422);
-      const rooted = await post(T.token, '/api/v1/orchards/purchase', { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1, cultivarCode, systemCode: 'traditional', age: 30 });
-      expect(rooted.statusCode).toBe(422);
     }
+    expect(v355.landCategories.some((c) => ['chemlali', 'biancolilla', 'lecciana'].includes(c.cultivar))).toBe(false);
     const region = await one<{ id: string }>(pool, `SELECT r.id FROM regions r JOIN worlds w ON w.balance_version_id = r.balance_version_id WHERE w.id = $1 AND r.code = 'creta'`, [worldId]);
     await withTx(pool, (tx) => tx.query(`INSERT INTO farmer_npcs(id, world_id, region_id, seq, name, hectares, cultivar_code, harvest_method)
       VALUES (gen_random_uuid(), $1, $2, 999, 'Legacy (999)', 4, 'biancolilla', 'manual')`, [worldId, region.id]));
@@ -89,21 +90,22 @@ describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
     const land = await legacyBareLand(built, pool, S.token, { templateId: await templateId('sicilia', 'medium', 'high', 'flat'), hectares: 2 }, clock.now());
     expect(land.statusCode, land.body).toBe(201);
     const plotId = land.json().plotId;
-    for (const systemCode of ['intensive', 'superintensive']) {
-      const r = await post(S.token, '/api/v1/orchards/plant', { plotId, cultivarCode: 'nocellara', systemCode, age: 2 });
+    // v3.5.5: le combinazioni ammesse valgono anche per il completamento di un terreno nudo legacy (18 combinazioni).
+    for (const technology of ['intensive', 'superintensive']) {
+      const r = await post(S.token, `/api/v1/plots/${plotId}/renewal`, { cultivarCode: 'nocellara', technology });
       expect(r.statusCode).toBe(422);
     }
     expect((await post(S.token, `/api/v1/plots/${plotId}/irrigation`)).statusCode).toBe(201);
-    const ok = await post(S.token, '/api/v1/orchards/plant', { plotId, cultivarCode: 'koroneiki', systemCode: 'superintensive', age: 2 });
+    const ok = await post(S.token, `/api/v1/plots/${plotId}/renewal`, { cultivarCode: 'koroneiki', technology: 'superintensive' });
     expect(ok.statusCode, ok.body).toBe(201);
-    // Vivaio v3.5.3: 2 ha × 1.600 piante × 5 €/pianta (età 2) × 1,00 (Koroneiki).
-    expect(ok.json().treesCost).toBe('16000.00');
+    // v3.5.5 §3: 2 ha × 12.000 €/ha × 1,00 (Koroneiki), nessun prezzo per pianta.
+    expect(ok.json().cost).toBe('24000.00');
   });
 
-  it('A25: il mercato vende solo uliveti tradizionali; intensivo rifiutato', async () => {
+  it('A25 (superato dalla v3.5.5): il listino storico degli uliveti è ritirato; I/S radicati si comprano per categoria', async () => {
     const r = await post(S.token, '/api/v1/orchards/purchase', { templateId: await templateId('sicilia', 'medium', 'medium', 'flat'), hectares: 1, cultivarCode: 'coratina', systemCode: 'intensive', age: 10 });
-    expect(r.statusCode).toBe(422);
-    expect(r.json().error.message).toMatch(/solo uliveti tradizionali/);
+    expect(r.statusCode).toBe(410);
+    expect(v355.landCategories.some((c) => c.id === 'LAND:coratina:I:5:M')).toBe(true);
   });
 
   it('A05/A06: il lotto fresco nasce col k del metodo; i lotti col vecchio k vengono fotografati una sola volta', async () => {

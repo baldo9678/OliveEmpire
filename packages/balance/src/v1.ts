@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.23.0';
+export const BALANCE_VERSION = '2.24.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -35,6 +35,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.19.0', notes: 'Decisione del proprietario (27/11/2026, Fase 4 punto 1B): starter kit invariato, MARKET_SCALE = 10 su riferimenti del fresco, domanda finale delle commesse e acquisti dei grossisti NPC. Simulazione: mondo simmetrico a 1.000 attivi in utile per tutte le strategie, fresco ~7%.' },
   { version: '2.22.0', notes: 'v3.5.3 consolidato C3–C4: logistica (tariffe agricole €/kg e commerciali a pallet per distanza, autocarro proprio); ritenzione dell’olio per 168 h inox 0,90, climatizzato 0,95, fusti/taniche/IBC 0,85 (k = −ln r ÷ 168); conti 4950/5950 plusvalenze e minusvalenze da cessione di cespiti.' },
   { version: '2.23.0', notes: 'v3.5.5 D1: cataloghi versionati del nuovo modello (420 categorie fondiarie, 60 linee complete, 48 distretti, metodi mensa, listini olio e mensa, curve T/I/S, amministrazione progressiva); vivaio e terra nuda non più acquistabili. Prezzi operativi v3.5.3 invariati fino a D2–D4.' },
+  { version: '2.24.0', notes: 'v3.5.5 D2: mercato degli appezzamenti per categoria e distretto (coorti NPC, contatori, prezzo marginale, onere 2%), rinnovo come servizio, pool starter protetto (v3.5.9), superintensivo fermo al 60% oltre 25 anni, conti 1515/1595/5960 per il premio d’espansione; capacità annua unica delle linee (v3.5.9).' },
   { version: '2.21.0', notes: 'v3.5.3 consolidato C1: catalogo di 12 cultivar (Nocellara, Bella di Cerignola, Coratina, Leccino, Picual, Arbequina, Hojiblanca, Manzanilla, Koroneiki, Tsounati, Kalamon, Chalkidiki) e 20 combinazioni; Chemlali, Biancolilla e Lecciana legacy senza relabel; quote logaritmiche di domanda; nuove regioni Italia centrale, Catalogna, Creta, Macedonia greca con hub e distanze di gioco; Tunisia solo legacy; partenza per cultivar nella regione dove è predominante; curva tradizionale fino a 95% a 100 anni; zone DOP di gioco per cultivar.' },
   { version: '2.20.0', notes: 'v3.5.3 M2: fresco k 0,010/h e cella 0,001/h × moltiplicatore del metodo (fotografia dei lotti esistenti all’attivazione); Lecciana al posto della Chemlali (legacy: nessun impianto, vivaio, NPC, commessa nuovi); compatibilità impianti (mensa solo tradizionale, intensivo/superintensivo solo olio); superintensivo resa ×2; vivaio 3…58 €/pianta; uliveto tradizionale adulto 30.000 €/ha; pagamenti clienti alla partenza, GDO +72 h; configurazione v3.5.3 nel catalogo.' },
   { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
@@ -166,8 +167,8 @@ export const cultivars: ReadonlyArray<CultivarDef> = [
   { code: 'bella_cerignola', name: 'Bella di Cerignola', country: 'IT', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: medianOf('bella_cerignola'), nurseryMultiplier: '1.20', phase: 'beta', allowedSystems: ['traditional'] },
   { code: 'coratina', name: 'Coratina', country: 'IT', use: 'oil', yieldKgHa: 6500, oilYield: '0.22', meanFruitWeightG: medianOf('coratina'), nurseryMultiplier: '1.00', phase: 'alpha', allowedSystems: ['traditional', 'intensive'] },
   { code: 'leccino', name: 'Leccino', country: 'IT', use: 'oil', yieldKgHa: 7000, oilYield: '0.18', meanFruitWeightG: medianOf('leccino'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
-  { code: 'picual', name: 'Picual', country: 'ES', use: 'oil', yieldKgHa: 7500, oilYield: '0.22', meanFruitWeightG: medianOf('picual'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
-  { code: 'arbequina', name: 'Arbequina', country: 'ES', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: medianOf('arbequina'), nurseryMultiplier: '0.90', phase: 'alpha', allowedSystems: ['traditional', 'intensive', 'superintensive'] },
+  { code: 'picual', name: 'Picual', country: 'ES', use: 'oil', yieldKgHa: 7500, oilYield: '0.22', meanFruitWeightG: medianOf('picual'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['intensive'] },
+  { code: 'arbequina', name: 'Arbequina', country: 'ES', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: medianOf('arbequina'), nurseryMultiplier: '0.90', phase: 'alpha', allowedSystems: ['intensive', 'superintensive'] },
   { code: 'hojiblanca', name: 'Hojiblanca', country: 'ES', use: 'mixed', yieldKgHa: 7500, oilYield: '0.18', meanFruitWeightG: medianOf('hojiblanca'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive'] },
   { code: 'manzanilla', name: 'Manzanilla', country: 'ES', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: medianOf('manzanilla'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional'] },
   { code: 'koroneiki', name: 'Koroneiki', country: 'GR', use: 'oil', yieldKgHa: 6500, oilYield: '0.21', meanFruitWeightG: medianOf('koroneiki'), nurseryMultiplier: '1.00', phase: 'beta', allowedSystems: ['traditional', 'intensive', 'superintensive'] },
@@ -238,11 +239,12 @@ export const ageCurve = [
   { age: 15, traditional: 100, intensive: 100, superintensive: 95 },
   { age: 20, traditional: 100, intensive: 100, superintensive: 80 },
   { age: 25, traditional: 100, intensive: 95, superintensive: 60 },
-  { age: 35, traditional: 100, intensive: 85, superintensive: 30 },
-  { age: 50, traditional: 100, intensive: 65, superintensive: 10 },
-  { age: 80, traditional: 100, intensive: 30, superintensive: 5 },
-  // v3.5.3 consolidato §8: tradizionale lineare fino a 95% a 100 anni.
-  { age: 100, traditional: 95, intensive: 30, superintensive: 5 },
+  { age: 35, traditional: 100, intensive: 85, superintensive: 60 },
+  { age: 50, traditional: 100, intensive: 65, superintensive: 60 },
+  { age: 80, traditional: 100, intensive: 30, superintensive: 60 },
+  // v3.5.3 consolidato §8: tradizionale lineare fino a 95% a 100 anni. v3.5.5 §2.3: superintensivo oltre 25 anni fermo
+  // al nodo finale 60% finché la coda non è calibrata (prima scendeva a 30/10/5%).
+  { age: 100, traditional: 95, intensive: 30, superintensive: 60 },
 ] as const;
 
 /** B §5 — terreni. Prezzo base unico (non regionale). */
@@ -414,6 +416,9 @@ export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: 
   { code: '1520', name: 'Fabbricati', type: 'asset' },
   { code: '1530', name: 'Macchinari', type: 'asset' },
   { code: '1590', name: 'Fondi ammortamento', type: 'contra_asset' },
+  // v3.5.5 §5: premio d'espansione pagato all'NPC, costo storico non recuperabile, svalutato subito; fuori da garanzie e plafond.
+  { code: '1515', name: 'Premi d’espansione (costo storico)', type: 'asset' },
+  { code: '1595', name: 'Svalutazione premi d’espansione', type: 'contra_asset' },
   { code: '2000', name: 'Debiti fornitori', type: 'liability' },
   { code: '2100', name: 'Debiti finanziari', type: 'liability' },
   { code: '2200', name: 'Debiti tributari', type: 'liability' },
@@ -443,6 +448,7 @@ export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: 
   { code: '5800', name: 'Imposte', type: 'expense' },
   { code: '5900', name: 'Svalutazioni/scarti/penali', type: 'expense' },
   { code: '5950', name: 'Minusvalenze da cessione di cespiti', type: 'expense' },
+  { code: '5960', name: 'Svalutazione premi d’espansione', type: 'expense' },
 ];
 
 /** Conti a saldo naturale "Dare" (saldo = dare − avere); gli altri: avere − dare. */

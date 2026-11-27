@@ -42,7 +42,8 @@ export function ageFactor(system: SystemCode, age: number): number {
   // v3.5.3 consolidato §8: tradizionale lineare tra i nodi fino a 95% a 100 anni, poi −0,25 pt/anno (pendenza del tratto
   // 80–100) fino al floor 70% (I). Intensivo e superintensivo: −0,5 pt/anno oltre 80 fino al floor 5% (I master).
   if (system === 'traditional' && age > 100) pct = Math.max(70, pct - 0.25 * (age - 100));
-  if (system !== 'traditional' && age > 80) pct = Math.max(5, pct - 0.5 * (age - 80));
+  if (system === 'intensive' && age > 80) pct = Math.max(5, pct - 0.5 * (age - 80));
+  // v3.5.5 §2.3: superintensivo fermo al nodo finale oltre i 25 anni (nessun reset automatico, coda da calibrare).
   return pct / 100;
 }
 

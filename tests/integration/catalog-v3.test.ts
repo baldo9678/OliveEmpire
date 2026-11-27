@@ -3,7 +3,7 @@ import type { BuiltApp } from '@olive/api/src/app';
 import { drainDue, many, one, plotDop, reconcile, recordRevenue, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { treatmentEfficacy } from '@olive/simulation';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyRootedOrchard } from './helpers';
 
 /**
  * Catalogo v3.0 — amministrazione progressiva (§6), costi strutturali (§5) e certificazione DOP.
@@ -61,7 +61,7 @@ describe('certificazione DOP (catalogo v3.0)', () => {
   it('only plots with a cultivar of the regional disciplinare; facilities are not DOP-certified', async () => {
     const tpl = await one<{ id: string }>(pool, `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id
       WHERE r.code = 'sicilia' AND p.fertility = 'medium' AND p.water_access = 'medium' AND p.slope = 'moderate'`);
-    const o = await call('POST', '/api/v1/orchards/purchase', { templateId: tpl.id, hectares: 2, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 });
+    const o = await legacyRootedOrchard(built, pool, P.token, { templateId: tpl.id, hectares: 2, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 }, clock.now());
     expect(o.statusCode, o.body).toBe(201);
     plotId = (await one<{ plot_id: string }>(pool, 'SELECT plot_id FROM orchards WHERE id = $1', [o.json().orchardId])).plot_id;
     const q = await call('POST', '/api/v1/certifications/quote', { scope: 'plot', targetId: plotId, scheme: 'dop' });

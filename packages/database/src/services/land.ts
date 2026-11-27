@@ -13,7 +13,7 @@ import { notify, writeOutbox } from './outbox';
 
 const MAP_COLUMNS = 24;
 
-interface TemplateRow {
+export interface TemplateRow {
   id: string;
   region_id: string;
   region_code: string;
@@ -56,7 +56,7 @@ export async function allocateGrid(tx: Tx, companyId: string, side: number): Pro
   throw new Error('Mappa aziendale piena');
 }
 
-async function createPlot(
+export async function createPlot(
   tx: Tx, ctx: WorldCtx, companyId: string, t: TemplateRow, hectares: number, q: LandQuote, fee: string, at: Date, name?: string,
 ): Promise<string> {
   const season = seasonOf(ctx, at).seasonNo;
@@ -137,7 +137,7 @@ export function midSeasonCare(ctx: WorldCtx, at: Date, hectares: number, wageInd
  * Crea lo stato colturale coerente con le lavorazioni standard e con la pioggia già caduta
  * nell'annata. L'impianto fruttifica nell'annata come tutti gli altri.
  */
-async function initialCropState(
+export async function initialCropState(
   tx: Tx, ctx: WorldCtx,
   i: { orchardId: string; companyId: string; regionId: string; regionCode: string; at: Date; careCost: Decimal; origin: 'rooted' | 'nursery' },
 ): Promise<void> {

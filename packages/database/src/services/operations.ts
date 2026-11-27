@@ -396,6 +396,9 @@ export async function startFarmTask(tx: Tx, i: FarmTaskInput & { worldId: string
   const l = await loadOrchard(tx, i.worldId, i.companyId, i.orchardId, i.at, true);
   const busy = await maybeOne<{ type: string }>(tx, `SELECT type FROM operations WHERE orchard_id = $1 AND status IN ('running','blocked','paused','queued')`, [l.o.id]);
   if (busy) throw new DomainError('RESOURCE_BUSY', `Sull’uliveto è già attiva un’operazione (${busy.type})`);
+  // v3.5.5 §3: durante il rinnovo l'uliveto non è lavorabile.
+  const ren = await maybeOne<{ until: Date }>(tx, `SELECT renewal_until AS until FROM orchards WHERE id = $1 AND renewal_until > $2`, [l.o.id, i.at]);
+  if (ren) throw new DomainError('RESOURCE_BUSY', `Uliveto in rinnovo fino alle ${new Date(ren.until).toISOString().slice(11, 16)} UTC`);
   const q = buildQuote(l, i, i.at);
   if (q.blocking) throw new DomainError(q.blocking.code as never, q.blocking.message, { quote: q });
   if (q.params.equipment) {

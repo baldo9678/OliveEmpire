@@ -12,7 +12,7 @@ import {
   tableMethods, tablePrices,
 } from './v355-data';
 
-export const V355_CONFIG_VERSION = '3.5.5-d1';
+export const V355_CONFIG_VERSION = '3.5.5-d2';
 
 export { careCostPerHa, cultivarTable, districtTable, landPriceTable, methodWhitelist, oilPrices, priceBands, renewalFactor, tableDemand, tableMethods, tablePrices };
 
@@ -58,7 +58,7 @@ export const careBudget = {
   oil_S: { pruning: 280, fertilization: 350, phyto: 200, soil: 150, irrigation: 450, other: 100 },
 } as const;
 /** B §2: scarti conformi a olio delle cultivar da mensa (€/kg, stime di gioco). */
-export const cullOilPerKg: Record<string, number> = { cerignola: 0.32, manzanilla: 0.43, kalamon: 0.48, chalkidiki: 0.40 };
+export const cullOilPerKg: Record<string, number> = { bella_cerignola: 0.32, manzanilla: 0.43, kalamon: 0.48, chalkidiki: 0.40 };
 
 // ------------------------------------------------------------------ §3–§4 mercato degli appezzamenti
 /** R §3: taglie degli appezzamenti in ettari. */
@@ -98,6 +98,53 @@ export const renewal = {
 /** B §14: promozioni su lotti fondiari disponibili, sconto sul solo prezzo fisico. */
 export const landPromotion = { discount: [0.20, 0.30] as [number, number] } as const;
 
+/**
+ * D2 (I/B) — registro fisico dei distretti e coorti NPC. La superficie produttiva iniziale del §9.1 è ripartita per
+ * tecnologia (quote I, configurabili; il §9 attribuisce I a Picual/Hojiblanca olio e S ad Arbequina, T alle altre, con mix che
+ * può evolvere) e per età in coorti annuali uniformi fino a `maxAge`. Le 420 categorie restano template: un'offerta esiste solo
+ * dove una coorte della stessa cultivar/tecnologia/età ha abbastanza ettari NPC liberi.
+ */
+export const districtLedger = {
+  initialTechShare: {
+    nocellara: { traditional: 1 }, bella_cerignola: { traditional: 1 }, coratina: { traditional: 0.8, intensive: 0.2 },
+    leccino: { traditional: 0.8, intensive: 0.2 }, picual: { intensive: 1 }, arbequina: { intensive: 0.4, superintensive: 0.6 },
+    hojiblanca: { traditional: 0.5, intensive: 0.5 }, manzanilla: { traditional: 1 }, koroneiki: { traditional: 0.7, intensive: 0.2, superintensive: 0.1 },
+    tsounati: { traditional: 1 }, kalamon: { traditional: 1 }, chalkidiki: { traditional: 1 },
+  } as Record<string, Partial<Record<Tech, number>>>,
+  maxAge: { traditional: 60, intensive: 45, superintensive: 25 } as Record<Tech, number>,
+  /** regione climatica di ogni distretto (il clima e i salari restano per regione fino a D4). */
+  region: {
+    'IT-NOCELLARA': 'sicilia', 'IT-CERIGNOLA': 'puglia', 'IT-CORATINA': 'puglia', 'IT-LECCINO': 'italia_centrale',
+    'ES-PICUAL': 'andalusia', 'ES-HOJIBLANCA': 'andalusia', 'ES-MANZANILLA': 'andalusia', 'ES-ARBEQUINA': 'catalogna',
+    'GR-KORONEIKI': 'peloponneso', 'GR-TSOUNATI': 'creta', 'GR-KALAMON': 'peloponneso', 'GR-CHALKIDIKI': 'macedonia',
+  } as Record<string, string>,
+  /** I: validità del preventivo fondiario (minuti reali). */
+  quoteMinutes: 15,
+} as const;
+/** I: distretti fuori dalla regione prevalente della cultivar (regione climatica più vicina fra quelle del gioco). */
+export const districtRegionOverride: Record<string, string> = {
+  'GR-KORONEIKI-02': 'creta', 'GR-KORONEIKI-03': 'creta', 'GR-TSOUNATI-03': 'peloponneso', 'GR-TSOUNATI-04': 'peloponneso', 'ES-ARBEQUINA-04': 'andalusia',
+};
+export const districtRegion = (districtId: string) =>
+  districtRegionOverride[districtId] ?? districtLedger.region[districtId.slice(0, districtId.lastIndexOf('-'))] ?? 'sicilia';
+/**
+ * v3.5.9 §4 P0 (B, sperimentale) — pool starter protetto: per ogni distretto si tengono riservati ettari maturi per i futuri
+ * ingressi (10 ha ciascuno), che restano NPC e producono finché qualcuno non entra. Gli acquisti d'espansione non possono
+ * scendere sotto la riserva; la dotazione iniziale la consuma e l'apertura d'annata la ricostituisce da coorti mature reali.
+ * Previsione: massimo fra il minimo per distretto e gli ingressi medi delle ultime 4 annate × annate di copertura × peso.
+ */
+export const starterPool = {
+  haPerEntrant: 10,
+  minEntrantsPerDistrict: 20,
+  coverageSeasons: 4,
+  matureAge: { traditional: 15, intensive: 5, superintensive: 3 } as Record<Tech, number>,
+  /** tecnologia e età della dotazione iniziale per cultivar (la v3.5.5 non ammette Picual e Arbequina tradizionali). */
+  starter: {
+    picual: { tech: 'intensive' as Tech, age: 5 }, arbequina: { tech: 'intensive' as Tech, age: 5 },
+  } as Record<string, { tech: Tech; age: number }>,
+  defaultStarter: { tech: 'traditional' as Tech, age: 30 },
+} as const;
+
 // ------------------------------------------------------------------ §6 linee industriali complete
 export type LineFamily = 'FR' | 'DO' | 'SV' | 'GR' | 'CA' | 'SS' | 'SC' | 'DN' | 'AF' | 'RI' | 'CO' | 'PT' | 'IM' | 'CF' | 'ST';
 export type LineSize = 'S' | 'M' | 'L' | 'XL';
@@ -129,6 +176,14 @@ export const lineIntake = {
   stPayloadTons: { S: 4, M: 12, L: 36, XL: 90 } as Record<LineSize, number>,
   frFilterMaxYield: 0.25,
 } as const;
+/**
+ * v3.5.9 §2 P0 — capacità annua unica (preventivi, TIR, NPC, scheduler usano tutti questa).
+ * Batch: min(kg/ciclo × cicli interi nell'annata, ricevimento t/h × finestra di raccolta). Continue e confezionamento
+ * (ST compresa, già in kg/h equivalenti): kg/h × ore operative dell'annata. L'utilizzo 65% è disponibilità operativa,
+ * separata dalla capacità fisica e applicata una sola volta. `continuousHours` (I): ricavato dalla riga ST della v3.5.9
+ * (3.510.000 = 45.000 × 120 × 0,65), da verificare con il codice v3.5.6.
+ */
+export const annualCapacity = { seasonHours: 168, receivingWindowHours: 45, continuousHours: 120, utilisation: 0.65 } as const;
 /** B §6.5: premio d'espansione industriale `M = exp(k × effective_count^α)`, count = capacità cumulata della famiglia ÷ capacità richiesta. */
 export const industrialMarket = { curve: { k: 0.015, alpha: 1.6 }, replacementAtW: 1.0 } as const;
 /** B §6.4: costi operativi. FR per kg in ingresso (lavaggio+molitura), filtro per litro filtrato; mensa per kg; coefficienti di taglia. */
@@ -160,7 +215,7 @@ export const buildingPricesPerM2 = { industrialLand: 25, agriShed: 250, warehous
 export const tableProductMultiplier: Record<string, number> = { intere: 1, schiacciate: 1.15, denocciolate: 1.35, affettate: 1.40, condite: 1.50, marinate: 1.50, ripiene: 1.75, pate: 2.00 };
 export const tableMethodMultiplier: Record<string, number> = { DO: 1, SV: 1, GR: 1, CA: 1, SS: 1.20 };
 /** B §8: riferimento Q90 per blend delle cultivar da mensa (€/L). */
-export const marginalOilQ90: Record<string, number> = { cerignola: 3.35, manzanilla: 3.10, kalamon: 3.25, chalkidiki: 3.00 };
+export const marginalOilQ90: Record<string, number> = { bella_cerignola: 3.35, manzanilla: 3.10, kalamon: 3.25, chalkidiki: 3.00 };
 /** B §8: coefficiente d'incasso sul riferimento retail per canale. */
 export const channelCoefficient: Record<string, number> = { direct: 1, ecommerce: 0.95, deli: 0.70, horeca: 0.65, gdo: 0.55, distributor: 0.50, privateLabel: 0.425 };
 /** R §7.2/§9: domanda strutturale. */

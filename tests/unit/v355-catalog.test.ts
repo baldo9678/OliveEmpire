@@ -150,3 +150,47 @@ describe('v3.5.5 — mensa, domanda, distretti, amministrazione', () => {
     expect(base.fixed).toBe(2000);
   });
 });
+
+describe('v3.5.9 P0 — capacità annua unica e riconciliazione delle ricette', () => {
+  it('§2: batch lines are limited by receiving 45 h, not by cycles × 168/ciclo; ST in kg/h equivalent', async () => {
+    const { lineAnnualCapacity } = await import('@olive/simulation');
+    for (const f of ['DO', 'SV', 'GR', 'CA', 'SS']) {
+      const c = lineAnnualCapacity(`LINE:${f}:XL`);
+      expect(c.operational).toBeCloseTo(1_170_000, 3); // tabella v3.5.9 §2
+      expect(c.limitedBy).toBe('receiving');
+    }
+    expect(lineAnnualCapacity('LINE:ST:XL').operational).toBeCloseTo(3_510_000, 3);
+    // cicli interi: SV-S 74 t × 3 cicli (49 h) = 222 t < ricevimento 2 t/h × 45 h = 90 t → ricevimento
+    expect(lineAnnualCapacity('LINE:SV:S').physical).toBe(90_000);
+    // utilizzo applicato una sola volta
+    const fr = lineAnnualCapacity('LINE:FR:M');
+    expect(fr.operational / fr.physical).toBeCloseTo(0.65, 12);
+  });
+
+  it('§2 paté and §7.2: every demand row is the exact backward recipe from the line yields (no free mass)', () => {
+    const primary = Object.fromEntries(v355.tableMethods.map((m) => [m.code, m.yield]));
+    const s = v355.lineCosts.secondary;
+    const factor: Record<string, number> = {
+      intere: 1, schiacciate: s.SC!.yield, denocciolate: s.DN!.yield, affettate: s.DN!.yield * s.AF!.yield,
+      condite: s.DN!.yield * s.CO!.yield, marinate: s.CO!.yield, ripiene: s.DN!.yield * s.RI!.yield, pate: s.DN!.yield * s.PT!.yield,
+    };
+    expect(s.PT!.yield).toBeCloseTo(s.PT!.pulpKgPerKg! + s.PT!.evoLPerKg! * v355.oilDensity, 12); // 0,96 + 0,0916 = 1,0516
+    for (const d of v355.tableDemand) {
+      const net = primary[d.method]! * factor[d.product]!;
+      expect(d.selectedPerFinal).toBeCloseTo(1 / net, 6);
+      const oil = d.product === 'pate' ? s.PT!.evoLPerKg! / s.PT!.yield : ['condite', 'marinate'].includes(d.product) ? s.CO!.oilLPerKg! : 0;
+      expect(d.oilLPerKg).toBeCloseTo(oil, 6);
+      expect(d.fillingPerKg).toBeCloseTo(d.product === 'ripiene' ? s.RI!.fillingKgPerKg! / s.RI!.yield : 0, 6);
+    }
+  });
+});
+
+describe('v3.5.5 §2.3 — curve del motore agricolo', () => {
+  it('the engine age factor equals the v3.5.5 nodes for T, I and S (S holds 60% after 25)', async () => {
+    const { ageFactor } = await import('@olive/simulation');
+    for (const tech of ['traditional', 'intensive', 'superintensive'] as const) {
+      for (let age = 0; age <= 80; age += 0.5) expect(ageFactor(tech, age)).toBeCloseTo(yieldFraction(tech, age), 9);
+    }
+    expect(ageFactor('superintensive', 90)).toBeCloseTo(0.60, 9);
+  });
+});

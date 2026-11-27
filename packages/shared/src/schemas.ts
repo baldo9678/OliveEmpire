@@ -334,3 +334,15 @@ export const MillingQueueRequest = z.object({
   lotIds: z.array(z.string().uuid()).min(1).max(50),
   priorityMode: z.enum(['manual', 'fefo', 'quality']).optional(),
 }).strict();
+
+/** v3.5.5 D2: preventivo per categoria fondiaria e distretto (1–20 lotti in sequenza). */
+export const LandQuoteRequest = z.object({
+  categoryId: z.string().regex(/^LAND:[a-z_]+:[TIS]:\d+:(XS|S|M|L|XL)$/),
+  districtId: z.string().min(3).max(40),
+  units: z.number().int().min(1).max(20).default(1),
+});
+/** v3.5.5 §3: rinnovo; cultivar e tecnologia solo per completare un terreno nudo legacy. */
+export const RenewalRequest = z.object({
+  cultivarCode: z.string().min(2).max(40).optional(),
+  technology: z.enum(['traditional', 'intensive', 'superintensive']).optional(),
+});

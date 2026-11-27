@@ -1,11 +1,10 @@
 import { TABLE_ELIGIBLE_CALIBRES, harvestQuality, v355 } from '@olive/balance';
 import {
   buyFarmEquipment, buyFromOfficialMarket, careQuote, listFarmEquipment, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
-  listPlots, nurseryQuote, plantNursery, purchaseEmptyLand, purchaseRootedOrchard, quoteFarmTask, regionalEvents, resumeOperation,
+  listPlots, purchaseEmptyLand, quoteFarmTask, ensureDistrictLand, landMarketView, quoteLandPurchase, acceptLandQuote, renewOrchard, regionalEvents, resumeOperation,
   rootedQuote, runIdempotent, scrapLot, sellToOfficialMarket, startFarmTask, stopOperation, withTx, type Pool, inTransitLots, } from '@olive/database';
 import {
-  DomainError, FarmEquipmentPurchase, FarmTaskRequest, NurseryQuoteQuery, OfficialTradeRequest, OrchardQuoteQuery, PlantOrchardRequest, PurchaseLandRequest,
-  PurchaseOrchardRequest, type UserDto,
+  DomainError, FarmEquipmentPurchase, FarmTaskRequest, LandQuoteRequest, OfficialTradeRequest, PurchaseLandRequest, RenewalRequest, type UserDto,
 } from '@olive/shared';
 import type { Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -49,23 +48,38 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   // ---------------------------------------------------------------- cataloghi
   app.get('/api/v1/catalog/farm', async (req) => { requireUser(req); return farmCatalog(); });
 
-  app.get('/api/v1/catalog/orchards', async (req) => {
-    requireUser(req);
-    const q = OrchardQuoteQuery.parse(req.query);
-    const lands = await landQuotes(pool, W(), q.regionCode, q.hectares);
-    // Le lavorazioni già eseguite dipendono dal momento dell'annata: il preventivo vale ora.
-    const care = await careQuote(pool, W(), q.regionCode, q.hectares, clock.now());
-    return {
-      quotedAt: clock.now().toISOString(),
-      quotes: lands.map((l) => ({ templateId: l.templateId, fertility: l.fertility, water: l.water, slope: l.slope,
-        ...rootedQuote({ hectares: q.hectares, fertility: l.fertility, water: l.water, slope: l.slope, cultivarCode: q.cultivarCode, systemCode: q.systemCode, age: q.age }, care) })),
-    };
-  });
+  // v3.5.5 §0.1 R: il listino storico degli uliveti (prezzo uguale all'infinito) e il vivaio sono sostituiti dalle categorie.
+  const retiredLand = () => { throw new DomainError('RULE_RETIRED', 'Listino ritirato: gli uliveti si comprano per categoria e distretto (GET /api/v1/land/market, v3.5.5)'); };
+  app.get('/api/v1/catalog/orchards', async (req) => { requireUser(req); return retiredLand(); });
+  app.get('/api/v1/catalog/nursery', async (req) => { requireUser(req); return retiredLand(); });
 
-  app.get('/api/v1/catalog/nursery', async (req) => {
-    requireUser(req);
-    const q = NurseryQuoteQuery.parse(req.query);
-    return nurseryQuote(q.hectares, q.cultivarCode, q.systemCode, q.age);
+  // v3.5.5 D2 — mercato per categoria: catalogo con disponibilità reale per distretto, preventivo con scadenza, conferma atomica.
+  app.get<{ Querystring: { cultivar?: string; tech?: string; size?: string } }>('/api/v1/land/market', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const f = req.query;
+    return withTx(pool, async (tx) => {
+      await ensureDistrictLand(tx, W(), clock.now());
+      return landMarketView(tx, { worldId: W(), companyId, at: clock.now(), cultivar: f.cultivar, tech: f.tech as never, size: f.size });
+    });
+  });
+  app.post('/api/v1/land/quotes', async (req, reply) => {
+    const body = LandQuoteRequest.parse(req.body);
+    return command(req, reply, 'land.quote', body, (tx, c) => quoteLandPurchase(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/land/quotes/:id/accept', async (req, reply) => {
+    const quoteId = req.params.id;
+    return command(req, reply, 'land.accept', { quoteId }, (tx, c) => acceptLandQuote(tx, { worldId: W(), companyId: c.companyId, quoteId, at: c.at }));
+  });
+  // §3: rinnovo dell'impianto sugli ettari posseduti (e completamento dei terreni nudi legacy).
+  app.post<{ Params: { id: string } }>('/api/v1/plots/:id/renewal/preview', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const body = RenewalRequest.parse(req.body ?? {});
+    return withTx(pool, (tx) => renewOrchard(tx, { worldId: W(), companyId, plotId: req.params.id, ...body, at: clock.now(), preview: true }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/plots/:id/renewal', async (req, reply) => {
+    const plotId = req.params.id;
+    const body = RenewalRequest.parse(req.body ?? {});
+    return command(req, reply, 'plot.renewal', { plotId, ...body }, (tx, c) => renewOrchard(tx, { worldId: W(), companyId: c.companyId, plotId, ...body, at: c.at }));
   });
 
   // ---------------------------------------------------------------- terreni e impianti
@@ -79,14 +93,11 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
     return command(req, reply, 'land.purchase', body, (tx, c) => purchaseEmptyLand(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 
-  app.post('/api/v1/orchards/purchase', async (req, reply) => {
-    const body = PurchaseOrchardRequest.parse(req.body);
-    return command(req, reply, 'orchard.purchase', body, (tx, c) => purchaseRootedOrchard(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
-  });
-
-  app.post('/api/v1/orchards/plant', async (req, reply) => {
-    const body = PlantOrchardRequest.parse(req.body);
-    return command(req, reply, 'orchard.plant', body, (tx, c) => plantNursery(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
+  app.post('/api/v1/orchards/purchase', async (req) => { requireUser(req); return retiredLand(); });
+  // Il vivaio non c'è più: il terreno nudo legacy si completa con il rinnovo (POST /api/v1/plots/:id/renewal).
+  app.post('/api/v1/orchards/plant', async (req) => {
+    requireUser(req);
+    throw new DomainError('RULE_RETIRED', 'Il vivaio non è più in vendita: completa il terreno nudo con il servizio di impianto (rinnovo), v3.5.5');
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/plots/:id/irrigation', async (req, reply) => {

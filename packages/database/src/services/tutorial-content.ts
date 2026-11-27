@@ -53,7 +53,7 @@ export const LESSONS: LessonDef[] = [
   // ---------------------------------------------------------------- Percorso A — Coltivazione (§11.3)
   L('A01', 'A', 'land', 'land-quote', 'Terreno, cultivar e densità', 'Apri il preventivo di un terreno o di un uliveto e confronta le combinazioni.',
     'Scegliere dove e cosa coltivare decide resa, costi e mezzi utilizzabili per decenni.',
-    'In Terreni confronta regione, fertilità, acqua e pendenza: si comprano solo uliveti già radicati, che producono nell’annata (terra nuda e vivaio non sono più in vendita). Cultivar e impianti ammessi: {cultivarSystems}. Intensivo e superintensivo producono solo olio.',
+    'In Terreni scegli una categoria (cultivar, tecnologia, età, taglia) e un distretto che abbia lotti disponibili: si comprano solo uliveti già radicati, che producono nell’annata. Ogni categoria ha un contatore: il secondo acquisto della stessa categoria costa di più, un’altra età o taglia riparte dal prezzo base. Terra nuda e vivaio non sono più in vendita; il rinnovo rifà l’impianto sugli ettari che hai. Cultivar e impianti ammessi: {cultivarSystems}. Intensivo e superintensivo producono solo olio.',
     'Il preventivo è immediato; le piante crescono in annate (prima produzione tradizionale/intensivo/superintensivo: 3/2/2).',
     'Costo dell’investimento, numero di piante e produzione potenziale: nessun acquisto senza conferma.', observe),
   L('A02', 'A', 'agriculture', 'orchard-folder', 'Cartella dell’uliveto', 'Apri la cartella del tuo uliveto e leggi salute, acqua, nutrizione e doppia qualità.',

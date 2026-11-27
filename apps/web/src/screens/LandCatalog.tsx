@@ -1,61 +1,49 @@
 import type { CompanyDto, WorldStateDto } from '@olive/shared';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Dialog, errorText } from '../components/Ui';
-import { farmApi, newIdempotencyKey, type FarmCatalog, type OrchardQuoteRow } from '../lib/api';
-import { LAND_LABELS, formatEuro, subtractMoney } from '../lib/format';
+import { farmApi, newIdempotencyKey, type FarmCatalog, type LandCategoryDto, type LandPurchaseQuoteDto } from '../lib/api';
+import { formatEuro, subtractMoney } from '../lib/format';
 
-// v3.5.5 §0.1: la terra nuda e il vivaio non si comprano più; resta l'uliveto radicato (catalogo v3.5.5 in arrivo con D2).
-type Mode = 'rooted';
-interface Pending { title: string; lines: Array<[string, string]>; total: string; run: (key: string) => Promise<unknown> }
+const TECH: Record<string, string> = { traditional: 'Tradizionale', intensive: 'Intensivo', superintensive: 'Superintensivo' };
+const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
 
 /**
- * Catalogo standard (§5): uliveti radicati (v3.5.5: niente terra nuda), stesso prezzo per tutti, disponibilità
- * non esauribile. Nessuna offerta tra giocatori, nessun affitto.
+ * v3.5.5 §3–§5, §14: catalogo degli appezzamenti per categoria (cultivar, tecnologia, età, taglia). Ogni categoria ha un
+ * contatore proprio: il prezzo sale a ogni acquisto della stessa categoria, cambiare distretto non lo azzera. Si compra
+ * solo dove un distretto ha davvero gli ettari NPC; il server conferma il preventivo entro la scadenza.
  */
-export function LandCatalog({ company, world, catalog, onChanged }: { company: CompanyDto; world: WorldStateDto; catalog: FarmCatalog | null; onChanged: () => void }) {
-  const regions = world.regions.filter((r) => r.alphaEnabled);
-  const mode: Mode = 'rooted';
-  const [region, setRegion] = useState(company.regionCode);
-  const [hectares, setHectares] = useState(5);
-  const [cultivar, setCultivar] = useState('nocellara');
-  const [system, setSystem] = useState('traditional');
-  const [age, setAge] = useState(20);
-  const [rooted, setRooted] = useState<OrchardQuoteRow[] | null>(null);
+export function LandCatalog({ company, catalog, onChanged }: { company: CompanyDto; world: WorldStateDto; catalog: FarmCatalog | null; onChanged: () => void }) {
+  const [cultivar, setCultivar] = useState('');
+  const [tech, setTech] = useState('');
+  const [size, setSize] = useState('M');
+  const [rows, setRows] = useState<LandCategoryDto[] | null>(null);
+  const [district, setDistrict] = useState<Record<string, string>>({});
+  const [units, setUnits] = useState(1);
+  const [quote, setQuote] = useState<LandPurchaseQuoteDto | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  // v3.5.3 §8 R: il mercato vende solo uliveti tradizionali; intensivi e superintensivi si piantano dal vivaio.
-  const allowedSystems = useMemo(() => (catalog?.cultivars.find((c) => c.code === cultivar)?.allowedSystems ?? ['traditional']).filter((s): s is string => s === 'traditional') as string[], [catalog, cultivar]);
-  useEffect(() => { if (!allowedSystems.includes(system)) setSystem('traditional'); }, [allowedSystems, system]);
+  const load = () => farmApi.landMarket({ cultivar, tech, size }).then((r) => setRows(r.categories)).catch((e) => setError(errorText(e, 'Catalogo non disponibile.')));
+  useEffect(() => { setError(null); void load(); }, [cultivar, tech, size]);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setError(null);
-      farmApi.orchardQuotes({ regionCode: region, hectares, cultivarCode: cultivar, systemCode: system, age }).then((r) => setRooted(r.quotes))
-        .catch((e) => setError(errorText(e, 'Preventivi non disponibili.')));
-    }, 150);
-    return () => clearTimeout(t);
-  }, [mode, region, hectares, cultivar, system, age]);
-
+  const cultivarName = (code: string) => catalog?.cultivars.find((c) => c.code === code)?.name ?? code;
+  async function ask(c: LandCategoryDto) {
+    const d = district[c.categoryId] ?? c.offers.find((o) => o.lots > 0)?.districtId;
+    if (!d) return;
+    setBusy(true); setError(null);
+    try { setQuote(await farmApi.landQuote({ categoryId: c.categoryId, districtId: d, units }, newIdempotencyKey())); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
   async function confirm() {
-    if (!pending) return;
+    if (!quote) return;
     setBusy(true);
     try {
-      await pending.run(newIdempotencyKey());
-      setDone(`${pending.title}: completato. Trovi l’appezzamento in Agricoltura e sulla mappa.`);
-      setPending(null);
-      onChanged();
-    } catch (e) {
-      setError(errorText(e));
-      setPending(null);
-    } finally {
-      setBusy(false);
-    }
+      const r = await farmApi.acceptLandQuote(quote.quoteId, newIdempotencyKey());
+      setDone(`Acquisto completato: € ${r.total}. Acquisti fatti in questa categoria: ${r.counter}. Trovi gli uliveti in Agricoltura.`);
+      setQuote(null); onChanged(); void load();
+    } catch (e) { setError(errorText(e)); setQuote(null); } finally { setBusy(false); }
   }
-
-  const label = (k: string, v: string) => LAND_LABELS[k]![v] ?? v;
   const after = (total: string) => subtractMoney(company.cash.available, total);
 
   return (
@@ -63,76 +51,72 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
       <div className="page-head">
         <div>
           <h1>Terreni</h1>
-          <p>Catalogo di sistema uguale per tutti i giocatori. Prezzo base unico di € 7.500/ha corretto per fertilità, acqua e pendenza, più il 2% di oneri sul valore acquistato.</p>
+          <p>Uliveti già radicati per cultivar, tecnologia, età e taglia, dagli ettari reali dei distretti. Ogni categoria ha il suo contatore:
+            il prezzo sale a ogni acquisto della stessa categoria (cambiare distretto non lo azzera); taglia o età diverse ripartono dal prezzo base. Onere 2%.</p>
         </div>
       </div>
-      <div className="controls">
-        <div className="field"><label htmlFor="region">Regione</label>
-          <select id="region" value={region} onChange={(e) => setRegion(e.target.value)}>{regions.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}</select></div>
-        <div className="field"><label htmlFor="ha">Superficie: <span className="num">{hectares} ha</span></label>
-          <input id="ha" type="range" min={1} max={30} value={hectares} onChange={(e) => setHectares(Number(e.target.value))} /></div>
-        {mode === 'rooted' && catalog && (
-          <>
-            <div className="field"><label htmlFor="cv">Cultivar</label>
-              <select id="cv" value={cultivar} onChange={(e) => setCultivar(e.target.value)}>{catalog.cultivars.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
-            <div className="field"><label htmlFor="sys">Impianto</label>
-              <select id="sys" value={system} onChange={(e) => setSystem(e.target.value)}>{catalog.plantingSystems.filter((s) => allowedSystems.includes(s.code)).map((s) => <option key={s.code} value={s.code}>{s.name} ({s.treesPerHa}/ha)</option>)}</select></div>
-            <div className="field"><label htmlFor="age">Età piante</label>
-              <select id="age" value={age} onChange={(e) => setAge(Number(e.target.value))}>{catalog.rootedAges.map((a) => <option key={a} value={a}>{a} anni</option>)}</select></div>
-          </>
-        )}
+      <div className="controls" data-tutorial="land-market">
+        <div className="field"><label htmlFor="cv">Cultivar</label>
+          <select id="cv" value={cultivar} onChange={(e) => setCultivar(e.target.value)}><option value="">Tutte</option>
+            {(catalog?.cultivars ?? []).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
+        <div className="field"><label htmlFor="tech">Tecnologia</label>
+          <select id="tech" value={tech} onChange={(e) => setTech(e.target.value)}><option value="">Tutte</option>
+            {Object.entries(TECH).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+        <div className="field"><label htmlFor="size">Taglia</label>
+          <select id="size" value={size} onChange={(e) => setSize(e.target.value)}>{SIZES.map((s) => <option key={s} value={s}>{s}</option>)}</select></div>
+        <div className="field"><label htmlFor="units">Lotti</label>
+          <input id="units" type="number" min={1} max={20} value={units} onChange={(e) => setUnits(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} /></div>
       </div>
-      {mode === 'rooted' && <p className="hint">Uliveti già radicati: terreno nudo e vivaio non sono più in vendita (v3.5.5). Gli uliveti intensivi e superintensivi arrivano con il nuovo catalogo degli appezzamenti. L’uliveto fruttifica nell’annata in corso. Se compri ad annata avviata paghi anche le lavorazioni già eseguite dal sistema (concimazione, trinciatura, trattamenti): il prezzo dipende dal momento dell’acquisto.</p>}
+      <p className="hint">L’uliveto fruttifica nell’annata in corso; ad annata avviata paghi anche le lavorazioni standard già eseguite. Il sovrapprezzo oltre il prezzo base non è recuperabile e non conta come garanzia per la banca.</p>
       {done && <div className="notice" role="status">{done}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th scope="col">Fertilità</th><th scope="col">Acqua</th><th scope="col">Pendenza</th>
-              {mode === 'rooted' && <th scope="col" className="r">Piante</th>}
-              <th scope="col" className="r">Terreno</th>
-              {mode === 'rooted' && <th scope="col" className="r">Valore piante</th>}
-              {mode === 'rooted' && <th scope="col" className="r">Lavorazioni annata</th>}
-              <th scope="col" className="r">Oneri</th><th scope="col" className="r">Totale</th><th scope="col" className="r">Cassa dopo</th><th scope="col"><span className="sr-only">Azione</span></th>
-            </tr>
-          </thead>
+          <thead><tr>
+            <th scope="col">Categoria</th><th scope="col" className="r">Età</th><th scope="col" className="r">Ettari</th><th scope="col" className="r">Base €/ha</th>
+            <th scope="col" className="r">Acquisti fatti</th><th scope="col" className="r">Prezzo ora</th><th scope="col" className="r">Con onere</th>
+            <th scope="col">Distretto</th><th scope="col"><span className="sr-only">Azione</span></th>
+          </tr></thead>
           <tbody>
-            {mode === 'rooted' && rooted?.map((q) => {
-              const a = after(q.total);
+            {rows?.map((c) => {
+              const offers = c.offers.filter((o) => o.lots > 0);
               return (
-                <tr key={q.templateId}>
-                  <td>{label('fertility', q.fertility)}</td><td>{label('water', q.water)}</td><td>{label('slope', q.slope)}</td>
-                  <td className="r num">{q.trees.toLocaleString('it-IT')}</td>
-                  <td className="r num">{formatEuro(q.landValue)}</td><td className="r num">{formatEuro(q.treesValue)}</td>
-                  <td className="r num">{formatEuro(q.careCost, { cents: true })}</td>
-                  <td className="r num">{formatEuro(q.acquisitionFee)}</td><td className="r num"><b>{formatEuro(q.total, { cents: true })}</b></td>
-                  <td className="r num" style={{ color: a.startsWith('-') ? 'var(--danger)' : undefined }}>{a.startsWith('-') ? 'Fondi insufficienti' : formatEuro(a)}</td>
-                  <td className="r"><button className="btn btn-small" disabled={a.startsWith('-')} onClick={() => setPending({
-                    title: `Acquisto uliveto ${hectares} ha`, total: q.total,
-                    lines: [['Impianto', `${catalog?.cultivars.find((c) => c.code === cultivar)?.name}, ${catalog?.plantingSystems.find((s) => s.code === system)?.name.toLowerCase()}, ${age} anni`],
-                      ['Piante', `${q.trees.toLocaleString('it-IT')} a ${formatEuro(q.pricePerTree, { cents: true })}`], ['Terreno', formatEuro(q.landValue, { cents: true })],
-                      ['Valore piante', formatEuro(q.treesValue, { cents: true })], ['Oneri 2% (terreno e piante)', formatEuro(q.acquisitionFee, { cents: true })],
-                      ['Lavorazioni già eseguite', q.careOps.length ? `${q.careOps.map((o) => ({ fertilization: 'concimazione', mulching: 'trinciatura', treatment: o.treatmentCode === 'fly_control' ? 'antimosca' : 'rameico' }[o.code])).join(', ')}: ${formatEuro(q.careCost, { cents: true })}` : 'nessuna']],
-                    run: (key) => farmApi.buyOrchard({ templateId: q.templateId, hectares, cultivarCode: cultivar, systemCode: system, age }, key),
-                  })}>Acquista</button></td>
+                <tr key={c.categoryId}>
+                  <td>{cultivarName(c.cultivar)} · {TECH[c.tech]}</td>
+                  <td className="r num">{c.age}</td><td className="r num">{c.areaHa}</td>
+                  <td className="r num">{formatEuro(String(c.basePerHa))}</td><td className="r num">{c.counter}</td>
+                  <td className="r num">{formatEuro(c.marginalPrice)}{c.counter > 0 && <small> ×{c.multiplier.toLocaleString('it-IT', { maximumFractionDigits: 3 })}</small>}</td>
+                  <td className="r num"><b>{formatEuro(c.total)}</b></td>
+                  <td>{offers.length ? (
+                    <select aria-label="Distretto" value={district[c.categoryId] ?? offers[0]!.districtId} onChange={(e) => setDistrict({ ...district, [c.categoryId]: e.target.value })}>
+                      {offers.map((o) => <option key={o.districtId} value={o.districtId}>{o.name} ({o.lots} lotti)</option>)}
+                    </select>) : <span className="muted">Nessun lotto disponibile</span>}</td>
+                  <td className="r"><button className="btn btn-small" disabled={busy || !offers.length} onClick={() => void ask(c)}>Preventivo</button></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {pending && (
-        <Dialog title={pending.title} onClose={() => !busy && setPending(null)} footer={
-          <><button className="btn btn-quiet" onClick={() => setPending(null)} disabled={busy}>Annulla</button>
-            <button className="btn" onClick={confirm} disabled={busy}>{busy ? 'Acquisto in corso…' : `Conferma ${formatEuro(pending.total, { cents: true })}`}</button></>
+      {quote && (
+        <Dialog title={`Preventivo ${quote.units} × ${quote.categoryId}`} onClose={() => !busy && setQuote(null)} footer={
+          <><button className="btn btn-quiet" onClick={() => setQuote(null)} disabled={busy}>Annulla</button>
+            <button className="btn" onClick={() => void confirm()} disabled={busy || quote.warnings.length > 0}>{busy ? 'Acquisto in corso…' : `Conferma ${formatEuro(quote.total, { cents: true })}`}</button></>
         }>
           <dl className="kv">
-            {pending.lines.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
-            <dt className="total">Totale</dt><dd className="num total">{formatEuro(pending.total, { cents: true })}</dd>
-            <dt>Cassa disponibile dopo</dt><dd className="num">{formatEuro(after(pending.total), { cents: true })}</dd>
+            {quote.lines.map((l) => (
+              <Fragment key={l.count}>
+                <dt>Lotto {l.count + 1} (acquisti fatti {l.count})</dt>
+                <dd className="num">{formatEuro(l.physical)}{Number(l.premium) > 0 && <> + sovrapprezzo {formatEuro(l.premium)}</>} + onere {formatEuro(l.fee)} = <b>{formatEuro(l.total, { cents: true })}</b></dd>
+              </Fragment>
+            ))}
+            <dt>Lavorazioni già eseguite (stima)</dt><dd className="num">{formatEuro(quote.careEstimate, { cents: true })}</dd>
+            <dt className="total">Totale</dt><dd className="num total">{formatEuro(quote.total, { cents: true })}</dd>
+            <dt>Cassa disponibile dopo</dt><dd className="num">{formatEuro(after(quote.total), { cents: true })}</dd>
+            <dt>Valido fino alle</dt><dd>{new Date(quote.expiresAt).toLocaleTimeString('it-IT')}</dd>
           </dl>
-          <p className="hint">Il prezzo è ricalcolato dal server al momento della conferma.</p>
+          {quote.warnings.map((w) => <div key={w} className="error-box" role="alert">{w}</div>)}
+          <p className="hint">Il server riverifica contatore, disponibilità del distretto, tetto del 20% e cassa alla conferma.</p>
         </Dialog>
       )}
     </div>

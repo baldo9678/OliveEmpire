@@ -36,7 +36,7 @@ function incomeStatement(m: Map<string, { debit: Decimal; credit: Decimal }>) {
   const ebit = ebitda.minus(da);
   const interest = debit('5700');
   const taxes = debit('5800');
-  const otherIncome = credit('4900').plus(credit('4950')).minus(debit('5950')); // v3.5.3 §10/§9: premi e plus/minusvalenze, fuori dai ricavi operativi
+  const otherIncome = credit('4900').plus(credit('4950')).minus(debit('5950')).minus(debit('5960')); // v3.5.3 §10/§9: premi e plus/minusvalenze, fuori dai ricavi operativi
   const net = ebit.plus(otherIncome).minus(interest).minus(taxes);
   const pct = (a: Decimal) => (revenue.gt(0) ? a.div(revenue).times(100).toFixed(1) : null);
   const m2 = (d: Decimal) => toMoneyString(d);
@@ -65,11 +65,12 @@ export async function financialStatements(q: Queryable, companyId: string, at: D
   const group = (codes: string[]) => codes.map((code) => ({ code, name: nameOf(code), amount: toMoneyString(bal(code)) })).filter((r) => r.amount !== '0.00');
   const sum = (codes: string[]) => codes.reduce((s, code) => s.plus(bal(code)), D(0));
   const currentAssets = ['1000', '1100', '1200', '1210', '1220', '1230', '1240'];
-  const fixedAssets = ['1500', '1510', '1520', '1530'];
+  const fixedAssets = ['1500', '1510', '1515', '1520', '1530'];
   const liabilities = ['2000', '2100', '2200', '2300'];
   const equity = ['3000', '3100'];
-  const result = sum(REVENUE).minus(sum(['5000', ...OPEX, '5600', '5700', '5800']));
-  const totalAssets = sum(currentAssets).plus(sum(fixedAssets)).minus(bal('1590'));
+  // Risultato corrente con le partite non operative (premi, plus/minusvalenze, svalutazione dei premi d'espansione).
+  const result = sum([...REVENUE, '4900', '4950']).minus(sum(['5000', ...OPEX, '5600', '5700', '5800', '5950', '5960']));
+  const totalAssets = sum(currentAssets).plus(sum(fixedAssets)).minus(bal('1590')).minus(bal('1595'));
   const totalLiab = sum(liabilities);
   const totalEquity = sum(equity).plus(result);
 
@@ -80,7 +81,7 @@ export async function financialStatements(q: Queryable, companyId: string, at: D
         WHERE l.company_id = $1 AND a.code = '1000' AND e.effective_at <= $3 AND e.effective_at >= $2 GROUP BY e.id),
      cls AS (
        SELECT c.entry_id, c.amount, CASE
-         WHEN bool_or(a.code IN ('1500','1510','1520','1530')) THEN 'investing'
+         WHEN bool_or(a.code IN ('1500','1510','1515','1520','1530')) THEN 'investing'
          WHEN bool_or(a.code IN ('2100','3000')) THEN 'financing'
          ELSE 'operating' END AS cls
          FROM cash c JOIN journal_lines l ON l.entry_id = c.entry_id JOIN accounts a ON a.id = l.account_id AND a.code <> '1000'
@@ -92,7 +93,7 @@ export async function financialStatements(q: Queryable, companyId: string, at: D
     asOf: at.toISOString(), seasonNo: season?.season_no ?? null,
     income: { season: incomeStatement(current), total: incomeStatement(all) },
     balanceSheet: {
-      currentAssets: group(currentAssets), fixedAssets: group(fixedAssets), accumulatedDepreciation: toMoneyString(bal('1590')),
+      currentAssets: group(currentAssets), fixedAssets: group(fixedAssets), accumulatedDepreciation: toMoneyString(bal('1590')), expansionPremiumImpairment: toMoneyString(bal('1595')),
       liabilities: group(liabilities), equity: group(equity), currentResult: toMoneyString(result),
       totalAssets: toMoneyString(totalAssets), totalLiabilities: toMoneyString(totalLiab), totalEquity: toMoneyString(totalEquity),
       balanced: totalAssets.minus(totalLiab).minus(totalEquity).abs().lt('0.005'),

@@ -157,16 +157,27 @@ export interface QuoteDto {
   pool: { buyBudgetKg: string; boughtKg: string; sellStockKg: string; soldKg: string; availableFrom: string } | null;
 }
 
+/** v3.5.5 D2: mercato degli appezzamenti per categoria e distretto. */
+export interface LandOfferDto { districtId: string; name: string; regionCode: string; lots: number; availableHa: number; antitrustLeftHa: number }
+export interface LandCategoryDto {
+  categoryId: string; cultivar: string; tech: 'traditional' | 'intensive' | 'superintensive'; age: number; size: string; areaHa: number; basePerHa: number;
+  baseTotal: string; counter: number; marginalPrice: string; multiplier: number; fee: string; total: string; offers: LandOfferDto[];
+}
+export interface LandPurchaseQuoteDto {
+  quoteId: string; categoryId: string; districtId: string; units: number; counterFrom: number; expiresAt: string; total: string; careEstimate: string;
+  availableHa: number; antitrustLeftHa: number; warnings: string[];
+  lines: Array<{ count: number; physical: string; multiplier: number; premium: string; npcPrice: string; fee: string; total: string }>;
+}
+export interface RenewalDto { plotId: string; cultivar: string; technology: string; hectares: number; perHa: string; cost: string; hours: number; availableAt: string; restartAge: number; replaces: string | null }
+
 export const farmApi = {
   catalog: () => request<FarmCatalog>('GET', '/catalog/farm'),
-  orchardQuotes: (p: { regionCode: string; hectares: number; cultivarCode: string; systemCode: string; age: number }) =>
-    request<{ quotes: OrchardQuoteRow[] }>('GET', `/catalog/orchards?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
-  nurseryQuote: (p: { hectares: number; cultivarCode: string; systemCode: string; age: number }) =>
-    request<{ trees: number; pricePerTree: string; treesCost: string; setupCost: string; total: string }>('GET', `/catalog/nursery?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
-  buyLand: (b: { templateId: string; hectares: number }, key: string) => request<{ plotId: string; total: string }>('POST', '/land/purchase', b, { 'idempotency-key': key }),
-  buyOrchard: (b: { templateId: string; hectares: number; cultivarCode: string; systemCode: string; age: number }, key: string) =>
-    request<{ plotId: string; total: string; cropThisSeason: boolean }>('POST', '/orchards/purchase', b, { 'idempotency-key': key }),
-  plant: (b: { plotId: string; cultivarCode: string; systemCode: string; age: number }, key: string) => request<{ total: string }>('POST', '/orchards/plant', b, { 'idempotency-key': key }),
+  landMarket: (p: { cultivar?: string; tech?: string; size?: string }) =>
+    request<{ season: number; categories: LandCategoryDto[] }>('GET', `/land/market?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as Array<[string, string]>)}`),
+  landQuote: (b: { categoryId: string; districtId: string; units: number }, key: string) => request<LandPurchaseQuoteDto>('POST', '/land/quotes', b, { 'idempotency-key': key }),
+  acceptLandQuote: (id: string, key: string) => request<{ total: string; counter: number }>('POST', `/land/quotes/${id}/accept`, {}, { 'idempotency-key': key }),
+  renewalPreview: (plotId: string, b: { cultivarCode?: string; technology?: string }) => request<RenewalDto>('POST', `/plots/${plotId}/renewal/preview`, b),
+  renew: (plotId: string, b: { cultivarCode?: string; technology?: string }, key: string) => request<RenewalDto>('POST', `/plots/${plotId}/renewal`, b, { 'idempotency-key': key }),
   irrigation: (plotId: string, key: string) => request<{ cost: string }>('POST', `/plots/${plotId}/irrigation`, {}, { 'idempotency-key': key }),
   plots: () => request<{ plots: PlotDto[]; regionalEvents: Array<{ region: string; type: string; severity: string; startedAt: string }> }>('GET', '/plots'),
   quoteTask: (b: TaskRequest) => request<TaskQuote>('POST', '/farm/tasks/quote', b),

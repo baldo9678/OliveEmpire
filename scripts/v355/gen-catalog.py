@@ -35,7 +35,7 @@ def find(prefix, after=0):
         if lines[i].startswith(prefix): return i
     raise SystemExit(f'sezione non trovata: {prefix}')
 
-slug = {'Nocellara': 'nocellara', 'Cerignola': 'cerignola', 'Coratina': 'coratina', 'Leccino': 'leccino', 'Picual': 'picual', 'Arbequina': 'arbequina',
+slug = {'Nocellara': 'nocellara', 'Cerignola': 'bella_cerignola', 'Coratina': 'coratina', 'Leccino': 'leccino', 'Picual': 'picual', 'Arbequina': 'arbequina',
         'Hojiblanca': 'hojiblanca', 'Manzanilla': 'manzanilla', 'Koroneiki': 'koroneiki', 'Tsounati': 'tsounati', 'Kalamon': 'kalamon', 'Chalkidiki': 'chalkidiki',
         'Hojiblanca T': 'hojiblanca'}
 techCode = {'T': 'traditional', 'I': 'intensive', 'S': 'superintensive'}

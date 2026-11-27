@@ -22,7 +22,7 @@ export const cultivarTable: ReadonlyArray<{ code: string; name: string; country:
   "qOil": 96
  },
  {
-  "code": "cerignola",
+  "code": "bella_cerignola",
   "name": "Cerignola",
   "country": "IT",
   "systems": [
@@ -216,7 +216,7 @@ export const priceBands: ReadonlyArray<{ cultivar: string; use: 'table' | 'oil';
   "base": 1.846
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "use": "table",
   "geoMean": 1.929,
   "low": 1.5,
@@ -338,7 +338,7 @@ export const careCostPerHa: Readonly<Record<string, Readonly<Record<string, numb
  "nocellara": {
   "traditional": 2800
  },
- "cerignola": {
+ "bella_cerignola": {
   "traditional": 2800
  },
  "coratina": {
@@ -381,7 +381,7 @@ export const careCostPerHa: Readonly<Record<string, Readonly<Record<string, numb
 
 export const renewalFactor: Readonly<Record<string, number>> = {
  "nocellara": 1.15,
- "cerignola": 1.2,
+ "bella_cerignola": 1.2,
  "coratina": 1.0,
  "leccino": 1.0,
  "picual": 1.0,
@@ -480,7 +480,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.2128
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 5,
   "perHa": 14500,
@@ -494,7 +494,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.1808
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 10,
   "perHa": 24500,
@@ -508,7 +508,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.1853
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 15,
   "perHa": 29000,
@@ -522,7 +522,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.1908
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 20,
   "perHa": 29000,
@@ -536,7 +536,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.1908
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 25,
   "perHa": 29000,
@@ -550,7 +550,7 @@ export const landPriceTable: ReadonlyArray<{ cultivar: string; tech: string; age
   "irr10": 0.1908
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "tech": "traditional",
   "age": 30,
   "perHa": 29000,
@@ -2376,7 +2376,7 @@ export const methodWhitelist: Readonly<Record<string, string[]>> = {
   "GR",
   "SS"
  ],
- "cerignola": [
+ "bella_cerignola": [
   "SV",
   "GR",
   "CA"
@@ -2494,7 +2494,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "intere",
   "tons": 7000.0,
@@ -2503,7 +2503,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "denocciolate",
   "tons": 8400.0,
@@ -2512,7 +2512,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "affettate",
   "tons": 12600.0,
@@ -2521,7 +2521,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "intere",
   "tons": 975.0,
@@ -2530,7 +2530,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "marinate",
   "tons": 375.0,
@@ -2539,7 +2539,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "denocciolate",
   "tons": 150.0,
@@ -2548,7 +2548,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "intere",
   "tons": 23185.716185,
@@ -2557,7 +2557,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "denocciolate",
   "tons": 26083.930708,
@@ -2566,7 +2566,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "condite",
   "tons": 5796.429046,
@@ -2575,7 +2575,7 @@ export const tableDemand: ReadonlyArray<{ cultivar: string; method: string; prod
   "fillingPerKg": 0.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "pate",
   "tons": 2898.214523,
@@ -3030,70 +3030,70 @@ export const tablePrices: ReadonlyArray<{ cultivar: string; method: string; prod
   "retail": 27.5
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "intere",
   "wholesale": 5.5,
   "retail": 15.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "denocciolate",
   "wholesale": 7.43,
   "retail": 20.25
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "CA",
   "product": "affettate",
   "wholesale": 7.7,
   "retail": 21.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "intere",
   "wholesale": 5.5,
   "retail": 15.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "marinate",
   "wholesale": 8.25,
   "retail": 22.5
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "GR",
   "product": "denocciolate",
   "wholesale": 7.43,
   "retail": 20.25
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "intere",
   "wholesale": 5.5,
   "retail": 15.0
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "denocciolate",
   "wholesale": 7.43,
   "retail": 20.25
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "condite",
   "wholesale": 8.25,
   "retail": 22.5
  },
  {
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "method": "SV",
   "product": "pate",
   "wholesale": 11.0,
@@ -3379,7 +3379,7 @@ export const districtTable: ReadonlyArray<{ id: string; name: string; cultivar: 
  {
   "id": "IT-CERIGNOLA-01",
   "name": "Cerignola",
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "weight": 0.35,
   "totalHa": 18058.037,
   "productiveHa": 8057.397,
@@ -3388,7 +3388,7 @@ export const districtTable: ReadonlyArray<{ id: string; name: string; cultivar: 
  {
   "id": "IT-CERIGNOLA-02",
   "name": "Stornara",
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "weight": 0.25,
   "totalHa": 12898.598,
   "productiveHa": 5755.283,
@@ -3397,7 +3397,7 @@ export const districtTable: ReadonlyArray<{ id: string; name: string; cultivar: 
  {
   "id": "IT-CERIGNOLA-03",
   "name": "Orta Nova",
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "weight": 0.22,
   "totalHa": 11350.766,
   "productiveHa": 5064.649,
@@ -3406,7 +3406,7 @@ export const districtTable: ReadonlyArray<{ id: string; name: string; cultivar: 
  {
   "id": "IT-CERIGNOLA-04",
   "name": "Trinitapoli",
-  "cultivar": "cerignola",
+  "cultivar": "bella_cerignola",
   "weight": 0.18,
   "totalHa": 9286.99,
   "productiveHa": 4143.804,

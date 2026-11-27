@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog, errorText } from '../components/Ui';
-import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type QuoteDto, type TaskQuote, type TaskRequest } from '../lib/api';
+import { farmApi, newIdempotencyKey, type FarmCatalog, type PlotDto, type QuoteDto, type RenewalDto, type TaskQuote, type TaskRequest } from '../lib/api';
 import { CATEGORY_SHORT, LAND_LABELS, TASK_LABELS, formatDateTime, formatDuration, formatEuro, formatKg } from '../lib/format';
 import { FIELD_TASKS, WorkIcon } from '../components/WorkIcon';
 import { MaintenanceControl } from './Industry';
@@ -93,7 +93,7 @@ function PlotDossier({ plot, catalog, quotes, timezone, onChanged }: { plot: Plo
         </div>
       </header>
 
-      {!o && <NurseryPanel plot={plot} catalog={catalog} onChanged={onChanged} />}
+      <RenewalPanel key={`${plot.id}-${o ? 'o' : 'b'}`} plot={plot} catalog={catalog} hasOrchard={!!o} onChanged={onChanged} />
       {!plot.irrigationInstalled && plot.waterAccess !== 'none' && <IrrigationInstall plot={plot} onChanged={onChanged} />}
 
       {o && s && <KpiRow s={s} />}
@@ -312,47 +312,57 @@ function Indicator({ icon, label, value, warn }: { icon: string; label: string; 
   );
 }
 
-function NurseryPanel({ plot, catalog, onChanged }: { plot: PlotDto; catalog: FarmCatalog; onChanged: () => void }) {
+/**
+ * v3.5.5 §3: rinnovo dell'impianto sugli ettari posseduti (età 1, stessa cultivar e tecnologia, nessun nuovo terreno né
+ * contatore) e completamento di un terreno nudo legacy con una combinazione ammessa. Il vivaio non esiste più.
+ */
+function RenewalPanel({ plot, catalog, hasOrchard, onChanged }: { plot: PlotDto; catalog: FarmCatalog; hasOrchard: boolean; onChanged: () => void }) {
   const [cultivar, setCultivar] = useState(catalog.cultivars[0]?.code ?? 'nocellara');
   const [system, setSystem] = useState('traditional');
-  const [age, setAge] = useState(3);
-  const [quote, setQuote] = useState<{ trees: number; pricePerTree: string; treesCost: string; setupCost: string; total: string } | null>(null);
+  const [open, setOpen] = useState(!hasOrchard);
+  const [quote, setQuote] = useState<RenewalDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const key = useMemo(() => newIdempotencyKey(), [cultivar, system, age]);
+  const body = hasOrchard ? {} : { cultivarCode: cultivar, technology: system };
+  const key = useMemo(() => newIdempotencyKey(), [cultivar, system, open]);
   const allowed = catalog.cultivars.find((c) => c.code === cultivar)?.allowedSystems ?? ['traditional'];
-  useEffect(() => { if (!allowed.includes(system)) setSystem('traditional'); }, [allowed, system]);
+  useEffect(() => { if (!allowed.includes(system)) setSystem(allowed[0] ?? 'traditional'); }, [allowed, system]);
   useEffect(() => {
-    farmApi.nurseryQuote({ hectares: Number(plot.areaHa), cultivarCode: cultivar, systemCode: system, age }).then(setQuote).catch((e) => setError(errorText(e)));
-  }, [plot.areaHa, cultivar, system, age]);
-  const productivity = catalog.nurseryAges.find((a) => a.age === age)?.traditionalProductivityPct ?? 0;
+    if (!open) return;
+    setError(null);
+    farmApi.renewalPreview(plot.id, body).then(setQuote).catch((e) => { setQuote(null); setError(errorText(e)); });
+  }, [plot.id, cultivar, system, open]);
+  if (!open) return <div className="inline-action"><button className="btn btn-quiet btn-small" onClick={() => setOpen(true)}>Rinnova l’impianto…</button></div>;
   return (
-    <section className="nursery" aria-label="Completamento del terreno nudo">
-      <h3>Terreno nudo: completa l’impianto</h3>
-      <p className="hint">Il vivaio non è più in vendita per i nuovi acquisti (v3.5.5). Il terreno nudo che possiedi già si completa qui oppure si vende.</p>
-      <div className="controls">
-        <div className="field"><label htmlFor={`cv-${plot.id}`}>Cultivar</label>
-          <select id={`cv-${plot.id}`} value={cultivar} onChange={(e) => setCultivar(e.target.value)}>{catalog.cultivars.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
-        <div className="field"><label htmlFor={`sy-${plot.id}`}>Impianto</label>
-          <select id={`sy-${plot.id}`} value={system} onChange={(e) => setSystem(e.target.value)}>{catalog.plantingSystems.filter((s) => allowed.includes(s.code)).map((s) => <option key={s.code} value={s.code}>{s.name} ({s.treesPerHa}/ha)</option>)}</select></div>
-        <div className="field"><label htmlFor={`ag-${plot.id}`}>Età piante</label>
-          <select id={`ag-${plot.id}`} value={age} onChange={(e) => setAge(Number(e.target.value))}>{catalog.nurseryAges.map((a) => <option key={a.age} value={a.age}>{a.age} {a.age === 1 ? 'anno' : 'anni'}</option>)}</select></div>
-      </div>
+    <section className="nursery" aria-label={hasOrchard ? 'Rinnovo dell’impianto' : 'Completamento del terreno nudo'}>
+      <h3>{hasOrchard ? 'Rinnovo dell’impianto' : 'Terreno nudo: completa l’impianto'}</h3>
+      <p className="hint">{hasOrchard
+        ? 'Sostituisce le piante sugli stessi ettari: stessa cultivar e tecnologia, età 1, irrigazione esistente conservata. Le piante vecchie escono dal bilancio. Nessun nuovo terreno e nessun aumento del prezzo delle categorie.'
+        : 'Il vivaio non è più in vendita (v3.5.5): il terreno nudo che possiedi si completa con il servizio d’impianto, a prezzo per ettaro.'}</p>
+      {!hasOrchard && (
+        <div className="controls">
+          <div className="field"><label htmlFor={`cv-${plot.id}`}>Cultivar</label>
+            <select id={`cv-${plot.id}`} value={cultivar} onChange={(e) => setCultivar(e.target.value)}>{catalog.cultivars.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
+          <div className="field"><label htmlFor={`sy-${plot.id}`}>Tecnologia</label>
+            <select id={`sy-${plot.id}`} value={system} onChange={(e) => setSystem(e.target.value)}>{catalog.plantingSystems.filter((s) => allowed.includes(s.code)).map((s) => <option key={s.code} value={s.code}>{s.name} ({s.treesPerHa}/ha)</option>)}</select></div>
+        </div>
+      )}
       {quote && (
         <dl className="kv">
-          <dt>Piante</dt><dd className="num">{quote.trees.toLocaleString('it-IT')} a {formatEuro(quote.pricePerTree, { cents: true })}</dd>
-          <dt>Costo piante</dt><dd className="num">{formatEuro(quote.treesCost, { cents: true })}</dd>
-          <dt>Preparazione e messa a dimora</dt><dd className="num">{formatEuro(quote.setupCost, { cents: true })}</dd>
-          <dt className="total">Totale</dt><dd className="num total">{formatEuro(quote.total, { cents: true })}</dd>
+          <dt>Prezzo per ettaro</dt><dd className="num">{formatEuro(quote.perHa, { cents: true })}</dd>
+          <dt>Durata</dt><dd className="num">{quote.hours} h, uliveto non lavorabile</dd>
+          <dt className="total">Totale</dt><dd className="num total">{formatEuro(quote.cost, { cents: true })}</dd>
         </dl>
       )}
-      <p className="hint">Produttività iniziale in tradizionale: {productivity}% del potenziale. Le piante più vecchie soffrono di più il trapianto nella prima annata.</p>
       {error && <div className="error-box" role="alert">{error}</div>}
-      <button className="btn" disabled={busy || !quote} onClick={async () => {
-        setBusy(true); setError(null);
-        try { await farmApi.plant({ plotId: plot.id, cultivarCode: cultivar, systemCode: system, age }, key); onChanged(); }
-        catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-      }}>{busy ? 'Messa a dimora…' : `Metti a dimora per ${quote ? formatEuro(quote.total) : '…'}`}</button>
+      <div className="inline-action">
+        {hasOrchard && <button className="btn btn-quiet btn-small" onClick={() => setOpen(false)}>Chiudi</button>}
+        <button className="btn" disabled={busy || !quote} onClick={async () => {
+          setBusy(true); setError(null);
+          try { await farmApi.renew(plot.id, body, key); onChanged(); }
+          catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+        }}>{busy ? 'Avvio…' : `${hasOrchard ? 'Rinnova' : 'Completa'} per ${quote ? formatEuro(quote.cost) : '…'}`}</button>
+      </div>
     </section>
   );
 }

@@ -61,7 +61,8 @@ describe('v3.5.5 D1', () => {
     // un terreno nudo di un salvataggio precedente
     const legacy = await legacyBareLand(built, pool, P.token, { templateId: await templateId(), hectares: 1 }, clock.now());
     expect(legacy.statusCode, legacy.body).toBe(201);
-    const plant = await call('POST', '/api/v1/orchards/plant', { plotId: legacy.json().plotId, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 });
+    // v3.5.5 D2: completamento con il servizio d'impianto (il vivaio è ritirato)
+    const plant = await call('POST', `/api/v1/plots/${legacy.json().plotId}/renewal`, { cultivarCode: 'nocellara', technology: 'traditional' });
     expect(plant.statusCode, plant.body).toBe(201);
     expect((await reconcile(pool, P.companyId)).ok).toBe(true);
   });

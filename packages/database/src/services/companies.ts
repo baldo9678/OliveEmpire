@@ -4,6 +4,7 @@ import { maybeOne, one, type Queryable, type Tx } from '../db';
 import { cashPosition, ensureChartOfAccounts, postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
 import { cultivars, starterKit } from '@olive/balance';
+import { grantStarterOrchard } from './land-market';
 import { D, startRegionFor } from '@olive/simulation';
 import { purchaseRootedOrchard } from './land';
 import { buildFacility, completeFacility } from './industry';
@@ -176,7 +177,10 @@ export async function grantStarterKit(tx: Tx, i: { worldId: string; companyId: s
       WHERE r.code = $2 AND p.land_type = 'empty' AND p.fertility = $3 AND p.water_access = $4 AND p.slope = $5 LIMIT 1`,
     [i.worldId, i.regionCode, k.orchard.fertility, k.orchard.water, k.orchard.slope]);
   const cultivar = i.cultivarCode ?? k.cultivarByRegion[i.regionCode] ?? 'arbequina';
-  const orchard = await purchaseRootedOrchard(tx, { worldId: i.worldId, companyId: i.companyId, templateId: tpl.id, hectares: k.orchard.hectares,
+  // v3.5.5 D2 / v3.5.9 §4: 10 ha maturi dal pool starter protetto di un distretto della cultivar, al prezzo fisico della
+  // categoria (conferimento in natura diretto). Senza distretti abilitati per la cultivar resta la dotazione storica.
+  const fromPool = await grantStarterOrchard(tx, { worldId: i.worldId, companyId: i.companyId, regionCode: i.regionCode, cultivar, at: i.at, name: k.orchard.name });
+  const orchard = fromPool ?? await purchaseRootedOrchard(tx, { worldId: i.worldId, companyId: i.companyId, templateId: tpl.id, hectares: k.orchard.hectares,
     cultivarCode: cultivar, systemCode: k.orchard.system, age: k.orchard.age, name: k.orchard.name, at: i.at });
   const wh = await buildFacility(tx, { worldId: i.worldId, companyId: i.companyId, regionCode: i.regionCode, buildingCode: k.warehouse.buildingCode,
     coveredM2: k.warehouse.coveredM2, storageM2: k.warehouse.storageM2, name: k.warehouse.name, at: i.at });

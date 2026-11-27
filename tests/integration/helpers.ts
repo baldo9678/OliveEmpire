@@ -59,15 +59,35 @@ export const auth = (token: string, extra: Record<string, string> = {}) => ({ au
  * compatibilità cultivar) hanno bisogno di un appezzamento nudo come quello di un salvataggio legacy: lo crea il servizio
  * storico, nella stessa transazione e con la stessa contabilità, e risponde con la forma di `app.inject`.
  */
-export async function legacyBareLand(built: BuiltApp, pool: Pool, token: string, body: { templateId: string; hectares: number; name?: string }, at: Date) {
-  const { purchaseEmptyLand, withTx } = await import('@olive/database');
+type InjectLike = { statusCode: number; body: string; json: () => Record<string, any> };
+/**
+ * v3.5.5 §0.1: terra nuda, vivaio e listino storico degli uliveti non si comprano più dall'API. I test che ne hanno bisogno
+ * come fixture (un salvataggio legacy) usano il servizio storico nella stessa transazione e con la stessa contabilità; la
+ * risposta ha la forma di `app.inject`.
+ */
+async function legacyService(built: BuiltApp, pool: Pool, token: string, fn: (tx: any, me: { worldId: string; companyId: string }) => Promise<unknown>): Promise<InjectLike> {
+  const { withTx } = await import('@olive/database');
   const me = (await built.app.inject({ method: 'GET', url: '/api/v1/me', headers: auth(token) })).json();
   try {
-    const r = await withTx(pool, (tx) => purchaseEmptyLand(tx, { worldId: me.worldId, companyId: me.company.id, ...body, at }));
+    const r = await withTx(pool, (tx) => fn(tx, { worldId: me.worldId, companyId: me.company.id }));
     return { statusCode: 201, body: JSON.stringify(r), json: () => r as Record<string, any> };
   } catch (e) {
     const err = e as { code?: string; message: string; httpStatus?: number };
     const payload = { error: { code: err.code ?? 'INTERNAL_ERROR', message: err.message } };
     return { statusCode: err.httpStatus ?? 500, body: JSON.stringify(payload), json: () => payload as Record<string, any> };
   }
+}
+export async function legacyBareLand(built: BuiltApp, pool: Pool, token: string, body: { templateId: string; hectares: number; name?: string }, at: Date) {
+  const { purchaseEmptyLand } = await import('@olive/database');
+  return legacyService(built, pool, token, (tx, me) => purchaseEmptyLand(tx, { ...me, ...body, at }));
+}
+export async function legacyRootedOrchard(built: BuiltApp, pool: Pool, token: string,
+  body: { templateId: string; hectares: number; cultivarCode: string; systemCode: string; age: number; name?: string }, at: Date) {
+  const { purchaseRootedOrchard } = await import('@olive/database');
+  return legacyService(built, pool, token, (tx, me) => purchaseRootedOrchard(tx, { ...me, ...body, at }));
+}
+export async function legacyNursery(built: BuiltApp, pool: Pool, token: string,
+  body: { plotId: string; cultivarCode: string; systemCode: string; age: number }, at: Date) {
+  const { plantNursery } = await import('@olive/database');
+  return legacyService(built, pool, token, (tx, me) => plantNursery(tx, { ...me, ...body, at }));
 }
