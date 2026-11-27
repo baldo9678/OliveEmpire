@@ -205,6 +205,19 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
 | §11 tutorial isolato | assente | M21 (da fare) |
 
+## Fase 4 — simulazione economica della prima annata (27/11/2026, catalogo 2.14.0)
+
+- Modello `packages/simulation/src/startup.ts`: starter kit (10 ha Nocellara, 30 anni) + €250.000, cinque strategie (fresco, basi DO/SV a stock, integrato HoReCa, microfrantoio, integrato + conferimenti NPC). Prezzi, costi, rese, capacità, finestre e domanda dal catalogo; calibri e fabbricati dalle funzioni del motore; ipotesi fuori catalogo dichiarate (B/I).
+- `pnpm sim:startup` scrive `docs/simulations/startup-v3.5.1/{config.json,results.json,report.md}`: stesso seme e catalogo, stessi file (verificato con md5). Monte Carlo da 1.000 estrazioni, stress del §10.3, tre mercati: giocatore singolo, mondo simmetrico con 1.000 e con 10 attivi.
+- Test `tests/unit/startup-sim.test.ts`: esempi §6.4/§10.3 ricalcolati al centesimo, riproducibilità, conservazione della massa, pool di sistema, finestra di raccolta.
+- Esiti principali (dettaglio in `CONCLUSIONI.md`):
+  - giocatore singolo: tutte in utile, integrato ~€192k, fresco ~€101k senza investimenti;
+  - **mondo simmetrico a 1.000 attivi: tutte in perdita**, perché lo starter kit dà 70 t per attivo contro 8 t di riferimento del fresco mensa e 6,1 t di domanda finale mensa;
+  - la cassa dell'integrato va sotto zero nel 9% delle annate;
+  - l'olio a 6,20 €/L di catalogo (contro 7,80 del §10.2) rende marginale il microfrantoio;
+  - con l'abbacchiatore solo il 58% del raccolto rientra nella finestra mensa.
+- **Decisioni per il proprietario**: ritaratura di riferimenti e domanda oppure dello starter kit; prezzo dell'olio sfuso; avviso di deficit prospettico prima dei trattamenti (T36). Non è il gate §10.3 (1.000 imprese × 20 annate): resta da fare dopo queste decisioni.
+
 ## M9 — sprite del registro asset nelle scene (27/11/2026, manifest grafico 1.0.0)
 
 - Registro del proprietario versionato in `docs/assets/Olive_Empire_Registro_Asset.csv` (269 codici). Manifest `apps/web/src/art/assets.ts` (`ASSET_MANIFEST_VERSION 1.0.0`): ogni sprite è legato a un codice del registro; gli sprite sono solo grafica (nessuna capacità, nessun nuovo oggetto acquistabile).

@@ -12,3 +12,4 @@ export * from './commerce';
 export * from './finance';
 export * from './dosing';
 export * from './machines';
+export * from './startup';

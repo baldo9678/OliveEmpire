@@ -1,0 +1,86 @@
+{
+  "balanceVersion": "2.14.0",
+  "catalogHash": "58a31ae2f3fb57ce",
+  "seed": "v351-startup",
+  "n": 1000,
+  "startup": {
+    "regionCode": "sicilia",
+    "cultivarCode": "nocellara",
+    "hectares": 10,
+    "treeAge": 30,
+    "harvest": {
+      "method": "manual",
+      "crew": 12
+    },
+    "care": {
+      "fertilization": 1,
+      "treatments": 2,
+      "mulching": 1,
+      "pruningShare": 0.5
+    },
+    "sellThrough": 1,
+    "marketFactor": 1,
+    "oilPriceL": 6.2,
+    "horecaMinQuality": 76,
+    "bucketKg": 10,
+    "npc": {
+      "advance": 0.5,
+      "cashShare": 0.5,
+      "tableShare": 0.8
+    },
+    "market": {
+      "mode": "price_taker",
+      "activePlayers": 1000
+    }
+  },
+  "markets": [
+    {
+      "code": "taker",
+      "label": "Giocatore singolo (prezzi e domanda non vincolanti)",
+      "market": {
+        "mode": "price_taker",
+        "activePlayers": 1000
+      }
+    },
+    {
+      "code": "sym1000",
+      "label": "Mondo simmetrico, 1.000 attivi con lo stesso starter kit e la stessa strategia",
+      "market": {
+        "mode": "symmetric",
+        "activePlayers": 1000
+      }
+    },
+    {
+      "code": "sym10",
+      "label": "Mondo simmetrico, 10 attivi (N_effective al minimo di catalogo 100)",
+      "market": {
+        "mode": "symmetric",
+        "activePlayers": 10
+      }
+    }
+  ],
+  "drawModel": {
+    "yieldSigma": 0.15,
+    "riskProbability": 0.15,
+    "riskLossRange": [
+      0.1,
+      0.4
+    ],
+    "fruitWeightRange": [
+      0.9,
+      1.1
+    ],
+    "qTablePenaltyRange": [
+      0,
+      8
+    ],
+    "marketRange": [
+      0.85,
+      1.15
+    ],
+    "sellThroughRange": [
+      0.7,
+      1
+    ]
+  }
+}

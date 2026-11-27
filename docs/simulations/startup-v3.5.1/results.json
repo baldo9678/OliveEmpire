@@ -1,0 +1,3607 @@
+{
+  "deterministic": {
+    "taker": {
+      "fresh": {
+        "strategy": "fresh",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038
+        },
+        "capex": {},
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "freshTransport": 1400
+        },
+        "revenue": {
+          "freshTable": 146164.49,
+          "freshOil": 6549.41
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 0,
+        "ebit": 126519.9,
+        "tax": 25303.98,
+        "netIncome": 101215.92,
+        "cashTrough": 223806,
+        "cashEnd": 351215.92,
+        "roiOnCapital": 0.4049,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "freshTablePrice": 2.25,
+          "unsoldFreshTableKg": 0,
+          "unsoldFreshOilKg": 0
+        },
+        "warnings": []
+      },
+      "bases_stock": {
+        "strategy": "bases_stock",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "facility": 87750
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4
+        },
+        "revenue": {
+          "freshOil": 6549.41,
+          "doStock": 161936.46,
+          "svStock": 73862.09
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 5237.17,
+        "ebit": 200366,
+        "tax": 40073.2,
+        "netIncome": 160292.8,
+        "cashTrough": 93415.21,
+        "cashEnd": 295689.97,
+        "roiOnCapital": 0.6412,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "sellThroughDo": 1,
+          "sellThroughSv": 1,
+          "facilityM2": 180
+        },
+        "warnings": []
+      },
+      "integrated_horeca": {
+        "strategy": "integrated_horeca",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31,
+          "schiacciate": 34592.44,
+          "denocciolate": 17941.85
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 97500
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4,
+          "crushing": 1764.92,
+          "pitting": 2188.03,
+          "packaging": 16809.6,
+          "packingLabor": 2334.67,
+          "commercial": 22590.09
+        },
+        "revenue": {
+          "freshOil": 6549.41,
+          "horecaSchiacciate": 223834.71,
+          "horecaDenocciolate": 98880.93
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 6649.67,
+        "ebit": 240183.28,
+        "tax": 48036.66,
+        "netIncome": 192146.63,
+        "cashTrough": 24627.9,
+        "cashEnd": 305856.29,
+        "roiOnCapital": 0.7686,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 116.73,
+          "crusherHours": 35.3,
+          "pitterHours": 43.76,
+          "sellThroughDo": 1,
+          "sellThroughSv": 1,
+          "facilityM2": 200
+        },
+        "warnings": []
+      },
+      "mill": {
+        "strategy": "mill",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "oilLitres": 12240.44
+        },
+        "capex": {
+          "micro_mill": 44000,
+          "oil_silo": 14420,
+          "facility": 43875
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "milling": 9100
+        },
+        "revenue": {
+          "oilBulk": 75890.71
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 5978,
+        "ebit": 36018.71,
+        "tax": 7203.74,
+        "netIncome": 28814.97,
+        "cashTrough": 113811,
+        "cashEnd": 182497.97,
+        "roiOnCapital": 0.1153,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "oilSilosM": 2,
+          "millHours": 56,
+          "sellThrough": 1
+        },
+        "warnings": []
+      },
+      "integrated_npc": {
+        "strategy": "integrated_npc",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "npcTable": 6937,
+          "doMature": 39067.77,
+          "svMature": 24216.81,
+          "schiacciate": 38286.41,
+          "denocciolate": 19857.78
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 9135,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 102375
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "npcTable": 15608.25,
+          "npcCalibration": 270.98,
+          "washing": 2156.97,
+          "treatment": 6315,
+          "containerLoading": 2396.63,
+          "crushing": 1953.39,
+          "pitting": 2421.68,
+          "packaging": 18604.8,
+          "packingLabor": 2584,
+          "commercial": 25002.39
+        },
+        "revenue": {
+          "freshOil": 6549.41,
+          "horecaSchiacciate": 247737.01,
+          "horecaDenocciolate": 109439.98
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 6887.17,
+        "ebit": 252600.32,
+        "tax": 50520.06,
+        "netIncome": 202080.26,
+        "cashTrough": 4875.21,
+        "cashEnd": 310277.43,
+        "roiOnCapital": 0.8083,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "npcBudget": 12313.95,
+          "npcFundingLimitKg": 6937,
+          "drums": 261,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 129.2,
+          "crusherHours": 39.07,
+          "pitterHours": 48.43,
+          "sellThroughDo": 1,
+          "sellThroughSv": 1,
+          "facilityM2": 210,
+          "npcAdvancePaid": 7804.13
+        },
+        "warnings": []
+      }
+    },
+    "sym1000": {
+      "fresh": {
+        "strategy": "fresh",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038
+        },
+        "capex": {},
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "freshTransport": 60
+        },
+        "revenue": {
+          "freshTable": 1215,
+          "freshOil": 4113.54
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 0,
+        "ebit": -19525.46,
+        "tax": 0,
+        "netIncome": -19525.46,
+        "cashTrough": 225146,
+        "cashEnd": 230474.54,
+        "roiOnCapital": -0.0781,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "freshTablePrice": 1.01,
+          "unsoldFreshTableKg": 63762,
+          "unsoldFreshOilKg": 3238
+        },
+        "warnings": [
+          "Pool di sistema olive da mensa: venduti 1200 kg su 64962",
+          "Pool di sistema olive da olio: venduti 1800 kg su 5038"
+        ]
+      },
+      "bases_stock": {
+        "strategy": "bases_stock",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "facility": 87750
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 36,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4
+        },
+        "revenue": {
+          "freshOil": 4113.54,
+          "doStock": 14221.69,
+          "svStock": 10127.2
+        },
+        "inventoryAtCost": 10585.83,
+        "depreciation": 5237.17,
+        "ebit": -2868.93,
+        "tax": 0,
+        "netIncome": -2868.93,
+        "cashTrough": 93479.97,
+        "cashEnd": 121942.4,
+        "roiOnCapital": -0.0115,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 3238,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "sellThroughDo": 0.0878,
+          "sellThroughSv": 0.1371,
+          "facilityM2": 180
+        },
+        "warnings": [
+          "Pool di sistema olive da olio: venduti 1800 kg su 5038"
+        ]
+      },
+      "integrated_horeca": {
+        "strategy": "integrated_horeca",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31,
+          "schiacciate": 34592.44,
+          "denocciolate": 17941.85
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 97500
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 36,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4,
+          "crushing": 1764.92,
+          "pitting": 2188.03,
+          "packaging": 16809.6,
+          "packingLabor": 2334.67,
+          "commercial": 1160.79
+        },
+        "revenue": {
+          "freshOil": 4113.54,
+          "horecaSchiacciate": 7764.75,
+          "horecaDenocciolate": 8817.9
+        },
+        "inventoryAtCost": 33084.61,
+        "depreciation": 6649.67,
+        "ebit": -13806.9,
+        "tax": 0,
+        "netIncome": -13806.9,
+        "cashTrough": 46121.96,
+        "cashEnd": 66818.15,
+        "roiOnCapital": -0.0552,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 3238,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 116.73,
+          "crusherHours": 35.3,
+          "pitterHours": 43.76,
+          "sellThroughDo": 0.0347,
+          "sellThroughSv": 0.0892,
+          "facilityM2": 200
+        },
+        "warnings": [
+          "Pool di sistema olive da olio: venduti 1800 kg su 5038"
+        ]
+      },
+      "mill": {
+        "strategy": "mill",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "oilLitres": 12240.44
+        },
+        "capex": {
+          "micro_mill": 44000,
+          "oil_silo": 14420,
+          "facility": 43875
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "milling": 9100
+        },
+        "revenue": {
+          "oilBulk": 17360
+        },
+        "inventoryAtCost": 7018.38,
+        "depreciation": 5978,
+        "ebit": -15493.62,
+        "tax": 0,
+        "netIncome": -15493.62,
+        "cashTrough": 113811,
+        "cashEnd": 131171,
+        "roiOnCapital": -0.062,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "oilSilosM": 2,
+          "millHours": 56,
+          "sellThrough": 0.2287
+        },
+        "warnings": []
+      },
+      "integrated_npc": {
+        "strategy": "integrated_npc",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "npcTable": 12992,
+          "doMature": 42357.87,
+          "svMature": 26256.24,
+          "schiacciate": 41510.72,
+          "denocciolate": 21530.12
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 9905,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 107250
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 36,
+          "npcTable": 29232,
+          "npcCalibration": 507.5,
+          "washing": 2338.62,
+          "treatment": 6846.82,
+          "containerLoading": 2598.47,
+          "crushing": 2117.89,
+          "pitting": 2625.62,
+          "packaging": 20172.8,
+          "packingLabor": 2801.78,
+          "commercial": 1160.79
+        },
+        "revenue": {
+          "freshOil": 4113.54,
+          "horecaSchiacciate": 7764.75,
+          "horecaDenocciolate": 8817.9
+        },
+        "inventoryAtCost": 68105.99,
+        "depreciation": 7114.17,
+        "ebit": -15574.34,
+        "tax": 0,
+        "netIncome": -15574.34,
+        "cashTrough": 13018.65,
+        "cashEnd": 19098.84,
+        "roiOnCapital": -0.0623,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 3238,
+          "npcBudget": 23060.98,
+          "npcFundingLimitKg": 12992,
+          "drums": 283,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 140.09,
+          "crusherHours": 42.36,
+          "pitterHours": 52.51,
+          "sellThroughDo": 0.0289,
+          "sellThroughSv": 0.0743,
+          "facilityM2": 220,
+          "npcAdvancePaid": 14616
+        },
+        "warnings": [
+          "Pool di sistema olive da olio: venduti 1800 kg su 5038"
+        ]
+      }
+    },
+    "sym10": {
+      "fresh": {
+        "strategy": "fresh",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038
+        },
+        "capex": {},
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "freshTransport": 340.76
+        },
+        "revenue": {
+          "freshTable": 30913.18,
+          "freshOil": 16373.51
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 0,
+        "ebit": 22151.93,
+        "tax": 4430.39,
+        "netIncome": 17721.54,
+        "cashTrough": 224865.24,
+        "cashEnd": 267721.54,
+        "roiOnCapital": 0.0709,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "freshTablePrice": 2.58,
+          "unsoldFreshTableKg": 52962,
+          "unsoldFreshOilKg": 0
+        },
+        "warnings": [
+          "Pool di sistema olive da mensa: venduti 12000 kg su 64962"
+        ]
+      },
+      "bases_stock": {
+        "strategy": "bases_stock",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "facility": 87750
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4
+        },
+        "revenue": {
+          "freshOil": 16373.51,
+          "doStock": 142216.9,
+          "svStock": 73862.09
+        },
+        "inventoryAtCost": 890.83,
+        "depreciation": 5237.17,
+        "ebit": 191361.37,
+        "tax": 38272.27,
+        "netIncome": 153089.1,
+        "cashTrough": 93415.21,
+        "cashEnd": 287595.44,
+        "roiOnCapital": 0.6124,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "sellThroughDo": 0.8782,
+          "sellThroughSv": 1,
+          "facilityM2": 180
+        },
+        "warnings": []
+      },
+      "integrated_horeca": {
+        "strategy": "integrated_horeca",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "doMature": 35298.41,
+          "svMature": 21880.31,
+          "schiacciate": 34592.44,
+          "denocciolate": 17941.85
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 8260,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 97500
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "washing": 1948.86,
+          "treatment": 5705.71,
+          "containerLoading": 2165.4,
+          "crushing": 1764.92,
+          "pitting": 2188.03,
+          "packaging": 16809.6,
+          "packingLabor": 2334.67,
+          "commercial": 11607.86
+        },
+        "revenue": {
+          "freshOil": 16373.51,
+          "horecaSchiacciate": 77647.5,
+          "horecaDenocciolate": 88179
+        },
+        "inventoryAtCost": 16320.88,
+        "depreciation": 6649.67,
+        "ebit": 120421.36,
+        "tax": 24084.27,
+        "netIncome": 96337.09,
+        "cashTrough": 35610.13,
+        "cashEnd": 193725.87,
+        "roiOnCapital": 0.3853,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "drums": 236,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 116.73,
+          "crusherHours": 35.3,
+          "pitterHours": 43.76,
+          "sellThroughDo": 0.3469,
+          "sellThroughSv": 0.8918,
+          "facilityM2": 200
+        },
+        "warnings": []
+      },
+      "mill": {
+        "strategy": "mill",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "oilLitres": 12240.44
+        },
+        "capex": {
+          "micro_mill": 44000,
+          "oil_silo": 14420,
+          "facility": 43875
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "milling": 9100
+        },
+        "revenue": {
+          "oilBulk": 75890.71
+        },
+        "inventoryAtCost": 0,
+        "depreciation": 5978,
+        "ebit": 36018.71,
+        "tax": 7203.74,
+        "netIncome": 28814.97,
+        "cashTrough": 113811,
+        "cashEnd": 182497.97,
+        "roiOnCapital": 0.1153,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "oilSilosM": 2,
+          "millHours": 56,
+          "sellThrough": 1
+        },
+        "warnings": []
+      },
+      "integrated_npc": {
+        "strategy": "integrated_npc",
+        "harvestKg": 70000,
+        "qTable": 97,
+        "massKg": {
+          "harvest": 70000,
+          "tableEligible": 64962,
+          "oilCategory": 5038,
+          "npcTable": 10031,
+          "doMature": 40748.95,
+          "svMature": 25258.92,
+          "schiacciate": 39933.98,
+          "denocciolate": 20712.32
+        },
+        "capex": {
+          "calibrator": 7350,
+          "drums": 9520,
+          "prfv_L": 16480,
+          "crusher": 3150,
+          "pitter": 9450,
+          "bench": 750,
+          "facility": 107250
+        },
+        "opex": {
+          "care": 7150,
+          "harvest": 17644,
+          "calibration": 2030.06,
+          "freshTransport": 100.76,
+          "npcTable": 22569.75,
+          "npcCalibration": 391.84,
+          "washing": 2249.79,
+          "treatment": 6586.75,
+          "containerLoading": 2499.77,
+          "crushing": 2037.45,
+          "pitting": 2525.89,
+          "packaging": 19404.8,
+          "packingLabor": 2695.11,
+          "commercial": 11607.86
+        },
+        "revenue": {
+          "freshOil": 16373.51,
+          "horecaSchiacciate": 77647.5,
+          "horecaDenocciolate": 88179
+        },
+        "inventoryAtCost": 33908.58,
+        "depreciation": 7075.67,
+        "ebit": 109539.09,
+        "tax": 21907.82,
+        "netIncome": 87631.27,
+        "cashTrough": 7841.04,
+        "cashEnd": 156848.36,
+        "roiOnCapital": 0.3505,
+        "capacity": {
+          "harvestHours": 23.33,
+          "tableWindowHours": 38.4,
+          "unsoldFreshOilKg": 0,
+          "npcBudget": 17805.06,
+          "npcFundingLimitKg": 10031,
+          "drums": 272,
+          "prfv": "L",
+          "doHours": 21,
+          "svHours": 49,
+          "packingHours": 134.76,
+          "crusherHours": 40.75,
+          "pitterHours": 50.52,
+          "sellThroughDo": 0.3005,
+          "sellThroughSv": 0.7725,
+          "facilityM2": 220,
+          "npcAdvancePaid": 11284.88
+        },
+        "warnings": []
+      }
+    }
+  },
+  "stress": [
+    {
+      "code": "base",
+      "label": "Base (annata media)",
+      "draw": {},
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 146164.49,
+            "freshOil": 6549.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 126519.9,
+          "tax": 25303.98,
+          "netIncome": 101215.92,
+          "cashTrough": 223806,
+          "cashEnd": 351215.92,
+          "roiOnCapital": 0.4049,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "facility": 87750
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "doStock": 161936.46,
+            "svStock": 73862.09
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5237.17,
+          "ebit": 200366,
+          "tax": 40073.2,
+          "netIncome": 160292.8,
+          "cashTrough": 93415.21,
+          "cashEnd": 295689.97,
+          "roiOnCapital": 0.6412,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 180
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31,
+            "schiacciate": 34592.44,
+            "denocciolate": 17941.85
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 97500
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4,
+            "crushing": 1764.92,
+            "pitting": 2188.03,
+            "packaging": 16809.6,
+            "packingLabor": 2334.67,
+            "commercial": 22590.09
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 223834.71,
+            "horecaDenocciolate": 98880.93
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6649.67,
+          "ebit": 240183.28,
+          "tax": 48036.66,
+          "netIncome": 192146.63,
+          "cashTrough": 24627.9,
+          "cashEnd": 305856.29,
+          "roiOnCapital": 0.7686,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 116.73,
+            "crusherHours": 35.3,
+            "pitterHours": 43.76,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 200
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 75890.71
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 36018.71,
+          "tax": 7203.74,
+          "netIncome": 28814.97,
+          "cashTrough": 113811,
+          "cashEnd": 182497.97,
+          "roiOnCapital": 0.1153,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "npcTable": 6937,
+            "doMature": 39067.77,
+            "svMature": 24216.81,
+            "schiacciate": 38286.41,
+            "denocciolate": 19857.78
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 9135,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 102375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "npcTable": 15608.25,
+            "npcCalibration": 270.98,
+            "washing": 2156.97,
+            "treatment": 6315,
+            "containerLoading": 2396.63,
+            "crushing": 1953.39,
+            "pitting": 2421.68,
+            "packaging": 18604.8,
+            "packingLabor": 2584,
+            "commercial": 25002.39
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 247737.01,
+            "horecaDenocciolate": 109439.98
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6887.17,
+          "ebit": 252600.32,
+          "tax": 50520.06,
+          "netIncome": 202080.26,
+          "cashTrough": 4875.21,
+          "cashEnd": 310277.43,
+          "roiOnCapital": 0.8083,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 12313.95,
+            "npcFundingLimitKg": 6937,
+            "drums": 261,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 129.2,
+            "crusherHours": 39.07,
+            "pitterHours": 48.43,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 210,
+            "npcAdvancePaid": 7804.13
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "short_crop",
+      "label": "Raccolto scarso −40%",
+      "draw": {
+        "yieldFactor": 0.6
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 42000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 42000,
+            "tableEligible": 38977.2,
+            "oilCategory": 3022.8
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 10644,
+            "freshTransport": 840
+          },
+          "revenue": {
+            "freshTable": 87698.69,
+            "freshOil": 3929.64
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 72994.33,
+          "tax": 14598.87,
+          "netIncome": 58395.46,
+          "cashTrough": 231366,
+          "cashEnd": 308395.46,
+          "roiOnCapital": 0.2336,
+          "capacity": {
+            "harvestHours": 14,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 42000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 42000,
+            "tableEligible": 38977.2,
+            "oilCategory": 3022.8,
+            "doMature": 21179.04,
+            "svMature": 13128.19
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 4970,
+            "prfv_L": 16480,
+            "facility": 63375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10644,
+            "calibration": 1218.04,
+            "freshTransport": 60.46,
+            "washing": 1169.32,
+            "treatment": 3423.43,
+            "containerLoading": 1299.24
+          },
+          "revenue": {
+            "freshOil": 3929.64,
+            "doStock": 97161.88,
+            "svStock": 44317.25
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 4158.17,
+          "ebit": 116286.11,
+          "tax": 23257.22,
+          "netIncome": 93028.89,
+          "cashTrough": 132860.51,
+          "cashEnd": 255012.06,
+          "roiOnCapital": 0.3721,
+          "capacity": {
+            "harvestHours": 14,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 142,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 130
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 42000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 42000,
+            "tableEligible": 38977.2,
+            "oilCategory": 3022.8,
+            "doMature": 21179.04,
+            "svMature": 13128.19,
+            "schiacciate": 20755.46,
+            "denocciolate": 10765.11
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 4970,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 73125
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10644,
+            "calibration": 1218.04,
+            "freshTransport": 60.46,
+            "washing": 1169.32,
+            "treatment": 3423.43,
+            "containerLoading": 1299.24,
+            "crushing": 1058.95,
+            "pitting": 1312.82,
+            "packaging": 10086.4,
+            "packingLabor": 1400.89,
+            "commercial": 13554.06
+          },
+          "revenue": {
+            "freshOil": 3929.64,
+            "horecaSchiacciate": 134300.82,
+            "horecaDenocciolate": 59328.56
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5570.67,
+          "ebit": 139610.74,
+          "tax": 27922.15,
+          "netIncome": 111688.59,
+          "cashTrough": 82347.39,
+          "cashEnd": 251984.26,
+          "roiOnCapital": 0.4468,
+          "capacity": {
+            "harvestHours": 14,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 142,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 70.04,
+            "crusherHours": 21.18,
+            "pitterHours": 26.26,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 150
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 42000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 42000,
+            "tableEligible": 38977.2,
+            "oilCategory": 3022.8,
+            "oilLitres": 7344.26
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 7210,
+            "facility": 39000
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10644,
+            "milling": 5460
+          },
+          "revenue": {
+            "oilBulk": 45534.43
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5347.33,
+          "ebit": 16933.1,
+          "tax": 3386.62,
+          "netIncome": 13546.48,
+          "cashTrough": 136536,
+          "cashEnd": 178683.81,
+          "roiOnCapital": 0.0542,
+          "capacity": {
+            "harvestHours": 14,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 1,
+            "millHours": 33.6,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 42000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 42000,
+            "tableEligible": 38977.2,
+            "oilCategory": 3022.8,
+            "npcTable": 23196,
+            "doMature": 33783.06,
+            "svMature": 20941,
+            "schiacciate": 33107.4,
+            "denocciolate": 17171.62
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 7910,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 92625
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10644,
+            "calibration": 1218.04,
+            "freshTransport": 60.46,
+            "npcTable": 52191,
+            "npcCalibration": 906.09,
+            "washing": 1865.2,
+            "treatment": 5460.76,
+            "containerLoading": 2072.44,
+            "crushing": 1689.15,
+            "pitting": 2094.1,
+            "packaging": 16086.4,
+            "packingLabor": 2234.22,
+            "commercial": 21620.31
+          },
+          "revenue": {
+            "freshOil": 3929.64,
+            "horecaSchiacciate": 214225.55,
+            "horecaDenocciolate": 94636
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6464.67,
+          "ebit": 181034.35,
+          "tax": 36206.87,
+          "netIncome": 144827.48,
+          "cashTrough": 13088.33,
+          "cashEnd": 263577.15,
+          "roiOnCapital": 0.5793,
+          "capacity": {
+            "harvestHours": 14,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 41173.7,
+            "npcFundingLimitKg": 23196,
+            "drums": 226,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 111.71,
+            "crusherHours": 33.78,
+            "pitterHours": 41.88,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 190,
+            "npcAdvancePaid": 26095.5
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "big_crop",
+      "label": "Raccolto abbondante +30%",
+      "draw": {
+        "yieldFactor": 1.3
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 91000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 91000,
+            "tableEligible": 84450.59,
+            "oilCategory": 6549.41
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 22894,
+            "freshTransport": 1820
+          },
+          "revenue": {
+            "freshTable": 190013.84,
+            "freshOil": 8514.23
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 166664.07,
+          "tax": 33332.81,
+          "netIncome": 133331.26,
+          "cashTrough": 218136,
+          "cashEnd": 383331.26,
+          "roiOnCapital": 0.5333,
+          "capacity": {
+            "harvestHours": 30.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 91000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 91000,
+            "tableEligible": 84450.59,
+            "oilCategory": 6549.41,
+            "doMature": 45887.93,
+            "svMature": 28444.4
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 10710,
+            "prfv_L": 16480,
+            "facility": 102375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 22894,
+            "calibration": 2639.08,
+            "freshTransport": 130.99,
+            "washing": 2533.52,
+            "treatment": 7417.42,
+            "containerLoading": 2815.02
+          },
+          "revenue": {
+            "freshOil": 8514.23,
+            "doStock": 210517.4,
+            "svStock": 96020.72
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5932.17,
+          "ebit": 263540.15,
+          "tax": 52708.03,
+          "netIncome": 210832.12,
+          "cashTrough": 67504.97,
+          "cashEnd": 329849.29,
+          "roiOnCapital": 0.8433,
+          "capacity": {
+            "harvestHours": 30.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 306,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 210
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 91000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 91000,
+            "tableEligible": 84450.59,
+            "oilCategory": 6549.41,
+            "doMature": 45887.93,
+            "svMature": 28444.4,
+            "schiacciate": 44970.17,
+            "denocciolate": 23324.41
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 10710,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 112125
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 22894,
+            "calibration": 2639.08,
+            "freshTransport": 130.99,
+            "washing": 2533.52,
+            "treatment": 7417.42,
+            "containerLoading": 2815.02,
+            "crushing": 2294.4,
+            "pitting": 2844.44,
+            "packaging": 21852.8,
+            "packingLabor": 3035.11,
+            "commercial": 29367.12
+          },
+          "revenue": {
+            "freshOil": 8514.23,
+            "horecaSchiacciate": 290985.12,
+            "horecaDenocciolate": 128545.2
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 7344.67,
+          "ebit": 315725.98,
+          "tax": 63145.2,
+          "netIncome": 252580.79,
+          "cashTrough": -14988.9,
+          "cashEnd": 349910.45,
+          "roiOnCapital": 1.0103,
+          "capacity": {
+            "harvestHours": 30.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 306,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 151.76,
+            "crusherHours": 45.89,
+            "pitterHours": 56.89,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 230
+          },
+          "warnings": [
+            "Cassa negativa prima degli incassi: -14.989 €"
+          ]
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 91000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 91000,
+            "tableEligible": 84450.59,
+            "oilCategory": 6549.41,
+            "oilLitres": 15912.57
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 22894,
+            "milling": 11830
+          },
+          "revenue": {
+            "oilBulk": 98657.92
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 50805.92,
+          "tax": 10161.18,
+          "netIncome": 40644.74,
+          "cashTrough": 105831,
+          "cashEnd": 194327.74,
+          "roiOnCapital": 0.1626,
+          "capacity": {
+            "harvestHours": 30.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 72.8,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 91000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 91000,
+            "tableEligible": 84450.59,
+            "oilCategory": 6549.41,
+            "npcTable": 0,
+            "doMature": 45887.93,
+            "svMature": 28444.4,
+            "schiacciate": 44970.17,
+            "denocciolate": 23324.41
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 10710,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 112125
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 22894,
+            "calibration": 2639.08,
+            "freshTransport": 130.99,
+            "npcTable": 0,
+            "npcCalibration": 0,
+            "washing": 2533.52,
+            "treatment": 7417.42,
+            "containerLoading": 2815.02,
+            "crushing": 2294.4,
+            "pitting": 2844.44,
+            "packaging": 21852.8,
+            "packingLabor": 3035.11,
+            "commercial": 29367.12
+          },
+          "revenue": {
+            "freshOil": 8514.23,
+            "horecaSchiacciate": 290985.12,
+            "horecaDenocciolate": 128545.2
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 7344.67,
+          "ebit": 315725.98,
+          "tax": 63145.2,
+          "netIncome": 252580.79,
+          "cashTrough": -14988.9,
+          "cashEnd": 349910.45,
+          "roiOnCapital": 1.0103,
+          "capacity": {
+            "harvestHours": 30.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 0,
+            "npcFundingLimitKg": 0,
+            "drums": 306,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 151.76,
+            "crusherHours": 45.89,
+            "pitterHours": 56.89,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 230,
+            "npcAdvancePaid": 0
+          },
+          "warnings": [
+            "Cassa negativa prima degli incassi: -14.989 €"
+          ]
+        }
+      }
+    },
+    {
+      "code": "price_down",
+      "label": "Prezzi trasformati −30%",
+      "draw": {
+        "marketFactor": 0.7
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 146164.49,
+            "freshOil": 6549.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 126519.9,
+          "tax": 25303.98,
+          "netIncome": 101215.92,
+          "cashTrough": 223806,
+          "cashEnd": 351215.92,
+          "roiOnCapital": 0.4049,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "facility": 87750
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "doStock": 113355.52,
+            "svStock": 51703.46
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5237.17,
+          "ebit": 129626.43,
+          "tax": 25925.29,
+          "netIncome": 103701.15,
+          "cashTrough": 93415.21,
+          "cashEnd": 239098.31,
+          "roiOnCapital": 0.4148,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 180
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31,
+            "schiacciate": 34592.44,
+            "denocciolate": 17941.85
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 97500
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4,
+            "crushing": 1764.92,
+            "pitting": 2188.03,
+            "packaging": 16809.6,
+            "packingLabor": 2334.67,
+            "commercial": 15813.07
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 156684.3,
+            "horecaDenocciolate": 69216.65
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6649.67,
+          "ebit": 150145.61,
+          "tax": 30029.12,
+          "netIncome": 120116.49,
+          "cashTrough": 31404.92,
+          "cashEnd": 233826.16,
+          "roiOnCapital": 0.4805,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 116.73,
+            "crusherHours": 35.3,
+            "pitterHours": 43.76,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 200
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 53123.5
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 13251.5,
+          "tax": 2650.3,
+          "netIncome": 10601.2,
+          "cashTrough": 113811,
+          "cashEnd": 164284.2,
+          "roiOnCapital": 0.0424,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "npcTable": 8846,
+            "doMature": 40105.06,
+            "svMature": 24859.79,
+            "schiacciate": 39302.96,
+            "denocciolate": 20385.03
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 9380,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 107250
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "npcTable": 19903.5,
+            "npcCalibration": 345.55,
+            "washing": 2214.24,
+            "treatment": 6482.67,
+            "containerLoading": 2460.27,
+            "crushing": 2005.25,
+            "pitting": 2485.98,
+            "packaging": 19097.6,
+            "packingLabor": 2652.44,
+            "commercial": 17966.36
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 178020.3,
+            "horecaDenocciolate": 78642.01
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 7061.67,
+          "ebit": 153611.37,
+          "tax": 30722.27,
+          "netIncome": 122889.1,
+          "cashTrough": 3603.07,
+          "cashEnd": 226140.77,
+          "roiOnCapital": 0.4916,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 15702.46,
+            "npcFundingLimitKg": 8846,
+            "drums": 268,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 132.62,
+            "crusherHours": 40.11,
+            "pitterHours": 49.72,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 220,
+            "npcAdvancePaid": 9951.75
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "price_up",
+      "label": "Prezzi trasformati +30%",
+      "draw": {
+        "marketFactor": 1.3
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 146164.49,
+            "freshOil": 6549.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 126519.9,
+          "tax": 25303.98,
+          "netIncome": 101215.92,
+          "cashTrough": 223806,
+          "cashEnd": 351215.92,
+          "roiOnCapital": 0.4049,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "facility": 87750
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "doStock": 210517.4,
+            "svStock": 96020.72
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5237.17,
+          "ebit": 271105.57,
+          "tax": 54221.11,
+          "netIncome": 216884.46,
+          "cashTrough": 93415.21,
+          "cashEnd": 352281.63,
+          "roiOnCapital": 0.8675,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 180
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31,
+            "schiacciate": 34592.44,
+            "denocciolate": 17941.85
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 97500
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4,
+            "crushing": 1764.92,
+            "pitting": 2188.03,
+            "packaging": 16809.6,
+            "packingLabor": 2334.67,
+            "commercial": 29367.12
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 290985.12,
+            "horecaDenocciolate": 128545.2
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6649.67,
+          "ebit": 330220.93,
+          "tax": 66044.19,
+          "netIncome": 264176.75,
+          "cashTrough": 17850.87,
+          "cashEnd": 377886.41,
+          "roiOnCapital": 1.0567,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 116.73,
+            "crusherHours": 35.3,
+            "pitterHours": 43.76,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 200
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 98657.92
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 58785.92,
+          "tax": 11757.18,
+          "netIncome": 47028.74,
+          "cashTrough": 113811,
+          "cashEnd": 200711.74,
+          "roiOnCapital": 0.1881,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "npcTable": 5028,
+            "doMature": 38030.47,
+            "svMature": 23573.83,
+            "schiacciate": 37269.86,
+            "denocciolate": 19330.54
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8890,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 102375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "npcTable": 11313,
+            "npcCalibration": 196.41,
+            "washing": 2099.7,
+            "treatment": 6147.33,
+            "containerLoading": 2333,
+            "crushing": 1901.52,
+            "pitting": 2357.38,
+            "packaging": 18112,
+            "packingLabor": 2515.56,
+            "commercial": 31640.11
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 313507.11,
+            "horecaDenocciolate": 138494.49
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6862.67,
+          "ebit": 346147.51,
+          "tax": 69229.5,
+          "netIncome": 276918.01,
+          "cashTrough": 1670.67,
+          "cashEnd": 385335.68,
+          "roiOnCapital": 1.1077,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 8925.44,
+            "npcFundingLimitKg": 5028,
+            "drums": 254,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 125.78,
+            "crusherHours": 38.03,
+            "pitterHours": 47.15,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 210,
+            "npcAdvancePaid": 5656.5
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "unsold",
+      "label": "Invenduto 30%",
+      "draw": {
+        "sellThrough": 0.7
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 146164.49,
+            "freshOil": 6549.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 126519.9,
+          "tax": 25303.98,
+          "netIncome": 101215.92,
+          "cashTrough": 223806,
+          "cashEnd": 351215.92,
+          "roiOnCapital": 0.4049,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "facility": 87750
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "doStock": 113355.52,
+            "svStock": 51703.46
+          },
+          "inventoryAtCost": 3555.01,
+          "depreciation": 5237.17,
+          "ebit": 133181.44,
+          "tax": 26636.29,
+          "netIncome": 106545.15,
+          "cashTrough": 93415.21,
+          "cashEnd": 238387.31,
+          "roiOnCapital": 0.4262,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 0.7,
+            "sellThroughSv": 0.7,
+            "facilityM2": 180
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31,
+            "schiacciate": 34592.44,
+            "denocciolate": 17941.85
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 97500
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4,
+            "crushing": 1764.92,
+            "pitting": 2188.03,
+            "packaging": 16809.6,
+            "packingLabor": 2334.67,
+            "commercial": 15813.07
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 156684.3,
+            "horecaDenocciolate": 69216.65
+          },
+          "inventoryAtCost": 10484.17,
+          "depreciation": 6649.67,
+          "ebit": 160629.79,
+          "tax": 32125.96,
+          "netIncome": 128503.83,
+          "cashTrough": 31404.92,
+          "cashEnd": 231729.32,
+          "roiOnCapital": 0.514,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 116.73,
+            "crusherHours": 35.3,
+            "pitterHours": 43.76,
+            "sellThroughDo": 0.7,
+            "sellThroughSv": 0.7,
+            "facilityM2": 200
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 53123.5
+          },
+          "inventoryAtCost": 2730,
+          "depreciation": 5978,
+          "ebit": 15981.5,
+          "tax": 3196.3,
+          "netIncome": 12785.2,
+          "cashTrough": 113811,
+          "cashEnd": 163738.2,
+          "roiOnCapital": 0.0511,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 0.7
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "npcTable": 8846,
+            "doMature": 40105.06,
+            "svMature": 24859.79,
+            "schiacciate": 39302.96,
+            "denocciolate": 20385.03
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 9380,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 107250
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "npcTable": 19903.5,
+            "npcCalibration": 345.55,
+            "washing": 2214.24,
+            "treatment": 6482.67,
+            "containerLoading": 2460.27,
+            "crushing": 2005.25,
+            "pitting": 2485.98,
+            "packaging": 19097.6,
+            "packingLabor": 2652.44,
+            "commercial": 17966.36
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 178020.3,
+            "horecaDenocciolate": 78642.01
+          },
+          "inventoryAtCost": 17903.27,
+          "depreciation": 7061.67,
+          "ebit": 171514.64,
+          "tax": 34302.93,
+          "netIncome": 137211.71,
+          "cashTrough": 3603.07,
+          "cashEnd": 222560.11,
+          "roiOnCapital": 0.5488,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 15702.46,
+            "npcFundingLimitKg": 8846,
+            "drums": 268,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 132.62,
+            "crusherHours": 40.11,
+            "pitterHours": 49.72,
+            "sellThroughDo": 0.7,
+            "sellThroughSv": 0.7,
+            "facilityM2": 220,
+            "npcAdvancePaid": 9951.75
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "small_fruit",
+      "label": "Frutti piccoli (peso −10%)",
+      "draw": {
+        "fruitWeightFactor": 0.9
+      },
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 61561.19,
+            "oilCategory": 8438.81
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 138512.68,
+            "freshOil": 10970.45
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 123289.13,
+          "tax": 24657.83,
+          "netIncome": 98631.3,
+          "cashTrough": 223806,
+          "cashEnd": 348631.3,
+          "roiOnCapital": 0.3945,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 61561.19,
+            "oilCategory": 8438.81,
+            "doMature": 27833.17,
+            "svMature": 26040.14
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 6510,
+            "prfv_L": 16480,
+            "facility": 73125
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 1923.79,
+            "freshTransport": 168.78,
+            "washing": 1846.84,
+            "treatment": 5687.88,
+            "containerLoading": 2052.04
+          },
+          "revenue": {
+            "freshOil": 10970.45,
+            "doStock": 122292.26,
+            "svStock": 87510.97
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 4612.17,
+          "ebit": 179688.18,
+          "tax": 35937.64,
+          "netIncome": 143750.55,
+          "cashTrough": 110061.67,
+          "cashEnd": 294897.71,
+          "roiOnCapital": 0.575,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 186,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 150
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 61561.19,
+            "oilCategory": 8438.81,
+            "doMature": 27833.17,
+            "svMature": 26040.14,
+            "schiacciate": 27276.5,
+            "denocciolate": 21352.91
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 6510,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 82875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 1923.79,
+            "freshTransport": 168.78,
+            "washing": 1846.84,
+            "treatment": 5687.88,
+            "containerLoading": 2052.04,
+            "crushing": 1391.66,
+            "pitting": 2604.01,
+            "packaging": 15558.4,
+            "packingLabor": 2160.89,
+            "commercial": 20592.31
+          },
+          "revenue": {
+            "freshOil": 10970.45,
+            "horecaSchiacciate": 176496.01,
+            "horecaDenocciolate": 117679.9
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6024.67,
+          "ebit": 220341.09,
+          "tax": 44068.22,
+          "netIncome": 176272.87,
+          "cashTrough": 44654.4,
+          "cashEnd": 305732.54,
+          "roiOnCapital": 0.7051,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 186,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 108.04,
+            "crusherHours": 27.83,
+            "pitterHours": 52.08,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 170
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 61561.19,
+            "oilCategory": 8438.81,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 75890.71
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 36018.71,
+          "tax": 7203.74,
+          "netIncome": 28814.97,
+          "cashTrough": 113811,
+          "cashEnd": 182497.97,
+          "roiOnCapital": 0.1153,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 61561.19,
+            "oilCategory": 8438.81,
+            "npcTable": 12578,
+            "doMature": 33519.95,
+            "svMature": 31360.58,
+            "schiacciate": 32849.56,
+            "denocciolate": 25715.67
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 7840,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 92625
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 1923.79,
+            "freshTransport": 168.78,
+            "npcTable": 28300.5,
+            "npcCalibration": 491.33,
+            "washing": 2224.18,
+            "treatment": 6850.01,
+            "containerLoading": 2471.31,
+            "crushing": 1676,
+            "pitting": 3136.06,
+            "packaging": 18739.2,
+            "packingLabor": 2602.67,
+            "commercial": 24799.67
+          },
+          "revenue": {
+            "freshOil": 10970.45,
+            "horecaSchiacciate": 212557.16,
+            "horecaDenocciolate": 141723.9
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6457.67,
+          "ebit": 240616.34,
+          "tax": 48123.27,
+          "netIncome": 192493.07,
+          "cashTrough": 8327.75,
+          "cashEnd": 311305.74,
+          "roiOnCapital": 0.77,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 22327.2,
+            "npcFundingLimitKg": 12578,
+            "drums": 224,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 130.13,
+            "crusherHours": 33.52,
+            "pitterHours": 62.72,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 190,
+            "npcAdvancePaid": 14150.25
+          },
+          "warnings": []
+        }
+      }
+    },
+    {
+      "code": "assisted",
+      "label": "Raccolta con abbacchiatore",
+      "cfg": {
+        "harvest": {
+          "method": "assisted",
+          "crew": 0
+        }
+      },
+      "draw": {},
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 87,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 37418.11,
+            "oilCategory": 32581.89
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 10500,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 84190.75,
+            "freshOil": 42356.46
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 107497.21,
+          "tax": 21499.44,
+          "netIncome": 85997.77,
+          "cashTrough": 230950,
+          "cashEnd": 335997.77,
+          "roiOnCapital": 0.344,
+          "capacity": {
+            "harvestHours": 66.67,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": [
+            "Raccolta: 66.7 h contro 38.4 h di finestra mensa; solo 58% raccoglibile da mensa"
+          ]
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 87,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 37418.11,
+            "oilCategory": 32581.89,
+            "doMature": 20331.88,
+            "svMature": 12603.06
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 4760,
+            "prfv_L": 16480,
+            "facility": 63375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10500,
+            "calibration": 1169.32,
+            "freshTransport": 651.64,
+            "washing": 1122.54,
+            "treatment": 3286.49,
+            "containerLoading": 1247.27
+          },
+          "revenue": {
+            "freshOil": 42356.46,
+            "doStock": 93275.4,
+            "svStock": 42544.56
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 4137.17,
+          "ebit": 148911.99,
+          "tax": 29782.4,
+          "netIncome": 119129.59,
+          "cashTrough": 132907.74,
+          "cashEnd": 281301.76,
+          "roiOnCapital": 0.4765,
+          "capacity": {
+            "harvestHours": 66.67,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 136,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 130
+          },
+          "warnings": [
+            "Raccolta: 66.7 h contro 38.4 h di finestra mensa; solo 58% raccoglibile da mensa"
+          ]
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 87,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 37418.11,
+            "oilCategory": 32581.89,
+            "doMature": 20331.88,
+            "svMature": 12603.06,
+            "schiacciate": 19925.25,
+            "denocciolate": 10334.51
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 4760,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 73125
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10500,
+            "calibration": 1169.32,
+            "freshTransport": 651.64,
+            "washing": 1122.54,
+            "treatment": 3286.49,
+            "containerLoading": 1247.27,
+            "crushing": 1016.59,
+            "pitting": 1260.31,
+            "packaging": 9680,
+            "packingLabor": 1344.44,
+            "commercial": 13011.89
+          },
+          "revenue": {
+            "freshOil": 42356.46,
+            "horecaSchiacciate": 128928.79,
+            "horecaDenocciolate": 56955.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5549.67,
+          "ebit": 171250.5,
+          "tax": 34250.1,
+          "netIncome": 137000.4,
+          "cashTrough": 83494.51,
+          "cashEnd": 277485.07,
+          "roiOnCapital": 0.548,
+          "capacity": {
+            "harvestHours": 66.67,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 136,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 67.22,
+            "crusherHours": 20.33,
+            "pitterHours": 25.21,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 150
+          },
+          "warnings": [
+            "Raccolta: 66.7 h contro 38.4 h di finestra mensa; solo 58% raccoglibile da mensa"
+          ]
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 87,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 37418.11,
+            "oilCategory": 32581.89,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10500,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 75890.71
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 43162.71,
+          "tax": 8632.54,
+          "netIncome": 34530.17,
+          "cashTrough": 120955,
+          "cashEnd": 188213.17,
+          "roiOnCapital": 0.1381,
+          "capacity": {
+            "harvestHours": 66.67,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": [
+            "Raccolta: 66.7 h contro 38.4 h di finestra mensa; solo 58% raccoglibile da mensa"
+          ]
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 87,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 37418.11,
+            "oilCategory": 32581.89,
+            "npcTable": 23519,
+            "doMature": 33111.41,
+            "svMature": 20524.66,
+            "schiacciate": 32449.18,
+            "denocciolate": 16830.22
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 7735,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 92625
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 10500,
+            "calibration": 1169.32,
+            "freshTransport": 651.64,
+            "npcTable": 52917.75,
+            "npcCalibration": 918.71,
+            "washing": 1828.11,
+            "treatment": 5352.2,
+            "containerLoading": 2031.24,
+            "crushing": 1655.57,
+            "pitting": 2052.47,
+            "packaging": 15766.4,
+            "packingLabor": 2189.78,
+            "commercial": 21190.47
+          },
+          "revenue": {
+            "freshOil": 42356.46,
+            "horecaSchiacciate": 209966.46,
+            "horecaDenocciolate": 92754.51
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6447.17,
+          "ebit": 213256.6,
+          "tax": 42651.32,
+          "netIncome": 170605.28,
+          "cashTrough": 13545.21,
+          "cashEnd": 289512.45,
+          "roiOnCapital": 0.6824,
+          "capacity": {
+            "harvestHours": 66.67,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 41747.25,
+            "npcFundingLimitKg": 23519,
+            "drums": 221,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 109.49,
+            "crusherHours": 33.11,
+            "pitterHours": 41.05,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 190,
+            "npcAdvancePaid": 26458.88
+          },
+          "warnings": [
+            "Raccolta: 66.7 h contro 38.4 h di finestra mensa; solo 58% raccoglibile da mensa"
+          ]
+        }
+      }
+    },
+    {
+      "code": "oil_spec",
+      "label": "Olio EVO a 7,80 €/L (v3.5.1 §10.2)",
+      "cfg": {
+        "oilPriceL": 7.8
+      },
+      "draw": {},
+      "results": {
+        "fresh": {
+          "strategy": "fresh",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038
+          },
+          "capex": {},
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "freshTransport": 1400
+          },
+          "revenue": {
+            "freshTable": 146164.49,
+            "freshOil": 6549.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 0,
+          "ebit": 126519.9,
+          "tax": 25303.98,
+          "netIncome": 101215.92,
+          "cashTrough": 223806,
+          "cashEnd": 351215.92,
+          "roiOnCapital": 0.4049,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "freshTablePrice": 2.25,
+            "unsoldFreshTableKg": 0,
+            "unsoldFreshOilKg": 0
+          },
+          "warnings": []
+        },
+        "bases_stock": {
+          "strategy": "bases_stock",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "facility": 87750
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "doStock": 161936.46,
+            "svStock": 73862.09
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5237.17,
+          "ebit": 200366,
+          "tax": 40073.2,
+          "netIncome": 160292.8,
+          "cashTrough": 93415.21,
+          "cashEnd": 295689.97,
+          "roiOnCapital": 0.6412,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 180
+          },
+          "warnings": []
+        },
+        "integrated_horeca": {
+          "strategy": "integrated_horeca",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "doMature": 35298.41,
+            "svMature": 21880.31,
+            "schiacciate": 34592.44,
+            "denocciolate": 17941.85
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 8260,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 97500
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "washing": 1948.86,
+            "treatment": 5705.71,
+            "containerLoading": 2165.4,
+            "crushing": 1764.92,
+            "pitting": 2188.03,
+            "packaging": 16809.6,
+            "packingLabor": 2334.67,
+            "commercial": 22590.09
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 223834.71,
+            "horecaDenocciolate": 98880.93
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6649.67,
+          "ebit": 240183.28,
+          "tax": 48036.66,
+          "netIncome": 192146.63,
+          "cashTrough": 24627.9,
+          "cashEnd": 305856.29,
+          "roiOnCapital": 0.7686,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "drums": 236,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 116.73,
+            "crusherHours": 35.3,
+            "pitterHours": 43.76,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 200
+          },
+          "warnings": []
+        },
+        "mill": {
+          "strategy": "mill",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "oilLitres": 12240.44
+          },
+          "capex": {
+            "micro_mill": 44000,
+            "oil_silo": 14420,
+            "facility": 43875
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "milling": 9100
+          },
+          "revenue": {
+            "oilBulk": 95475.41
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 5978,
+          "ebit": 55603.41,
+          "tax": 11120.68,
+          "netIncome": 44482.73,
+          "cashTrough": 113811,
+          "cashEnd": 198165.73,
+          "roiOnCapital": 0.1779,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "oilSilosM": 2,
+            "millHours": 56,
+            "sellThrough": 1
+          },
+          "warnings": []
+        },
+        "integrated_npc": {
+          "strategy": "integrated_npc",
+          "harvestKg": 70000,
+          "qTable": 97,
+          "massKg": {
+            "harvest": 70000,
+            "tableEligible": 64962,
+            "oilCategory": 5038,
+            "npcTable": 6937,
+            "doMature": 39067.77,
+            "svMature": 24216.81,
+            "schiacciate": 38286.41,
+            "denocciolate": 19857.78
+          },
+          "capex": {
+            "calibrator": 7350,
+            "drums": 9135,
+            "prfv_L": 16480,
+            "crusher": 3150,
+            "pitter": 9450,
+            "bench": 750,
+            "facility": 102375
+          },
+          "opex": {
+            "care": 7150,
+            "harvest": 17644,
+            "calibration": 2030.06,
+            "freshTransport": 100.76,
+            "npcTable": 15608.25,
+            "npcCalibration": 270.98,
+            "washing": 2156.97,
+            "treatment": 6315,
+            "containerLoading": 2396.63,
+            "crushing": 1953.39,
+            "pitting": 2421.68,
+            "packaging": 18604.8,
+            "packingLabor": 2584,
+            "commercial": 25002.39
+          },
+          "revenue": {
+            "freshOil": 6549.41,
+            "horecaSchiacciate": 247737.01,
+            "horecaDenocciolate": 109439.98
+          },
+          "inventoryAtCost": 0,
+          "depreciation": 6887.17,
+          "ebit": 252600.32,
+          "tax": 50520.06,
+          "netIncome": 202080.26,
+          "cashTrough": 4875.21,
+          "cashEnd": 310277.43,
+          "roiOnCapital": 0.8083,
+          "capacity": {
+            "harvestHours": 23.33,
+            "tableWindowHours": 38.4,
+            "unsoldFreshOilKg": 0,
+            "npcBudget": 12313.95,
+            "npcFundingLimitKg": 6937,
+            "drums": 261,
+            "prfv": "L",
+            "doHours": 21,
+            "svHours": 49,
+            "packingHours": 129.2,
+            "crusherHours": 39.07,
+            "pitterHours": 48.43,
+            "sellThroughDo": 1,
+            "sellThroughSv": 1,
+            "facilityM2": 210,
+            "npcAdvancePaid": 7804.13
+          },
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "monteCarlo": {
+    "taker": [
+      {
+        "strategy": "fresh",
+        "n": 1000,
+        "netIncome": {
+          "p10": 74108.41,
+          "p50": 96560.9,
+          "p90": 121905.98,
+          "mean": 97031.34
+        },
+        "cashTrough": {
+          "p10": 220217.93,
+          "p50": 224581.58,
+          "min": 217191
+        },
+        "roi": {
+          "p10": 0.2964,
+          "p50": 0.3862,
+          "p90": 0.4876
+        },
+        "lossProbability": 0,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "bases_stock",
+        "n": 1000,
+        "netIncome": {
+          "p10": 89447.37,
+          "p50": 126196.25,
+          "p90": 172047.58,
+          "mean": 128889.39
+        },
+        "cashTrough": {
+          "p10": 74584.11,
+          "p50": 99649.83,
+          "min": 44021.11
+        },
+        "roi": {
+          "p10": 0.3578,
+          "p50": 0.5048,
+          "p90": 0.6882
+        },
+        "lossProbability": 0,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "integrated_horeca",
+        "n": 1000,
+        "netIncome": {
+          "p10": 106737.29,
+          "p50": 150330.71,
+          "p90": 204859.77,
+          "mean": 154697.57
+        },
+        "cashTrough": {
+          "p10": 846.78,
+          "p50": 34454.54,
+          "min": -41218.77
+        },
+        "roi": {
+          "p10": 0.4269,
+          "p50": 0.6013,
+          "p90": 0.8194
+        },
+        "lossProbability": 0,
+        "negativeCashProbability": 0.092
+      },
+      {
+        "strategy": "mill",
+        "n": 1000,
+        "netIncome": {
+          "p10": 9926.4,
+          "p50": 19227.87,
+          "p90": 30588.87,
+          "mean": 20001.77
+        },
+        "cashTrough": {
+          "p10": 108761.12,
+          "p50": 114902.56,
+          "min": 104501
+        },
+        "roi": {
+          "p10": 0.0397,
+          "p50": 0.0769,
+          "p90": 0.1224
+        },
+        "lossProbability": 0,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "integrated_npc",
+        "n": 1000,
+        "netIncome": {
+          "p10": 123612.26,
+          "p50": 163805.4,
+          "p90": 211080.95,
+          "mean": 166438.95
+        },
+        "cashTrough": {
+          "p10": -985.85,
+          "p50": 5350.78,
+          "min": -41218.77
+        },
+        "roi": {
+          "p10": 0.4944,
+          "p50": 0.6552,
+          "p90": 0.8443
+        },
+        "lossProbability": 0,
+        "negativeCashProbability": 0.13
+      }
+    ],
+    "sym1000": [
+      {
+        "strategy": "fresh",
+        "n": 1000,
+        "netIncome": {
+          "p10": -23445.62,
+          "p50": -18499.77,
+          "p90": -14154.28,
+          "mean": -18632.52
+        },
+        "cashTrough": {
+          "p10": 221823.71,
+          "p50": 225864.13,
+          "min": 219021
+        },
+        "roi": {
+          "p10": -0.0938,
+          "p50": -0.074,
+          "p90": -0.0566
+        },
+        "lossProbability": 1,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "bases_stock",
+        "n": 1000,
+        "netIncome": {
+          "p10": -7799.88,
+          "p50": -1840.82,
+          "p90": 3429.24,
+          "mean": -1982.23
+        },
+        "cashTrough": {
+          "p10": 74612.28,
+          "p50": 99706.87,
+          "min": 44062.8
+        },
+        "roi": {
+          "p10": -0.0312,
+          "p50": -0.0074,
+          "p90": 0.0137
+        },
+        "lossProbability": 0.654,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "integrated_horeca",
+        "n": 1000,
+        "netIncome": {
+          "p10": -18256.86,
+          "p50": -12759.55,
+          "p90": -7216.93,
+          "mean": -12753.25
+        },
+        "cashTrough": {
+          "p10": 22666.71,
+          "p50": 51290.65,
+          "min": -12764.53
+        },
+        "roi": {
+          "p10": -0.073,
+          "p50": -0.051,
+          "p90": -0.0289
+        },
+        "lossProbability": 1,
+        "negativeCashProbability": 0.016
+      },
+      {
+        "strategy": "mill",
+        "n": 1000,
+        "netIncome": {
+          "p10": -19118.53,
+          "p50": -14807.53,
+          "p90": -9804.71,
+          "mean": -14662.71
+        },
+        "cashTrough": {
+          "p10": 108761.12,
+          "p50": 114902.56,
+          "min": 104501
+        },
+        "roi": {
+          "p10": -0.0765,
+          "p50": -0.0592,
+          "p90": -0.0392
+        },
+        "lossProbability": 1,
+        "negativeCashProbability": 0
+      },
+      {
+        "strategy": "integrated_npc",
+        "n": 1000,
+        "netIncome": {
+          "p10": -19399.29,
+          "p50": -14822.06,
+          "p90": -10456.52,
+          "mean": -14875.78
+        },
+        "cashTrough": {
+          "p10": 4620.75,
+          "p50": 12545.3,
+          "min": -30394.87
+        },
+        "roi": {
+          "p10": -0.0776,
+          "p50": -0.0593,
+          "p90": -0.0418
+        },
+        "lossProbability": 1,
+        "negativeCashProbability": 0.042
+      }
+    ]
+  },
+  "specChecks": [
+    {
+      "ref": "§6.4",
+      "item": "Agricoltore 1 ha, 7 t, 80/20: fattura",
+      "spec": 14420,
+      "model": 14420
+    },
+    {
+      "ref": "§6.4",
+      "item": "Limite con €50k, anticipo 100%",
+      "spec": 17.24,
+      "model": 17.24
+    },
+    {
+      "ref": "§6.4",
+      "item": "Limite con €50k, anticipo 50%",
+      "spec": 28.17,
+      "model": 28.17
+    },
+    {
+      "ref": "§6.4",
+      "item": "Limite con €50k, anticipo 30%",
+      "spec": 37.74,
+      "model": 37.74
+    },
+    {
+      "ref": "§6.4",
+      "item": "Limite con €50k, anticipo 20%",
+      "spec": 45.45,
+      "model": 45.45
+    },
+    {
+      "ref": "§10.3",
+      "item": "Olio da 1.000 kg, resa 19%: litri",
+      "spec": 207.65,
+      "model": 207.65
+    },
+    {
+      "ref": "§10.3",
+      "item": "Olio da 1.000 kg: costo con filtro 0,04 €/L",
+      "spec": 1438.31,
+      "model": 1438.31
+    },
+    {
+      "ref": "§10.3",
+      "item": "Conferimento 30 t entrambe: fattura",
+      "spec": 63225,
+      "model": 63225
+    },
+    {
+      "ref": "§10.3",
+      "item": "Crivellatura 30 t a 0,025 €/kg (taglia M)",
+      "spec": 750,
+      "model": 750
+    }
+  ]
+}
