@@ -6,7 +6,7 @@ import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
   assertWorldsOnCurrentBalance, upgradeWorldsToCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
   schedulerStats, withTx, worldState, type Pool,
-  tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, seasonHandlers, simulationHandlers,
+  tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, contextualGuide, seasonHandlers, simulationHandlers,
 } from '@olive/database';
 import {
   CreateCompanyRequest, DomainError, LandQuoteQuery, LoginRequest, RegisterRequest, TutorialAdvanceSchema, TutorialStartSchema,
@@ -242,6 +242,13 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     completeLesson(pool, { userId: requireUser(req).id, lessonId: req.params.id, realNow: clock.now() }));
   app.post<{ Params: { id: string } }>('/api/v1/tutorial/lessons/:id/skip', async (req) =>
     skipLesson(pool, { userId: requireUser(req).id, lessonId: req.params.id, realNow: clock.now() }));
+  // Guida contestuale (§11.1) sullo stato reale del mondo della richiesta: suggerisce, non avvia nulla.
+  app.get('/api/v1/guide', async (req) => {
+    const user = requireUser(req);
+    const company = await companyForUser(pool, W(), user.id);
+    if (!company) return { items: [] };
+    return { items: await contextualGuide(pool, W(), company.id, user.id, scopedClock.now()) };
+  });
   app.get<{ Querystring: { q?: string } }>('/api/v1/encyclopedia', async (req) => { requireUser(req); return encyclopedia(req.query.q); });
 
   // ------------------------------------------------------------------ live (WebSocket)

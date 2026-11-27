@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { encyclopediaApi, tutorialApi, type EncyclopediaEntry, type TutorialLesson, type TutorialStatus } from '../lib/api';
+import { encyclopediaApi, guideApi, tutorialApi, type EncyclopediaEntry, type GuideItem, type TutorialLesson, type TutorialStatus } from '../lib/api';
 import { errorText } from './Ui';
 
 /**
@@ -7,6 +7,44 @@ import { errorText } from './Ui';
  * finché si è nel sandbox, con il tempo del tutorial, l'avanzamento con lo scheduler reale e la lezione
  * corrente in quattro blocchi. Nessuna ricompensa economica, nessun effetto sul mondo pubblico.
  */
+/**
+ * Dove si trova il controllo di ogni lezione (chiave `highlight` delle definizioni): attributi data-tutorial
+ * dove servono, altrimenti le sezioni etichettate delle schermate. Se il controllo non c'è ancora (per esempio
+ * il packaging compare solo con una linea che lo usa) resta la spiegazione testuale.
+ */
+const ANCHORS: Record<string, string[]> = {
+  'land-quote': ['[role="tablist"][aria-label="Tipo di offerta"]'],
+  'orchard-folder': ['[aria-label="Appezzamenti"]', '.panel'],
+  'season-band': ['.season'],
+  'lot-sell': ['.page table'],
+  'season-close': ['[aria-labelledby="ce-h"]', '.page .panel'],
+  'build-panel': ['.build-panel'],
+  'farmer-booking': ['[aria-labelledby="conv-h"]'],
+  'cash-forecast': ['[aria-labelledby="fc-h"]'],
+  silo: ['.flowbar', '.plant-view'],
+  blend: ['.flowbar'],
+  'production-order': ['[aria-labelledby="orders-h"]'],
+  statements: ['[aria-labelledby="ce-h"]'],
+  packaging: ['[data-tutorial="packaging"]'],
+  'warehouse-filters': ['.page table'],
+  calendar: ['[aria-labelledby="up-h"]'],
+  contracts: ['.page table'],
+  'contract-accept': ['.page table'],
+};
+const anchorsFor = (key: string) => key.startsWith('farm-task:') ? [`[data-tutorial="${key}"]`, '.task-box']
+  : key.startsWith('process:') ? ['.flowbar', '[aria-labelledby="orders-h"]'] : ANCHORS[key] ?? [];
+function pointTo(key: string): boolean {
+  for (const sel of anchorsFor(key)) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) continue;
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    el.classList.add('tutorial-highlight');
+    window.setTimeout(() => el.classList.remove('tutorial-highlight'), 4000);
+    return true;
+  }
+  return false;
+}
+
 const DAYS = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
 
 export function TutorialHub({ status, onStart, onResume, busy }: {
@@ -53,8 +91,18 @@ export function TutorialBar({ status, timezone, onNavigate, onChanged, onExit }:
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
+  const [showCalc, setShowCalc] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   useEffect(() => { if (firstOpen >= 0 && lessons[idx]?.status !== 'pending') setIdx(firstOpen); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
   const l: TutorialLesson | undefined = lessons[idx];
+  useEffect(() => { setShowCalc(false); setHint(null); }, [idx]);
+  const showWhere = (lesson: TutorialLesson) => {
+    onNavigate(lesson.screen);
+    setOpen(false); // la barra compatta lascia visibile il controllo evidenziato
+    window.setTimeout(() => {
+      setHint(pointTo(lesson.highlight) ? null : `Il controllo non è ancora visibile in questa schermata. ${lesson.blocks.how}`);
+    }, 700);
+  };
   const when = (iso: string) => new Intl.DateTimeFormat('it-IT', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   const run = async (label: string, fn: () => Promise<unknown>, after?: (r: unknown) => void) => {
     setBusy(label); setError(null); setMsg(null);
@@ -82,6 +130,7 @@ export function TutorialBar({ status, timezone, onNavigate, onChanged, onExit }:
           <button className="btn btn-quiet btn-small" onClick={onExit}>Torna al mondo pubblico</button>
         </div>
       </div>
+      {hint && !open && <p className="small" role="status">{hint}</p>}
       {busy && <p className="small muted" role="status">Il motore sta elaborando ({busy})…</p>}
       {msg && <p className="small" role="status">{msg}</p>}
       {error && <div className="error-box" role="alert">{error}</div>}
@@ -98,8 +147,20 @@ export function TutorialBar({ status, timezone, onNavigate, onChanged, onExit }:
             <div><dt>Quanto dura</dt><dd>{l.blocks.duration}</dd></div>
             <div><dt>Risultato e costo</dt><dd>{l.blocks.result}</dd></div>
           </dl>
+          {hint && <p className="small" role="status">{hint}</p>}
+          {showCalc && l.calc && (
+            <div className="tb-calc">
+              <p className="small"><b>{l.calc.title}</b></p>
+              <table className="small"><tbody>{l.calc.rows.map((r) => (
+                <tr key={r.label}><th scope="row">{r.label}</th><td className="r num">{r.value}</td><td className="muted">{r.formula}</td></tr>
+              ))}</tbody></table>
+              <p className="small muted">{l.calc.note} Valori dal catalogo in uso.</p>
+            </div>
+          )}
           <div className="inline-action">
             <button className="btn btn-small" onClick={() => onNavigate(l.screen)}>Prova nel tutorial</button>
+            <button className="btn btn-quiet btn-small" onClick={() => showWhere(l)}>Mostra dove</button>
+            {l.calc && <button className="btn btn-quiet btn-small" aria-expanded={showCalc} onClick={() => setShowCalc((c) => !c)}>{showCalc ? 'Nascondi calcolo' : 'Mostra calcolo'}</button>}
             {l.completion === 'observe' && l.status === 'pending' && <button className="btn btn-small" disabled={!!busy} onClick={() => run('avanti', () => tutorialApi.complete(l.id))}>Avanti</button>}
             {l.status === 'pending' && <button className="btn btn-quiet btn-small" disabled={!!busy} onClick={() => run('salta', () => tutorialApi.skip(l.id))}>Salta</button>}
             <span className="spacer" />
@@ -156,5 +217,28 @@ export function Encyclopedia({ onClose }: { onClose: () => void }) {
         {!sel && version && <p className="small muted">Catalogo {version}.</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * §11.1 — guida contestuale sullo stato reale: cosa conviene guardare adesso e dove. Non avvia nulla; si chiude
+ * per la sessione della scheda.
+ */
+export function GuidePanel({ revision, onNavigate }: { revision: number; onNavigate: (screen: string) => void }) {
+  const [items, setItems] = useState<GuideItem[]>([]);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => { guideApi.list().then((r) => setItems(r.items)).catch(() => setItems([])); }, [revision]);
+  if (hidden || items.length === 0) return null;
+  return (
+    <section className="panel guide" aria-labelledby="guide-h">
+      <div className="guide-head"><h2 id="guide-h">Da guardare adesso</h2><button className="btn btn-quiet btn-small" onClick={() => setHidden(true)}>Nascondi</button></div>
+      <ul>{items.map((g) => (
+        <li key={g.id} className={`guide-item ${g.level}`}>
+          <div><b>{g.title}</b><p className="small">{g.text}</p></div>
+          <button className="btn btn-small" onClick={() => onNavigate(g.screen)}>{g.action}</button>
+        </li>
+      ))}</ul>
+      <p className="small muted">Suggerimenti dallo stato reale della tua azienda: nessuna azione parte da sola.</p>
+    </section>
   );
 }

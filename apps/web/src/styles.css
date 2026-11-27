@@ -785,3 +785,18 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .onboard-tutorial { text-align: center; margin: -1rem auto 2rem; }
 /* Tutorial ed enciclopedia aggiungono due pulsanti alla barra: si compattano le aree sugli schermi medi. */
 @media (max-width: 1560px) { .topbar { gap: 0.6rem; } .sections button { padding: 0 0.65rem; } }
+.tutorial-highlight { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: var(--r-sm); animation: tut-pulse 1.2s ease-in-out 3; }
+@keyframes tut-pulse { 50% { outline-color: var(--terracotta); } }
+@media (prefers-reduced-motion: reduce) { .tutorial-highlight { animation: none; } }
+.tb-calc { background: #f6f3ea; border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 0.5rem 0.75rem; }
+.tb-calc table { width: 100%; border-collapse: collapse; }
+.tb-calc th { text-align: left; font-weight: 500; padding: 0.15rem 0.5rem 0.15rem 0; }
+.tb-calc td { padding: 0.15rem 0.5rem; }
+.guide { margin-bottom: 1rem; }
+.guide-head { display: flex; justify-content: space-between; align-items: center; }
+.guide ul { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.5rem; }
+.guide-item { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 0.55rem 0.75rem; border-radius: var(--r-sm);
+  border-left: 4px solid var(--olive); background: var(--paper); }
+.guide-item.warn { border-left-color: var(--gold); }
+.guide-item.alert { border-left-color: var(--danger); }
+.guide-item p { margin: 0.15rem 0 0; }

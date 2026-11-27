@@ -38,3 +38,4 @@ export * from './services/farmers';
 export * from './services/tutorial';
 export * from './services/tutorial-content';
 export * from './services/encyclopedia';
+export * from './services/guide';

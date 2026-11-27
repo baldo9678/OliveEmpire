@@ -1,4 +1,4 @@
-import { drainDue, ensureRecurringForAllWorlds, seasonHandlers, simulationHandlers, type HandlerRegistry, type Pool } from '@olive/database';
+import { closeExpiredTutorials, drainDue, ensureRecurringForAllWorlds, seasonHandlers, simulationHandlers, type HandlerRegistry, type Pool } from '@olive/database';
 import type { Clock } from '@olive/simulation';
 
 /** Registro degli handler di dominio. Le milestone successive aggiungono i propri tipi qui. */
@@ -35,6 +35,7 @@ export class Worker {
     const now = this.opts.clock.now().getTime();
     if (now - this.lastEnsure >= 60_000 || this.lastEnsure === 0) {
       await ensureRecurringForAllWorlds(this.opts.pool, this.opts.clock.now());
+      await closeExpiredTutorials(this.opts.pool, this.opts.clock.now()); // stesso clock delle API che creano le sessioni
       this.lastEnsure = now;
     }
     const { processed, results } = await drainDue(this.opts.pool, this.handlers, {

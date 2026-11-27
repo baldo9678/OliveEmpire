@@ -1,7 +1,7 @@
 import type { CompanyDto, OutboxEventDto, UserDto, WorldStateDto } from '@olive/shared';
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { DemoBar } from './components/DemoBar';
-import { Encyclopedia, TutorialBar, TutorialHub } from './components/Tutorial';
+import { Encyclopedia, GuidePanel, TutorialBar, TutorialHub } from './components/Tutorial';
 import { SeasonBand } from './components/SeasonBand';
 import { api, ApiError, demoApi, farmApi, getScope, setScope, tutorialApi, type FarmCatalog, type NotificationDto, type TutorialStatus } from './lib/api';
 import { useServerNow } from './lib/clock';
@@ -277,6 +277,7 @@ export function App() {
           <TutorialHub status={tutorial} busy={tutorialBusy} onStart={(p, r) => void startTutorial(p, r)}
             onResume={() => { void switchScope('tutorial'); const l = tutorial.lessons.find((x) => x.path === tutorial.session?.path && x.status === 'pending'); if (l) setScreen(l.screen as Screen); }} />
         )}
+        {screen === 'estate' && <GuidePanel revision={revision} onNavigate={(sc) => setScreen(sc as Screen)} />}
         {screen === 'estate' && <Estate company={company} world={world} revision={revision} onNavigate={setScreen} />}
         {screen === 'land' && <LandCatalog company={company} world={world} catalog={catalog} onChanged={changed} />}
         {screen === 'agriculture' && <Agriculture catalog={catalog} revision={revision} timezone={tz} onChanged={changed} />}

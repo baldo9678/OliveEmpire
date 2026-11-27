@@ -15,7 +15,8 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementa
 | — | Demo a turni locale (`pnpm demo`) | **Disponibile** (26/11/2026); vedi sotto |
 | — | Aggiornamento v3.1: produzione artigianale e industriale delle olive da mensa | **Completato** (catalogo 2.9.0, migrazione `0014`); vedi sotto |
 | — | v3.5.1 M1c: agricoltori NPC, conferimenti, credito commerciale | **Completata** (27/11/2026, catalogo 2.15.0, migrazione `0019`); vedi sotto |
-| — | v3.5.1 M21a: motore del tutorial isolato, definizioni, avanzamento, guida, enciclopedia | **Completata** (27/11/2026, migrazione `0020`); M21b/M21c (contenuti completi dei percorsi) da fare |
+| — | v3.5.1 M21a: motore del tutorial isolato, definizioni, avanzamento, guida, enciclopedia | **Completata** (27/11/2026, migrazione `0020`) |
+| — | v3.5.1 M21b/M21c: percorsi completi, evidenziazione, «Mostra calcolo», guida contestuale | **Completata** (27/11/2026); restano le lezioni che dipendono da funzioni non ancora nel gioco (blend B07, fornitori con consegna D01 → M16) |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
 
@@ -207,6 +208,15 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
 | §11 tutorial isolato | assente | M21 (da fare) |
 
+## M21b/M21c — percorsi del tutorial e guida contestuale (27/11/2026)
+
+- **«Mostra dove»**: ogni lezione porta alla sua schermata ed evidenzia il controllo (contorno oro pulsante, disattivato con «riduci movimento»); la barra del tutorial si compatta per lasciarlo visibile. Ancore: `data-tutorial` sulle schede delle lavorazioni in campagna e sull'acquisto del packaging, altrimenti le sezioni etichettate (preventivo dei terreni, filiera dello stabilimento, ordini di produzione, convocazione, previsione di cassa, rendiconti, calendario, commesse). Se il controllo non c'è ancora, resta la spiegazione testuale.
+- **«Mostra calcolo»**: esercizi dei §11.3–11.6 ricalcolati dal catalogo in uso, con voce, valore e formula: A04 (300 kg di concime, € 240 di costo storico, € 35 di nuova uscita di cassa), A09 (2.400 kg per metodo, Q mensa 95 → 85/70/55), B04 (207,65 L, € 6,89/L senza filtrazione), C02 (fattura «entrambe» € 5.058, «solo mensa» € 4.590, crivellatura € 60, 57,6 min), C04/C05 (756 kg DO, 1.020 kg SV), C06/C07 (510,204 kg di base, € 20,41, banco 1,11 h € 22,22, secchielli € 160), D07 (anticipo € 3.000, debito € 7.000, +5 giorni).
+- **Nuove verifiche con esito reale**: C08 (commessa accettata), D01 (acquisto di packaging). B07 (blend) resta testuale finché il blend non esiste; D01 userà i fornitori con consegna quando arriverà M16.
+- **Guida contestuale nel mondo pubblico** (`GET /guide`, pannello «Da guardare adesso» nella Dashboard): saldi agli agricoltori scaduti o entro 24 ore, deficit di cassa previsto, olive fresche in attesa (perdono qualità), basi mature nei contenitori, commesse da completare entro 12 ore, raccolta aperta, riposo vegetativo senza potatura, rosa da rinnovare, invito al tutorial. Solo suggerimenti con il link alla schermata: nessuna azione parte da sola. Nel tutorial la guida legge lo stato del sandbox.
+- **Sessioni scadute**: il worker le chiude ogni minuto (mondo chiuso, eventi in attesa annullati); i dati restano per audit.
+- Test `tutorial.test.ts` estesi (calcoli uguali ai valori del documento, D01 con acquisto reale, guida pubblica e nel sandbox, chiusura delle sessioni scadute): 272 test verdi. Verifica nel browser senza errori JavaScript: guida in Dashboard, calcolo C02, evidenziazione della filiera.
+
 ## M21a — tutorial nel motore reale, in un mondo isolato (27/11/2026, migrazione `0020`)
 
 - **Isolamento (§11.1, I)**: ogni sessione crea un mondo proprio (`worlds.kind = 'tutorial'`, proprietario il giocatore, sola Sicilia) con l'azienda didattica e la dotazione reale (10 ha + magazzino). Il clock virtuale è salvato nella sessione e avanza solo dal tutorial: «+1 h», «+6 h», «Avanza al prossimo evento» (fine lavorazione, consegna, saldo, contenitore) e «Fase successiva», a passi di 6 ore con lo scheduler reale (`drainDue` con `worldId`). Il worker pubblico e la demo escludono i mondi tutorial; il recupero dei lease è limitato al mondo indicato (un clock virtuale avanti non tocca mai i lease pubblici).
@@ -217,7 +227,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - **Enciclopedia (§11.7)**: `GET /encyclopedia?q=` con schede generate dal catalogo (processi industriali, lavorazioni in campagna, concetti: sottocrivello, doppia qualità, credito commerciale), ricerca per nome e sinonimi, `recipeVersion` = catalogo. Pulsante «?» nella barra.
 - **Interfaccia**: pulsante Tutorial nella barra (anche dall'onboarding, prima di costituire l'azienda), schermata dei percorsi con avanzamento, barra del tutorial con lezione corrente, «Prova nel tutorial» (porta alla schermata), «Avanti», «Salta», navigazione fra le lezioni; barra delle aree compattata sotto i 1560 px.
 - Test `tutorial.test.ts` (T22–T25, T37, percorso B, enciclopedia): mondo pubblico identico prima e dopo (registrazioni, eventi, prezzi, lotti, aziende, agricoltori), worker pubblico che non elabora eventi del tutorial anche quando sono «scaduti», nessun doppio avanzamento, testi uguali al preventivo del motore, replay, credito fino al saldo automatico nel sandbox con riconciliazione. Verifica nel browser (Chrome headless 1440×1000, demo con PostgreSQL esterno): schermata dei percorsi, lezione A01 sulla schermata Terreni, percorso C con preventivo e previsione di cassa, enciclopedia; nessun errore JavaScript.
-- **Da fare (M21b/M21c)**: guide contestuali con evidenziazione dei controlli (`highlight` è già nelle definizioni), «Mostra calcolo», esercizi guidati con i seed dei §11.3–11.6 (es. 2.400 kg in 10 cassoni), lezioni con esito anche per D01–D06; pulizia programmata dei mondi tutorial chiusi o scaduti (oggi restano nel database con stato `closed`).
+- Completato in M21b/M21c (vedi sopra). Resta: eliminazione fisica dei dati dei mondi tutorial chiusi (oggi chiusi e senza eventi, ma conservati).
 
 ## M1c — chiusura (27/11/2026, catalogo 2.15.0, migrazione `0019`)
 
@@ -996,7 +1006,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Prossimi passi
 
-Ordine proposto (v3.5.1 §13): M21b/M21c (contenuti dei percorsi e guide contestuali); M16–M20 fornitori e scorte fisiche (concimi, fitofarmaci, packaging con consegne e prezzi dinamici); decisioni del proprietario sulla Fase 4 (ritaratura di domanda/starter kit, prezzo dell'olio sfuso) e poi il gate §10.3 (1.000 imprese × 20 annate); M2 configuratori e notifiche; M10–M15 cartella uliveto avanzata.
+Ordine proposto (v3.5.1 §13): M16–M20 fornitori e scorte fisiche (concimi, fitofarmaci, packaging con consegne e prezzi dinamici); decisioni del proprietario sulla Fase 4 (ritaratura di domanda/starter kit, prezzo dell'olio sfuso) e poi il gate §10.3 (1.000 imprese × 20 annate); M2 configuratori e notifiche; M10–M15 cartella uliveto avanzata.
 
 0. Validare i valori B/TBD del v3.1 (tariffa e portate manuali, banco, fattori dei contenitori, capienze dei fusti, consumabili, resa delle schiacciate, vaschette) e decidere il costo di preparazione alla spedizione dei fusti venduti interi.
 

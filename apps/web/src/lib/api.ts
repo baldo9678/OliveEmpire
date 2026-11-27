@@ -476,6 +476,7 @@ export interface TutorialLesson {
   id: string; path: 'A' | 'B' | 'C' | 'D'; title: string; objective: string; screen: string; highlight: string;
   blocks: { purpose: string; how: string; duration: string; result: string };
   completion: 'observe' | 'commit'; status: 'pending' | 'completed' | 'skipped';
+  calc: null | { title: string; note: string; rows: Array<{ label: string; value: string; formula: string }> };
 }
 export interface TutorialStatus {
   version: string; total: number; lessons: TutorialLesson[];
@@ -497,3 +498,6 @@ export interface EncyclopediaEntry {
 export const encyclopediaApi = {
   search: (q: string) => request<{ recipeVersion: string; entries: EncyclopediaEntry[] }>('GET', `/encyclopedia${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 };
+
+export interface GuideItem { id: string; level: 'info' | 'warn' | 'alert'; title: string; text: string; screen: string; action: string }
+export const guideApi = { list: () => request<{ items: GuideItem[] }>('GET', '/guide') };

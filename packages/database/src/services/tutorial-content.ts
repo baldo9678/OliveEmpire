@@ -1,5 +1,5 @@
 import {
-  BALANCE_VERSION, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
+  BALANCE_VERSION, applicationModes, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
 } from '@olive/balance';
 
 /**
@@ -23,7 +23,9 @@ export type LessonCheck =
   | { kind: 'sale' }
   | { kind: 'payable_paid' }
   | { kind: 'season_closed' }
-  | { kind: 'land_purchase' };
+  | { kind: 'land_purchase' }
+  | { kind: 'packaging_purchase' }
+  | { kind: 'contract_accepted' };
 
 export interface LessonDef {
   id: string; path: TutorialPath; title: string; objective: string;
@@ -175,16 +177,17 @@ export const LESSONS: LessonDef[] = [
   L('C07', 'C', 'industry', 'production-order', 'Sfuso o confezionato', 'Completa un ordine commerciale.',
     'Il confezionamento è facoltativo: lo sfuso si vende a stock o si confeziona dopo, senza rifare il trattamento.',
     'Avanza fino alla fine dell’ordine e controlla il magazzino.', 'Secondo le fasi dell’ordine.', 'Confezioni o sfuso pronti alla vendita.', { kind: 'production_order', status: 'completed' }),
-  L('C08', 'C', 'contracts', 'contract-accept', 'Commesse per classe', 'Leggi una commessa mensa: classe, qualità minima, formato.',
+  L('C08', 'C', 'contracts', 'contract-accept', 'Commesse per classe', 'Accetta una commessa: classe, qualità minima, formato.',
     'Più calibri della stessa classe soddisfano la stessa riga, senza miscelarli.',
-    'Commesse: classe Grandi/Medie/Piccole, qualità minima verificata su ogni lotto.', 'Lettura immediata.', 'Sai quali lotti sono idonei e quanto manca.', observe),
+    'Commesse: classe Grandi/Medie/Piccole, qualità minima verificata su ogni lotto; accetta solo se puoi consegnare (la penale scatta sul non consegnato).',
+    'Accettazione immediata; consegna entro la scadenza della commessa.', 'Impegno con prezzo bloccato; ricavo solo sul consegnato.', { kind: 'contract_accepted' }),
   L('C09', 'C', 'finance', 'statements', 'Margini e capitale immobilizzato', 'Confronta costi, tempi dei contenitori e capitale immobilizzato.',
     'Fusti e silos occupati sono capacità ferma: dimensionarli decide la prossima partita.',
     'Finanze e Stabilimento: costi storici, contenitori occupati, scorte.', 'Lettura immediata.', 'Decisione sul dimensionamento di fusti e silos.', observe),
   // ---------------------------------------------------------------- Moduli trasversali (§11.6)
   L('D01', 'D', 'industry', 'packaging', 'Fornitori', 'Compra packaging per lo stabilimento.',
     'Le scorte fisiche si pagano all’acquisto e si consumano al costo storico.',
-    'Stabilimento → acquisto packaging: quantità, prezzo, spazio.', 'Consegna immediata nel prototipo.', 'Scorta in magazzino con il suo costo.', observe),
+    'Stabilimento → acquisto packaging (compare con una linea che lo usa: per il banco manuale servono i secchielli): quantità, prezzo, spazio.', 'Consegna immediata nel prototipo (fornitori con tempi di consegna: milestone M16).', 'Scorta in magazzino con il suo costo storico.', { kind: 'packaging_purchase' }),
   L('D02', 'D', 'warehouse', 'warehouse-filters', 'Magazzino', 'Filtra i lotti per prodotto, calibro e ubicazione.',
     'Le scene 2.5D e l’elenco mostrano le stesse scorte reali.',
     'Magazzino: unità, ubicazione (cassoni, fusti, silos), quantità in lavorazione.', 'Lettura immediata.', 'Sai dove sono i lotti e cosa puoi farne.', observe),
@@ -243,3 +246,86 @@ export function lessonFacts(): Record<string, string> {
 }
 
 export const fillFacts = (text: string, facts: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k: string) => facts[k] ?? `{${k}}`);
+
+/**
+ * «Mostra calcolo» (§11.2): esercizi dei §11.3–11.6 ricalcolati con i valori del catalogo in esecuzione.
+ * Le quantità d'esempio sono i seed didattici del documento (non nuove regole); prezzi, rese, capacità e
+ * tariffe vengono dal catalogo. Ogni riga: voce, valore, formula. Nessuna garanzia di ricavo.
+ */
+export interface CalcRow { label: string; value: string; formula: string }
+export function lessonCalc(id: string): { title: string; rows: CalcRow[]; note: string } | null {
+  const e = (n: number) => `€ ${n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions)}`;
+  const q = (n: number, d = 3) => n.toLocaleString('it-IT', { maximumFractionDigits: d, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+  const p2 = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const h = (x: number) => x < 1 ? `${q(x * 60, 1)} min` : `${q(x, 2)} h`;
+  const table = Number(freshMarket.categories[0]!.basePrice); const oil = Number(freshMarket.categories[1]!.basePrice);
+  const rate = Number(manualWork.hourlyRate);
+  switch (id) {
+    case 'A04': {
+      const min = fertilizers.find((f) => f.code === 'mineral')!; const own = applicationModes.fertilization.find((m) => m.code === 'own')!;
+      const kg = 150 * 2; const mat = kg * Number(min.pricePerKg); const app = Number(own.costHa);
+      return { title: '1 ha tradizionale (150 piante), dose di gioco 2 kg/pianta, concime già in magazzino', note: 'Con il concime già pagato la nuova uscita di cassa è solo la somministrazione. Le dosi sono unità di gioco, non indicazioni agronomiche reali.', rows: [
+        { label: 'Concime', value: `${q(kg)} kg`, formula: '150 piante × 2 kg' },
+        { label: 'Costo storico del concime', value: e(mat), formula: `${q(kg)} kg × € ${min.pricePerKg.replace('.', ',')}` },
+        { label: 'Somministrazione con mezzi propri', value: e(app), formula: `1 ha × € ${own.costHa}/ha` },
+        { label: 'Costo economico', value: e(mat + app), formula: 'concime + somministrazione' },
+        { label: 'Nuova uscita di cassa', value: e(app), formula: 'solo la somministrazione' },
+        { label: 'Durata nominale', value: h(1 / Number(own.capacityPerHour)), formula: `1 ha ÷ ${own.capacityPerHour} ha/h, prima della preparazione` },
+      ] };
+    }
+    case 'A09': {
+      const m = harvestMethods;
+      return { title: '2.400 kg da raccogliere, 10 cassoni liberi', note: 'Penalità sulla sola qualità da mensa; la qualità olearia non cambia alla raccolta.', rows: m.map((x) => ({
+        label: x.name, value: h(2400 / x.capacityKgH), formula: `2.400 kg ÷ ${q(x.capacityKgH, 0)} kg/h; Q mensa 95 → ${95 + x.tableQualityDelta}, Q olio 96 → 96` })) };
+    }
+    case 'B04': {
+      const kg = 1000; const y = 0.19; const l = kg * y / 0.915;
+      const proc = Number(processes.milling.labor) + Number(processes.milling.other);
+      const cost = kg * oil + kg * proc; const mill = machineSpec('micro_mill', 'M');
+      return { title: '1.000 kg di olive da olio, resa 19%, microfrantoio M', note: 'La filtrazione non è ancora nel gioco. Con resa 12% il costo per litro sale molto: non tutte le cultivar danno margine.', rows: [
+        { label: 'Olio', value: `${q(l, 2)} L`, formula: '1.000 kg × 19% ÷ 0,915' },
+        { label: 'Materia prima', value: e(kg * oil), formula: `1.000 kg × € ${p2(oil)}` },
+        { label: 'Lavaggio e molitura', value: e(kg * proc), formula: `1.000 kg × € ${q(proc, 3)}` },
+        { label: 'Costo per litro', value: e(cost / l), formula: 'costo totale ÷ litri' },
+        { label: 'Tempo a regime', value: h(kg / Number(mill?.capacity ?? 1)), formula: `1.000 kg ÷ ${q(Number(mill?.capacity ?? 0), 0)} kg/h, senza preparazione` },
+      ] };
+    }
+    case 'C02': {
+      const cal = machineSpec('calibrator', 'S'); const c = Number(processes.calibration.labor) + Number(processes.calibration.other);
+      return { title: '2.400 kg conferiti: 840 kg grandi (DO), 1.200 kg medi (SV), 360 kg sottocrivello', note: 'Distribuzione illustrativa del seed, non un risultato promesso. Solo il sottocrivello acquistato o proprio genera ricavo.', rows: [
+        { label: 'Fattura «entrambe»', value: e(2040 * table + 360 * oil), formula: `2.040 kg × € ${p2(table)} + 360 kg × € ${p2(oil)}` },
+        { label: 'Fattura «solo mensa»', value: e(2040 * table), formula: '360 kg restano all’agricoltore' },
+        { label: 'Crivellatura propria', value: e(2400 * c), formula: `2.400 kg × € ${q(c, 3)} (indice salari 100)` },
+        { label: 'Tempo calibratrice S', value: h(2400 / Number(cal?.capacity ?? 1)), formula: `2.400 kg ÷ ${q(Number(cal?.capacity ?? 0), 0)} kg/h, senza preparazione` },
+        { label: 'Sottocrivello venduto all’olio', value: e(360 * oil), formula: `360 kg × € ${p2(oil)} (prezzo corrente, non garantito)` },
+      ] };
+    }
+    case 'C04': case 'C05': {
+      const yDo = Number(processes.treatment_do.yield); const ySv = Number(processes.treatment_sv.yield);
+      return { title: 'Trattamenti del seed C02', note: 'Il contenitore resta occupato fino al prelievo: il conteggio reale dei fusti deriva da quelli prenotati.', rows: [
+        { label: 'Dolcificata matura', value: `${q(840 * yDo)} kg`, formula: `840 kg × ${q(yDo)}; ciclo ${q(processes.treatment_do.batchHours, 1)} h` },
+        { label: 'Sivigliana matura', value: `${q(1200 * ySv)} kg`, formula: `1.200 kg × ${q(ySv)}; ciclo ${q(processes.treatment_sv.batchHours, 1)} h` },
+      ] };
+    }
+    case 'C06': case 'C07': {
+      const y = Number(processes.crushing.yield); const input = 500 / y; const crush = input * (Number(processes.crushing.labor) + Number(processes.crushing.other));
+      const per = manualWork.units.bucket[10]!; const hours = 50 / per;
+      const pack = Number(packagingCatalog.find((p) => p.tier === 'standard' && /secchiello 10 kg/i.test(p.name))?.price ?? 0);
+      return { title: '50 secchielli da 10 kg di dolcificate schiacciate (500 kg finali), banco manuale', note: 'Un solo ordine; la dolcificata non usata resta in magazzino. Packaging prima degli sconti, indice salari 100.', rows: [
+        { label: 'Base matura necessaria', value: `${q(input)} kg`, formula: `500 kg ÷ ${q(y)}` },
+        { label: 'Schiacciatura', value: e(crush), formula: `${q(input)} kg × € ${q(Number(processes.crushing.labor) + Number(processes.crushing.other), 3)}` },
+        { label: 'Banco manuale', value: `${h(hours)} · ${e(hours * rate)}`, formula: `50 ÷ ${per} secchielli/h × € ${rate}/h` },
+        { label: 'Secchielli', value: e(50 * pack), formula: `50 × € ${p2(pack)}` },
+      ] };
+    }
+    case 'D07': {
+      const adv = Number(tradeCredit.advanceBands.find(([min]) => Number(min) <= 80)?.[1] ?? 0.3);
+      return { title: 'Fattura € 10.000 con affidabilità 80', note: 'Il saldo si paga da solo anche offline; nessun ricavo è garantito. Al saldo nessun nuovo costo o ricavo.', rows: [
+        { label: 'Anticipo al sabato', value: e(10000 * adv), formula: `€ 10.000 × ${q(adv * 100, 0)}%` },
+        { label: 'Debito verso l’agricoltore', value: e(10000 * (1 - adv)), formula: 'fattura − anticipo (D magazzino 10.000 / A cassa, A debiti)' },
+        { label: 'Scadenza del saldo', value: `+${adv >= 0.5 ? tradeCredit.wednesdayDays : tradeCredit.thursdayDays} giorni`, formula: 'dal sabato di consegna (anticipo ≥ 50%: mercoledì, altrimenti giovedì)' },
+      ] };
+    }
+    default: return null;
+  }
+}

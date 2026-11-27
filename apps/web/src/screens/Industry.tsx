@@ -468,7 +468,7 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
           return <p className="small muted">Installazione {inst.name.toLowerCase()}: {formatEuro(inst.cost, { cents: true })} in più, {fmtHours(inst.hours)} prima che la macchina possa lavorare.</p>; })()}
         {pick && variant && <p className={`small ${fits ? 'muted' : 'bad'}`}>Costo di avvio linea {formatEuro(variant.startupCost, { cents: true })} per lavorazione. Dopo l’installazione: {afterM2} di {f.coveredM2} m², {afterKw.toLocaleString('it-IT', { maximumFractionDigits: 1 })} di {f.powerKw} kW{fits ? '' : '. Non entra: amplia con un nuovo fabbricato o scegli un’altra macchina.'}</p>}
         {f.warehouse && buyable.length > 0 && (
-          <div className="inline-action">
+          <div className="inline-action" data-tutorial="packaging">
             <label htmlFor={`pc-${f.id}`} className="sr-only">Tipo di packaging</label>
             <select id={`pc-${f.id}`} value={packCode || buyable[0]!.code} onChange={(e) => setPackCode(e.target.value)}>
               {buyable.map((p) => <option key={p.code} value={p.code}>{p.name}: € {p.price.replace('.', ',')}</option>)}

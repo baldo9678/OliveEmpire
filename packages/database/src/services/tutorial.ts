@@ -9,7 +9,7 @@ import { buyDrums } from './containers';
 import { categoryKg, ensureFarmerSeason, ensureFarmers } from './farmers';
 import { buildFacility, installMachine } from './industry';
 import { drainDue, type HandlerRegistry } from './scheduler';
-import { LESSONS, TUTORIAL_PATHS, TUTORIAL_VERSION, fillFacts, lessonFacts, type LessonCheck, type TutorialPath } from './tutorial-content';
+import { LESSONS, TUTORIAL_PATHS, TUTORIAL_VERSION, fillFacts, lessonCalc, lessonFacts, type LessonCheck, type TutorialPath } from './tutorial-content';
 
 /**
  * v3.5.1 §11 (M21a) — motore del tutorial. Ogni sessione ha un proprio mondo (worlds.kind = 'tutorial'):
@@ -39,6 +39,22 @@ export async function activeTutorial(q: Queryable, userId: string, realNow: Date
   if (!s) return null;
   if (new Date(s.expires_at).getTime() <= realNow.getTime()) return null;
   return s;
+}
+
+/**
+ * Chiusura delle sessioni scadute (worker, ogni minuto): mondo chiuso ed eventi in attesa annullati, così un
+ * sandbox abbandonato non resta con catene di eventi. I dati restano per audit; nessun effetto pubblico.
+ */
+export async function closeExpiredTutorials(pool: pg.Pool, realNow: Date) {
+  return withTx(pool, async (tx) => {
+    const s = await many<{ id: string; world_id: string }>(tx, `UPDATE tutorial_sessions SET status = 'closed', closed_at = $1
+      WHERE status = 'active' AND expires_at <= $1 RETURNING id, world_id`, [realNow]);
+    for (const x of s) {
+      await tx.query(`UPDATE worlds SET status = 'closed' WHERE id = $1 AND kind = 'tutorial'`, [x.world_id]);
+      await tx.query(`UPDATE scheduled_events SET status = 'cancelled' WHERE world_id = $1 AND status = 'pending'`, [x.world_id]);
+    }
+    return s.length;
+  });
 }
 
 /** Chiude la sessione attiva e il suo mondo (nessun effetto sul mondo pubblico, progressi conservati). */
@@ -183,6 +199,8 @@ async function checkLesson(q: Queryable, s: SessionRow, c: LessonCheck): Promise
       UNION ALL SELECT company_id FROM invoices WHERE company_id = $1) x LIMIT 1`, [co]));
     case 'payable_paid': return !!(await maybeOne(q, `SELECT 1 FROM supplier_payables WHERE company_id = $1 AND status = 'paid' LIMIT 1`, [co]));
     case 'season_closed': return !!(await maybeOne(q, `SELECT 1 FROM seasons WHERE world_id = $1 AND season_no >= 2 LIMIT 1`, [s.world_id]));
+    case 'packaging_purchase': return !!(await maybeOne(q, `SELECT 1 FROM stock_movements WHERE company_id = $1 AND event_id LIKE 'packaging-buy:%' LIMIT 1`, [co]));
+    case 'contract_accepted': return !!(await maybeOne(q, `SELECT 1 FROM npc_purchase_orders WHERE seller_company_id = $1 LIMIT 1`, [co]));
     case 'land_purchase': return (await one<{ n: number }>(q, 'SELECT count(*)::int AS n FROM land_plots WHERE company_id = $1', [co])).n > 1;
   }
 }
@@ -216,7 +234,7 @@ export async function tutorialStatus(pool: pg.Pool, userId: string, realNow: Dat
       const p = prog.find((x) => x.lesson_id === l.id);
       return { id: l.id, path: l.path, title: l.title, objective: l.objective, screen: l.screen, highlight: l.highlight,
         blocks: { purpose: fillFacts(l.purpose, facts), how: fillFacts(l.how, facts), duration: fillFacts(l.duration, facts), result: fillFacts(l.result, facts) },
-        completion: l.check.kind === 'observe' ? 'observe' : 'commit',
+        completion: l.check.kind === 'observe' ? 'observe' : 'commit', calc: lessonCalc(l.id),
         status: p?.completed_at ? 'completed' : p?.skipped_at ? 'skipped' : 'pending' };
     });
     let session = null;

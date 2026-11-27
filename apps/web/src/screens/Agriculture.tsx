@@ -458,7 +458,7 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
         {FIELD_TASKS.map((k) => {
           const fx = fieldEffect(k, o, catalog);
           return (
-            <button key={k} type="button" role="radio" aria-checked={type === k} className={`task-card${type === k ? ' on' : ''}`}
+            <button key={k} type="button" role="radio" aria-checked={type === k} data-tutorial={`farm-task:${k}`} className={`task-card${type === k ? ' on' : ''}`}
               onClick={() => { setType(k); setQuantity(''); setDose(''); }}>
               <WorkIcon code={k} size={22} />
               <span className="task-name">{TASK_LABELS[k]}</span>

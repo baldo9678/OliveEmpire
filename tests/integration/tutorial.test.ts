@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { farmOperations } from '@olive/balance';
 import type { BuiltApp } from '@olive/api/src/app';
-import { drainDue, many, one, reconcile, seasonHandlers, simulationHandlers, type Pool } from '@olive/database';
+import { closeExpiredTutorials, drainDue, many, one, reconcile, seasonHandlers, simulationHandlers, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
@@ -189,6 +189,51 @@ describe('v3.5.1 M21a — tutorial isolato', () => {
     expect(mill.machines.map((m) => m.code)).toEqual(expect.arrayContaining(['micro_mill', 'oil_silo']));
     expect((await tut('GET', '/api/v1/farmers')).json().roster.size).toBe(4);
     await call('POST', '/api/v1/tutorial/close');
+  });
+
+  it('M21b/c: «Mostra calcolo» recomputed from the catalog (§11.3–11.6 seeds), D01 completes on a real purchase, contextual guide', async () => {
+    const st = (await call('GET', '/api/v1/tutorial')).json();
+    const calc = (id: string) => st.lessons.find((l: { id: string }) => l.id === id).calc as { rows: Array<{ label: string; value: string }> };
+    const v = (id: string, label: string) => calc(id).rows.find((r) => r.label.startsWith(label))!.value;
+    expect(v('C02', 'Fattura «entrambe»')).toBe('€ 5.058,00');
+    expect(v('C02', 'Fattura «solo mensa»')).toBe('€ 4.590,00');
+    expect(v('C02', 'Crivellatura propria')).toBe('€ 60,00');
+    expect(v('B04', 'Olio')).toBe('207,65 L');
+    expect(v('C06', 'Base matura necessaria')).toBe('510,204 kg');
+    expect(v('A04', 'Nuova uscita di cassa')).toBe('€ 35,00');
+    expect(v('D07', 'Anticipo al sabato')).toBe('€ 3.000,00');
+    expect(st.lessons.find((l: { id: string }) => l.id === 'A01').calc).toBeNull();
+    // D01 si completa solo con un acquisto reale di packaging nel sandbox.
+    expect((await call('POST', '/api/v1/tutorial/sessions', { path: 'D' })).statusCode).toBe(201);
+    const fac = (await tut('GET', '/api/v1/facilities')).json().facilities as Array<{ id: string; machines: Array<{ code: string }> }>;
+    const plant = fac.find((f) => f.machines?.some((m) => m.code === 'calibrator'))!;
+    expect((await call('POST', '/api/v1/tutorial/lessons/D01/complete')).statusCode).toBe(422);
+    const bench = await tut('POST', `/api/v1/facilities/${plant.id}/machines`, { machineCode: 'manual_bulk_station', size: 'M' });
+    expect(bench.statusCode, bench.body).toBe(201);
+    const cat = (await tut('GET', '/api/v1/catalog/industry')).json();
+    const bucket = cat.packaging.find((p: { name: string }) => /secchiello/i.test(p.name));
+    const buy = await tut('POST', `/api/v1/facilities/${plant.id}/packaging`, { code: bucket.code, units: 20 });
+    expect(buy.statusCode, buy.body).toBe(201);
+    const after = (await call('GET', '/api/v1/tutorial')).json();
+    expect(after.lessons.find((l: { id: string }) => l.id === 'D01').status).toBe('completed');
+    // Guida contestuale: nel sandbox legge lo stato del sandbox; nel pubblico quello pubblico. Non avvia nulla.
+    const g = (await tut('GET', '/api/v1/guide')).json().items as Array<{ id: string; screen: string }>;
+    expect(Array.isArray(g)).toBe(true);
+    const other = await registerAndLogin(built.app, 'Nuovo');
+    const own = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(other.token, { 'idempotency-key': 'nuovo-company-1' }), payload: { name: 'Olive Nuove', regionCode: 'sicilia' } });
+    expect(own.statusCode).toBe(201);
+    const pub = (await built.app.inject({ method: 'GET', url: '/api/v1/guide', headers: auth(other.token) })).json().items as Array<{ id: string; screen: string }>;
+    expect(pub.find((x) => x.id === 'tutorial')).toMatchObject({ screen: 'tutorial' });
+  });
+
+  it('expired sessions are closed by the worker: world closed, pending events cancelled, scope refused', async () => {
+    const st = (await call('GET', '/api/v1/tutorial')).json();
+    await pool.query(`UPDATE tutorial_sessions SET expires_at = $2 WHERE id = $1`, [st.session.id, new Date(clock.now().getTime() - 1000)]);
+    expect(await closeExpiredTutorials(pool, clock.now())).toBe(1);
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM worlds WHERE id = $1', [st.session.worldId])).status).toBe('closed');
+    expect((await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM scheduled_events WHERE world_id = $1 AND status = 'pending'`, [st.session.worldId])).n).toBe(0);
+    expect((await call('GET', '/api/v1/tutorial')).json().session).toBeNull();
+    expect((await tut('GET', '/api/v1/me')).statusCode).toBe(404);
   });
 
   it('§11.7 encyclopedia: entries generated from the running catalog, searchable by synonyms', async () => {
