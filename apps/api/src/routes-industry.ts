@@ -2,9 +2,10 @@ import {
   buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
+  enqueueMilling, cancelQueued, listMillingQueue, listAchievements,
   bookFarmer, cancelBooking, confermentSchedule, listFarmers, payPayable, addToRoster, removeFromRoster, renewRoster, quoteBookings, cashForecast,
 } from '@olive/database';
-import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, FarmerQuoteSchema, type UserDto } from '@olive/shared';
+import { MillingQueueRequest, DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, FarmerQuoteSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -97,6 +98,23 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
   });
 
   // v3.1 §2.2: fusti alimentari riutilizzabili, acquistati in quantità (ognuno è un contenitore).
+  // v3.5.3 §2: coda di molitura dei lotti già presenti e autorizzati (anche Base).
+  app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/milling-queue', async (req, reply) => {
+    const body = MillingQueueRequest.parse(req.body);
+    const facilityId = req.params.id;
+    return command(req, reply, 'milling.enqueue', { ...body, facilityId }, (tx, c) =>
+      enqueueMilling(tx, { worldId: W(), companyId: c.companyId, userId: c.userId, facilityId, lotIds: body.lotIds, priorityMode: body.priorityMode, at: c.at }));
+  });
+  app.get('/api/v1/achievements', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return { achievements: await listAchievements(pool, companyId) };
+  });
+  app.get('/api/v1/milling-queue', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return { queue: await listMillingQueue(pool, companyId, clock.now()) };
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/milling-queue/:id/cancel', async (req, reply) =>
+    command(req, reply, 'milling.cancel', { id: req.params.id }, (tx, c) => cancelQueued(tx, { companyId: c.companyId, queueId: req.params.id, at: c.at })));
   app.post<{ Params: { id: string } }>('/api/v1/facilities/:id/drums', async (req, reply) => {
     const body = DrumPurchaseRequest.parse(req.body);
     const facilityId = req.params.id;

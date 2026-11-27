@@ -215,6 +215,8 @@ export async function agricultureUpdate(tx: Tx, worldId: string, at: Date): Prom
   // v3.5.1 §6: consegne del sabato e saldi agli agricoltori in scadenza (anche a giocatore offline).
   await processConferments(tx, worldId, at);
   await accrueOverdraftInterest(tx, worldId, at); // interessi orari sullo scoperto di cassa (fido)
+  { const { dispatchMillingQueue } = await import('./milling-queue'); await dispatchMillingQueue(tx, worldId, at); } // v3.5.3 §2: ripresa oraria della coda (silos liberati, cassa tornata)
+  { const { awardAchievements } = await import('./achievements'); await awardAchievements(tx, worldId, at); } // v3.5.3 §10: traguardi una tantum
   await ensureSeasonClimate(tx, ctx, season);
   const climate = await regionalClimate(tx, worldId, season);
   const orchards = await many<OrchardRow>(tx, `${ORCHARD_SELECT} WHERE o.world_id = $1 AND o.status = 'active' ORDER BY o.id`, [worldId]);

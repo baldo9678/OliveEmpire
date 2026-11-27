@@ -972,6 +972,8 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
       await finishIndustrial(tx, op, at, 'completed');
       // v3.5.1 §8.4: la fase successiva dell'ordine commerciale parte sull'output effettivo.
       await advanceProductionOrder(tx, op as unknown as { id: string; payload: Record<string, unknown> }, at, 'completed');
+      // v3.5.3 §2: linea di molitura libera → parte il lotto successivo della coda autorizzata (anche offline, anche Base).
+      if (op.type === 'milling' && op.facility_id) { const { dispatchMillingQueue } = await import('./milling-queue'); await dispatchMillingQueue(tx, op.world_id, at, op.facility_id); }
     }
     else if (reason !== 'MACHINE_BREAKDOWN') await notify(tx, { worldId: op.world_id, companyId: op.company_id, type: 'OPERATION_BLOCKED',
       message: `${processes[op.type as ProcessCode].name} ferma: ${reason === 'NO_STOCK' ? 'packaging vuoto esaurito' : 'spazio di uscita pieno'}. Libera spazio o rifornisci e riprendi.` });

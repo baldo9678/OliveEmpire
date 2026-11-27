@@ -269,6 +269,14 @@ export interface ProcessQuote {
 }
 export interface LocationDto { id: string; type: string; name: string; ownerName: string | null; capacity: number; unit: string; operational: boolean }
 
+export interface MillingQueueItem { id: string; facilityId: string; lotId: string; position: number; priorityMode: string; status: 'queued' | 'started' | 'cancelled' | 'dropped'; reason: string | null; quantityKg: string; quality: number; cultivarCode: string | null }
+export const millingQueueApi = {
+  list: () => request<{ queue: MillingQueueItem[] }>('GET', '/milling-queue'),
+  enqueue: (facilityId: string, b: { lotIds: string[]; priorityMode?: 'manual' | 'fefo' | 'quality' }, key: string) =>
+    request<{ queued: string[]; started: number }>('POST', `/facilities/${facilityId}/milling-queue`, b, { 'idempotency-key': key }),
+  cancel: (id: string, key: string) => request<{ cancelled: boolean }>('POST', `/milling-queue/${id}/cancel`, {}, { 'idempotency-key': key }),
+  achievements: () => request<{ achievements: Array<{ achievement: string; label: string; threshold: number; prize: string; reachedAt: string }> }>('GET', '/achievements'),
+};
 export const industryApi = {
   catalog: () => request<IndustryCatalog>('GET', '/catalog/industry'),
   quoteFacility: (b: { regionCode: string; buildingCode: string; coveredM2: number; storageM2: number }) => request<FacilityQuote>('POST', '/facilities/quote', b),

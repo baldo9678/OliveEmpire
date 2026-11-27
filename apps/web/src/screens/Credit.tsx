@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { errorText } from '../components/Ui';
-import { financeApi, newIdempotencyKey, type FinanceOverviewDto, type LoanQuoteDto } from '../lib/api';
+import { financeApi, millingQueueApi, newIdempotencyKey, type FinanceOverviewDto, type LoanQuoteDto } from '../lib/api';
 import { formatDateTime, formatEuro } from '../lib/format';
 
 const pct = (s: string | number, d = 2) => `${(Number(s) * 100).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d })}%`;
@@ -22,6 +22,8 @@ export function Credit({ revision, timezone, onChanged }: { revision: number; ti
   const [quote, setQuote] = useState<LoanQuoteDto | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { financeApi.overview().then((x) => { setO(x); setError(null); }).catch(() => setError('Impossibile caricare il credito.')); }, [revision]);
+  const [prizes, setPrizes] = useState<Array<{ achievement: string; label: string; threshold: number; prize: string; reachedAt: string }>>([]);
+  useEffect(() => { millingQueueApi.achievements().then((r) => setPrizes(r.achievements)).catch(() => undefined); }, [revision]);
   const body = { product: form.product, amount: Number(form.amount), seasons: Number(form.seasons) };
   useEffect(() => {
     if (!(body.amount > 0) || !(body.seasons > 0)) { setQuote(null); return; }
@@ -62,6 +64,13 @@ export function Credit({ revision, timezone, onChanged }: { revision: number; ti
             <dt>Costi amministrativi maturati</dt><dd className="num">{formatEuro(o.administration.accrued, { cents: true })}, aliquota marginale {pct(o.administration.marginalRate, 0)}{o.administration.nextThreshold !== null ? ` fino a ${formatEuro(String(o.administration.nextThreshold))}` : ''}</dd>
             <dt>Debito finanziario</dt><dd className="num">{formatEuro(o.rating.debt.toFixed(2), { cents: true })}</dd>
           </dl>
+        </div>
+
+        <div className="panel">
+          <h3>Traguardi</h3>
+          <p className="small muted">Premi una tantum per risultati reali (fatturato, raccolta, olio prodotto, primo EVO Q90/Q95, annate in utile). Entrano nel patrimonio, non nel fatturato.</p>
+          {prizes.length === 0 ? <p className="small muted">Nessun traguardo raggiunto finora.</p> : <ul className="small">{prizes.map((p) => (
+            <li key={`${p.achievement}:${p.threshold}`}>{p.label} {p.threshold.toLocaleString('it-IT')}: {formatEuro(p.prize)} ({formatDateTime(p.reachedAt, timezone)})</li>))}</ul>}
         </div>
 
         <div className="panel">

@@ -41,3 +41,5 @@ export * from './services/encyclopedia';
 export * from './services/guide';
 export * from './services/overdraft';
 export * from './services/credit';
+export * from './services/milling-queue';
+export * from './services/achievements';

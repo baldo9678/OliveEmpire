@@ -318,3 +318,9 @@ export const TutorialAdvanceSchema = z.object({
   minutes: z.coerce.number().int().min(1).max(4320).optional(),
   mode: z.enum(['next_event', 'next_phase']).optional(),
 }).strict().refine((b) => (b.minutes === undefined) !== (b.mode === undefined), { message: 'Indica minuti oppure modalità' });
+
+/** v3.5.3 §2 — coda di molitura. */
+export const MillingQueueRequest = z.object({
+  lotIds: z.array(z.string().uuid()).min(1).max(50),
+  priorityMode: z.enum(['manual', 'fefo', 'quality']).optional(),
+}).strict();

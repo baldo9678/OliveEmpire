@@ -6,7 +6,7 @@ import { PlantView } from '../components/PlantView';
 import { YardScene } from '../art/YardScene';
 import { SPRITES } from '../art/assets';
 import {
-  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
+  commerceApi, farmApi, industryApi, millingQueueApi, newIdempotencyKey, type MillingQueueItem, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
@@ -171,6 +171,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
           ))}
         </div>
         <div className="industry-side">
+          <MillingQueuePanel facilities={facilities} lots={lots} revision={revision} onDone={done} onError={setError} />
           <LegacyConsignmentsPanel lots={lots} onDone={done} onError={setError} onCalibrate={() => setLaunch({ process: 'calibration' })} />
           <BuildPanel catalog={catalog} company={company} world={world} onDone={done} />
         </div>
@@ -268,6 +269,49 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
  * Lotti legacy del vecchio conferimento per calibro (ritirato in v3.5.1 §6.1): si crivellano (pagati per calibro)
  * o si restituiscono. Le nuove olive dei produttori si convocano per categorie intere nella schermata Agricoltori.
  */
+/** v3.5.3 §2 — coda di molitura: lotti già nel magazzino, autorizzati; partono da soli quando una linea e un silos vuoto sono liberi (anche Base). */
+function MillingQueuePanel({ facilities, lots, revision, onDone, onError }: { facilities: FacilityDto[]; lots: LotDto[]; revision: number; onDone: (m: string) => void; onError: (m: string) => void }) {
+  const mills = facilities.filter((f) => f.machines.some((m) => m.code === 'micro_mill' || m.code === 'decanter'));
+  const [queue, setQueue] = useState<MillingQueueItem[]>([]);
+  const [fid, setFid] = useState<string>('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [mode, setMode] = useState<'manual' | 'fefo' | 'quality'>('manual');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { millingQueueApi.list().then((r) => setQueue(r.queue)).catch(() => undefined); }, [revision]);
+  if (!mills.length) return null;
+  const f = mills.find((x) => x.id === fid) ?? mills[0]!;
+  const queuedLots = new Set(queue.filter((q) => q.status === 'queued').map((q) => q.lotId));
+  const candidates = lots.filter((l) => l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse' && l.facilityName === f.name
+    && Number(l.quantityKg) > Number(l.reservedKg) && !queuedLots.has(l.id));
+  const mine = queue.filter((q) => q.facilityId === f.id && (q.status === 'queued' || q.status === 'started'));
+  return (
+    <section className="panel" aria-label="Coda di molitura">
+      <h3>Coda di molitura</h3>
+      <p className="small muted">Una linea molisce un lotto per volta; più linee lavorano insieme. I lotti autorizzati partono da soli appena una linea e un silos vuoto sono liberi, anche quando non sei collegato. Nessun acquisto automatico; in attesa le olive continuano a perdere qualità.</p>
+      {mills.length > 1 && <div className="field"><label htmlFor="mq-f">Stabilimento</label>
+        <select id="mq-f" value={f.id} onChange={(e) => { setFid(e.target.value); setPicked([]); }}>{mills.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div>}
+      {mine.length > 0 && <ol className="small">{mine.map((q) => (
+        <li key={q.id}>{formatQty(Number(q.quantityKg), 'kg')} {q.cultivarCode ?? ''} · Q {q.quality.toLocaleString('it-IT')} · {q.status === 'started' ? 'in molitura' : `in coda${q.reason ? ` (${q.reason})` : ''}`}
+          {q.status === 'queued' && <button className="btn btn-quiet btn-small" disabled={busy} onClick={async () => {
+            setBusy(true); try { await millingQueueApi.cancel(q.id, newIdempotencyKey()); onDone('Lotto tolto dalla coda.'); } catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+          }}>Togli</button>}</li>))}</ol>}
+      {candidates.length > 0 ? <>
+        <ul className="small">{candidates.map((l) => (
+          <li key={l.id}><label><input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((x) => x !== l.id))} />
+            {' '}{formatQty(Number(l.quantityKg) - Number(l.reservedKg), 'kg')} {l.cultivarCode ?? ''} · Q {l.quality.toLocaleString('it-IT', { maximumFractionDigits: 1 })}</label></li>))}</ul>
+        <div className="field"><label htmlFor="mq-m">Priorità</label>
+          <select id="mq-m" value={mode} onChange={(e) => setMode(e.target.value as 'manual' | 'fefo' | 'quality')}>
+            <option value="manual">Ordine di autorizzazione</option><option value="fefo">Prima chi decade più in fretta</option><option value="quality">Prima la qualità migliore</option></select></div>
+        <button className="btn btn-small" disabled={busy || picked.length === 0} onClick={async () => {
+          setBusy(true);
+          try { const r = await millingQueueApi.enqueue(f.id, { lotIds: picked, priorityMode: mode }, newIdempotencyKey()); setPicked([]); onDone(`${r.queued.length} lotti in coda, ${r.started} avviati subito.`); }
+          catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+        }}>Metti in coda</button>
+      </> : <p className="small muted">Nessuna oliva fresca libera nel magazzino di {f.name}.</p>}
+    </section>
+  );
+}
+
 function LegacyConsignmentsPanel({ lots, onDone, onError, onCalibrate }: {
   lots: LotDto[]; onDone: (m: string) => void; onError: (m: string) => void; onCalibrate: () => void;
 }) {

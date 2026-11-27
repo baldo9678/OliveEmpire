@@ -36,13 +36,14 @@ function incomeStatement(m: Map<string, { debit: Decimal; credit: Decimal }>) {
   const ebit = ebitda.minus(da);
   const interest = debit('5700');
   const taxes = debit('5800');
-  const net = ebit.minus(interest).minus(taxes);
+  const otherIncome = credit('4900'); // v3.5.3 §10: premi dei traguardi, fuori dai ricavi operativi
+  const net = ebit.plus(otherIncome).minus(interest).minus(taxes);
   const pct = (a: Decimal) => (revenue.gt(0) ? a.div(revenue).times(100).toFixed(1) : null);
   const m2 = (d: Decimal) => toMoneyString(d);
   return {
     revenues: revenues.map((r) => ({ ...r, amount: m2(r.amount) })), revenue: m2(revenue), cogs: m2(cogs), grossMargin: m2(gross), grossMarginPct: pct(gross),
     opex: opex.map((r) => ({ ...r, amount: m2(r.amount) })), opexTotal: m2(opexTotal), ebitda: m2(ebitda), ebitdaPct: pct(ebitda),
-    depreciation: m2(da), ebit: m2(ebit), interest: m2(interest), taxes: m2(taxes), netIncome: m2(net),
+    depreciation: m2(da), ebit: m2(ebit), otherIncome: m2(otherIncome), interest: m2(interest), taxes: m2(taxes), netIncome: m2(net),
   };
 }
 

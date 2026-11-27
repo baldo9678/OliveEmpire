@@ -385,6 +385,8 @@ export const chartOfAccounts: ReadonlyArray<{ code: string; name: string; type: 
   { code: '4100', name: 'Ricavi industriali', type: 'revenue' },
   { code: '4200', name: 'Ricavi prodotti finiti', type: 'revenue' },
   { code: '4300', name: 'Ricavi servizi', type: 'revenue' },
+  // v3.5.3 §10: premi dei traguardi, separati dai ricavi operativi (nel patrimonio, non nel fatturato).
+  { code: '4900', name: 'Premi e traguardi (non operativi)', type: 'revenue' },
   { code: '5000', name: 'Costo del venduto', type: 'expense' },
   { code: '5100', name: 'Lavoro non capitalizzato', type: 'expense' },
   { code: '5200', name: 'Energia non capitalizzata', type: 'expense' },
