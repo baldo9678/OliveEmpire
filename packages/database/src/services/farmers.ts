@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import {
-  TABLE_ELIGIBLE_CALIBRES, activeCultivars, advanceFor, regionCultivars, cultivarRules, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
+  TABLE_ELIGIBLE_CALIBRES, activeCultivars, advanceFor, regionCultivars, cultivarRules, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit, logistics,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
-import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
+import { D, palletCapacityOf, regionDistanceKm, shipmentQuote, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, loadWorldCtx, lockAvailableCash, overdraftLimit, releaseReservation, reserveCash } from './context';
 import { freshDecayPerHour, locationUsageKg } from './inventory';
 import { allocateLand } from './land-reserve';
 import { postEntry } from './ledger';
+import { dispatchShipment } from './shipments';
 import { notify, writeOutbox } from './outbox';
 
 /**
@@ -500,19 +501,25 @@ async function deliver(tx: Tx, b: { id: string; world_id: string; company_id: st
   const invoice = roundCent(D(b.price).times(kg));
   const advance = roundCent(invoice.times(b.advance_share));
   const credit = invoice.minus(advance);
-  const wh = await one<{ id: string; region_id: string }>(tx, `SELECT s.id, f.region_id FROM storage_locations s JOIN facilities f ON f.id = s.facility_id
-    WHERE s.facility_id = $1 AND s.type = 'facility_warehouse'`, [b.facility_id]);
+  const wh = await one<{ id: string; region_id: string; region_code: string }>(tx, `SELECT s.id, f.region_id, r.code AS region_code FROM storage_locations s
+    JOIN facilities f ON f.id = s.facility_id JOIN regions r ON r.id = f.region_id WHERE s.facility_id = $1 AND s.type = 'facility_warehouse'`, [b.facility_id]);
+  // v3.5.3 §13: conferimento diretto agricolo (farm_direct) a carico dell'acquirente industriale, non del coltivatore: tariffa €/kg
+  // della distanza (nella stessa zona la prima fascia, fino a 10 km), tempo della fascia; pagato alla partenza e capitalizzato nel lotto.
+  const farmRegion = await one<{ code: string }>(tx, 'SELECT code FROM regions WHERE id = $1', [f.region_id]);
+  const km = Math.max(1, regionDistanceKm(farmRegion.code, wh.region_code));
+  const ship = shipmentQuote({ km, kind: km <= logistics.agriculturalMaxKm ? 'farm_direct' : 'commercial', quantity: kg, massKg: kg, palletCapacity: palletCapacityOf('olive_fresh', 'kg') });
+  const transport = D(ship.cost);
   // Classificazione del sottocrivello a carico di chi compra l'olio (gratuita per l'agricoltore), capitalizzata nel lotto.
   const classKg = classificationKgFor(s, b.category);
   const cls = await classificationRate(tx, b.facility_id);
   const classCost = roundCent(cls.rate.times(classKg));
-  const lotValue = invoice.plus(classCost);
+  const lotValue = invoice.plus(classCost).plus(transport);
   const tq = Number(s.table_quality); const oq = Number(s.oil_quality);
   // Mensa: lotto da crivellare con i soli calibri idonei; olio: lotto da olio (olio + sottocrivello).
   const elig = Object.fromEntries(Object.entries(s.calibre_shares).filter(([c]) => TABLE_ELIGIBLE_CALIBRES.includes(c)).map(([c, v]) => [c, v / Math.max(1e-9, k.eligibleShare)]));
   const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score,
-      last_quality_at, decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at)
-    VALUES ($1,$2,$3,'olive_fresh',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13,$8) RETURNING id`,
+      last_quality_at, decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at, status)
+    VALUES ($1,$2,$3,'olive_fresh',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13,$8,'in_transit') RETURNING id`,
     [b.world_id, b.company_id, wh.id, b.category === 'table' ? null : 'oil', kg, toMoneyString(lotValue), b.category === 'table' ? tq : oq, at, freshDecayPerHour(f.harvest_method),
       JSON.stringify({ origin: 'conferimento', farmerId: f.id, farmer: f.name, method: f.harvest_method, tableQuality: tq, oilQuality: oq,
         ...(b.category === 'table' ? { calibreShares: elig, destination: 'table' } : { destination: 'oil' }) }), wh.region_id, f.cultivar_code, b.season_no]);
@@ -528,6 +535,14 @@ async function deliver(tx: Tx, b: { id: string; world_id: string; company_id: st
       lines: [{ accountCode: '1200', debit: toMoneyString(classCost) }, { accountCode: payNow ? '1000' : '2300', credit: toMoneyString(classCost) }] });
   }
   await tx.query('UPDATE conferment_bookings SET classification_kg = $2, classification_cost = $3 WHERE id = $1', [b.id, classKg, toMoneyString(classCost)]);
+  if (transport.gt(0)) {
+    const cash = await lockAvailableCash(tx, b.company_id);
+    await postEntry(tx, { companyId: b.company_id, eventId, postingKey: 'conferment_transport', effectiveAt: at,
+      description: `Trasporto del conferimento ${f.name}: ${Math.round(kg).toLocaleString('it-IT')} kg, ${km} km (€ ${ship.cost.toFixed(2)})`,
+      lines: [{ accountCode: '1200', debit: toMoneyString(transport) }, { accountCode: cash.gte(transport) ? '1000' : '2300', credit: toMoneyString(transport) }] });
+  }
+  await dispatchShipment(tx, { worldId: b.world_id, companyId: b.company_id, kind: ship.kind, source: 'conferment', sourceRef: b.id, fromRegion: farmRegion.code,
+    toLocationId: wh.id, km, pallets: ship.pallets, cost: toMoneyString(transport), lotIds: [lot.id], at, minutes: ship.minutes });
   const lines = [{ accountCode: '1200', debit: toMoneyString(invoice) }] as Array<{ accountCode: string; debit?: string; credit?: string }>;
   if (advance.gt(0)) lines.push({ accountCode: '1000', credit: toMoneyString(advance) });
   if (credit.gt(0)) lines.push({ accountCode: '2000', credit: toMoneyString(credit) });

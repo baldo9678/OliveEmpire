@@ -14,3 +14,4 @@ export * from './dosing';
 export * from './machines';
 export * from './startup';
 export * from './v353';
+export * from './logistics';

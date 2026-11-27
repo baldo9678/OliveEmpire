@@ -48,6 +48,8 @@ async function stockLot(o: { product: string; category: string | null; qty: numb
 async function buy(code: string, units: number) {
   const r = await call('POST', `/api/v1/facilities/${facility.id}/packaging`, { code, units });
   expect(r.statusCode, r.body).toBe(201);
+  // v3.5.3 §13: il fornitore regionale consegna in 5 minuti (merce in viaggio fino all'arrivo).
+  await advanceTo(new Date(clock.now().getTime() + 6 * 60_000));
   return r.json();
 }
 async function run(body: Record<string, unknown>, hours: number) {
@@ -99,8 +101,9 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
 
   it('250 g trays (v3.1): retail tray sealer + cartoner, one M carton (32 pieces) every 32 trays, cartons valued into the lot', async () => {
     await buy('pkg_olive_tray_250_standard', 1000);
-    expect((await buy('pkg_carton_m', 50)).cost).toBe('25.00');
-    expect((await buy('pkg_carton_l', 5)).cost).toBe('3.00');
+    // Merce a listino più un pallet dal fornitore regionale (€ 22): il costo storico comprende il trasporto.
+    expect((await buy('pkg_carton_m', 50))).toMatchObject({ goods: '25.00', transport: '22.00', cost: '47.00' });
+    expect((await buy('pkg_carton_l', 5)).cost).toBe('25.00');
     // Il cartone S non c'è in magazzino: chiederlo blocca la lavorazione; senza scelta si usa il primo disponibile (M).
     const noS = await call('POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [siv], machineId: machine('retail_tray_sealer'), format: 'sivigliana_tray_250', cartonSize: 'S' });
     expect(noS.json().error.code).toBe('NO_STOCK');
@@ -118,8 +121,8 @@ describe('confezionamento e imballaggio (catalogo 2.6.0)', () => {
     expect(await stockOf('pkg_carton_m')).toBe(50 - 32);
     expect(await stockOf('pkg_carton_l')).toBe(5);
     expect(await stockOf('pkg_olive_tray_250_standard')).toBe(0);
-    // 250 kg di olive + 1.000 vaschette × €0,45 + 32 cartoni × €0,50 + (€0,09 + 0,12 ÷ 32) × 1.000 + avvio € 15 × 2.
-    expect(Number(trays.bookValue)).toBeCloseTo(before * 250 / 2000 + 450 + 16 + 93.75 + 30, 1);
+    // 250 kg di olive + 1.000 vaschette (€ 450 + € 22 di trasporto) + 32 cartoni di 50 (€ 47) + (€0,09 + 0,12 ÷ 32) × 1.000 + avvio € 15 × 2.
+    expect(Number(trays.bookValue)).toBeCloseTo(before * 250 / 2000 + 472 + 47 * 32 / 50 + 93.75 + 30, 1);
   });
 
   it('10 kg buckets: filler (kg/h) and closer (units/h), no carton, €0,35 a secchiello', async () => {

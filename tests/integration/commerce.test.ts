@@ -3,8 +3,7 @@ import type { BuiltApp } from '@olive/api/src/app';
 import {
   cancelOrder, demandUpdate, drainDue, many, npcDecision, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool,
 } from '@olive/database';
-import { transportClass, transportTariffs } from '@olive/balance';
-import { awarenessAfter, type VirtualClock } from '@olive/simulation';
+import { awarenessAfter, commercialMinutes, palletPrice, regionDistanceKm, type VirtualClock } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
 const DAY = 86_400_000;
@@ -34,11 +33,10 @@ async function newPlayer(name: string, region: string): Promise<Player> {
 }
 async function facilityOf(p: Player) { return (await call(p, 'GET', '/api/v1/facilities')).json().facilities[0]; }
 interface Lot { id: string; productCode: string; categoryCode: string | null; quantityKg: string; reservedKg: string; bookValue: string; quality: number; attributes: Record<string, unknown>; locationType: string }
-/** Tariffa di trasporto del catalogo v3.0 §4: fisso per spedizione + €/kg lordo. */
-const tariff = (from: string, to: string, grossKg: number) => {
-  const t = transportTariffs[transportClass(from, to)];
-  return Math.round((Number(t.fixed) + Number(t.perKg) * grossKg) * 100) / 100;
-};
+/** v3.5.3 §13: trasporto commerciale a carico del compratore, pallet interi × prezzo per pallet alla distanza di gioco. */
+const tariff = (from: string, to: string, pallets: number) => Math.round(palletPrice(regionDistanceKm(from, to)) * pallets * 100) / 100;
+/** Attende l'arrivo della merce in viaggio (tempo reale della fascia di distanza). */
+const waitTransit = async (from: string, to: string) => advanceTo(new Date(clock.now().getTime() + commercialMinutes(regionDistanceKm(from, to)) * 60_000 + 1000));
 const lots = async (p: Player) => (await call(p, 'GET', '/api/v1/inventory')).json().lots as Lot[];
 async function insertCommission(o: { region: string; product: string; unit: string; qty: number; price: string; minQuality: number; classes?: string[]; minDesign?: number;
   minAwareness?: number; minNetwork?: number; payHours?: number; deliveryHours?: number; key: string }) {
@@ -140,9 +138,16 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
     // Priorità prezzo-tempo: a parità di prezzo vince l'offerta più vecchia, anche se in un'altra regione.
     const seller = await one<{ code: string }>(pool, `SELECT r.code FROM market_trades t JOIN npc_profiles p ON p.company_id = t.seller_company_id
       JOIN regions r ON r.id = p.region_id WHERE t.id = $1`, [res.trades[0].tradeId]);
-    const transport = tariff(seller.code, 'sicilia', 500 * 0.915);
+    const transport = tariff(seller.code, 'sicilia', 1); // 500 l sfusi = 1 pallet (1.000 l)
     expect(Number(res.trades[0].transport)).toBeCloseTo(transport, 2);
+    expect(res.trades[0]).toMatchObject({ pallets: 1 });
     expect(await bal(A.companyId, '1000')).toBeCloseTo(cashBefore - gross - fee - transport, 2);
+    // In viaggio: nessun utilizzo prima dell'arrivo, spazio del silos già riservato.
+    expect((await lots(A)).some((l) => l.productCode === 'oil_bulk')).toBe(false);
+    const transit = (await call(A, 'GET', '/api/v1/inventory')).json().inTransit;
+    expect(transit).toHaveLength(1);
+    expect(transit[0]).toMatchObject({ kind: 'commercial', pallets: 1, quantity: 500 });
+    await waitTransit(seller.code, 'sicilia');
     const oil = (await lots(A)).find((l) => l.productCode === 'oil_bulk')!;
     expect(Number(oil.quantityKg)).toBe(500);
     expect(Number(oil.bookValue)).toBeCloseTo(gross + fee + transport, 2);
@@ -191,7 +196,8 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
     const buy = await call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 150, limitPrice: '9.80', destinationLocationId: fb.silos[0].id });
     const tr = buy.json().trades[0];
     expect(tr).toMatchObject({ quantity: 150, price: '9.50', gross: '1425.00', buyerFee: '7.13', sellerFee: '7.13' });
-    expect(Number(tr.transport)).toBeCloseTo(tariff('sicilia', 'andalusia', 150 * 0.915), 2);
+    expect(Number(tr.transport)).toBeCloseTo(tariff('sicilia', 'andalusia', 1), 2);
+    expect(new Date(tr.arriveAt).getTime() - clock.now().getTime()).toBe(commercialMinutes(regionDistanceKm('sicilia', 'andalusia')) * 60_000);
     expect(await bal(B.companyId, '1000')).toBeCloseTo(cashB - 1425 - 7.13 - Number(tr.transport), 2);
     expect(await bal(A.companyId, '1000')).toBeCloseTo(cashA + 1425 - 7.13, 2);
     expect(await bal(A.companyId, '5450')).toBeCloseTo(7.13, 2);
@@ -221,7 +227,8 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
       expect(r.statusCode, r.body).toBe(201);
       if (r.json().status !== 'filled') await call(B, 'DELETE', `/api/v1/market/secondary/orders/${r.json().orderId}`);
     }
-    // B ha ricevuto tutto nello stesso silos, in un unico lotto di olio EVO.
+    // B ha ricevuto tutto nello stesso silos, in un unico lotto di olio EVO (gli arrivi si uniscono al lotto presente).
+    await waitTransit('sicilia', 'andalusia');
     const bl = (await lots(B)).filter((l) => l.productCode === 'oil_bulk');
     expect(bl).toHaveLength(1);
     expect(Number(bl[0]!.quantityKg)).toBe(190);
@@ -253,8 +260,10 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     skuId = s.json().skuId;
     expect(await bal(A.companyId, '5300')).toBe(3500);
     const f = await facilityOf(A);
-    expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_oil_500_premium', units: 300 })).json().cost).toBe('450.00');
+    // v3.5.3 §13: merce € 450 + 1 pallet dal fornitore regionale (€ 22), consegna in 5 minuti.
+    expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_oil_500_premium', units: 300 })).json()).toMatchObject({ goods: '450.00', cost: '472.00' });
     expect((await call(A, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_carton_m', units: 20 })).statusCode).toBe(201);
+    await advanceTo(new Date(clock.now().getTime() + 6 * 60_000));
     const oil = (await lots(A)).find((l) => l.productCode === 'oil_bulk')!;
     const bottler = f.machines.find((m: { code: string }) => m.code === 'bottler').id;
     const p = await call(A, 'POST', '/api/v1/processes', { process: 'bottling', lotIds: [oil.id], machineId: bottler, quantity: 200, skuId });
@@ -316,7 +325,7 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec + 1000, 2);
     const cogs = before.stock - (await bal(A.companyId, '1220'));
     expect(cogs).toBeCloseTo(Number(bottles.bookValue) / 2, 1);
-    const transport = tariff('sicilia', 'sicilia', 100 * 0.858); // bottiglia 500 ml: 0,858 kg lordi
+    const transport = 0; // v3.5.3 §13: il trasporto è a carico del cliente anche nelle vendite NPC
     expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport, 2);
     // Costi commerciali del segmento Premium (v2.9 §8.2): 3% marketing + 4% distribuzione, a debito.
     expect(await bal(A.companyId, '5300')).toBeCloseTo(3500 + 2000 + 1000 * 0.03, 2);

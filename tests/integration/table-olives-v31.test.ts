@@ -285,7 +285,8 @@ describe('v3.1 §9 — test di accettazione', () => {
     const f = await facility();
     const pk = await call(P, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code: 'pkg_olive_bucket_15_economy', units: 20 });
     expect(pk.statusCode, pk.body).toBe(201);
-    expect(pk.json().cost).toBe('64.00');
+    expect(pk.json()).toMatchObject({ goods: '64.00', transport: '22.00', cost: '86.00' }); // v3.5.3 §13: merce + 1 pallet regionale
+    await advance(0.1); // consegna del fornitore in 5 minuti
     const station = await machine('manual_bulk_station');
     const body = { process: 'bucketing', lotIds: [tankLot], machineId: station, mode: 'manual', format: 'sivigliana_bucket_15', quantity: 20, segment: 'standard' };
     const q = (await call(P, 'POST', '/api/v1/processes/quote', body)).json();
@@ -299,9 +300,9 @@ describe('v3.1 §9 — test di accettazione', () => {
     expect(Number(buckets.quantityKg)).toBe(20);
     const entries = await many<{ posting_key: string }>(pool, `SELECT DISTINCT e.posting_key FROM journal_entries e WHERE e.company_id = $1 AND e.event_id LIKE $2`, [P.companyId, `tick:${r.operationId}:%`]);
     expect(entries.length).toBeGreaterThan(0);
-    // Valore del lotto = olive + packaging €64 + lavoro €11,43 (nessun costo industriale €0,35 né avviamento).
+    // Valore del lotto = olive + packaging consegnato €86 + lavoro €11,43 (nessun costo industriale €0,35 né avviamento).
     const olivesValue = await one<{ v: string }>(pool, `SELECT sum(-value)::text AS v FROM stock_movements WHERE event_id LIKE $1 AND lot_id = $2`, [`tick:${r.operationId}:%`, tankLot]);
-    expect(Number(buckets.bookValue)).toBeCloseTo(Number(olivesValue.v) + 64 + 11.43, 2);
+    expect(Number(buckets.bookValue)).toBeCloseTo(Number(olivesValue.v) + 86 + 11.43, 2);
     // Prelievo parziale: il silo resta occupato con la massa residua.
     expect((await tank('M')).content!.kg).toBe(8200);
     // Maturazione passiva: lavoro attivo equivalente nella tariffa (€327,75 su 10 t), non 49 h × €20 × operatori.
@@ -339,6 +340,7 @@ describe('v3.1 §9 — test di accettazione', () => {
       const r = await call(P, 'POST', `/api/v1/facilities/${f.id}/packaging`, { code, units: code === 'pkg_carton_m' ? 20 : 600 });
       expect(r.statusCode, r.body).toBe(201);
     }
+    await advance(0.1);
     const none = await call(P, 'POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [tankLot], format: 'sivigliana_tray_250' });
     expect(none.statusCode).toBe(422);
     const own = (await call(P, 'POST', '/api/v1/processes/quote', { process: 'traying', lotIds: [tankLot], machineId: await machine('retail_tray_sealer'), format: 'sivigliana_tray_250', quantity: 320 })).json();

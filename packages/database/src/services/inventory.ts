@@ -54,7 +54,7 @@ export const oilQualityOf = (lot: Pick<LotRow, 'quality_score' | 'last_quality_a
  */
 export async function locationUsageKg(q: Queryable, locationId: string): Promise<number> {
   const rows = await many<{ product_code: string; unit: string; qty: string }>(
-    q, `SELECT product_code, unit, sum(quantity)::text AS qty FROM inventory_lots WHERE location_id = $1 AND status = 'available' GROUP BY 1, 2`, [locationId],
+    q, `SELECT product_code, unit, sum(quantity)::text AS qty FROM inventory_lots WHERE location_id = $1 AND status IN ('available','in_transit') GROUP BY 1, 2`, [locationId],
   );
   const own = rows.reduce((s, r) => {
     if (r.unit === 'l') return s + Number(r.qty);
@@ -67,7 +67,10 @@ export async function locationUsageKg(q: Queryable, locationId: string): Promise
                         WHERE s.parent_location_id = $1 AND c.status = 'active'), 0)
            + coalesce((SELECT sum(l.quantity) FROM storage_locations s JOIN inventory_lots l ON l.location_id = s.id
                         WHERE s.parent_location_id = $1 AND l.status = 'available'), 0))::text AS kg`, [locationId]);
-  return own + Number(drums?.kg ?? 0);
+  // v3.5.3 §13: i trasferimenti in corso verso questa ubicazione ne riservano lo spazio dalla partenza.
+  const inbound = await maybeOne<{ kg: string }>(q, `SELECT coalesce(sum(authorized_quantity - processed_quantity), 0)::text AS kg FROM operations
+    WHERE type = 'transfer' AND output_location_id = $1 AND status IN ('running','blocked','paused','queued')`, [locationId]);
+  return own + Number(drums?.kg ?? 0) + Math.max(0, Number(inbound?.kg ?? 0));
 }
 
 export async function bufferForPlot(q: Queryable, plotId: string) {

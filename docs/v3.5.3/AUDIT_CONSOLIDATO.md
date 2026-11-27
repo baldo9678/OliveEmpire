@@ -39,7 +39,7 @@ Nessuna IGP nel codice; nessun limite di sedi o linee da rimuovere oltre a quant
 |---|---|---|
 | **C1** ✔ | Catalogo 12 cultivar (fixture CSV), legacy, quote log, regioni nuove con hub e distanze, partenza per cultivar, curve età, zone DOP di gioco, TIR riproducibile 20 combinazioni, registro asset | A24, A25, A26, A27, A34, A37, A69 + regressioni |
 | **C2** ✔ | Mondo permanente: riserva territoriale, mercato strutturale per segmento, controller NPC e prezzi dietro feature flag, osservatorio, reti personali | A01, A02, A35, A36, A38, A39, A40 |
-| C3 | Logistica e trasporti §13 con scheduler indipendente dai tick | A41–A46 |
+| **C3** ✔ | Logistica e trasporti §13 con scheduler indipendente dai tick: tipi di spedizione, tariffe agricole e a pallet, merce in viaggio, portale fornitori, autocarro proprio | A41–A46 |
 | C4 | Blend e prezzo per composizione, rimanenze e vita commerciale, celle, manutenzione/usato/linee, più sedi | A08–A11, A28–A31, A55 |
 | C5 | Mutui finalizzati, CRM, fiere, ordini e gare, marketing varietale, eventi amministratore | A03, A04, A14–A16, A21–A23, A56, A57 |
 | C6 | BIO e DOP, scarti astratti | A47–A53 |

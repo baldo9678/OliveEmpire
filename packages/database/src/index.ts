@@ -45,3 +45,4 @@ export * from './services/milling-queue';
 export * from './services/achievements';
 export * from './services/land-reserve';
 export * from './services/structural-market';
+export * from './services/shipments';

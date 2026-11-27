@@ -1,4 +1,5 @@
 import type { EventType } from '@olive/balance';
+import { arriveShipment } from './shipments';
 import type pg from 'pg';
 import { many, maybeOne, withTx, type Queryable, type Tx } from '../db';
 import { agricultureUpdate, weatherUpdate } from './agriculture';
@@ -84,6 +85,10 @@ export const simulationHandlers: HandlerRegistry = {
   },
   OPERATION_OUTPUT_TICK: async ({ tx, event, logicalNow }) => {
     await executeOutputTick(tx, event, logicalNow);
+  },
+  // v3.5.3 §13 — arrivo delle spedizioni al minuto, indipendente dai tick produttivi.
+  SHIPMENT_ARRIVAL: async ({ tx, event, logicalNow }) => {
+    await arriveShipment(tx, String(event.payload.shipmentId), logicalNow);
   },
   // Milestone 4 — commerciale
   NPC_DECISION: async ({ tx, event, logicalNow }) => {

@@ -1,5 +1,5 @@
 import {
-  buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
+  buildFacility, buyDrums, buyPackaging, packagingSupplierQuotes, shipmentsOf, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
   enqueueMilling, cancelQueued, listMillingQueue, listAchievements,
@@ -94,7 +94,16 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = PackagingRequest.parse(req.body);
     const facilityId = req.params.id;
     return command(req, reply, 'facility.packaging', { ...body, facilityId }, (tx, c) =>
-      buyPackaging(tx, { worldId: W(), companyId: c.companyId, facilityId, code: body.code, units: body.units, at: c.at }));
+      buyPackaging(tx, { worldId: W(), companyId: c.companyId, facilityId, code: body.code, units: body.units, supplier: body.supplier, at: c.at }));
+  });
+  // v3.5.3 §13: preventivi del portale fornitori (prezzo merce, sconto, pallet, trasporto, consegnato, unitario, ETA).
+  app.get<{ Querystring: { code?: string; units?: string } }>('/api/v1/suppliers/packaging/quotes', async (req) => {
+    await requireCompany(req);
+    return { quotes: packagingSupplierQuotes(String(req.query.code ?? ''), Number(req.query.units ?? 0)) };
+  });
+  app.get('/api/v1/shipments', async (req) => {
+    const c = await requireCompany(req);
+    return { shipments: await shipmentsOf(pool, c.companyId) };
   });
 
   // v3.1 §2.2: fusti alimentari riutilizzabili, acquistati in quantità (ognuno è un contenitore).

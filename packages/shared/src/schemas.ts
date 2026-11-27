@@ -191,7 +191,7 @@ export type FarmTaskRequest = z.infer<typeof FarmTaskRequest>;
 
 /** Mezzi agricoli propri (catalogo v3.0 «Farm Asset»): acquisto in una regione. */
 export const FarmEquipmentPurchase = z.object({
-  code: z.enum(['tractor_used', 'tractor_compact', 'tractor_pro', 'pruning_kit', 'mulcher', 'atomizer', 'spreader', 'beater', 'shaker', 'straddle_harvester']),
+  code: z.enum(['tractor_used', 'tractor_compact', 'tractor_pro', 'pruning_kit', 'mulcher', 'atomizer', 'spreader', 'beater', 'shaker', 'straddle_harvester', 'truck']),
   regionCode: z.string().min(2).max(32),
 });
 
@@ -231,7 +231,8 @@ export const InstallMachineRequest = z.object({ machineCode: z.string().min(2).m
 export const DrumPurchaseRequest = z.object({ nominal: z.coerce.number().int().refine((n) => [50, 100, 150, 200, 220, 250].includes(n), 'Taglia nominale 50, 100, 150, 200 o 250 kg, oppure fusto rosso da 220 L'),
   count: z.coerce.number().int().min(1).max(2000) });
 
-export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000) });
+export const PackagingRequest = z.object({ code: z.string().min(2).max(40), units: z.coerce.number().int().positive().max(1_000_000),
+  supplier: z.enum(['local', 'regional', 'national', 'producer', 'international']).optional() });
 
 export const PROCESS_CODES = ['calibration', 'milling', 'table_load', 'debittering', 'fermentation', 'treatment_do', 'treatment_sv', 'container_cleaning', 'bottling', 'transfer', 'crushing', 'pitting', 'pate',
   'seasoning', 'jarring', 'traying', 'bucketing', 'olive_drumming', 'oil_drumming', 'ibc_filling'] as const;
@@ -282,6 +283,8 @@ export const ProcessRequestSchema = z.object({
   machineId: z.string().uuid().optional(),
   outputLocationId: z.string().uuid().optional(),
   destinationLocationId: z.string().uuid().optional(),
+  carrier: z.enum(['contractor', 'own']).optional(),
+  allowOverflow: z.boolean().optional(),
   skuId: z.string().uuid().optional(),
   /** Formato di confezionamento (codice prodotto, es. oil_bottle_500); con uno SKU vale quello della referenza. */
   format: z.string().max(40).optional(),

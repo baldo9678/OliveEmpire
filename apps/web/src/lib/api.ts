@@ -174,7 +174,7 @@ export const farmApi = {
   operations: (active = false) => request<{ operations: OperationDto[]; serverNow: string }>('GET', `/operations${active ? '?active=1' : ''}`),
   stop: (id: string, key: string) => request<unknown>('POST', `/operations/${id}/stop`, {}, { 'idempotency-key': key }),
   resume: (id: string, key: string) => request<unknown>('POST', `/operations/${id}/resume`, {}, { 'idempotency-key': key }),
-  inventory: () => request<{ lots: LotDto[]; serverNow: string }>('GET', '/inventory'),
+  inventory: () => request<{ lots: LotDto[]; inTransit?: InTransitDto[]; serverNow: string }>('GET', '/inventory'),
   scrap: (id: string, key: string) => request<{ scrappedValue: string }>('POST', `/inventory/${id}/scrap`, {}, { 'idempotency-key': key }),
   prices: () => request<{ quotes: QuoteDto[]; serverNow: string; rules: FreshRules }>('GET', '/market/official/prices'),
   trade: (b: Record<string, unknown>, key: string) => request<Record<string, string | number>>('POST', '/market/official/trades', b, { 'idempotency-key': key }),
@@ -260,13 +260,21 @@ export interface ProcessRequest {
   segment?: string; format?: string; oilLotId?: string; cartonSize?: 'S' | 'M' | 'L';
   /** v3.1: contenitori della lavorazione, operatori del carico, modalità manuale/macchina/conto terzi, selezione ottica. */
   containerIds?: string[]; operators?: number; mode?: 'machine' | 'manual' | 'contractor'; opticalSelection?: boolean;
+  /** v3.5.3 §13: autocarro proprio e conto terzi per l'eccedenza (solo se autorizzato). */
+  carrier?: 'contractor' | 'own'; allowOverflow?: boolean;
 }
 export interface ProcessQuote {
   process: ProcessCode; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string; capacityPerHour: number;
   durationSeconds: number; batch: boolean; byContractor: boolean; warnings: string[]; inputs: Array<{ lotId: string; quantity: number }>;
   details?: { mode?: string; containers?: number; operatorHours?: number; costBreakdown?: { consumables: string; labor: string; energy: string; laborHours: number;
     items: Array<{ item: string; name: string; quantity: number; unit: string; cost: string }> } };
+  /** v3.5.3 §13: preventivo di trasporto (tipo di spedizione, distanza di gioco, pallet, tempo reale, costo). */
+  transport?: { kind: 'internal_local' | 'farm_direct' | 'commercial'; km: number; pallets: number; minutes: number; cost: string; carrier: string };
 }
+export type SupplierTier = 'local' | 'regional' | 'national' | 'producer' | 'international';
+export interface SupplierQuote { tier: SupplierTier; name: string; km: number; goods: number; transport: number; pallets: number; delivered: number; unitDelivered: number;
+  etaMinutes: number; discount: number; listPrice: string; available: boolean; quality: number }
+export interface InTransitDto { lotId: string; productCode: string; productName: string; unit: string; quantity: number; bookValue: string; destination: string; arriveAt: string; kind: string; km: number; pallets: number; transportCost: string }
 export interface LocationDto { id: string; type: string; name: string; ownerName: string | null; capacity: number; unit: string; operational: boolean }
 
 export interface MillingQueueItem { id: string; facilityId: string; lotId: string; position: number; priorityMode: string; status: 'queued' | 'started' | 'cancelled' | 'dropped'; reason: string | null; quantityKg: string; quality: number; cultivarCode: string | null }
@@ -290,8 +298,9 @@ export const industryApi = {
     request<{ cost: string; conditionAfter: number; availableAt: string }>('POST', `/machines/${assetId}/maintenance`, { code }, { 'idempotency-key': key }),
   drums: (facilityId: string, b: { nominal: number; count: number }, key: string) =>
     request<{ count: number; nominal: number; cost: string; usefulKgEach: number }>('POST', `/facilities/${facilityId}/drums`, b, { 'idempotency-key': key }),
-  packaging: (facilityId: string, b: { code: string; units: number }, key: string) =>
-    request<{ units: number; cost: string }>('POST', `/facilities/${facilityId}/packaging`, b, { 'idempotency-key': key }),
+  packaging: (facilityId: string, b: { code: string; units: number; supplier?: SupplierTier }, key: string) =>
+    request<{ units: number; cost: string; goods: string; transport: string; pallets: number; etaMinutes: number; arriveAt: string }>('POST', `/facilities/${facilityId}/packaging`, b, { 'idempotency-key': key }),
+  supplierQuotes: (code: string, units: number) => request<{ quotes: SupplierQuote[] }>('GET', `/suppliers/packaging/quotes?code=${encodeURIComponent(code)}&units=${units}`),
   quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),
   startProcess: (b: ProcessRequest, key: string) => request<{ operationId: string; quote: ProcessQuote }>('POST', '/processes', b, { 'idempotency-key': key }),
   locations: () => request<{ locations: LocationDto[] }>('GET', '/storage-locations'),

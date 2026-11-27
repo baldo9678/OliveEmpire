@@ -99,8 +99,10 @@ describe('M3 — filiera industriale', () => {
     expect(f.silos).toHaveLength(2);
     expect(f.machines.every((m: { state: string; condition: number }) => m.state === 'ready' && m.condition === 100)).toBe(true);
     const pk = await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_oil_500_standard', units: 400 });
-    expect(pk.json()).toMatchObject({ units: 400, cost: '340.00' });
-    expect(await balance('1230')).toBe(340);
+    // v3.5.3 §13: portale fornitori, regionale (listino) a 120 km: 1 pallet a € 22, arrivo in 5 minuti; costo storico merce + trasporto.
+    expect(pk.json()).toMatchObject({ units: 400, goods: '340.00', transport: '22.00', cost: '362.00', pallets: 1, etaMinutes: 5, supplier: 'regional' });
+    expect(await balance('1230')).toBe(362);
+    expect((await lots()).some((l) => l.productCode === 'pkg_oil_500_standard')).toBe(false); // in viaggio: non utilizzabile
   });
 
   let calibreLots: Lot[] = [];
@@ -122,8 +124,10 @@ describe('M3 — filiera industriale', () => {
     const wh = (await facility()).warehouse.id;
     const t = await post('/api/v1/processes', { process: 'transfer', lotIds: calibreLots.map((l) => l.id), destinationLocationId: wh });
     expect(t.statusCode, t.body).toBe(201);
-    // Tariffa locale (catalogo v3.0 §4): € 25 fissi + € 0,025/kg lordo.
-    expect(t.json().quote.estimate).toBe((25 + 1400 * 0.025).toFixed(2));
+    // v3.5.3 §13 (A41): terreno proprio nella zona dello stabilimento → movimentazione locale gratuita, arrivo a +1 minuto.
+    expect(t.json().quote.estimate).toBe('0.00');
+    expect(t.json().quote.transport).toMatchObject({ kind: 'internal_local', km: 0, minutes: 1, cost: '0.00' });
+    expect(t.json().quote.durationSeconds).toBe(60);
     await advanceTo(4 + 3.8 / 24);
     const inPlant = (await lots()).filter((l) => l.productCode === 'olive_fresh' && l.locationType === 'facility_warehouse');
     expect(inPlant.reduce((s, l) => s + Number(l.quantityKg), 0)).toBeCloseTo(1400, 2);
@@ -189,7 +193,8 @@ describe('M3 — filiera industriale', () => {
     const litres = Number(oil.quantityKg);
     const units = Math.min(400, Math.floor(litres / 0.5));
     // Cartoni M da 32 pezzi (€0,50, decisione del proprietario): senza incartonatrice si incartona a mano.
-    expect((await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_carton_m', units: 20 })).json()).toMatchObject({ units: 20, cost: '10.00' });
+    expect((await post(`/api/v1/facilities/${facilityId}/packaging`, { code: 'pkg_carton_m', units: 20 })).json()).toMatchObject({ units: 20, goods: '10.00', cost: '32.00' });
+    await advanceTo(clock.now().getTime() / DAY - epoch.getTime() / DAY + 6 / 1440); // consegna del fornitore regionale in 5 minuti
     const b = await post('/api/v1/processes', { process: 'bottling', lotIds: [oil.id], machineId: machine('bottler', f), format: 'oil_bottle_500' });
     expect(b.statusCode, b.body).toBe(201);
     expect(b.json().quote.quantity).toBe(units);

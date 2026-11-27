@@ -111,18 +111,22 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(oil.json()).toMatchObject({ classification: '360.00', classificationMode: 'contractor' });
   });
 
-  it('T29/T32: Saturday delivery — table invoice 25,5 t × 2,25, NPC undersize to the oil buyer, no inbound transport; stock +, cash − advance, payables + rest', async () => {
+  it('T29/T32: Saturday delivery — table invoice 25,5 t × 2,25, NPC undersize to the oil buyer; v3.5.3 §13 farm_direct transport at the buyer\'s charge; stock +, cash − advance − transport, payables + rest', async () => {
     const cash0 = await bal(A.companyId, '1000'); const st0 = await bal(A.companyId, '1200');
     await advanceTo(5.4);
     const lots = (await call(A, 'GET', '/api/v1/inventory')).json().lots as Array<{ productCode: string; categoryCode: string | null; quantityKg: string; bookValue: string; attributes: Record<string, unknown> }>;
     const t = lots.find((l) => l.attributes.origin === 'conferimento')!;
-    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57375.00' }); // solo la fattura: il sottocrivello non è a carico di chi compra la mensa
+    // Fattura + conferimento diretto nella zona (prima fascia agricola, € 0,005/kg = € 127,50): il sottocrivello non è a carico di chi compra la mensa.
+    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57502.50' });
     expect(t.attributes.calibreShares).toEqual({ jumbo: 1 }); // solo calibri idonei, da crivellare in stabilimento
-    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57375, 2);
-    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5, 2); // solo l'anticipo, nessun trasporto
+    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57502.5, 2);
+    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5 + 127.5, 2); // anticipo + trasporto pagato alla partenza, non dilazionato
+    const ship = await one<{ kind: string; cost: string; minutes: number }>(pool, `SELECT kind, cost::text, extract(epoch FROM arrive_at - depart_at)::int / 60 AS minutes
+      FROM shipments WHERE company_id = $1 AND source = 'conferment'`, [A.companyId]);
+    expect(ship).toEqual({ kind: 'farm_direct', cost: '127.50', minutes: 2 });
     expect(await bal(A.companyId, '2000')).toBeCloseTo(28687.5, 2); // debito verso il fornitore
     const bl = (await call(B, 'GET', '/api/v1/inventory')).json().lots.find((l: { attributes: Record<string, unknown> }) => l.attributes.origin === 'conferimento');
-    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '6210.00' }); // fattura 5.850 + classificazione del sottocrivello 360
+    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '6232.50' }); // fattura 5.850 + classificazione del sottocrivello 360 + trasporto 22,50
     // T30: entrambe le categorie dello stesso agricoltore = 57.375 + 5.850 = 63.225, nessuna massa doppia.
     expect(57375 + 5850).toBe(63225);
     const sched = (await call(A, 'GET', '/api/v1/conferments')).json();

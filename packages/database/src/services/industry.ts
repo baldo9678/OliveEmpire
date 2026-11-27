@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   TABLE_ELIGIBLE_CALIBRES, buildingTypes, consumablePrices, finishingInputs, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
-  products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
+  products, logistics, farmEquipment, washing, type ProcessCode, type ProcessingSegment,
   cultivarOilOrigin, OIL_LIST_ORIGIN, type OilOrigin,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
 import {
   D, classifyOil, computeTick, estimatedDurationSeconds, quoteFacility, requiredAreaM2, requiredPowerKw, segmentQuality,
   roundCent, roundQty, seasonAt, toMoneyString, type Decimal, installationOf, machineFactor, extraCostShare, manualPackingRate, operatorHourly,
-  oilOriginOf, lowestOrigin,
+  oilOriginOf, lowestOrigin, regionDistanceKm, shipmentKind, shipmentQuote, palletCapacityOf, palletLoad, supplierOffer, carrierPlan, type ShipmentKind,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { facilityBio } from './certifications';
@@ -22,6 +22,7 @@ import { scheduleEvent, type ScheduledEventRow } from './scheduler';
 import { consignmentPayment, settleConsignmentIfDone } from './growers';
 import { addOutput, consumeReserved, outputCertifications, productOf } from './lot-ops';
 import { advanceProductionOrder } from './production-orders';
+import { dispatchShipment, freeVehicle } from './shipments';
 import {
   cleanDrumsAvailable, completeContainerJobs, consumeCleanDrums, distributeLoad, isContainerBatch, listContainers, loadRoomLeft, planContainerBatch, planTableLoad,
   releaseContainers, startContainerJobs,
@@ -188,33 +189,54 @@ async function warehouseOf(q: Queryable, facilityId: string) {
     `SELECT id, capacity, name FROM storage_locations WHERE facility_id = $1 AND type = 'facility_warehouse'`, [facilityId]);
 }
 
-/** Acquisto di packaging dal fornitore NPC, consegnato nel magazzino dello stabilimento (§14). */
-export async function buyPackaging(tx: Tx, i: { worldId: string; companyId: string; facilityId: string; code: string; units: number; at: Date }) {
+/**
+ * v3.5.3 §13 — portale fornitori del packaging: per ogni fornitore (locale, regionale, nazionale, produttore, internazionale)
+ * prezzo merce con lo sconto volume (una sola volta), pallet, trasporto, costo consegnato, unitario ed ETA; ordinati per costo consegnato.
+ */
+export function packagingSupplierQuotes(code: string, units: number) {
+  const item = packagingCatalog.find((p) => p.code === code);
+  if (!item) throw new DomainError('VALIDATION_ERROR', 'Packaging sconosciuto');
+  if (!Number.isInteger(units) || units <= 0) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');
+  const discount = interpolate(packagingDiscountPoints, units);
+  const cap = palletLoad(code, 'unit', units).capacity;
+  return Object.keys(logistics.supplierTiers).map((tier) => ({ ...supplierOffer({ tier, listUnitPrice: Number(item.price), units, volumeDiscount: discount, palletCapacity: cap }),
+    discount, listPrice: item.price, available: true, quality: 100 }))
+    .sort((a, b) => a.delivered - b.delivered || a.etaMinutes - b.etaMinutes);
+}
+
+/** Acquisto di packaging dal portale fornitori: merce e trasporto pagati all'ordine, consegna in viaggio fino all'ETA (§13, §14). */
+export async function buyPackaging(tx: Tx, i: { worldId: string; companyId: string; facilityId: string; code: string; units: number; supplier?: string; at: Date }) {
   const f = await lockFacility(tx, i.companyId, i.facilityId);
   if (f.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Stabilimento non ancora operativo');
   const item = packagingCatalog.find((p) => p.code === i.code);
   if (!item) throw new DomainError('VALIDATION_ERROR', 'Packaging sconosciuto');
   if (!Number.isInteger(i.units) || i.units <= 0) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');
+  const tier = i.supplier ?? 'regional';
+  if (!logistics.supplierTiers[tier]) throw new DomainError('VALIDATION_ERROR', 'Fornitore sconosciuto');
   const wh = await warehouseOf(tx, f.id);
   if (!wh) throw new DomainError('NO_CAPACITY', 'Lo stabilimento non ha area di magazzino');
   await tx.query('SELECT id FROM storage_locations WHERE id = $1 FOR UPDATE', [wh.id]);
   const kg = i.units * productOf(item.code).kgPerUnit;
   const free = Number(wh.capacity) - (await locationUsageKg(tx, wh.id));
   if (kg > free + 1e-6) throw new DomainError('NO_CAPACITY', 'Spazio insufficiente in magazzino', { freeKg: roundQty(Math.max(0, free)) });
-  // v2.9 §1.8: sconto per quantità ordinata (interpolato), mai sul mercato secondario.
-  const discount = interpolate(packagingDiscountPoints, i.units);
-  const cost = roundCent(D(item.price).times(i.units).times(1 - discount));
+  // Sconto volume (v2.9 §1.8) applicato una sola volta sul prezzo del fornitore; il costo storico è merce + trasporto.
+  const offer = packagingSupplierQuotes(item.code, i.units).find((o) => o.tier === tier)!;
+  const cost = D(offer.delivered);
   await assertFunds(tx, i.companyId, cost);
   const lot = await one<{ id: string }>(tx,
     `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, unit, quantity, book_value, quality_score, last_quality_at,
-       decay_per_hour, attributes, produced_at) VALUES ($1,$2,$3,$4,'unit',$5,$6,100,$7,0,$8,$7) RETURNING id`,
-    [i.worldId, i.companyId, wh.id, item.code, i.units, toMoneyString(cost), i.at, JSON.stringify({ supplier: 'NPC', design: item.design })]);
+       decay_per_hour, attributes, produced_at, status) VALUES ($1,$2,$3,$4,'unit',$5,$6,100,$7,0,$8,$7,'in_transit') RETURNING id`,
+    [i.worldId, i.companyId, wh.id, item.code, i.units, toMoneyString(cost), i.at, JSON.stringify({ supplier: offer.name, supplierTier: tier, design: item.design })]);
   const eventId = `packaging-buy:${lot.id}`;
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
                   VALUES ($1,$2,$3,$4,'purchase',$5,$6,100,$7)`, [i.worldId, i.companyId, eventId, lot.id, i.units, toMoneyString(cost), i.at]);
-  await postEntry(tx, { companyId: i.companyId, eventId, postingKey: 'purchase', effectiveAt: i.at, description: `Acquisto ${i.units} ${item.name}`,
+  await postEntry(tx, { companyId: i.companyId, eventId, postingKey: 'purchase', effectiveAt: i.at,
+    description: `Acquisto ${i.units} ${item.name} da ${offer.name} (merce € ${offer.goods.toFixed(2)}, trasporto € ${offer.transport.toFixed(2)})`,
     lines: [{ accountCode: '1230', debit: toMoneyString(cost) }, { accountCode: '1000', credit: toMoneyString(cost) }] });
-  return { lotId: lot.id, units: i.units, cost: toMoneyString(cost) };
+  const ship = await dispatchShipment(tx, { worldId: i.worldId, companyId: i.companyId, kind: 'commercial', source: 'supplier', sourceRef: lot.id,
+    fromRegion: `supplier:${tier}`, toLocationId: wh.id, km: offer.km, pallets: offer.pallets, cost: offer.transport.toFixed(2), lotIds: [lot.id], at: i.at, minutes: offer.etaMinutes });
+  return { lotId: lot.id, units: i.units, cost: toMoneyString(cost), goods: offer.goods.toFixed(2), transport: offer.transport.toFixed(2), discount: offer.discount,
+    pallets: offer.pallets, supplier: tier, etaMinutes: offer.etaMinutes, arriveAt: ship.arriveAt.toISOString() };
 }
 
 // =============================================================================================
@@ -255,6 +277,9 @@ export interface ProcessRequest {
   mode?: 'machine' | 'manual' | 'contractor';
   /** v3.1 §3.4: selezione ottica finale della denocciolatura (€0,020/kg), se adottata. */
   opticalSelection?: boolean;
+  /** v3.5.3 §13: trasporto con l'autocarro proprio (default conto terzi) e autorizzazione al conto terzi per l'eccedenza. */
+  carrier?: 'contractor' | 'own';
+  allowOverflow?: boolean;
   /** v3.5.1 §8.4: fase di un ordine commerciale di produzione (impostata dal server, non dal client). */
   productionOrder?: { id: string; step: number };
 }
@@ -452,8 +477,8 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       if (!r.outputLocationId) throw new DomainError('VALIDATION_ERROR', 'Scegli il silos di destinazione dell’olio');
       const silo = await locationInfo(q, r.outputLocationId);
       if (silo.type !== 'silo' || silo.facility_id !== machine!.facility.id) throw new DomainError('VALIDATION_ERROR', 'Il silos deve essere nello stesso stabilimento');
-      const content = await maybeOne(q, `SELECT 1 FROM inventory_lots WHERE location_id = $1 AND status = 'available'`, [silo.id]);
-      if (content) throw new DomainError('RESOURCE_BUSY', 'Il silos contiene già olio: un silos, un lotto (scegline uno vuoto)');
+      const content = await maybeOne<{ status: string }>(q, `SELECT status FROM inventory_lots WHERE location_id = $1 AND status IN ('available','in_transit') LIMIT 1`, [silo.id]);
+      if (content) throw new DomainError('RESOURCE_BUSY', content.status === 'in_transit' ? 'Al silos è destinato olio in viaggio: scegline uno vuoto' : 'Il silos contiene già olio: un silos, un lotto (scegline uno vuoto)');
       outputLocationId = silo.id;
       maxQuantity = kgSum;
       const expectedLitres = yieldSum / Number(OIL_DENSITY_KG_PER_L);
@@ -670,6 +695,7 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
       break;
     }
     case 'transfer': {
+      // v3.5.3 §13: distanza di gioco fra le zone, tipo di spedizione non scelto dal giocatore, costo e tempo reali per fascia.
       if (!r.destinationLocationId) throw new DomainError('VALIDATION_ERROR', 'Scegli la destinazione');
       const dest = await locationInfo(q, r.destinationLocationId);
       if (dest.company_id !== companyId || dest.type === 'silo') throw new DomainError('VALIDATION_ERROR', 'Destinazione non valida');
@@ -677,22 +703,21 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
         const f = await lockFacility(q, companyId, dest.facility_id, false);
         if (f.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Lo stabilimento di destinazione è ancora in costruzione');
       }
-      let cls: keyof typeof transportTariffs = 'local';
-      const order = ['local', 'national', 'european', 'mediterranean'];
+      let km = 0;
       for (const l of lots) {
         if (productOf(l.product_code).unit !== 'kg') throw new DomainError('VALIDATION_ERROR', 'In questa versione si trasportano solo prodotti sfusi a peso (kg)');
+        if (l.product_code !== lots[0]!.product_code) throw new DomainError('VALIDATION_ERROR', 'Una spedizione trasporta un solo prodotto');
         const src = await locationInfo(q, l.location_id);
         if (src.id === dest.id) throw new DomainError('VALIDATION_ERROR', 'Il lotto è già nella destinazione');
-        const c = transportClass(src.region_code, dest.region_code);
-        if (order.indexOf(c) > order.indexOf(cls as string)) cls = c;
+        km = Math.max(km, regionDistanceKm(src.region_code, dest.region_code));
       }
-      const t = transportTariffs[cls] as { name: string; fixed: string; perKg: string; hours: number };
-      byContractor = true; capacity = processes.transfer.capacityKgH; setup = Math.round(t.hours * 3600);
-      maxQuantity = lots.reduce((s, l) => s + free(l), 0);
-      // Tariffa conto terzi (catalogo v3.0): fisso per spedizione + €/kg lordo, ripartito sui kg.
-      unitCost = D(t.perKg).plus(D(t.fixed).div(Math.max(1, maxQuantity)));
-      extra.transport = { class: cls, fixed: t.fixed, perKg: t.perKg };
-      if (cls !== 'local') warnings.push(`Trasporto ${t.name.toLowerCase()}: € ${t.fixed} di fisso più € ${t.perKg}/kg, circa ${t.hours} h di viaggio; le olive fresche si deteriorano in viaggio.`);
+      const fresh = lots[0]!.product_code === 'olive_fresh';
+      const kind = shipmentKind({ km, freshOlives: fresh, ownGoods: true });
+      byContractor = true; capacity = 1; setup = 0;
+      maxQuantity = Math.min(lots.reduce((s, l) => s + free(l), 0), Math.max(0, Number(dest.capacity) - (await locationUsageKg(q, dest.id))));
+      unitCost = D(0);
+      Object.assign(extra, { transport: { kind, km, carrier: r.carrier ?? 'contractor', allowOverflow: !!r.allowOverflow } });
+      if (fresh && km > logistics.agriculturalMaxKm) warnings.push(`Olive fresche oltre ${logistics.agriculturalMaxKm} km: si applica la tariffa commerciale a pallet; la qualità cala durante il viaggio.`);
       outputLocationId = dest.id;
       regionId = dest.region_id;
       break;
@@ -720,6 +745,32 @@ async function planProcess(q: Queryable, companyId: string, r: ProcessRequest, a
     throw new DomainError('NO_STOCK', `Massimo ${roundQty(maxQuantity).toLocaleString('it-IT')} ${unit}`);
   }
   if (!(quantity > 0)) throw new DomainError('NO_STOCK', 'Nessuna quantità lavorabile');
+  if (r.process === 'transfer') {
+    const t = extra.transport as { kind: ShipmentKind; km: number; carrier: string; allowOverflow: boolean };
+    const quote = shipmentQuote({ km: t.km, kind: t.kind, quantity: quantity, massKg: quantity, palletCapacity: palletCapacityOf(lots[0]!.product_code, 'kg') });
+    let cost = quote.cost;
+    if (t.carrier === 'own' && t.kind === 'commercial') {
+      const v = await freeVehicle(q, companyId, at);
+      const plan = carrierPlan({ pallets: quote.pallets, contractorCost: quote.cost, vehicleCapacity: v === null ? null : v === 'busy' ? (farmEquipment.find((e) => e.code === 'truck')?.capacity ?? 0) : v.capacity,
+        vehicleFree: v !== 'busy', allowOverflow: t.allowOverflow });
+      if (!plan.ok) {
+        throw new DomainError('RESOURCE_BUSY', plan.reason === 'NO_VEHICLE' ? 'Non hai un autocarro: acquistalo o affida il trasporto al conto terzi'
+          : plan.reason === 'VEHICLE_BUSY' ? 'L’autocarro è in viaggio o non è ancora rientrato: autorizza il conto terzi o attendi'
+          : `L’autocarro porta ${(v as { capacity: number }).capacity} pallet per viaggio: autorizza il conto terzi per i ${quote.pallets - (v as { capacity: number }).capacity} pallet in più`);
+      }
+      cost = plan.cost;
+      if (plan.ownPallets > 0 && v && v !== 'busy') {
+        Object.assign(extra, { vehicleAssetId: v.id, ownPallets: plan.ownPallets,
+          vehicleFreeAt: new Date(at.getTime() + 2 * quote.minutes * 60_000).toISOString() });
+      }
+    }
+    Object.assign(extra.transport as object, { pallets: quote.pallets, minutes: quote.minutes, cost: cost.toFixed(2) });
+    // Tempo reale della fascia, non arrotondato ai tick: tutta la merce arriva insieme alla fine.
+    setup = Math.max(0, Math.round(quote.minutes * 60) - 1);
+    capacity = quantity * 3600 * 1.000001;
+    unitCost = D(cost).div(quantity);
+    if (t.kind !== 'internal_local') warnings.push(`${t.kind === 'farm_direct' ? 'Conferimento agricolo' : `Trasporto commerciale, ${quote.pallets} pallet`}: ${t.km} km, € ${cost.toFixed(2)}, arrivo in ${quote.minutes} min.`);
+  }
   // Ripartizione FIFO sui lotti nell'ordine scelto dal giocatore (per il confezionamento: litri o kg).
   const allocations: Plan['allocations'] = [];
   let left = isPacking(r.process) ? quantity * Number(extra.perUnit) : quantity;
@@ -751,6 +802,8 @@ export interface ProcessQuoteDto {
   process: IndustrialType; name: string; unit: string; quantity: number; maxQuantity: number; unitCost: string; estimate: string;
   capacityPerHour: number; durationSeconds: number; batch: boolean; byContractor: boolean; warnings: string[];
   inputs: Array<{ lotId: string; quantity: number }>;
+  /** v3.5.3 §13: preventivo di trasporto (tipo, km, pallet, minuti, costo). */
+  transport?: { kind: string; km: number; pallets: number; minutes: number; cost: string; carrier: string };
   /** v3.1: dettaglio del costo (consumabili, lavoro attivo, energia), contenitori e modalità manuale/industriale. */
   details: { mode?: string; containers?: number; operatorHours?: number; costBreakdown?: { consumables: string; labor: string; energy: string; laborHours: number;
     items: Array<{ item: string; name: string; quantity: number; unit: string; cost: string }> } };
@@ -795,6 +848,7 @@ export async function quoteProcess(q: Queryable, companyId: string, r: ProcessRe
     batch: p.batchHours !== null, byContractor: p.byContractor, warnings: p.warnings,
     inputs: p.allocations.map((a) => ({ lotId: a.lot.id, quantity: a.quantity })),
     details: phaseDetails(p),
+    ...(p.extra.transport ? { transport: p.extra.transport as ProcessQuoteDto['transport'] } : {}),
   };
 }
 
@@ -835,7 +889,8 @@ export async function startProcess(tx: Tx, i: ProcessRequest & { worldId: string
 }
 
 async function quoteSummary(p: Plan) {
-  return { process: p.process, quantity: p.quantity, unit: p.unit, estimate: toMoneyString(p.estimate), warnings: p.warnings };
+  return { process: p.process, quantity: p.quantity, unit: p.unit, estimate: toMoneyString(p.estimate), warnings: p.warnings,
+    ...(p.extra.transport ? { transport: p.extra.transport } : {}) };
 }
 
 interface IndustrialOpRow {
@@ -903,7 +958,8 @@ export async function executeIndustrialTick(tx: Tx, op: IndustrialOpRow, p: { an
       const delta = productOf(String(op.payload.outputProduct)).kgPerUnit - packKg - (inputHere ? perUnitOf(op) : 0);
       limits.push({ code: 'output', max: delta > 0 ? Math.floor(outFree / delta) : Number.MAX_SAFE_INTEGER });
     } else if (op.type === 'transfer') {
-      limits.push({ code: 'output', max: outFree });
+      // Lo spazio è già riservato dalla partenza (trasferimento in arrivo): si riaggiunge il proprio residuo.
+      limits.push({ code: 'output', max: outFree + remaining });
     } else if (op.type === 'table_load') {
       limits.push({ code: 'output', max: await loadRoomLeft(tx, op.id) });
     }
@@ -1298,7 +1354,8 @@ export async function listFacilities(q: Queryable, companyId: string, at: Date) 
       }),
       silos: await Promise.all(silos.map(async (s) => {
         const lot = await maybeOne<LotRow>(q, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'available' LIMIT 1`, [s.id]);
-        return { id: s.id, assetId: s.asset_id, name: s.name, capacityL: Number(s.capacity), usedL: lot ? Number(lot.quantity) : 0,
+        const inTransit = Number((await one<{ l: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS l FROM inventory_lots WHERE location_id = $1 AND status = 'in_transit'`, [s.id])).l);
+        return { id: s.id, assetId: s.asset_id, name: s.name, capacityL: Number(s.capacity), usedL: lot ? Number(lot.quantity) : 0, inTransitL: inTransit,
           lot: lot ? { id: lot.id, oilClass: lot.attributes.oilClass, acidityPct: lot.attributes.acidityPct, quality: Math.round(currentQuality(lot, at) * 10) / 10 } : null };
       })),
       warehouse: wh ? { id: wh.id, capacityKg: Number(wh.capacity), usedKg: Math.round((await locationUsageKg(q, wh.id)) * 10) / 10 } : null,

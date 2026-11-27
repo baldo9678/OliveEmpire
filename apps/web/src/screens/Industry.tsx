@@ -7,7 +7,7 @@ import { YardScene } from '../art/YardScene';
 import { SPRITES } from '../art/assets';
 import {
   commerceApi, farmApi, industryApi, millingQueueApi, newIdempotencyKey, type MillingQueueItem, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
-  type ProcessCode, type ProcessQuote, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
+  type ProcessCode, type ProcessQuote, type SupplierQuote, type SupplierTier, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
 
@@ -427,6 +427,15 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
   // Packaging acquistabile: quello dei formati che le linee installate sanno confezionare.
   const lines = catalog.machines.filter((m) => codes.includes(m.code)).flatMap((m) => m.processes).filter((p) => PACKING.includes(p as ProcessCode));
   const buyable = catalog.packaging.filter((p) => p.formats.some((fm) => lines.includes(catalog.packingFormats[fm]?.process ?? '')));
+  // v3.5.3 §13: portale fornitori — preventivi per fornitore (merce, sconto, pallet, trasporto, consegnato, ETA).
+  const [supplier, setSupplier] = useState<SupplierTier>('regional');
+  const [offers, setOffers] = useState<SupplierQuote[]>([]);
+  const packChoice = packCode || buyable[0]?.code || '';
+  useEffect(() => {
+    if (!packChoice || !(units > 0)) { setOffers([]); return; }
+    const t = setTimeout(() => industryApi.supplierQuotes(packChoice, units).then((r) => setOffers(r.quotes)).catch(() => setOffers([])), 250);
+    return () => clearTimeout(t);
+  }, [packChoice, units]);
   const run = async (fn: () => Promise<string>) => { setBusy(true); try { onDone(await fn()); } catch (e) { onError(errorText(e)); } finally { setBusy(false); } };
 
   // Pianta: un segmento per macchina (ingombro × 1,35), area tecnica, magazzino, libero.
@@ -519,17 +528,27 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
             </select>
             <label htmlFor={`p-${f.id}`} className="sr-only">Numero di confezioni</label>
             <input id={`p-${f.id}`} type="number" min={1} step={50} value={units} onChange={(e) => setUnits(Number(e.target.value))} style={{ width: '7rem' }} />
+            <label htmlFor={`ps-${f.id}`} className="sr-only">Fornitore</label>
+            <select id={`ps-${f.id}`} value={supplier} onChange={(e) => setSupplier(e.target.value as SupplierTier)}>
+              {offers.map((o) => <option key={o.tier} value={o.tier}>{o.name}: {formatEuro(String(o.delivered), { cents: true })} consegnato, {fmtEta(o.etaMinutes)}</option>)}
+            </select>
             <button className="btn btn-quiet btn-small" disabled={!operational || busy || !(units > 0)} onClick={() => run(async () => {
-              const r = await industryApi.packaging(f.id, { code: packCode || buyable[0]!.code, units }, newIdempotencyKey());
-              return `${r.units.toLocaleString('it-IT')} confezioni vuote consegnate: ${formatEuro(r.cost, { cents: true })}.`;
-            })}>Acquista</button>
+              const r = await industryApi.packaging(f.id, { code: packChoice, units, supplier }, newIdempotencyKey());
+              return `${r.units.toLocaleString('it-IT')} confezioni vuote ordinate: merce ${formatEuro(r.goods, { cents: true })} + trasporto ${formatEuro(r.transport, { cents: true })} (${r.pallets} pallet) = ${formatEuro(r.cost, { cents: true })}; in viaggio, arrivo ${formatDateTime(r.arriveAt, timezone)}.`;
+            })}>Ordina</button>
           </div>
         )}
+        {f.warehouse && offers.length > 0 && (() => { const o = offers.find((x) => x.tier === supplier) ?? offers[0]!;
+          return <p className="small muted">{o.name} ({o.km} km): merce {formatEuro(String(o.goods), { cents: true })}{o.discount > 0 ? ` con sconto volume ${Math.round(o.discount * 100)}%` : ''}, {o.pallets} pallet, trasporto {formatEuro(String(o.transport), { cents: true })}, {formatEuro(String(o.unitDelivered), { cents: true })} a pezzo consegnato, arrivo in {fmtEta(o.etaMinutes)}. Fornitori ordinati per costo consegnato.</p>; })()}
         {operational && <button className="btn btn-quiet btn-small" onClick={() => onLaunch()}>Avvia lavorazione qui</button>}
       </div>
     </article>
   );
 }
+
+const TRANSPORT_KIND: Record<string, string> = { internal_local: 'Movimentazione locale', farm_direct: 'Conferimento agricolo', commercial: 'Trasporto commerciale' };
+/** Tempo reale di consegna leggibile (minuti o ore). */
+function fmtEta(min: number) { return min < 60 ? `${min} min` : `${(min / 60).toLocaleString('it-IT', { maximumFractionDigits: 1 })} h`; }
 
 export interface LaunchInit { facilityId?: string; process?: ProcessCode; lotIds?: string[]; containerIds?: string[] }
 
@@ -662,6 +681,8 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
   const [machineId, setMachineId] = useState('');
   const [siloId, setSiloId] = useState('');
   const [destId, setDestId] = useState('');
+  const [carrier, setCarrier] = useState<'contractor' | 'own'>('contractor');
+  const [overflow, setOverflow] = useState(false);
   const [qty, setQty] = useState('');
   const [quote, setQuote] = useState<ProcessQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -725,7 +746,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
     ...(containerPhase ? { containerIds } : {}), ...(process === 'table_load' ? { operators } : {}),
     ...(manual ? { mode: 'manual' as const } : contractor ? { mode: 'contractor' as const } : PACKING.includes(process) ? { mode: 'machine' as const } : {}),
     ...(process === 'pitting' && optical ? { opticalSelection: true } : {}),
-    ...(process === 'transfer' && destId ? { destinationLocationId: destId } : {}), ...(parsedQty && parsedQty > 0 ? { quantity: parsedQty } : {}),
+    ...(process === 'transfer' && destId ? { destinationLocationId: destId, ...(carrier === 'own' ? { carrier, allowOverflow: overflow } : {}) } : {}), ...(parsedQty && parsedQty > 0 ? { quantity: parsedQty } : {}),
     ...(packing && skuId && skuOptions.some((x) => x.id === skuId) ? { skuId } : {}),
     ...(packing && outputProduct ? { format: outputProduct } : {}),
     ...(packing && cartonSize ? { cartonSize } : {}),
@@ -820,7 +841,17 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
           <select id="p-dest" value={destId} onChange={(e) => setDestId(e.target.value)}>
             <option value="">Scegli…</option>
             {destinations.map((d) => <option key={d.id} value={d.id}>{d.type === 'field_buffer' ? 'Cassoni' : 'Magazzino'} — {d.ownerName ?? d.name}</option>)}
-          </select></div>
+          </select>
+          <span className="hint">Il tipo di trasporto dipende dalla distanza: nella stessa zona è una movimentazione gratuita di 1 minuto; i conferimenti agricoli entro 200 km pagano a €/kg; oltre, si paga a pallet.</span></div>
+      )}
+      {process === 'transfer' && quote?.transport?.kind === 'commercial' && (
+        <div className="field"><label htmlFor="p-carrier">Vettore</label>
+          <select id="p-carrier" value={carrier} onChange={(e) => setCarrier(e.target.value as 'contractor' | 'own')}>
+            <option value="contractor">Conto terzi (tariffa a pallet)</option>
+            <option value="own">Autocarro proprio (50% del conto terzi, fino a 24 pallet per viaggio)</option>
+          </select>
+          {carrier === 'own' && <label className="small"><input type="checkbox" checked={overflow} onChange={(e) => setOverflow(e.target.checked)} /> Se l’autocarro è occupato o non basta, affida il resto al conto terzi</label>}
+        </div>
       )}
       {segmented && catalog && (
         <div className="field"><label htmlFor="p-seg">Segmento di lavorazione</label>
@@ -882,6 +913,7 @@ export function ProcessDialog({ lots, facilities, locations, initial, onClose, o
             <dt>Lavoro attivo</dt><dd className="num">{quote.details.costBreakdown.laborHours.toLocaleString('it-IT', { maximumFractionDigits: 2 })} h, {formatEuro(quote.details.costBreakdown.labor, { cents: true })}</dd>
             {Number(quote.details.costBreakdown.energy) > 0 && <><dt>Energia</dt><dd className="num">{formatEuro(quote.details.costBreakdown.energy, { cents: true })}</dd></>}
           </>}
+          {quote.transport && <><dt>Trasporto</dt><dd className="num">{TRANSPORT_KIND[quote.transport.kind]}, {quote.transport.km.toLocaleString('it-IT')} km{quote.transport.pallets ? `, ${quote.transport.pallets} pallet` : ''}, arrivo in {fmtEta(quote.transport.minutes)}</dd></>}
           <dt className="total">Costo stimato</dt><dd className="num total">{formatEuro(quote.estimate, { cents: true })}</dd>
         </dl>
       )}

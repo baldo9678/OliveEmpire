@@ -1,8 +1,8 @@
-import { credit, decayPerHour, products, secondaryMarket, transportClass, transportTariffs, OIL_ORIGINS } from '@olive/balance';
+import { credit, decayPerHour, logistics, products, secondaryMarket, transportClass, transportTariffs, OIL_ORIGINS } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   D, baseSpec, fundamentalPrice, marketFee, roundCent, roundQty, splitSpec, specKeyOf, toMoneyString, tradable, type Decimal,
-  splitOilSpec,
+  splitOilSpec, commercialMinutes, palletPrice, palletsOf, regionDistanceKm,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, reserveCash, consumeReservation, releaseReservation } from './context';
@@ -12,6 +12,7 @@ import { recordRevenue } from './finance';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent } from './scheduler';
+import { dispatchShipment } from './shipments';
 
 /**
  * Mercato secondario multiplayer (§13): order book per specifica fungibile, priorità prezzo-tempo,
@@ -43,16 +44,23 @@ export async function locationRegion(q: Queryable, id: string) {
 }
 
 /**
- * Trasporto conto terzi (catalogo v3.0 «Logistica»): fisso per spedizione + €/kg lordo secondo la
- * distanza fra le regioni (locale, nazionale, europeo, Mediterraneo extra UE).
+ * v3.5.3 §13 — trasporto commerciale a carico di chi compra: pallet interi del formato × prezzo per pallet alla distanza di gioco
+ * fra le zone, tempo reale della fascia. Sostituisce le classi locale/nazionale/europeo/Mediterraneo del catalogo v3.0.
  */
-export function transportCost(fromRegionCode: string, toRegionCode: string, grossKg: number): Decimal {
-  const t = transportTariffs[transportClass(fromRegionCode, toRegionCode)];
-  return roundCent(D(t.fixed).plus(D(t.perKg).times(grossKg)));
+export function commercialTransport(productCode: string, qty: number, fromRegionCode: string, toRegionCode: string) {
+  const km = regionDistanceKm(fromRegionCode, toRegionCode);
+  const pallets = palletsOf(productCode, productOf(productCode).unit as 'kg' | 'l' | 'unit', qty);
+  return { km, pallets, cost: roundCent(D(palletPrice(km)).times(pallets)), minutes: commercialMinutes(km) };
 }
-/** Costo massimo possibile (per le riserve di cassa degli ordini di acquisto). */
-export const worstTransportCost = (grossKg: number) =>
-  roundCent(D(transportTariffs.mediterranean.fixed).plus(D(transportTariffs.mediterranean.perKg).times(grossKg)));
+/** Compatibilità: costo del trasporto commerciale (a pallet) di una quantità fra due zone. */
+export function transportCost(fromRegionCode: string, toRegionCode: string, _grossKg: number, productCode = 'oil_bulk', qty = _grossKg): Decimal {
+  return commercialTransport(productCode, qty, fromRegionCode, toRegionCode).cost;
+}
+/** Costo massimo possibile (riserve di cassa degli ordini di acquisto): tariffa continentale per pallet. */
+export const worstTransportCost = (productCode: string, qty: number) => {
+  const nodes = logistics.palletPriceNodes;
+  return roundCent(D(nodes[nodes.length - 1]![1]).times(palletsOf(productCode, productOf(productCode).unit as 'kg' | 'l' | 'unit', qty)));
+};
 export const grossKgOf = (productCode: string, qty: number) => massKg(productCode, qty);
 
 /** Il ricevente deve essere un'ubicazione adatta al prodotto (silos per l'olio sfuso). */
@@ -75,7 +83,7 @@ export interface PlaceOrderInput {
 /** Riserva massima di cassa per un ordine di acquisto: prezzo limite + commissione + trasporto più caro. */
 export function buyReservation(specKey: string, qty: number, limitPrice: string): Decimal {
   const gross = D(limitPrice).times(qty);
-  const transport = worstTransportCost(massKg(splitSpec(specKey).product, qty));
+  const transport = worstTransportCost(splitSpec(specKey).product, qty);
   return roundCent(gross.plus(marketFee(roundCent(gross))).plus(transport)).plus('0.01');
 }
 
@@ -118,7 +126,7 @@ export async function placeOrder(tx: Tx, i: PlaceOrderInput): Promise<{ orderId:
     const loc = await assertDestination(tx, i.companyId, product, i.destinationLocationId);
     if (loc.type === 'silo') {
       // Un silos contiene un solo lotto: si può acquistare olio della stessa classe da aggiungere al lotto presente (miscela compatibile, §11).
-      const content = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'available'`, [loc.id]);
+      const content = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status IN ('available','in_transit')`, [loc.id]);
       if (content.some((l) => specKeyOf(l, currentQuality(l, i.at)) !== i.specKey)) throw new DomainError('RESOURCE_BUSY', 'Il silos contiene olio di un’altra classe: scegline uno vuoto o della stessa classe');
     }
     if (productOf(product).unit === 'unit' && !Number.isInteger(qty)) throw new DomainError('VALIDATION_ERROR', 'Le confezioni si acquistano a unità intere');
@@ -142,7 +150,7 @@ export async function placeOrder(tx: Tx, i: PlaceOrderInput): Promise<{ orderId:
   return { orderId: order.id, status: final.status, trades };
 }
 
-export interface TradeResult { tradeId: string; quantity: number; price: string; gross: string; buyerFee: string; sellerFee: string; transport: string }
+export interface TradeResult { arriveAt?: string; pallets?: number; tradeId: string; quantity: number; price: string; gross: string; buyerFee: string; sellerFee: string; transport: string }
 
 const isLive = (o: OrderRow, at: Date) => (o.status === 'open' || o.status === 'partially_filled') && new Date(o.expires_at).getTime() > at.getTime() && Number(o.remaining_quantity) > 1e-9;
 
@@ -193,8 +201,11 @@ async function tryTrade(tx: Tx, buyId: string, sellId: string, price: Decimal, a
   await tx.query('SELECT id FROM storage_locations WHERE id = $1 FOR UPDATE', [dest.id]);
   let receivingKey = `trade:${buy.id}`;
   if (dest.type === 'silo') {
+    // Un silos contiene un solo lotto: anche l'olio in arrivo conta (stessa classe), e gli arrivi si uniscono al lotto presente.
     const present = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'available'`, [dest.id]);
-    if (present.length > 1 || (present[0] && specKeyOf(present[0], currentQuality(present[0], at)) !== buy.spec_key)) return null;
+    const inbound = await many<LotRow>(tx, `SELECT * FROM inventory_lots WHERE location_id = $1 AND status = 'in_transit'`, [dest.id]);
+    if (present.length > 1 || [...present, ...inbound].some((x) => specKeyOf(x, currentQuality(x, at)) !== buy.spec_key)) return null;
+    receivingKey = `silo:${dest.id}:inbound`;
     if (present[0]) {
       if (!present[0].output_key) await tx.query('UPDATE inventory_lots SET output_key = $2 WHERE id = $1', [present[0].id, `silo:${dest.id}:${present[0].id}`]);
       receivingKey = present[0].output_key ?? `silo:${dest.id}:${present[0].id}`;
@@ -211,7 +222,8 @@ async function tryTrade(tx: Tx, buyId: string, sellId: string, price: Decimal, a
   const gross = roundCent(price.times(qty));
   const buyerFee = marketFee(gross);
   const sellerFee = marketFee(gross);
-  const transport = transportCost(from.region_code, dest.region_code, massKg(sell.product_code, qty));
+  const ship = commercialTransport(sell.product_code, qty, from.region_code, dest.region_code);
+  const transport = ship.cost;
   const buyerCost = gross.plus(buyerFee).plus(transport);
   const eventId = `trade:${buy.id}:${sell.id}:${at.getTime()}:${Number(buy.remaining_quantity)}`;
 
@@ -227,26 +239,17 @@ async function tryTrade(tx: Tx, buyId: string, sellId: string, price: Decimal, a
                   VALUES ($1,$2,$3,$4,'trade_out',$5,$6,$7,$8)`, [lot.world_id, lot.company_id, eventId, lot.id, -qty, value.negated().toFixed(4), quality.toFixed(4), at]);
   await releaseContainerWithGoods(tx, { lotId: lot.id, companyId: lot.company_id, at, eventId });
 
+  // v3.5.3 §13: la merce parte subito (proprietà e costo al compratore) e arriva dopo il tempo della fascia: fino ad allora è
+  // in transito nel lotto del compratore, occupa lo spazio di destinazione e non si vende né si lavora; all'arrivo si unisce al silos.
   const p = productOf(sell.product_code);
-  const ex = await maybeOne<LotRow>(tx, `SELECT * FROM inventory_lots WHERE output_key = $1 AND status = 'available' FOR UPDATE`, [receivingKey]);
-  let buyerLotId: string;
-  if (ex) {
-    const q0 = currentQuality(ex, at);
-    const newQty = roundQty(Number(ex.quantity) + qty);
-    const q = (q0 * Number(ex.quantity) + quality * qty) / newQty;
-    await tx.query(`UPDATE inventory_lots SET quantity = $2, book_value = book_value + $3, quality_score = $4, last_quality_at = $5 WHERE id = $1`,
-      [ex.id, newQty, buyerCost.toFixed(4), q.toFixed(4), at]);
-    buyerLotId = ex.id;
-  } else {
-    const r = await one<{ id: string }>(tx,
-      `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at,
-         decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at, output_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-      [buy.world_id, buy.company_id, dest.id, lot.product_code, lot.category_code, lot.unit, qty, buyerCost.toFixed(4), quality.toFixed(4), at,
-       p.decay ? decayPerHour[p.decay as keyof typeof decayPerHour] : '0', JSON.stringify({ ...lot.attributes, purchasedOn: 'mercato_secondario' }),
-       lot.origin_region_id, lot.cultivar_code, lot.harvest_season, lot.produced_at, receivingKey]);
-    buyerLotId = r.id;
-  }
+  const r = await one<{ id: string }>(tx,
+    `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at,
+       decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'in_transit') RETURNING id`,
+    [buy.world_id, buy.company_id, dest.id, lot.product_code, lot.category_code, lot.unit, qty, buyerCost.toFixed(4), quality.toFixed(4), at,
+     p.decay ? decayPerHour[p.decay as keyof typeof decayPerHour] : '0', JSON.stringify({ ...lot.attributes, purchasedOn: 'mercato_secondario' }),
+     lot.origin_region_id, lot.cultivar_code, lot.harvest_season, lot.produced_at]);
+  const buyerLotId = r.id;
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
                   VALUES ($1,$2,$3,$4,'trade_in',$5,$6,$7,$8)`, [buy.world_id, buy.company_id, eventId, buyerLotId, qty, buyerCost.toFixed(4), quality.toFixed(4), at]);
   await tx.query(`INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit) VALUES ($1,$2,$3,$4)`, [lot.id, buyerLotId, qty, lot.unit]);
@@ -282,13 +285,16 @@ async function tryTrade(tx: Tx, buyId: string, sellId: string, price: Decimal, a
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
     [buy.world_id, buy.id, sell.id, buy.company_id, sell.company_id, sell.product_code, sell.spec_key, lot.id, buyerLotId, qty, unit, price.toFixed(6),
      gross.toFixed(2), buyerFee.toFixed(2), sellerFee.toFixed(2), transport.toFixed(2), quality.toFixed(4), at]);
+  await dispatchShipment(tx, { worldId: buy.world_id, companyId: buy.company_id, kind: 'commercial', source: 'trade', sourceRef: trade.id,
+    fromRegion: from.region_code, toLocationId: dest.id, km: ship.km, pallets: ship.pallets, cost: transport.toFixed(2), lotIds: [buyerLotId],
+    mergeInto: { [buyerLotId]: receivingKey }, at, minutes: ship.minutes });
   for (const [cid, role] of [[buy.company_id, 'acquisto'], [sell.company_id, 'vendita']] as const) {
     await writeOutbox(tx, { worldId: buy.world_id, companyId: cid, type: 'MARKET_TRADE', aggregateType: 'market_trade', aggregateId: trade.id,
       payload: { specKey: sell.spec_key, quantity: qty, price: price.toFixed(2), role }, actor: 'system:market' });
     await notify(tx, { worldId: buy.world_id, companyId: cid, type: 'MARKET_TRADE',
       message: `Mercato secondario, ${role} eseguita: ${label}.`, payload: { tradeId: trade.id } });
   }
-  return { tradeId: trade.id, quantity: qty, price: price.toFixed(2), gross: gross.toFixed(2), buyerFee: buyerFee.toFixed(2), sellerFee: sellerFee.toFixed(2), transport: transport.toFixed(2) };
+  return { arriveAt: new Date(at.getTime() + ship.minutes * 60_000).toISOString(), pallets: ship.pallets, tradeId: trade.id, quantity: qty, price: price.toFixed(2), gross: gross.toFixed(2), buyerFee: buyerFee.toFixed(2), sellerFee: sellerFee.toFixed(2), transport: transport.toFixed(2) };
 }
 
 /** Rilascia merce o cassa non più impegnate da un ordine chiuso (eseguito, cancellato o scaduto). */

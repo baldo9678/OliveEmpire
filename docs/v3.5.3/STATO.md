@@ -1,7 +1,7 @@
 # v3.5.3 consolidato — stato di implementazione (27/11/2026)
 
 Specifica prevalente: `Olive_Empire_v3.5.3_Aggiornamento_Consolidato.md` (copia in questa cartella), che sostituisce l'Addendum Audit Parte 1.
-Base per le regole non modificate: v3.5.2 e manuale v1.2. Catalogo `2.21.0`, configurazione `3.5.3-c2`, migrazione `0024`, nessun reset.
+Base per le regole non modificate: v3.5.2 e manuale v1.2. Catalogo `2.21.0`, configurazione `3.5.3-c3`, migrazione `0025`, nessun reset.
 Audit del repository, conflitti e roadmap C1–C8: `AUDIT_CONSOLIDATO.md`.
 
 ## Regole e parametri
@@ -56,6 +56,35 @@ per segmento, dopo la taratura, perché cambiano i ricavi di tutte le aziende. N
 finché le scorte commerciabili non sono tracciate per cultivar. I target di gioco (per 1.000 player) dell'addendum Parte 1 sono
 stati eliminati.
 
+## C3 — logistica e trasporti (completata)
+
+| § | Contenuto | Test |
+|---|---|---|
+| 13 R | Tipo di spedizione deciso dal server, mai dal giocatore: `internal_local` (merce propria nella zona dello stabilimento: gratuita, 1 minuto), `farm_direct` (olive fresche entro 200 km: €/kg e minuti della tabella agricola), `commercial` (tutto il resto e il fresco oltre 200 km: pallet interi × €/pallet, tempo della fascia) | A41 (motore e DB) |
+| 13 R | Trasferimento delle olive dai cassoni allo stabilimento: costo e tempo reali (arrivo al minuto, nessun arrotondamento ai tick da 20 minuti); lo spazio di destinazione è riservato dalla partenza; la qualità continua a calare in viaggio senza malus aggiuntivi | A41 |
+| 13 R | Mercato secondario: trasporto a carico di chi compra, pallet × prezzo alla distanza di gioco fra le zone; la merce passa subito al compratore con stato «in viaggio» (non si vende né si lavora, occupa il silos o il magazzino), arriva con un evento al minuto e si unisce al lotto del silos | A42, A45 (commerce + C3) |
+| 13 B | Prezzo per pallet interpolato ai nodi (15 € fino a 50 km … 150 € a 2.500 km, 200 € oltre), minuti per fascia, capacità per formato (IBC 1.000 l, bottiglie 600 l, latte 800 l, vasetti 480/600 kg, secchielli 500/600 kg, fusti rossi 600 kg, cassoni 480 kg, packaging vuoto 1.200 pezzi, cartoni 500), pallet intero minimo B2B, refrigerato +30% (solo motore) | A43 |
+| 13 R | Portale fornitori del packaging: locale +15%, regionale listino, nazionale −5%, produttore −10%, internazionale −15%; sconto volume una sola volta; per ogni fornitore merce, sconto, pallet, trasporto, consegnato, unitario, ETA, ordinati per costo consegnato; costo storico = merce + trasporto (nessun doppio addebito in COGS); merce in viaggio fino all'ETA | A44 |
+| 13 R | Commesse NPC: il venditore non paga più il trasporto (a carico del cliente); la stima mostra il trasporto del cliente come informazione | commerce |
+| 13 R | Conferimenti degli agricoltori: il trasporto `farm_direct` è a carico dell'acquirente industriale (non del coltivatore), pagato alla partenza e capitalizzato nel lotto, separato da prezzo e credito delle olive; arrivo dopo i minuti della fascia | farmers-v351 T29 |
+| 13 R/B | Autocarro proprio (farm equipment `truck`, € 65.000, 24 pallet): 50% della tariffa conto terzi sui pallet trasportati; occupato per andata e ritorno; se manca, è occupato o non basta, il conto terzi solo con autorizzazione esplicita (`allowOverflow`); nessuna capacità duplicata | A46 (motore e DB) |
+| 13 I | Arrivo idempotente (`shipments`, evento `SHIPMENT_ARRIVAL` con chiave unica): riavvio o doppia consegna dell'evento non duplicano la merce | A45 |
+
+Interfacce: Industria → acquisto packaging con scelta del fornitore e riepilogo (merce, sconto, pallet, trasporto, consegnato, ETA);
+dialogo di avvio con il preventivo di trasporto e la scelta del vettore (autocarro proprio, conto terzi per l'eccedenza); Magazzino → «In viaggio».
+Tutorial D01 aggiornato (tempi di consegna dai parametri). API: `GET /suppliers/packaging/quotes`, `GET /shipments`, `inTransit` nell'inventario.
+
+### Scelte implementative C3 (I) e limiti
+
+- La distanza di gioco è fra gli hub regionali: due punti della stessa regione distano 0 km. Per un agricoltore esterno nella stessa
+  zona si applica la prima fascia agricola (fino a 10 km, € 0,005/kg, 2 minuti), non la gratuità del terreno proprio.
+- I trasferimenti interni restano a peso (kg): il trasferimento di confezionati fra stabilimenti propri non è ancora esposto.
+- Concimi e fitofarmaci non hanno scorte (si addebitano nella lavorazione): il portale fornitori vale per ora per il packaging.
+- Il costo dell'autocarro proprio è il 50% del conto terzi; la manutenzione §9 si applica come agli altri mezzi agricoli. Il payback
+  dell'autocarro non è ancora simulato (A70).
+- Refrigerato +30% disponibile nel motore, non ancora selezionabile (servono le celle frigo, C4).
+- Export extra-continentale non abilitato (nessun preventivo separato).
+
 ## Già verificati e confermati dal consolidato
 
 A05, A06 (fresco), A07, A33 (coda di molitura), A12, A13, A17, A18 (banca), A19, A20 (incassi), A25 (mercato terreni), A32 (traguardi).
@@ -66,9 +95,9 @@ Blend e prezzo per composizione (A08, A09), vita commerciale e ritenzione (A10, 
 domanda residua, fattibilità, gare (A03, A04, A21–A23), manutenzione C/W e usato (A28–A31): funzioni in `packages/simulation/src/v353.ts`,
 testate, non ancora collegate a database e interfaccia (milestone C4–C5).
 
-## Da fare (roadmap C2–C8)
+## Da fare (roadmap C4–C8)
 
-Logistica §13 (A41–A46), BIO/DOP e scarti
+BIO/DOP e scarti
 (A47–A53), operazioni massive e più sedi (A54, A55), eventi e marketing varietale (A56, A57), consorzi (A58–A65), Premium (A66–A68),
 simulazione integrata (A70).
 

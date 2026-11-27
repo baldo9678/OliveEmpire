@@ -10,7 +10,7 @@ import { ensureSeasonMarket } from './market';
 import { ensureNetworkRow, networkOf } from './marketing';
 import { notify, writeOutbox } from './outbox';
 import { scheduleEvent } from './scheduler';
-import { grossKgOf, locationRegion, transportCost } from './secondary';
+import { commercialTransport, grossKgOf, locationRegion } from './secondary';
 import { releaseContainerWithGoods } from './containers';
 
 /**
@@ -223,9 +223,11 @@ export async function listOpportunities(q: Queryable, companyId: string, at: Dat
       // Stima: costo medio dei lotti idonei, trasporto (tariffa dal primo magazzino idoneo, spedizione unica) e costi commerciali del segmento.
       const from = await locationRegion(q, fromLocation);
       const toCode = (await one<{ code: string }>(q, 'SELECT code FROM regions WHERE id = $1', [o.region_id])).code;
-      const transport = transportCost(from.region_code, toCode, massKg(o.product_code, qty));
+      // v3.5.3 §13: il trasporto è a carico del cliente anche nelle vendite NPC; resta visibile come informazione (prezzo consegnato).
+      const buyerTransport = commercialTransport(o.product_code, qty, from.region_code, toCode);
+      const transport = D(0);
       const commercial = Number(o.unit_price) * qty * commercialRate(o.segment);
-      estimate = { unitCost: avgCost.toFixed(2), transport: transport.toFixed(2), commercial: commercial.toFixed(2),
+      estimate = { unitCost: avgCost.toFixed(2), transport: transport.toFixed(2), buyerTransport: buyerTransport.cost.toFixed(2), buyerTransportMinutes: buyerTransport.minutes, commercial: commercial.toFixed(2),
         margin: ((Number(o.unit_price) - avgCost) * qty - Number(transport) - commercial).toFixed(2) };
     }
     out.push({ ...toDto(o), locked: locks, eligibleStock: roundQty(eligibleQty), estimate });
@@ -264,7 +266,7 @@ export async function acceptCommission(tx: Tx, i: { worldId: string; companyId: 
 /**
  * Consegna (anche parziale) da uno o più lotti conformi. Ricavi e credito maturano sulla quantità
  * accettata; la fattura si incassa alla scadenza di pagamento del canale (subito per il negozio).
- * Il trasporto fino al cliente è a carico del venditore (logistica, 5400).
+ * v3.5.3 §13: il trasporto fino al cliente è a carico del cliente (non del venditore).
  */
 export async function deliverCommission(tx: Tx, i: { worldId: string; companyId: string; orderId: string; lots: Array<{ lotId: string; quantity?: number }>; at: Date }) {
   const o = await maybeOne<PoRow>(tx, 'SELECT * FROM npc_purchase_orders WHERE id = $1 AND seller_company_id = $2 FOR UPDATE', [i.orderId, i.companyId]);
@@ -288,8 +290,9 @@ export async function deliverCommission(tx: Tx, i: { worldId: string; companyId:
     const quality = currentQuality(lot, i.at);
     const from = await locationRegion(tx, lot.location_id);
     const toCode = (await one<{ code: string }>(tx, 'SELECT code FROM regions WHERE id = $1', [o.region_id])).code;
-    const transport = transportCost(from.region_code, toCode, massKg(o.product_code, qty));
-    await assertFunds(tx, i.companyId, transport);
+    // v3.5.3 §13: spese di trasporto a carico dell'acquirente anche sulle vendite NPC (il venditore non paga la logistica).
+    void from; void toCode;
+    const transport = D(0);
     const total = Number(lot.quantity);
     const remaining = roundQty(total - qty);
     const value = remaining <= 1e-9 ? D(lot.book_value) : D(lot.book_value).times(qty).div(total).toDecimalPlaces(2);

@@ -1,7 +1,8 @@
 import {
   activeCultivars, cultivarRules,
-  BALANCE_VERSION, applicationModes, decayPerHour, freshDecay, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
+  BALANCE_VERSION, logistics, applicationModes, decayPerHour, freshDecay, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
 } from '@olive/balance';
+import { commercialMinutes } from '@olive/simulation';
 
 /**
  * v3.5.1 §11 — definizioni versionate del tutorial. Ogni lezione ha quattro blocchi («A cosa serve», «Come si
@@ -188,7 +189,9 @@ export const LESSONS: LessonDef[] = [
   // ---------------------------------------------------------------- Moduli trasversali (§11.6)
   L('D01', 'D', 'industry', 'packaging', 'Fornitori', 'Compra packaging per lo stabilimento.',
     'Le scorte fisiche si pagano all’acquisto e si consumano al costo storico.',
-    'Stabilimento → acquisto packaging (compare con una linea che lo usa: per il banco manuale servono i secchielli): quantità, prezzo, spazio.', 'Consegna immediata nel prototipo (fornitori con tempi di consegna: milestone M16).', 'Scorta in magazzino con il suo costo storico.', { kind: 'packaging_purchase' }),
+    'Stabilimento → acquisto packaging (compare con una linea che lo usa: per il banco manuale servono i secchielli): quantità, fornitore, spazio. Ogni fornitore mostra merce, sconto volume, pallet, trasporto, costo consegnato ed ETA.',
+    'Consegna dopo il tempo reale della distanza (locale {supplierLocalEta} min, regionale {supplierRegionalEta} min): fino ad allora la merce è «in viaggio», occupa già lo spazio e non si usa.',
+    'Scorta in magazzino al costo storico merce + trasporto.', { kind: 'packaging_purchase' }),
   L('D02', 'D', 'warehouse', 'warehouse-filters', 'Magazzino', 'Filtra i lotti per prodotto, calibro e ubicazione.',
     'Le scene 2.5D e l’elenco mostrano le stesse scorte reali.',
     'Magazzino: unità, ubicazione (cassoni, fusti, silos), quantità in lavorazione.', 'Lettura immediata.', 'Sai dove sono i lotti e cosa puoi farne.', observe),
@@ -231,6 +234,7 @@ export function lessonFacts(): Record<string, string> {
     phases: seasonPhases.map((s) => s.name).join(', '),
     harvestCapacities: harvestMethods.map((m) => `${m.name.toLowerCase()} ${fmt(m.capacityKgH, 0)} kg/h`).join('; '),
     harvestPenalties: harvestMethods.map((m) => `${m.name.toLowerCase()} ${m.tableQualityDelta}`).join('; '),
+    supplierLocalEta: String(commercialMinutes(logistics.supplierTiers.local!.km)), supplierRegionalEta: String(commercialMinutes(logistics.supplierTiers.regional!.km)),
     freshDecay: `${fmt(Number(decayPerHour.freshOrdinary) * 100, 1)}%`, freshDecayCold: `${fmt(Number(decayPerHour.freshRefrigerated) * 100, 1)}%`,
     decayMultipliers: harvestMethods.map((m) => `${m.name.toLowerCase()} ×${fmt(freshDecay.damageMultiplier[m.code] ?? 1, 2)}`).join(', '),
     manual2400: dur(2400 / manual.capacityKgH), shaker2400: dur(2400 / shaker.capacityKgH),

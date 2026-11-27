@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato (sostituisce l'addendum parte 1, prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.21.0` (configurazione v3.5.3 `3.5.3-c2`)
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato (sostituisce l'addendum parte 1, prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.21.0` (configurazione v3.5.3 `3.5.3-c3`)
 
 ## Milestone
 
@@ -21,6 +21,7 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato 
 | — | v3.5.3 M1–M4: configurazione e motore (A01–A34), fresco/cultivar/impianti/terreni/pagamenti, banca NPC, coda di molitura e traguardi | **Completate** (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`); staging in `docs/v3.5.3/STATO.md` |
 | — | v3.5.3 consolidato C1: catalogo 12 cultivar e 20 combinazioni, legacy Chemlali/Biancolilla/Lecciana, quote logaritmiche, nuove regioni con hub e distanze, partenza per cultivar, TIR riproducibile (A24, A26, A27, A34, A37, A69) | **Completata** (27/11/2026, catalogo 2.21.0); roadmap C2–C8 in `docs/v3.5.3/AUDIT_CONSOLIDATO.md` |
 | — | v3.5.3 consolidato C2: mondo permanente — superficie finita per regione, nessun limite di giocatori, reti personali esclusive con ricerca fornitori, mercato strutturale e controller NPC per cultivar (prezzi dietro flag), osservatorio (A01, A02, A35, A36, A38, A39, A40) | **Completata** (27/11/2026, migrazione `0024`) |
+| — | v3.5.3 consolidato C3: logistica §13 — spedizioni internal_local/farm_direct/commercial, tariffe agricole €/kg e a pallet per distanza, merce in viaggio con arrivo al minuto idempotente, portale fornitori del packaging, trasporto a carico di chi compra (secondario, commesse NPC, conferimenti), autocarro proprio con overflow autorizzato (A41–A46) | **Completata** (27/11/2026, migrazione `0025`) |
 | — | v3.5.2 M22a/M22b/M22c (raccolta a giornate, listini cultivar/qualità, costi industriali, blend, fido rotativo) | Da fare dopo le decisioni |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
@@ -200,6 +201,7 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 Sostituisce l'addendum parte 1. Audit, conflitti e roadmap C1–C8 in `docs/v3.5.3/AUDIT_CONSOLIDATO.md`; stato in `docs/v3.5.3/STATO.md`.
 - **C1** catalogo di 12 cultivar (4 per IT/ES/GR) e 20 combinazioni dalla fixture CSV; Chemlali, Biancolilla e Lecciana legacy senza relabel; quote di domanda logaritmiche; curve d'età del consolidato; regioni Italia centrale, Catalogna, Creta, Macedonia greca (aperte anche nei mondi esistenti), Tunisia legacy; partenza per cultivar nella regione dove è predominante, con hub e distanza di gioco; zone DOP di gioco; TIR riproducibile identico al modello Python (1.782 righe); onboarding e tutorial A01; registro asset con UL09–UL14 da produrre. 327 test verdi.
 - **C2** (migrazione `0024`) superficie fisica finita per regione con allocazione atomica (`region_land`); reti personali esclusive (12 agricoltori iniziali, ricerca fornitori, nessun limite), migrazione delle rose condivise senza reset; mercato strutturale per cultivar e controller NPC salvato all'apertura d'annata (`market_segments`), prezzi per segmento dietro feature flag; osservatorio Base. Il mercato v3.0 per giocatori attivi resta attivo finché il flag è spento. 334 test verdi.
+- **C3** (migrazione `0025`) logistica §13: tabella `shipments` e stato lotto `in_transit` (spazio riservato, nessun uso prima dell'arrivo), evento `SHIPMENT_ARRIVAL` al minuto e idempotente; trasferimenti con tipo di spedizione deciso dal server (locale gratuito 1 minuto, agricolo €/kg entro 200 km, commerciale a pallet); mercato secondario a pallet a carico del compratore con arrivo programmato; portale fornitori (5 fornitori, sconto volume una volta, costo storico merce + trasporto); commesse NPC senza trasporto per il venditore; conferimenti con trasporto agricolo a carico dell'acquirente; autocarro proprio (50%, 24 pallet, andata e ritorno) con conto terzi solo se autorizzato. Le vecchie classi tariffarie v3.0 non sono più usate. 343 test verdi.
 
 ## v3.5.3 — addendum audit parte 1 (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`) — superato dal consolidato per le parti incompatibili
 

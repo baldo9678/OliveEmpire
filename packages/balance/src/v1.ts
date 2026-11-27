@@ -98,6 +98,8 @@ export const eventPriorities = {
   NPC_DEMAND_UPDATE: 195,
   NPC_DECISION: 198,
   NETWORK_READY: 106,
+  /** v3.5.3 §13: arrivo di una spedizione (al minuto, indipendente dai tick). */
+  SHIPMENT_ARRIVAL: 107,
   SEASON_CLOSE: 200,
   MACRO_UPDATE: 250,
   SEASON_OPEN: 300,
@@ -915,7 +917,9 @@ export const farmEquipment = [
   { code: 'beater', name: 'Abbacchiatore', price: '1500', lifespanSeasons: 6, role: 'implement', task: 'harvest', method: 'assisted', capacity: 1050, unit: 'kg/h', needsTractor: false, initialCondition: 100, fuelLph: 1 },
   { code: 'shaker', name: 'Scuotitore', price: '28000', lifespanSeasons: 12, role: 'implement', task: 'harvest', method: 'mechanical', capacity: 7500, unit: 'kg/h', needsTractor: true, initialCondition: 100, fuelLph: 0 },
   { code: 'straddle_harvester', name: 'Raccoglitrice scavallante', price: '230000', lifespanSeasons: 15, role: 'implement', task: 'harvest', method: 'straddle', capacity: 24000, unit: 'kg/h', needsTractor: false, initialCondition: 100, fuelLph: 25 },
-] as ReadonlyArray<{ code: string; name: string; price: string; lifespanSeasons: number; role: 'tractor' | 'implement'; task?: string; method?: string;
+  // v3.5.3 §13 B — mezzo di trasporto proprio facoltativo: capacità in pallet per viaggio, costo d'uso 50% del conto terzi.
+  { code: 'truck', name: 'Autocarro', price: '65000', lifespanSeasons: 25, role: 'vehicle', task: 'transport', capacity: 24, unit: 'pallet', needsTractor: false, initialCondition: 100, fuelLph: 0 },
+] as ReadonlyArray<{ code: string; name: string; price: string; lifespanSeasons: number; role: 'tractor' | 'implement' | 'vehicle'; task?: string; method?: string;
   capacity: number; unit: string; needsTractor?: boolean; initialCondition: number; fuelLph: number }>;
 /** v2.1 §5 (B) — gasolio agricolo €/l. */
 export const agriculturalDieselPerLitre = '1.10';

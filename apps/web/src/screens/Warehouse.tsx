@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText } from '../components/Ui';
-import { farmApi, industryApi, newIdempotencyKey, type FacilityDto, type LocationDto, type LotDto, type FreshRules, type QuoteDto } from '../lib/api';
-import { CATEGORY_SHORT, formatEuro, formatKg, formatQty } from '../lib/format';
+import { farmApi, industryApi, newIdempotencyKey, type FacilityDto, type InTransitDto, type LocationDto, type LotDto, type FreshRules, type QuoteDto } from '../lib/api';
+import { CATEGORY_SHORT, formatCountdown, formatEuro, formatKg, formatQty } from '../lib/format';
 import { eligibleFor, OIL_CLASS, ProcessDialog, PROCESS_LABELS, suggestedProcess } from './Industry';
 import { lotSpec, SellOrderDialog } from './SecondaryMarket';
 
@@ -21,9 +21,10 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
   const [locations, setLocations] = useState<LocationDto[]>([]);
   const [working, setWorking] = useState<LotDto | null>(null);
   const [listing, setListing] = useState<LotDto | null>(null);
+  const [transit, setTransit] = useState<InTransitDto[]>([]);
   useEffect(() => {
     Promise.all([farmApi.inventory(), farmApi.prices(), industryApi.facilities(), industryApi.locations()]).then(([i, p, f, l]) => {
-      setLots(i.lots); setFetchedAt(new Date(i.serverNow).getTime()); setQuotes(p.quotes); setRules(p.rules); setFacilities(f.facilities); setLocations(l.locations); setError(null);
+      setLots(i.lots); setTransit(i.inTransit ?? []); setFetchedAt(new Date(i.serverNow).getTime()); setQuotes(p.quotes); setRules(p.rules); setFacilities(f.facilities); setLocations(l.locations); setError(null);
     }).catch(() => setError('Impossibile caricare il magazzino.'));
   }, [revision]);
 
@@ -57,6 +58,15 @@ export function Warehouse({ revision, serverNow, onChanged }: { revision: number
       </div>
       {notice && <div className="notice" role="status">{notice}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
+      {transit.length > 0 && (
+        <div className="panel">
+          <b>In viaggio</b>
+          <p className="muted small">Merce già tua e pagata, con lo spazio di destinazione riservato: si potrà usare o vendere solo all’arrivo.</p>
+          <ul className="small">
+            {transit.map((t) => <li key={t.lotId}>{t.productName}, {formatQty(t.quantity, t.unit)} verso {t.destination}: {t.km.toLocaleString('it-IT')} km{t.pallets ? `, ${t.pallets} pallet` : ''}, trasporto {formatEuro(t.transportCost, { cents: true })}, arrivo tra {formatCountdown(new Date(t.arriveAt).getTime() - serverNow)}</li>)}
+          </ul>
+        </div>
+      )}
       {lots.length === 0 ? <div className="panel"><b>Magazzino vuoto</b><p className="muted small">Le olive raccolte arrivano qui ogni 20 minuti durante la raccolta.</p></div> : (
         <div className="table-wrap">
           <table>

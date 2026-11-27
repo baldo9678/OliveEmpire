@@ -2,8 +2,7 @@ import { TABLE_ELIGIBLE_CALIBRES, harvestQuality } from '@olive/balance';
 import {
   buyFarmEquipment, buyFromOfficialMarket, careQuote, listFarmEquipment, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
   listPlots, nurseryQuote, plantNursery, purchaseEmptyLand, purchaseRootedOrchard, quoteFarmTask, regionalEvents, resumeOperation,
-  rootedQuote, runIdempotent, scrapLot, sellToOfficialMarket, startFarmTask, stopOperation, withTx, type Pool,
-} from '@olive/database';
+  rootedQuote, runIdempotent, scrapLot, sellToOfficialMarket, startFarmTask, stopOperation, withTx, type Pool, inTransitLots, } from '@olive/database';
 import {
   DomainError, FarmEquipmentPurchase, FarmTaskRequest, NurseryQuoteQuery, OfficialTradeRequest, OrchardQuoteQuery, PlantOrchardRequest, PurchaseLandRequest,
   PurchaseOrchardRequest, type UserDto,
@@ -137,7 +136,7 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   app.get('/api/v1/inventory', async (req) => {
     const { companyId } = await requireCompany(req);
     const at = clock.now();
-    return { lots: await listLots(pool, companyId, at), serverNow: at.toISOString() };
+    return { lots: await listLots(pool, companyId, at), inTransit: await inTransitLots(pool, companyId), serverNow: at.toISOString() };
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/inventory/:id/scrap', async (req, reply) => {

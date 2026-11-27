@@ -322,5 +322,40 @@ export const achievements = {
   significantLotLitres: 500,
 } as const;
 
+/**
+ * v3.5.3 consolidato §13 R/B — logistica automatica: il trasporto è sempre a carico di chi compra; distanza di gioco fra gli hub
+ * (deterministica, visibile); nessun autista, carburante o percorso. Tempi reali al minuto, indipendenti dai tick di 20 minuti.
+ */
+export const logistics = {
+  /** Tariffa agricola (conferimenti diretti locali e trasferimenti dei propri uliveti): fino a km → €/kg e minuti reali. */
+  agricultural: [[0, 0, 1], [10, 0.005, 2], [30, 0.010, 5], [60, 0.020, 10], [100, 0.030, 15], [200, 0.045, 20]] as Array<[number, number, number]>,
+  /** Oltre questa distanza si usa il preventivo commerciale. */
+  agriculturalMaxKm: 200,
+  /** Tariffa commerciale €/pallet interpolata ai nodi di distanza (km); oltre l'ultimo nodo tariffa continentale. */
+  palletPriceNodes: [[50, 15], [150, 25], [300, 40], [600, 60], [1000, 85], [1500, 110], [2500, 150], [3500, 200]] as Array<[number, number]>,
+  /** Tempo reale per fascia commerciale: fino a km → minuti. */
+  commercialMinutes: [[50, 2], [150, 5], [300, 10], [600, 30], [1000, 60], [1500, 120], [2500, 240], [Infinity, 360]] as Array<[number, number]>,
+  /**
+   * Quantità per pallet per formato (B). Valori di esempio del §13; per gli SKU non elencati si usa il riferimento della loro
+   * unità (I, da definire SKU per SKU prima del freeze): packaging vuoto 1.200 pezzi, cartoni 500, altri prodotti a peso 600 kg.
+   */
+  palletCapacity: {
+    olive_fresh: 480, oil_ibc_1000: 1000, oil_bulk: 1000, oil_bottle: 600, oil_tin_5: 800, red_drum: 600, bucket_5: 500, bucket_10: 600, bucket_15: 600,
+    jar_500: 480, jar_1000: 600,
+  } as Record<string, number>,
+  defaultPalletCapacity: { kg: 600, l: 1000, packagingUnits: 1200, cartons: 500 },
+  refrigeratedSurcharge: 0.30,
+  /** Portale fornitori: moltiplicatore sul listino e distanza tipica (km) del fornitore rispetto allo stabilimento (I). */
+  supplierTiers: {
+    local: { name: 'Locale', priceFactor: 1.15, km: 20 },
+    regional: { name: 'Regionale', priceFactor: 1.00, km: 120 },
+    national: { name: 'Nazionale', priceFactor: 0.95, km: 600 },
+    producer: { name: 'Produttore diretto', priceFactor: 0.90, km: 900 },
+    international: { name: 'Internazionale', priceFactor: 0.85, km: 1800 },
+  } as Record<string, { name: string; priceFactor: number; km: number }>,
+  /** Mezzi propri facoltativi: costo operativo pari al 50% del conto terzi (più manutenzione §9); ritorno del mezzo = stesso tempo. */
+  ownVehicleCostShare: 0.5,
+} as const;
+
 /** Versione della configurazione v3.5.3 (cambia con ogni ritaratura dei B). */
-export const V353_CONFIG_VERSION = '3.5.3-c2';
+export const V353_CONFIG_VERSION = '3.5.3-c3';
