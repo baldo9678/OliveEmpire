@@ -1031,8 +1031,8 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 - (M5) Negli arretrati ristrutturati gli interessi della rata saltata non si capitalizzano.
 - (M5) L'inflazione aggiorna gli indici macro ma non ancora i costi del catalogo (manodopera, energia).
 - **Squadre contoterzi a capacità illimitata** a livello regionale (una per uliveto). Capacità e date di disponibilità dei contoterzisti NPC non sono ancora modellate.
-- (2.8.0) Mezzi agricoli propri presenti; manca il rimorchio per il trasporto con mezzi propri.
-- (M4) Lo scambio sul mercato secondario trasferisce la proprietà e la merce subito, con il costo del trasporto: non c'è ancora una spedizione con tempi di viaggio.
+- (2.8.0) Mezzi agricoli propri presenti; dal C3 (v3.5.3) l'autocarro proprio trasporta a pallet (50% del conto terzi, 24 pallet per viaggio).
+- (M4) ~~Nessuna spedizione con tempi di viaggio sul secondario~~: dal C3 (v3.5.3) la merce viaggia con tempi reali per distanza e arriva con un evento al minuto.
 - (M4) Le olive deamarizzate si scambiano sul secondario ma non hanno commesse finali: sono un semilavorato B2B (si denocciolano o si fermentano).
 - (M4) Il grossista NPC rivende a clienti esterni al prezzo di riferimento: è una sorgente di moneta dichiarata (§18), da bilanciare con i dati reali.
 - (M4) Non c'è ancora un fornitore di abbonamenti: il premium si attiva inserendo una riga in `subscriptions` (lo fa lo scenario di QA).
@@ -1052,7 +1052,7 @@ Ordine proposto (v3.5.1 §13): decisioni sui punti aperti della Fase 4 (fido ini
 
 1. **Milestone 5 — ampiezza, parte 2 (resto)**: filtrazione e pallet; commesse multi-prodotto con bonus assortimento B = min(0,20; 0,03(F−1) + 0,01(C−1) + 0,005(R−1)); acquisizioni di aziende NPC; liquidazione con vendita degli asset al sistema; lavorazione conto terzi opzionale.
 2. Simulazione economica su 10 annate per le sei strategie (v2.1 §12.6) per tarare domanda, capitale e prezzi.
-3. Commesse multi-prodotto con bonus assortimento; spedizioni con tempi di viaggio e deterioramento in transito.
+3. Commesse multi-prodotto con bonus assortimento (spedizioni con tempi di viaggio e deterioramento in transito: fatte nel C3 v3.5.3).
 4. Milestone 6 (rifinitura UI) e 7 (QA e rilascio).
 
 ## Funzionalità F (fase futura, non implementate)
