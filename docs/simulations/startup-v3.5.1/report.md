@@ -1,6 +1,6 @@
 # Simulazione economica della prima annata — startup v3.5.1
 
-Catalogo `2.14.0` (hash `58a31ae2f3fb57ce`), seme `v351-startup`, 1000 estrazioni Monte Carlo. Rigenerare con `pnpm sim:startup`: stesso seme e catalogo danno gli stessi file.
+Catalogo `2.19.0` (hash `b6e5d0b1f359e1e7`), seme `v351-startup`, 1000 estrazioni Monte Carlo. Rigenerare con `pnpm sim:startup`: stesso seme e catalogo danno gli stessi file.
 
 Modello aggregato (`packages/simulation/src/startup.ts`): prezzi, costi, rese, capacità, finestre e domanda vengono dal catalogo versionato; calibri dalla lognormale troncata del motore, fabbricati da `quoteFacility`/`requiredAreaM2`. **Non** è il backtest multiplayer del gate §10.3 (1.000 imprese × 20 annate): misura la tenuta della startup e quali coefficienti B pesano.
 
@@ -15,28 +15,28 @@ Scenario: starter kit 10 ha nocellara, 30 anni, tradizionale, sicilia; capitale 
 | Agricoltore: vendita del fresco | € 0 | € 26.194 | € 152.714 | € 101.216 | € 223.806 | € 351.216 | 40,5% | — |
 | Basi DO/SV vendute a stock | € 119.840 | € 36.745 | € 242.348 | € 160.293 | € 93.415 | € 295.690 | 64,1% | — |
 | Integrato: schiacciate e denocciolate HoReCa in secchielli | € 142.940 | € 82.432 | € 329.265 | € 192.147 | € 24.628 | € 305.856 | 76,9% | — |
-| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 75.891 | € 28.815 | € 113.811 | € 182.498 | 11,5% | — |
+| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 116.284 | € 61.130 | € 113.811 | € 214.813 | 24,5% | — |
 | Integrato + conferimenti NPC (mensa) | € 148.690 | € 104.239 | € 363.726 | € 202.080 | € 4875 | € 310.277 | 80,8% | — |
 
 ### Mondo simmetrico, 1.000 attivi con lo stesso starter kit e la stessa strategia
 
 | Strategia | Investimenti | Costi | Ricavi | Utile netto | Cassa minima | Cassa fine annata | ROI su 250k | Avvisi |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| Agricoltore: vendita del fresco | € 0 | € 24.854 | € 5329 | −€ 19.525 | € 225.146 | € 230.475 | −7,8% | Pool di sistema olive da mensa: venduti 1200 kg su 64962; Pool di sistema olive da olio: venduti 1800 kg su 5038 |
-| Basi DO/SV vendute a stock | € 119.840 | € 36.680 | € 28.462 | −€ 2869 | € 93.480 | € 121.942 | −1,2% | Pool di sistema olive da olio: venduti 1800 kg su 5038 |
-| Integrato: schiacciate e denocciolate HoReCa in secchielli | € 142.940 | € 60.938 | € 20.696 | −€ 13.807 | € 46.122 | € 66.818 | −5,5% | Pool di sistema olive da olio: venduti 1800 kg su 5038 |
-| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 17.360 | −€ 15.494 | € 113.811 | € 131.171 | −6,2% | — |
-| Integrato + conferimenti NPC (mensa) | € 154.335 | € 97.262 | € 20.696 | −€ 15.574 | € 13.019 | € 19.099 | −6,2% | Pool di sistema olive da olio: venduti 1800 kg su 5038 |
+| Agricoltore: vendita del fresco | € 0 | € 25.135 | € 47.287 | € 17.722 | € 224.865 | € 267.722 | 7,1% | Pool di sistema olive da mensa: venduti 12000 kg su 64962 |
+| Basi DO/SV vendute a stock | € 119.840 | € 36.745 | € 232.453 | € 153.089 | € 93.415 | € 287.595 | 61,2% | — |
+| Integrato: schiacciate e denocciolate HoReCa in secchielli | € 142.940 | € 71.450 | € 182.200 | € 96.337 | € 35.610 | € 193.726 | 38,5% | — |
+| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 116.284 | € 61.130 | € 113.811 | € 214.813 | 24,5% | — |
+| Integrato + conferimenti NPC (mensa) | € 153.950 | € 99.494 | € 182.200 | € 87.631 | € 7841 | € 156.848 | 35,1% | — |
 
 ### Mondo simmetrico, 10 attivi (N_effective al minimo di catalogo 100)
 
 | Strategia | Investimenti | Costi | Ricavi | Utile netto | Cassa minima | Cassa fine annata | ROI su 250k | Avvisi |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| Agricoltore: vendita del fresco | € 0 | € 25.135 | € 47.287 | € 17.722 | € 224.865 | € 267.722 | 7,1% | Pool di sistema olive da mensa: venduti 12000 kg su 64962 |
-| Basi DO/SV vendute a stock | € 119.840 | € 36.745 | € 232.453 | € 153.089 | € 93.415 | € 287.595 | 61,2% | — |
-| Integrato: schiacciate e denocciolate HoReCa in secchielli | € 142.940 | € 71.450 | € 182.200 | € 96.337 | € 35.610 | € 193.726 | 38,5% | — |
-| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 75.891 | € 28.815 | € 113.811 | € 182.498 | 11,5% | — |
-| Integrato + conferimenti NPC (mensa) | € 153.950 | € 99.494 | € 182.200 | € 87.631 | € 7841 | € 156.848 | 35,1% | — |
+| Agricoltore: vendita del fresco | € 0 | € 26.194 | € 381.785 | € 284.473 | € 223.806 | € 534.473 | 113,8% | — |
+| Basi DO/SV vendute a stock | € 119.840 | € 36.745 | € 252.172 | € 168.152 | € 93.415 | € 303.549 | 67,3% | — |
+| Integrato: schiacciate e denocciolate HoReCa in secchielli | € 142.940 | € 82.432 | € 339.089 | € 200.006 | € 24.628 | € 313.716 | 80% | — |
+| Microfrantoio: olio EVO sfuso | € 102.295 | € 33.894 | € 116.284 | € 61.130 | € 113.811 | € 214.813 | 24,5% | — |
+| Integrato + conferimenti NPC (mensa) | € 148.690 | € 104.239 | € 373.551 | € 209.940 | € 4875 | € 318.137 | 84% | — |
 
 Dettaglio (giocatore singolo):
 
@@ -57,31 +57,31 @@ Annata: produzione × lognormale (σ 0.15) con evento avverso p 0.15 (perdita 0.
 | Agricoltore: vendita del fresco | € 74.108 | € 96.561 | € 121.906 | 0% | € 220.218 | € 217.191 | 0% |
 | Basi DO/SV vendute a stock | € 89.447 | € 126.196 | € 172.048 | 0% | € 74.584 | € 44.021 | 0% |
 | Integrato: schiacciate e denocciolate HoReCa in secchielli | € 106.737 | € 150.331 | € 204.860 | 0% | € 847 | −€ 41.219 | 9,2% |
-| Microfrantoio: olio EVO sfuso | € 9926 | € 19.228 | € 30.589 | 0% | € 108.761 | € 104.501 | 0% |
+| Microfrantoio: olio EVO sfuso | € 29.444 | € 44.967 | € 64.433 | 0% | € 108.761 | € 104.501 | 0% |
 | Integrato + conferimenti NPC (mensa) | € 123.612 | € 163.805 | € 211.081 | 0% | −€ 986 | −€ 41.219 | 13% |
 
 ### Mondo simmetrico, 1.000 attivi con lo stesso starter kit e la stessa strategia
 
 | Strategia | Utile P10 | P50 | P90 | Prob. perdita | Cassa minima P10 | Peggiore | Prob. cassa < 0 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Agricoltore: vendita del fresco | −€ 23.446 | −€ 18.500 | −€ 14.154 | 100% | € 221.824 | € 219.021 | 0% |
-| Basi DO/SV vendute a stock | −€ 7800 | −€ 1841 | € 3429 | 65,4% | € 74.612 | € 44.063 | 0% |
-| Integrato: schiacciate e denocciolate HoReCa in secchielli | −€ 18.257 | −€ 12.760 | −€ 7217 | 100% | € 22.667 | −€ 12.765 | 1,6% |
-| Microfrantoio: olio EVO sfuso | −€ 19.119 | −€ 14.808 | −€ 9805 | 100% | € 108.761 | € 104.501 | 0% |
-| Integrato + conferimenti NPC (mensa) | −€ 19.399 | −€ 14.822 | −€ 10.457 | 100% | € 4621 | −€ 30.395 | 4,2% |
+| Agricoltore: vendita del fresco | € 12.204 | € 19.103 | € 26.893 | 0% | € 221.520 | € 218.614 | 0% |
+| Basi DO/SV vendute a stock | € 95.847 | € 131.027 | € 162.339 | 0% | € 74.584 | € 44.021 | 0% |
+| Integrato: schiacciate e denocciolate HoReCa in secchielli | € 71.632 | € 89.192 | € 107.675 | 0% | € 12.779 | −€ 24.042 | 3,8% |
+| Microfrantoio: olio EVO sfuso | € 29.444 | € 44.967 | € 64.433 | 0% | € 108.761 | € 104.501 | 0% |
+| Integrato + conferimenti NPC (mensa) | € 67.696 | € 84.595 | € 102.003 | 0% | € 1823 | −€ 26.920 | 5,3% |
 
 ## 3. Stress (giocatore singolo)
 
 | Scenario | Agricoltore | Basi DO/SV vendute a stock | Integrato | Microfrantoio | Integrato + conferimenti NPC (mensa) |
 |---|---:|---:|---:|---:|---:|
-| Base (annata media) | € 101.216 | € 160.293 | € 192.147 | € 28.815 | € 202.080 |
-| Raccolto scarso −40% | € 58.395 | € 93.029 | € 111.689 | € 13.546 | € 144.827 |
-| Raccolto abbondante +30% | € 133.331 | € 210.832 | € 252.581 | € 40.645 | € 252.581 |
-| Prezzi trasformati −30% | € 101.216 | € 103.701 | € 120.116 | € 10.601 | € 122.889 |
-| Prezzi trasformati +30% | € 101.216 | € 216.884 | € 264.177 | € 47.029 | € 276.918 |
-| Invenduto 30% | € 101.216 | € 106.545 | € 128.504 | € 12.785 | € 137.212 |
-| Frutti piccoli (peso −10%) | € 98.631 | € 143.751 | € 176.273 | € 28.815 | € 192.493 |
-| Raccolta con abbacchiatore | € 85.998 | € 119.130 | € 137.000 | € 34.530 | € 170.605 |
+| Base (annata media) | € 101.216 | € 160.293 | € 192.147 | € 61.130 | € 202.080 |
+| Raccolto scarso −40% | € 58.395 | € 93.029 | € 111.689 | € 32.935 | € 144.827 |
+| Raccolto abbondante +30% | € 133.331 | € 210.832 | € 252.581 | € 82.654 | € 252.581 |
+| Prezzi trasformati −30% | € 101.216 | € 103.701 | € 120.116 | € 33.222 | € 122.889 |
+| Prezzi trasformati +30% | € 101.216 | € 216.884 | € 264.177 | € 89.038 | € 276.918 |
+| Invenduto 30% | € 101.216 | € 106.545 | € 128.504 | € 35.406 | € 137.212 |
+| Frutti piccoli (peso −10%) | € 98.631 | € 143.751 | € 176.273 | € 61.130 | € 192.493 |
+| Raccolta con abbacchiatore | € 85.998 | € 119.130 | € 137.000 | € 66.845 | € 170.605 |
 | Olio EVO a 7,80 €/L (v3.5.1 §10.2) | € 101.216 | € 160.293 | € 192.147 | € 44.483 | € 202.080 |
 
 Utile netto dopo imposte (20%). Avvisi negli scenari: 

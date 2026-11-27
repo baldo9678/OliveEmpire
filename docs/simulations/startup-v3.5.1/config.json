@@ -1,6 +1,6 @@
 {
-  "balanceVersion": "2.14.0",
-  "catalogHash": "58a31ae2f3fb57ce",
+  "balanceVersion": "2.19.0",
+  "catalogHash": "b6e5d0b1f359e1e7",
   "seed": "v351-startup",
   "n": 1000,
   "startup": {
@@ -20,7 +20,7 @@
     },
     "sellThrough": 1,
     "marketFactor": 1,
-    "oilPriceL": 6.2,
+    "oilPriceL": 9.5,
     "horecaMinQuality": 76,
     "bucketKg": 10,
     "npc": {

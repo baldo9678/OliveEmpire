@@ -1,3 +1,4 @@
+import { MARKET_SCALE } from '@olive/balance';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TABLE_ELIGIBLE_CALIBRES, freshMarket, harvestMethods, harvestQuality } from '@olive/balance';
 import type { BuiltApp } from '@olive/api/src/app';
@@ -81,7 +82,7 @@ describe('v3.5.1 M1a — doppia qualità e mercato del fresco a due categorie', 
   });
 
   it('two fresh categories only: table €2,25 (8.000 t) and oil €1,30 (12.000 t) per 1.000 active, no per-calibre quotes', async () => {
-    expect(freshMarket.categories.map((c) => [c.code, c.basePrice, c.referenceTonsPer1000])).toEqual([['table', '2.25', 8000], ['oil', '1.30', 12000]]);
+    expect(freshMarket.categories.map((c) => [c.code, c.basePrice, c.referenceTonsPer1000])).toEqual([['table', '2.25', 8000 * MARKET_SCALE], ['oil', '1.30', 12000 * MARKET_SCALE]]); // ritarati sullo starter kit (27/11/2026)
     const q = await quotes();
     expect(q.map((x) => x.categoryCode)).toEqual(['table', 'oil']);
     const r = await post('/api/v1/market/official/trades', { side: 'sell', lotId: '00000000-0000-4000-8000-000000000000', quantityKg: 1, categoryCode: 'giants', quoteId: q[0]!.quoteId });

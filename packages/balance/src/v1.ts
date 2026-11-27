@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.18.0';
+export const BALANCE_VERSION = '2.19.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -32,6 +32,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.9.0', notes: 'Aggiornamento v3.1 (prevale su v2.9 e catalogo v3.0 dove incompatibili): silos in vetroresina multifunzione S/M/L/XL e fusti alimentari riutilizzabili 50–250 kg al posto delle vasche di trattamento e fermentazione; carico, deamarizzazione, maturazione e conservazione nello stesso contenitore con stati, pulizia e riuso; budget dei trattamenti con ripartizione analitica consumabili/lavoro/energia e fattori operativi del contenitore; schiacciatura (resa 98%) e denocciolatura solo su olive intere già trattate, a fine ciclo; banco manuale per secchielli e fusti non retail a €20/ora reale × indice salari; retail solo industriale; termosigillatrice vaschette RETAIL_TRAY_SEALER con vaschette 150/250/500 g e contoterzismo €0,20/unità.' },
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
+  { version: '2.19.0', notes: 'Decisione del proprietario (27/11/2026, Fase 4 punto 1B): starter kit invariato, MARKET_SCALE = 10 su riferimenti del fresco, domanda finale delle commesse e acquisti dei grossisti NPC. Simulazione: mondo simmetrico a 1.000 attivi in utile per tutte le strategie, fresco ~7%.' },
   { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
   { version: '2.17.0', notes: 'Decisioni del proprietario (27/11/2026): raccolta agevolata a squadra (N abbacchiatori × 1.050 kg/h, € 45 fissi per abbacchiatore del contoterzista, B; avviso della quota fuori finestra mensa); fido di cassa pari al 30% del fatturato più alto fra ultima annata chiusa e corrente (B), interessi 8% per annata sullo scoperto maturati ogni ora (B).' },
   { version: '2.16.0', notes: 'Decisione del proprietario (27/11/2026): la classificazione è gratuita per gli agricoltori; ogni acquirente paga solo quella di ciò che compra. Chi compra la mensa non paga il sottocrivello (salvo se compra entrambe); chi compra l’olio paga la classificazione del sottocrivello; la parte che resta all’agricoltore non la paga nessuno. Confermate le proposte del 2.15.0 (rosa 4 + 3 per livello, avviso al 10% di cassa residua, orizzonte della previsione, classificazione alla consegna senza tempo macchina).' },
@@ -272,10 +273,18 @@ export const TABLE_ELIGIBLE_CALIBRES: string[] = officialOliveCategories.filter(
  * systemLot: distribuzione latente deterministica dei calibri delle olive da mensa non crivellate
  * fornite dal sistema (produttori NPC aggregati), finché non arriva la rete NPC v3.5.1 §6.2.
  */
+/**
+ * Decisione del proprietario (27/11/2026, punto 1B della Fase 4): lo starter kit di 10 ha resta e si ritarano
+ * riferimenti e domanda sulla sua produzione (circa 70 t per attivo). Moltiplicatore unico (B, da tarare con la
+ * simulazione) su: riferimenti del fresco, domanda finale delle commesse (olio, mensa, patè) e acquisti dei
+ * grossisti NPC. L'offerta dei fornitori NPC non cambia.
+ */
+export const MARKET_SCALE = 10;
+
 export const freshMarket = {
   categories: [
-    { code: 'table', name: 'Olive da mensa', basePrice: '2.25', referenceTonsPer1000: 8000 },
-    { code: 'oil', name: 'Olive da olio', basePrice: '1.30', referenceTonsPer1000: 12000 },
+    { code: 'table', name: 'Olive da mensa', basePrice: '2.25', referenceTonsPer1000: 8000 * MARKET_SCALE },
+    { code: 'oil', name: 'Olive da olio', basePrice: '1.30', referenceTonsPer1000: 12000 * MARKET_SCALE },
   ],
   systemLot: { medianFruitWeightG: '5.5', fruitWeightSigma: '0.30' },
 } as const;
@@ -1486,10 +1495,10 @@ export const npcActors = [
     volumes: { 'oil_bulk:evo': 3000, 'oil_bulk:virgin': 2000, 'olive_sivigliana:giants': 1500, 'olive_sivigliana:extra_jumbo': 2000,
       'olive_schiacciate:extra_jumbo': 800, 'olive_pitted:extra_jumbo': 800, 'denocciolate_jar_300:extra_jumbo': 1000, 'pate_jar_180:base': 800 } },
   { role: 'wholesaler', name: 'Grossista NPC', capital: '1500000', bidDiscount: '0.06', windowShare: '0.25',
-    volumes: { 'oil_bulk:evo': 4000, 'oil_bulk:virgin': 3000, 'olive_sivigliana:giants': 2000, 'olive_sivigliana:extra_jumbo': 2500,
-      'olive_debittered:giants': 1500, 'olive_debittered:extra_jumbo': 1500, 'oil_bottle_500:evo': 3000,
-      'olive_schiacciate:extra_jumbo': 1000, 'olive_pitted:extra_jumbo': 1200, 'pate_base:base': 300, 'sivigliana_jar_300:extra_jumbo': 1500,
-      'denocciolate_jar_300:extra_jumbo': 1500, 'pate_jar_180:base': 1000 } },
+    volumes: { 'oil_bulk:evo': 4000 * MARKET_SCALE, 'oil_bulk:virgin': 3000 * MARKET_SCALE, 'olive_sivigliana:giants': 2000 * MARKET_SCALE, 'olive_sivigliana:extra_jumbo': 2500 * MARKET_SCALE,
+      'olive_debittered:giants': 1500 * MARKET_SCALE, 'olive_debittered:extra_jumbo': 1500 * MARKET_SCALE, 'oil_bottle_500:evo': 3000 * MARKET_SCALE,
+      'olive_schiacciate:extra_jumbo': 1000 * MARKET_SCALE, 'olive_pitted:extra_jumbo': 1200 * MARKET_SCALE, 'pate_base:base': 300 * MARKET_SCALE, 'sivigliana_jar_300:extra_jumbo': 1500 * MARKET_SCALE,
+      'denocciolate_jar_300:extra_jumbo': 1500 * MARKET_SCALE, 'pate_jar_180:base': 1000 * MARKET_SCALE } },
 ] as const;
 
 /**
@@ -1549,14 +1558,14 @@ export const marketing = {
  */
 export const npcDemand = {
   per1000: {
-    oil: { economy: 1260000, standard: 1120000, premium: 392000, luxury: 28000 },
-    /** v3.5.1 §9.4 (B), kg per 1.000 attivi: nessun segmento per mensa e patè (la chiave «standard» è solo il contenitore del budget). Totale 6.100 t. */
-    dolcificata: { standard: 1900000 },
-    sivigliana: { standard: 500000 },
-    schiacciate: { standard: 1200000 },
-    denocciolate: { standard: 1600000 },
-    condite: { standard: 600000 },
-    pate: { standard: 300000 },
+    oil: { economy: 1260000 * MARKET_SCALE, standard: 1120000 * MARKET_SCALE, premium: 392000 * MARKET_SCALE, luxury: 28000 * MARKET_SCALE },
+    /** v3.5.1 §9.4 (B), kg per 1.000 attivi: nessun segmento per mensa e patè (la chiave «standard» è solo il contenitore del budget). Totale 6.100 t × MARKET_SCALE. */
+    dolcificata: { standard: 1900000 * MARKET_SCALE },
+    sivigliana: { standard: 500000 * MARKET_SCALE },
+    schiacciate: { standard: 1200000 * MARKET_SCALE },
+    denocciolate: { standard: 1600000 * MARKET_SCALE },
+    condite: { standard: 600000 * MARKET_SCALE },
+    pate: { standard: 300000 * MARKET_SCALE },
   } as Record<FamilyCode, Partial<Record<SegmentCode, number>>>,
   /** B (proposta) — frazione delle commesse che chiede una certificazione (prezzo maggiorato). */
   certificationShare: { bio: '0.08', dop: '0.05' },

@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.16.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.19.0`
 
 ## Milestone
 
@@ -207,6 +207,16 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | §9 segmenti mensa, listino, commesse per classe | segmenti Economy…Luxury anche per olive e patè; commesse per calibro | M1b (da fare) |
 | §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
 | §11 tutorial isolato | assente | M21 (da fare) |
+
+## Decisioni del proprietario sulla Fase 4 (27/11/2026, catalogo 2.17.0–2.19.0, migrazione `0021`)
+
+- **1B — mercato ritarato sullo starter kit**: `MARKET_SCALE = 10` (B) su riferimenti del fresco (80.000 t mensa, 120.000 t olio per 1.000 attivi), domanda finale delle commesse (olio, mensa, patè) e acquisti dei grossisti NPC; offerta dei fornitori NPC invariata. Il gioco resta veloce con 10 ha a testa.
+- **2 — rendimenti**: il 40% per annata da singolo resta (riferimento Sim Companies 6–7% composto al giorno).
+- **3 — fido** (2.17.0): la cassa può scendere sotto zero fino al 30% del fatturato più alto fra l'ultima annata chiusa e quella in corso (B); interessi dell'8% per annata solo sullo scoperto, maturati ogni ora (D5700 / A1000), idempotenti. Le spese controllano cassa + fido residuo; i saldi automatici agli agricoltori usano il fido prima di scadere. Fido residuo nella barra in alto, linea del limite nella previsione di cassa, avvisi e guida distinguono «coperto dal fido» e «oltre il fido».
+- **4 — olio per cultivar** (2.18.0): riferimento EVO sfuso per origine (B): Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (rapporti di mercato IT/GR 1,5, IT/ES 1,7, IT/TN 2,1). Solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. L'origine è nella specifica del mercato secondario (`oil_bulk:evo@nocellara`), i silos non mescolano origini, gli NPC trattano l'olio della propria regione, le commesse d'olio chiedono un'origine (Premium e Luxury solo Nocellara; una Nocellara soddisfa una commessa di olio italiano) con prezzo proporzionale; i listini confezionati sono riferiti all'olio italiano.
+- **5 — squadre di abbacchiatori** (2.17.0): N abbacchiatori × 1.050 kg/h, € 45 fissi per abbacchiatore del contoterzista (B), al massimo 2 per ettaro; l'anteprima della raccolta da mensa dice quanti kg e che quota restano fuori dalla finestra.
+- **Simulazione rifatta** (`docs/simulations/startup-v3.5.1/`): a 1.000 attivi tutte le strategie in utile (fresco ~7%, basi DO/SV ~61%, integrato ~38%, microfrantoio ~24%), probabilità di perdita 0%. Punti aperti in `CONCLUSIONI.md`: fido nella prima annata (zero prima delle prime vendite), mondi piccoli (minimo N_effective 100 → rendimenti molto alti con pochi attivi), costi dei trattamenti DO/SV.
+- Test: `overdraft.test.ts`, squadre nel test dei mezzi propri, origini dell'olio (unitari e integrazione), simulazione ricalibrata. 275 test verdi.
 
 ## M21b/M21c — percorsi del tutorial e guida contestuale (27/11/2026)
 
@@ -1006,7 +1016,7 @@ Storico (catalogo 1.6.0): 14 file, 166 test superati. I test storici girano su u
 
 ## Prossimi passi
 
-Ordine proposto (v3.5.1 §13): M16–M20 fornitori e scorte fisiche (concimi, fitofarmaci, packaging con consegne e prezzi dinamici); decisioni del proprietario sulla Fase 4 (ritaratura di domanda/starter kit, prezzo dell'olio sfuso) e poi il gate §10.3 (1.000 imprese × 20 annate); M2 configuratori e notifiche; M10–M15 cartella uliveto avanzata.
+Ordine proposto (v3.5.1 §13): decisioni sui punti aperti della Fase 4 (fido iniziale, mondi piccoli), poi gate §10.3; M16–M20 fornitori e scorte fisiche (concimi, fitofarmaci, packaging con consegne e prezzi dinamici); decisioni del proprietario sulla Fase 4 (ritaratura di domanda/starter kit, prezzo dell'olio sfuso) e poi il gate §10.3 (1.000 imprese × 20 annate); M2 configuratori e notifiche; M10–M15 cartella uliveto avanzata.
 
 0. Validare i valori B/TBD del v3.1 (tariffa e portate manuali, banco, fattori dei contenitori, capienze dei fusti, consumabili, resa delle schiacciate, vaschette) e decidere il costo di preparazione alla spedizione dei fusti venduti interi.
 
