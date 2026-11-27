@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import {
   TABLE_ELIGIBLE_CALIBRES, buildingTypes, consumablePrices, finishingInputs, decayPerHour, drumSpec, tableOliveContainers, harvestQuality, machineSpec, manualWork, machines, machineInstallation, cartoningCostPerCarton, cartonSizes, manualCartoning, type CartonSize, machineWear, packagingCatalog, packagingDiscountPoints, packingFormats, processes, processingSegments,
   products, transportClass, transportTariffs, washing, type ProcessCode, type ProcessingSegment,
+  cultivarOilOrigin, OIL_LIST_ORIGIN, type OilOrigin,
 } from '@olive/balance';
 import { DomainError, OIL_DENSITY_KG_PER_L } from '@olive/shared';
 import {
   D, classifyOil, computeTick, estimatedDurationSeconds, quoteFacility, requiredAreaM2, requiredPowerKw, segmentQuality,
   roundCent, roundQty, seasonAt, toMoneyString, type Decimal, installationOf, machineFactor, extraCostShare, manualPackingRate, operatorHourly,
+  oilOriginOf, lowestOrigin,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { facilityBio } from './certifications';
@@ -1108,7 +1110,10 @@ async function continuousTick(
       // Nessun sottoprodotto (v2.1 §11): sansa e acque restano perdita di resa interna, senza costi né ricavi.
       const cultivars = [...new Set(consumed.map((c) => c.lot.cultivar_code).filter(Boolean))];
       await addOutput(tx, { ...base, key: 'oil', productCode: 'oil_bulk', categoryCode: null, quantity: litres, value: inValue.plus(cost), quality,
+        // Origine dell'olio dalle cultivar molite (decisione del 27/11/2026): miscela = origine più bassa.
         attributes: { ...certs, segment, mills: op.machine_id ? 'frantoio' : 'contoterzi', cultivars, monovarietal: cultivars.length === 1,
+          oilOrigin: lowestOrigin(consumed.map((c) => (c.lot.attributes.oilOrigin as OilOrigin | undefined) ?? (c.lot.cultivar_code ? cultivarOilOrigin[c.lot.cultivar_code] : undefined))
+            .filter((x): x is OilOrigin => !!x)) ?? OIL_LIST_ORIGIN,
           categoriesIn: [...new Set(consumed.map((c) => c.lot.category_code ?? 'da_calibrare'))] },
         parents });
       outputs.push({ oilLitres: Number(litres.toFixed(3)), oilKg: Number(oilKg.toFixed(3)), yieldLossKg: Number((inQty - oilKg).toFixed(3)), oliveKg: inQty });
@@ -1192,6 +1197,7 @@ async function continuousTick(
         productCode: outputProduct, categoryCode: isOil ? spec : first!.category_code, quantity: units, value, quality: avgQuality,
         attributes: isOil
           ? { oilClass: spec, acidityPct: first!.attributes.acidityPct, cultivars: first!.attributes.cultivars, monovarietal: first!.attributes.monovarietal,
+              oilOrigin: oilOriginOf(first!.attributes),
               format: op.payload.format, packaging: pkInfo.tier, packagingCode: packCode, design: pkInfo.design, segment, ...certs, ...sku }
           : { ...attrs, conforming: true, format: op.payload.format, packaging: pkInfo.tier, packagingCode: packCode, design: pkInfo.design, segment, ...certs, ...sku }, parents });
       if (op.payload.cartonCode) outputs.push({ cartons: Math.ceil((Number(op.processed_quantity) + units) / Number(op.payload.perCarton) - 1e-9) - Math.ceil(Number(op.processed_quantity) / Number(op.payload.perCarton) - 1e-9) });

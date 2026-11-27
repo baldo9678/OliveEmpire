@@ -321,7 +321,7 @@ export interface MarketingDto {
 
 export interface CommissionDto {
   id: string; client: string; channel: string; channelName: string; segment: string; regionName: string | null; productCode: string; productName: string; unit: string;
-  oilClasses: string[]; categories: string[]; minQuality: number; minDesign: number; minAwareness: number; minNetwork: number; certification: string | null; quantity: number; unitPrice: string; gross: string;
+  oilClasses: string[]; oilOrigin?: string | null; oilOriginName?: string | null; categories: string[]; minQuality: number; minDesign: number; minAwareness: number; minNetwork: number; certification: string | null; quantity: number; unitPrice: string; gross: string;
   paymentHours: number; deliveryHours: number; penaltyRate: number; acceptUntil: string; status: string; acceptedAt: string | null; dueAt: string | null; delivered: number;
   penalty: string | null; createdAt: string;
   /** Catalogo v3.0: famiglia, quantità di contenuto (kg o l), sconto volume già applicato, reputazione minima. */

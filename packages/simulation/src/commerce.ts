@@ -1,6 +1,7 @@
 import {
   bulkReferences, calibreFactor, certificationPremiums, commissionQualityFactors, families, listPrices, LUXURY_MIN_QUALITY, marketFactorRange, marketing,
   npcDemand, packingFormats, penaltyTiers, PREMIUM_MIN_QUALITY, secondaryMarket, segments, tableCommerce, isTableFamily, volumeDiscountPoints, type FamilyCode, type SegmentCode,
+  OIL_ORIGINS, OIL_ORIGIN_RANK, OIL_LIST_ORIGIN, cultivarOilOrigin, oilGradeFactor, commissionOilOriginWeights, type OilOrigin,
 } from '@olive/balance';
 import { administration, fundamentalPricing } from '@olive/balance';
 import { clamp, D, roundCent, type Decimal } from './money';
@@ -30,12 +31,45 @@ export function specKeyOf(lot: { product_code: string; category_code: string | n
   if (!p) return null;
   if (lot.attributes.conforming === false) return null;
   let spec: string | null;
-  if (p.specBy === 'oilClass') spec = oilGrade(String(lot.attributes.oilClass ?? ''), quality ?? 0);
+  if (p.specBy === 'oilClass') {
+    // Decisione del 27/11/2026: grado limitato dall'origine (solo la Nocellara è premium) e origine nella specifica.
+    const origin = oilOriginOf(lot.attributes);
+    const grade = cappedOilGrade(String(lot.attributes.oilClass ?? ''), quality ?? 0, origin);
+    if (!grade || !p.specs.includes(grade)) return null;
+    return `${p.code}:${grade}@${origin}${certSuffix(lot.attributes)}`;
+  }
   else if (p.specBy === 'fixed') spec = p.specs[0]!;
   else spec = lot.category_code;
   if (!spec || !p.specs.includes(spec)) return null;
   return `${p.code}:${spec}${certSuffix(lot.attributes)}`;
 }
+
+/** Origine dell'olio di un lotto: attributo esplicito, altrimenti dalle cultivar (miscela = origine più bassa). */
+export function oilOriginOf(attributes: Record<string, unknown>): OilOrigin {
+  const o = attributes.oilOrigin as string | undefined;
+  if (o && o in OIL_ORIGINS) return o as OilOrigin;
+  const cv = (attributes.cultivars as string[] | undefined) ?? [];
+  return lowestOrigin(cv.map((c) => cultivarOilOrigin[c]).filter((x): x is OilOrigin => !!x)) ?? OIL_LIST_ORIGIN;
+}
+export const lowestOrigin = (list: OilOrigin[]): OilOrigin | null =>
+  list.length ? list.reduce((a, b) => (OIL_ORIGIN_RANK.indexOf(a) <= OIL_ORIGIN_RANK.indexOf(b) ? a : b)) : null;
+/** Grado di mercato con il tetto dell'origine: le origini non premium restano EVO anche con qualità da premium. */
+export function cappedOilGrade(oilClass: string, quality: number, origin: OilOrigin): string | null {
+  const g = oilGrade(oilClass, quality);
+  if (!g) return null;
+  return !OIL_ORIGINS[origin].premium && (g === 'evo_premium' || g === 'evo_exceptional') ? 'evo' : g;
+}
+/** Grado e origine di una specifica dell'olio («evo@nocellara»); origine null per le specifiche storiche. */
+export function splitOilSpec(spec: string): { grade: string; origin: OilOrigin | null } {
+  const [grade, origin] = spec.split('@') as [string, string | undefined];
+  return { grade, origin: origin && origin in OIL_ORIGINS ? origin as OilOrigin : null };
+}
+/** Riferimento €/L dell'olio sfuso per grado e origine. */
+export function oilBulkReference(grade: string, origin: OilOrigin): Decimal {
+  return D(OIL_ORIGINS[origin].evo).times(oilGradeFactor[grade] ?? '1');
+}
+/** Fattore dell'origine sui listini dell'olio confezionato (riferiti all'olio italiano). */
+export const oilOriginFactor = (origin: OilOrigin) => D(OIL_ORIGINS[origin].evo).div(OIL_ORIGINS[OIL_LIST_ORIGIN].evo);
 
 export const splitSpec = (key: string) => { const [product, spec] = key.split(':') as [string, string]; return { product, spec }; };
 /** Specifica senza suffissi di certificazione. */
@@ -58,11 +92,12 @@ export function certificationMultiplier(bio: boolean, dop: boolean): Decimal {
  */
 export function fundamentalPrice(key: string): Decimal {
   const { product, spec: raw } = splitSpec(key);
-  const { spec, bio, dop } = baseSpec(raw);
+  const { spec: fullSpec, bio, dop } = baseSpec(raw);
   const cert = certificationMultiplier(bio, dop);
+  const { grade: spec, origin } = splitOilSpec(fullSpec);
   const ref = (bulkReferences as unknown as Record<string, Record<string, string>>)[product];
   if (ref) {
-    const base = product === 'oil_bulk' ? D(ref[spec] ?? ref.evo!) : D(ref.industrial!).times(calibreFactor(spec));
+    const base = product === 'oil_bulk' ? (origin ? oilBulkReference(spec, origin) : D(ref[spec] ?? ref.evo!)) : D(ref.industrial!).times(calibreFactor(fullSpec));
     return base.times(cert).toDecimalPlaces(2);
   }
   const fmt = packingFormats[product];
@@ -72,13 +107,13 @@ export function fundamentalPrice(key: string): Decimal {
     // Formati per ristorazione e industria (I): contenuto al riferimento sfuso (industriale per l'olio e i fusti,
     // Ho.Re.Ca. per i secchielli di olive) più il contenitore al prezzo Economy, senza ricarico al dettaglio.
     const bulkRef = (bulkReferences as unknown as Record<string, Record<string, string>>)[fmt.input]!;
-    const perUnitRef = fmt.family === 'oil' ? D(bulkRef[spec] ?? bulkRef.evo!)
+    const perUnitRef = fmt.family === 'oil' ? (origin ? oilBulkReference(spec, origin) : D(bulkRef[spec] ?? bulkRef.evo!))
       : D(fmt.channel === 'foodservice' ? bulkRef.horeca! : bulkRef.industrial!).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
     return perUnitRef.times(fmt.perUnit).times(cert).toDecimalPlaces(2);
   }
   if (fmt.family === 'oil') {
     const seg = spec === 'evo_exceptional' ? 'luxury' : spec === 'evo_premium' ? 'premium' : 'standard';
-    perContent = D((spec === 'virgin' ? listPrices.virgin!.standard : listPrices.evo![seg])!);
+    perContent = D((spec === 'virgin' ? listPrices.virgin!.standard : listPrices.evo![seg])!).times(origin ? oilOriginFactor(origin) : 1);
   } else {
     // v3.5.1 §9.1–9.2: listino retail × riferimento di calibro per lo stock (un solo coefficiente).
     perContent = D(tableCommerce.prices[fmt.family]!.retail).times(fmt.family === 'pate' ? 1 : calibreFactor(spec));
@@ -175,22 +210,25 @@ export function tableCommissionUnitPrice(i: {
 
 export function commissionUnitPrice(i: {
   family: FamilyCode; segment: SegmentCode; product: string; oilClass: 'evo' | 'virgin' | null; categories: string[]; minQuality: number;
-  certification: 'bio' | 'dop' | null; marketFactor: number; totalContent: number;
+  certification: 'bio' | 'dop' | null; marketFactor: number; totalContent: number; oilOrigin?: OilOrigin | null;
 }): { unitPrice: Decimal; discount: number } {
+  const origin = i.family === 'oil' ? i.oilOrigin ?? null : null;
+  const grade = i.oilClass === 'virgin' ? 'virgin' : i.segment === 'luxury' ? 'evo_exceptional' : i.segment === 'premium' ? 'evo_premium' : 'evo';
   const packed = packingFormats[i.product];
   let perContent: Decimal;
   if (packed && packed.channel !== 'retail') {
     // Ristorazione e industria (I): riferimento sfuso Ho.Re.Ca. (secchielli, taniche) o industriale (fusti, IBC).
     const ref = (bulkReferences as unknown as Record<string, Record<string, string>>)[packed.input]!;
     perContent = i.family === 'oil'
-      ? D(i.oilClass === 'virgin' ? ref.virgin! : i.segment === 'premium' ? ref.evo_premium! : ref.evo!)
+      ? (origin ? oilBulkReference(grade, origin) : D(i.oilClass === 'virgin' ? ref.virgin! : i.segment === 'premium' ? ref.evo_premium! : ref.evo!))
       : D(packed.channel === 'foodservice' ? ref.horeca! : ref.industrial!);
   } else if (packed) {
     const key = i.family === 'oil' ? (i.oilClass === 'virgin' ? 'virgin' : 'evo') : i.family;
-    perContent = D(listPrices[key]![i.segment] ?? listPrices[key]!.standard!);
+    perContent = D(listPrices[key]![i.segment] ?? listPrices[key]!.standard!).times(origin ? oilOriginFactor(origin) : 1);
   } else if (i.family === 'oil') {
     const r = bulkReferences.oil_bulk;
-    perContent = D(i.oilClass === 'virgin' ? r.virgin : i.segment === 'premium' ? r.evo_premium : i.segment === 'luxury' ? r.evo_exceptional : r.evo);
+    perContent = origin ? oilBulkReference(grade, origin)
+      : D(i.oilClass === 'virgin' ? r.virgin : i.segment === 'premium' ? r.evo_premium : i.segment === 'luxury' ? r.evo_exceptional : r.evo);
   } else {
     perContent = D((bulkReferences as unknown as Record<string, { horeca: string }>)[families[i.family].bulk]!.horeca);
   }
@@ -208,6 +246,8 @@ export interface CommissionDraft {
   minQuality: number; oilClasses: string[]; categories: string[]; minDesign: number; minReputation: number; certification: 'bio' | 'dop' | null;
   /** v3.5.1 §9.3: classe commerciale della riga (Grandi/Medie/Piccole), null per olio e patè. */
   commercialClass: string | null;
+  /** Origine dell'olio richiesta (decisione del 27/11/2026), null per le altre famiglie. */
+  oilOrigin: OilOrigin | null;
 }
 
 const CAL_BANDS = [['mammouth', 'super_colossal'], ['colossal', 'giants'], ['giants', 'extra_jumbo'], ['extra_jumbo', 'jumbo'], ['jumbo', 'extra_large'], ['extra_large', 'large']];
@@ -258,6 +298,9 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   quantity = Math.min(maxUnits, Math.max(min, Math.round(quantity / round) * round));
   const contentQty = Number((quantity * perUnit).toFixed(6));
   const oilClass = family === 'oil' ? (segment === 'economy' && uniform(`${key}:virgin`) < 0.4 ? 'virgin' : 'evo') : null;
+  // Decisione del 27/11/2026: ogni commessa d'olio chiede un'origine; Premium e Luxury solo Nocellara.
+  const oilOrigin: OilOrigin | null = family !== 'oil' ? null : (segment === 'premium' || segment === 'luxury') ? 'nocellara'
+    : pickWeighted(`${key}:origin`, commissionOilOriginWeights.map(([origin, weight]) => ({ origin, weight }))).origin;
   // v3.5.1 §9.3: classi aggregate realmente producibili per la famiglia (nessuna classe per il patè).
   const classItems = table ? (tableCommerce.familyClasses[family] ?? []).map(([code, weight]) => ({ code, weight })) : [];
   const classCode = classItems.length ? pickWeighted(`${key}:class`, classItems).code : null;
@@ -271,14 +314,14 @@ export function draftCommission(key: string, family: FamilyCode, segment: Segmen
   const marketFactor = (Number(mLo) + uniform(`${key}:mkt`) * (Number(mHi) - Number(mLo))) * demandIndex / 100;
   const { unitPrice, discount } = table
     ? tableCommissionUnitPrice({ family, product, channel: ch.code, classCode, minQuality, certification, marketFactor, totalContent: contentQty })
-    : commissionUnitPrice({ family, segment, product, oilClass, categories, minQuality: seg.minQuality, certification, marketFactor, totalContent: contentQty });
+    : commissionUnitPrice({ family, segment, product, oilClass, categories, minQuality: seg.minQuality, certification, marketFactor, totalContent: contentQty, oilOrigin });
   const pay = ch.paymentHours[0] === ch.paymentHours[1] ? ch.paymentHours[0] : Math.round(uniformBetween(`${key}:pay`, ch.paymentHours[0], ch.paymentHours[1]));
   return {
     family, product, segment, channel: ch.code, channelName: ch.name, minNetwork: lvl, quantity, contentQty, unitPrice, discount, paymentHours: pay,
     deliveryHours: Math.round(uniformBetween(`${key}:del`, npcDemand.deliveryHours[0], npcDemand.deliveryHours[1])),
     acceptHours: Math.round(uniformBetween(`${key}:acc`, npcDemand.acceptHours[0], npcDemand.acceptHours[1])),
     minQuality, oilClasses: oilClass === 'virgin' ? ['virgin', 'evo'] : oilClass ? ['evo'] : [], categories, commercialClass: classCode,
-    minDesign: bulkForm || table ? 0 : seg.minDesign, minReputation: table ? 0 : seg.minReputation, certification,
+    minDesign: bulkForm || table ? 0 : seg.minDesign, minReputation: table ? 0 : seg.minReputation, certification, oilOrigin,
   };
 }
 

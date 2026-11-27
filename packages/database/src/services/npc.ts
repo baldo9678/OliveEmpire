@@ -1,6 +1,7 @@
-import { decayPerHour, fundamentalPricing, npcActors, packagingCatalog, packingFormats, products, regionVolumeBase, secondaryMarket } from '@olive/balance';
+import { decayPerHour, fundamentalPricing, npcActors, packagingCatalog, packingFormats, products, regionVolumeBase, secondaryMarket, regionOilOrigin, OIL_LIST_ORIGIN } from '@olive/balance';
 import {
   D, fundamentalPrice, referencePrice, roundCent, roundQty, specKeyOf, splitSpec, toMoneyString, tradable,
+  splitOilSpec,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { loadWorldCtx, seasonOf } from './context';
@@ -22,7 +23,17 @@ import { amendOrder, cancelOrder, placeOrder } from './secondary';
 
 const productOf = (code: string) => products.find((p) => p.code === code)!;
 /** Categoria del lotto NPC: classe dell'olio, calibro, oppure nessuna per il patè (spec «base»). */
-const splitSpecCategory = (product: string, spec: string) => (tradable(product)?.specBy === 'fixed' ? null : spec);
+const splitSpecCategory = (product: string, spec: string) => (tradable(product)?.specBy === 'fixed' ? null : splitOilSpec(spec).grade);
+/** Decisione del 27/11/2026: gli NPC trattano l'olio tipico della loro regione (origine nella specifica). */
+const isOilProduct = (product: string) => product === 'oil_bulk' || packingFormats[product]?.family === 'oil';
+const localKey = (key: string, regionCode: string) => {
+  const { product, spec } = splitSpec(key);
+  return isOilProduct(product) && !spec.includes('@') ? `${product}:${spec}@${regionOilOrigin[regionCode] ?? OIL_LIST_ORIGIN}` : key;
+};
+async function regionCodes(q: Queryable, worldId: string): Promise<Map<string, string>> {
+  const rows = await many<{ id: string; code: string }>(q, `SELECT r.id, r.code FROM regions r JOIN npc_profiles n ON n.region_id = r.id WHERE n.world_id = $1`, [worldId]);
+  return new Map(rows.map((r) => [r.id, r.code]));
+}
 /** I — qualità dei lotti NPC: olio per grado, olive trattate Standard (sotto la soglia Premium). */
 const NPC_QUALITY: Record<string, number> = { evo: 80, evo_premium: 89, evo_exceptional: 95, virgin: 58 };
 /** I — costo di produzione NPC rispetto al prezzo di riferimento. */
@@ -75,12 +86,15 @@ export async function npcSeasonPlan(tx: Tx, worldId: string, season: number, at:
   const ctx = await loadWorldCtx(tx, worldId);
   const { nEffective } = await ensureSeasonMarket(tx, ctx, season);
   const scale = (nEffective / 100) * (await regionShare(tx, worldId));
+  const codes = await regionCodes(tx, worldId);
   for (const n of await npcs(tx, worldId)) {
     const actor = npcActors.find((a) => a.role === n.role)!;
     if (n.role === 'supplier' && !(await maybeOne(tx, 'SELECT 1 FROM npc_season_volumes WHERE company_id = $1 AND season_no = $2 LIMIT 1', [n.company_id, season]))) {
       await supplierCarryOver(tx, n, season, at);
     }
-    for (const [key, base] of Object.entries(actor.volumes)) {
+    const rc = codes.get(n.region_id) ?? '';
+    for (const [rawKey, base] of Object.entries(actor.volumes)) {
+      const key = localKey(rawKey, rc);
       const planned = Math.round(base * scale);
       const ins = await maybeOne(tx, `INSERT INTO npc_season_volumes(company_id, season_no, spec_key, planned) VALUES ($1,$2,$3,$4)
                                       ON CONFLICT DO NOTHING RETURNING 1`, [n.company_id, season, key, planned]);
@@ -92,12 +106,14 @@ export async function npcSeasonPlan(tx: Tx, worldId: string, season: number, at:
       const value = roundCent(unitCost.times(planned));
       const fmt = packingFormats[product];
       const isOil = product === 'oil_bulk' || fmt?.family === 'oil';
-      const quality = isOil ? NPC_QUALITY[spec] ?? 70 : 78;
+      const grade = splitOilSpec(spec).grade;
+      const quality = isOil ? NPC_QUALITY[grade] ?? 70 : 78;
       const pack = fmt ? packagingCatalog.find((x) => x.code === (fmt.packaging.find((c) => c.endsWith('_standard')) ?? fmt.packaging[0])) : null;
       // Confezioni NPC: packaging standard del formato (design 45).
       const packaged = pack ? { format: fmt!.format, packaging: pack.tier, packagingCode: pack.code, design: pack.design } : {};
       const attributes = isOil
-        ? { oilClass: spec === 'virgin' ? 'virgin' : 'evo', acidityPct: spec === 'virgin' ? '1.20' : '0.45', supplier: 'NPC', conforming: true, ...packaged }
+        ? { oilClass: grade === 'virgin' ? 'virgin' : 'evo', acidityPct: grade === 'virgin' ? '1.20' : '0.45', supplier: 'NPC', conforming: true,
+            oilOrigin: splitOilSpec(spec).origin ?? OIL_LIST_ORIGIN, ...packaged }
         : { supplier: 'NPC', conforming: true, process: product, ...packaged };
       const lot = await one<{ id: string }>(tx,
         `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at,
@@ -115,7 +131,8 @@ export async function npcSeasonPlan(tx: Tx, worldId: string, season: number, at:
 }
 
 /** Specifiche quotate dagli NPC: tutte quelle presenti nei loro programmi. */
-const npcSpecs = () => [...new Set(npcActors.flatMap((a) => Object.keys(a.volumes)))].sort();
+const npcSpecs = (rows: NpcRow[], codes: Map<string, string>) => [...new Set(rows.flatMap((n) =>
+  Object.keys(npcActors.find((a) => a.role === n.role)!.volumes).map((k) => localKey(k, codes.get(n.region_id) ?? ''))))].sort();
 
 /**
  * NPC_DECISION (ogni 3 h): aggiorna i prezzi di riferimento con domanda e offerta del book,
@@ -131,8 +148,9 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
   const { nEffective } = await ensureSeasonMarket(tx, ctx, season);
   const scale = (nEffective / 100) * (await regionShare(tx, worldId));
   const npcRows = await npcs(tx, worldId);
+  const codes = await regionCodes(tx, worldId);
   // Una lettura per tutte le specifiche (ultimo riferimento e book dei giocatori), non due per specifica.
-  const specs = npcSpecs();
+  const specs = npcSpecs(npcRows, codes);
   const prevRows = await many<{ spec_key: string; price: string }>(tx,
     `SELECT DISTINCT ON (spec_key) spec_key, price FROM npc_reference_prices WHERE world_id = $1 AND spec_key = ANY($2::text[])
       ORDER BY spec_key, quote_time DESC`, [worldId, specs]);
@@ -152,7 +170,9 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
     // Scala di ε: volume NPC di una finestra per questa specifica (I).
     const window = npcRows.reduce((s, n) => {
       const a = npcActors.find((x) => x.role === n.role)!;
-      return s + ((a.volumes as Record<string, number>)[key] ?? 0) * Number(a.windowShare);
+      const rc = codes.get(n.region_id) ?? '';
+      const vol = Object.entries(a.volumes as Record<string, number>).reduce((t, [k, v]) => t + (localKey(k, rc) === key ? v : 0), 0);
+      return s + vol * Number(a.windowShare);
     }, 0) * scale;
     const price = referencePrice(prev?.price ?? null, fund, Number(book.d), Number(book.s), Math.max(100, window));
     await tx.query(`INSERT INTO npc_reference_prices(world_id, spec_key, quote_time, price, fundamental, demand_qty, supply_qty) VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -209,7 +229,8 @@ export async function npcDecision(tx: Tx, worldId: string, at: Date): Promise<vo
         `SELECT t.spec_key, coalesce(sum(t.quantity),0)::text AS q FROM market_trades t JOIN seasons s ON s.world_id = t.world_id AND s.season_no = $2
           WHERE t.buyer_company_id = $1 AND t.executed_at >= s.starts_at AND t.executed_at < s.ends_at GROUP BY t.spec_key`, [n.company_id, season]);
       const boughtBy = new Map(boughtRows.map((r) => [r.spec_key, Number(r.q)]));
-      for (const [key, base] of Object.entries(actor.volumes)) {
+      for (const [rawKey, base] of Object.entries(actor.volumes)) {
+        const key = localKey(rawKey, codes.get(n.region_id) ?? '');
         const planned = Number(plannedBy.get(key) ?? base);
         let qty = Math.min(planned - (boughtBy.get(key) ?? 0), planned * Number(actor.windowShare));
         qty = productOf(splitSpec(key).product).unit === 'unit' ? Math.floor(qty) : roundQty(qty);

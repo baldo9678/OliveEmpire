@@ -1,6 +1,6 @@
-import { families, isTableFamily, networkLevels, npcDemand, packingFormats, penaltyTiers, products, segments, tableCommerce, type FamilyCode, type SegmentCode } from '@olive/balance';
+import { families, isTableFamily, networkLevels, npcDemand, packingFormats, penaltyTiers, products, segments, tableCommerce, type FamilyCode, type SegmentCode, OIL_ORIGINS, type OilOrigin } from '@olive/balance';
 import { DomainError } from '@olive/shared';
-import { D, commercialClassOf, draftCommission, oilGrade, penaltyRateFor, reliabilityAfter, roundCent, roundQty, toMoneyString, tradable } from '@olive/simulation';
+import { D, commercialClassOf, draftCommission, oilGrade, oilOriginOf, cappedOilGrade, penaltyRateFor, reliabilityAfter, roundCent, roundQty, toMoneyString, tradable } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, loadWorldCtx, lockAvailableCash, seasonOf } from './context';
 import { recordRevenue } from './finance';
@@ -100,11 +100,11 @@ export async function demandUpdate(tx: Tx, worldId: string, at: Date): Promise<n
       const ins = await maybeOne(tx,
         `INSERT INTO npc_purchase_orders(world_id, region_id, season_no, rng_key, client_name, channel, segment, product_code, unit, oil_classes, categories,
            min_quality, min_design, min_awareness, min_network, quantity, unit_price, payment_hours, delivery_hours, penalty_rate, accept_until, created_at, certification,
-           family, content_qty, volume_discount, min_reputation)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,$14,$15,$16,$17,$18,0,$19,$20,$21,$22,$23,$24,$25) ON CONFLICT (rng_key) DO NOTHING RETURNING id`,
+           family, content_qty, volume_discount, min_reputation, oil_origin)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,$14,$15,$16,$17,$18,0,$19,$20,$21,$22,$23,$24,$25,$26) ON CONFLICT (rng_key) DO NOTHING RETURNING id`,
         [worldId, b.region_id, season, key, client, d.channel, d.segment, d.product, productOf(d.product).unit, d.oilClasses, d.categories,
          d.minQuality, d.minDesign, d.minNetwork, d.quantity, d.unitPrice.toFixed(4), d.paymentHours, d.deliveryHours,
-         new Date(at.getTime() + d.acceptHours * 3600_000), at, d.certification, family, d.contentQty, d.discount.toFixed(6), d.minReputation]);
+         new Date(at.getTime() + d.acceptHours * 3600_000), at, d.certification, family, d.contentQty, d.discount.toFixed(6), d.minReputation, d.oilOrigin]);
       if (!ins) continue;
       released += d.contentQty;
       created++;
@@ -138,7 +138,7 @@ const commercialRate = (segment: string) => {
 interface PoRow {
   id: string; world_id: string; region_id: string; region_name?: string; client_name: string; channel: string; segment: string; product_code: string; unit: string;
   oil_classes: string[]; categories: string[]; min_quality: string; min_design: number; min_awareness: string; min_network: number; quantity: string;
-  family: string | null; content_qty: string | null; volume_discount: string; min_reputation: number;
+  family: string | null; content_qty: string | null; volume_discount: string; min_reputation: number; oil_origin: string | null;
   unit_price: string; payment_hours: number; delivery_hours: number; penalty_rate: string; accept_until: Date; status: string; created_at: Date;
   certification: string | null; seller_company_id: string | null; accepted_at: Date | null; due_at: Date | null; delivered_qty: string; penalty_amount: string | null; closed_at: Date | null;
 }
@@ -148,6 +148,7 @@ function toDto(o: PoRow) {
   return {
     id: o.id, client: o.client_name, channel: o.channel, channelName: ch?.name ?? o.channel, segment: o.segment, regionName: o.region_name ?? null,
     productCode: o.product_code, productName: productOf(o.product_code).name, unit: o.unit, oilClasses: o.oil_classes, categories: o.categories,
+    oilOrigin: o.oil_origin, oilOriginName: o.oil_origin ? OIL_ORIGINS[o.oil_origin as OilOrigin]?.name ?? o.oil_origin : null,
     minQuality: Number(o.min_quality), minDesign: o.min_design, minAwareness: Number(o.min_awareness), minNetwork: o.min_network,
     family: o.family, contentQty: Number(o.content_qty ?? o.quantity), volumeDiscount: Number(o.volume_discount), minReputation: o.min_reputation,
     // v3.5.1 §9: per olive da mensa e patè nessun segmento: si mostra la classe commerciale della riga.
@@ -174,7 +175,13 @@ async function lotIneligibility(q: Queryable, o: PoRow, lot: LotRow, at: Date): 
   // Premium richiede qualità strettamente > 85 (intero ≥ 86), Luxury ≥ 93 (v2.9 §7.1).
   if (Math.round(quality) < Number(o.min_quality)) return `Qualità ${quality.toFixed(1)} sotto il minimo ${Number(o.min_quality)}`;
   if (o.oil_classes.length && !o.oil_classes.includes(String(lot.attributes.oilClass ?? lot.category_code))) return 'Classe dell’olio non ammessa';
-  if (o.segment === 'luxury' && oilGrade(String(lot.attributes.oilClass), quality) !== 'evo_exceptional') return 'Il Luxury richiede EVO eccezionale';
+  if (o.oil_origin) {
+    // Origine richiesta: stessa origine, o Nocellara per una commessa di olio italiano (vale di più, prezzo della commessa).
+    const lo = oilOriginOf(lot.attributes);
+    if (lo !== o.oil_origin && !(o.oil_origin === 'italiana' && lo === 'nocellara')) return `Serve olio di origine ${OIL_ORIGINS[o.oil_origin as OilOrigin]?.name ?? o.oil_origin}`;
+  }
+  if (o.segment === 'luxury' && cappedOilGrade(String(lot.attributes.oilClass), quality, oilOriginOf(lot.attributes)) !== 'evo_exceptional') return 'Il Luxury richiede EVO eccezionale da Nocellara';
+  if (o.segment === 'premium' && o.family === 'oil' && !OIL_ORIGINS[oilOriginOf(lot.attributes)].premium) return 'Il Premium richiede olio da Nocellara';
   if (o.categories.length && !o.categories.includes(String(lot.category_code))) return 'Calibro non richiesto';
   if (o.min_design > 0 && Number(lot.attributes.design ?? 0) < o.min_design) return `Packaging sotto il design richiesto (${o.min_design}/100)`;
   if (Number(o.min_awareness) > 0) {

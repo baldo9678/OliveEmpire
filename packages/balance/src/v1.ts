@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.17.0';
+export const BALANCE_VERSION = '2.18.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -32,6 +32,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.9.0', notes: 'Aggiornamento v3.1 (prevale su v2.9 e catalogo v3.0 dove incompatibili): silos in vetroresina multifunzione S/M/L/XL e fusti alimentari riutilizzabili 50–250 kg al posto delle vasche di trattamento e fermentazione; carico, deamarizzazione, maturazione e conservazione nello stesso contenitore con stati, pulizia e riuso; budget dei trattamenti con ripartizione analitica consumabili/lavoro/energia e fattori operativi del contenitore; schiacciatura (resa 98%) e denocciolatura solo su olive intere già trattate, a fine ciclo; banco manuale per secchielli e fusti non retail a €20/ora reale × indice salari; retail solo industriale; termosigillatrice vaschette RETAIL_TRAY_SEALER con vaschette 150/250/500 g e contoterzismo €0,20/unità.' },
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
+  { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
   { version: '2.17.0', notes: 'Decisioni del proprietario (27/11/2026): raccolta agevolata a squadra (N abbacchiatori × 1.050 kg/h, € 45 fissi per abbacchiatore del contoterzista, B; avviso della quota fuori finestra mensa); fido di cassa pari al 30% del fatturato più alto fra ultima annata chiusa e corrente (B), interessi 8% per annata sullo scoperto maturati ogni ora (B).' },
   { version: '2.16.0', notes: 'Decisione del proprietario (27/11/2026): la classificazione è gratuita per gli agricoltori; ogni acquirente paga solo quella di ciò che compra. Chi compra la mensa non paga il sottocrivello (salvo se compra entrambe); chi compra l’olio paga la classificazione del sottocrivello; la parte che resta all’agricoltore non la paga nessuno. Confermate le proposte del 2.15.0 (rosa 4 + 3 per livello, avviso al 10% di cassa residua, orizzonte della previsione, classificazione alla consegna senza tempo macchina).' },
   { version: '2.15.0', notes: 'M1c v3.5.1 (chiusura): rosa personale di agricoltori (4 iniziali + 3 per livello di rete oltre il primo, B) con rinnovo annuo esplicito; classificazione del sottocrivello a carico del primo stabilimento che classifica (acquirente mensa, o acquirente olio se la mensa non è convocata: tutta la massa da classificare), alla tariffa della calibratrice propria o del contoterzista; previsione di cassa e avviso di deficit prospettico prima della convocazione (T36); conferimento per calibro dai produttori della zona ritirato.' },
@@ -1403,6 +1404,38 @@ export const bulkReferences = {
   pate_base: { industrial: '8.50', horeca: '11.00' },
   /** I: semilavorato senza listino; 85% della sivigliana. */ olive_debittered: { industrial: '2.40', horeca: '2.40' },
 } as const;
+/**
+ * Decisione del proprietario (27/11/2026) — l'olio vale secondo la cultivar d'origine. Riferimento EVO sfuso
+ * franco frantoio per origine (B): Nocellara 9,50 €/L (si vende fra 9,50 e 10), altre italiane 8,00
+ * (Biancolilla 8 €), greche, spagnole/portoghesi e tunisine molto meno (rapporti di mercato IT/GR 1,5, IT/ES 1,7,
+ * IT/TN 2,1 applicati a 8,00). Solo la Nocellara è un olio premium: le altre origini non salgono oltre l'EVO
+ * standard, qualunque sia la qualità (niente olive spagnole vendute come olio premium). Un olio da più origini
+ * vale come l'origine più bassa.
+ */
+export const OIL_ORIGINS = {
+  nocellara: { name: 'Nocellara', evo: '9.50', premium: true },
+  italiana: { name: 'Italiana', evo: '8.00', premium: false },
+  greca: { name: 'Greca', evo: '5.30', premium: false },
+  iberica: { name: 'Spagnola/portoghese', evo: '4.70', premium: false },
+  tunisina: { name: 'Tunisina', evo: '3.80', premium: false },
+} as const;
+export type OilOrigin = keyof typeof OIL_ORIGINS;
+/** Dalla più bassa alla più alta (miscele: vale l'origine più bassa). */
+export const OIL_ORIGIN_RANK: readonly OilOrigin[] = ['tunisina', 'iberica', 'greca', 'italiana', 'nocellara'];
+export const cultivarOilOrigin: Record<string, OilOrigin> = {
+  nocellara: 'nocellara', biancolilla: 'italiana', coratina: 'italiana', bella_cerignola: 'italiana',
+  kalamon: 'greca', manzanilla: 'iberica', arbequina: 'iberica', chemlali: 'tunisina',
+};
+/** Origine dell'olio dei fornitori NPC per regione (producono l'olio tipico della zona). */
+export const regionOilOrigin: Record<string, OilOrigin> = {
+  sicilia: 'nocellara', puglia: 'italiana', andalusia: 'iberica', alentejo: 'iberica', peloponneso: 'greca', tunisia: 'tunisina',
+};
+/** Fattori di grado sul riferimento dell'origine (B): vergine come 6,50/7,80; premium ed eccezionale solo per origini premium. */
+export const oilGradeFactor: Record<string, string> = { virgin: '0.83', evo: '1', evo_premium: '1.03', evo_exceptional: '1.05' };
+/** I listini dell'olio confezionato sono riferiti all'olio italiano: le altre origini in proporzione al loro riferimento. */
+export const OIL_LIST_ORIGIN: OilOrigin = 'italiana';
+/** B: origini richieste dalle commesse di olio Economy/Standard (Premium e Luxury: solo Nocellara). */
+export const commissionOilOriginWeights: ReadonlyArray<readonly [OilOrigin, number]> = [['nocellara', 0.15], ['italiana', 0.35], ['greca', 0.15], ['iberica', 0.25], ['tunisina', 0.10]];
 /** Catalogo v3.0 §2 — maggiorazioni di certificazione (non si moltiplicano fra loro). */
 export const certificationPremiums = { bio: '0.20', dop: '0.15', both: '0.30' } as const;
 /** Catalogo v3.0 §2 — sconto volume sulla quantità totale del contratto (kg o l), interpolato; × fattore segmento. */

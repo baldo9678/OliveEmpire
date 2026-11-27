@@ -132,10 +132,30 @@ describe('marketing e commesse (§14, §15, v2.9 §5–§6)', () => {
   it('only conforming semi-finished and finished goods are tradable; oil grade follows quality', () => {
     expect(specKeyOf({ product_code: 'olive_fresh', category_code: 'giants', attributes: {} })).toBeNull();
     expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'lampante' } }, 70)).toBeNull();
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo' } }, 70)).toBe('oil_bulk:evo');
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo' } }, 85.4)).toBe('oil_bulk:evo');
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo' } }, 86)).toBe('oil_bulk:evo_premium');
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo' } }, 93)).toBe('oil_bulk:evo_exceptional');
+    // Decisione del 27/11/2026: origine nella specifica; solo la Nocellara sale ai gradi premium/eccezionale.
+    const noc = { oilClass: 'evo', cultivars: ['nocellara'] };
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: noc }, 70)).toBe('oil_bulk:evo@nocellara');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: noc }, 85.4)).toBe('oil_bulk:evo@nocellara');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: noc }, 86)).toBe('oil_bulk:evo_premium@nocellara');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: noc }, 93)).toBe('oil_bulk:evo_exceptional@nocellara');
+    // Olive spagnole o un'altra origine: mai premium, qualunque sia la qualità.
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo', cultivars: ['arbequina'] } }, 95)).toBe('oil_bulk:evo@iberica');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo', cultivars: ['biancolilla'] } }, 95)).toBe('oil_bulk:evo@italiana');
+    // Miscela: vale l'origine più bassa.
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: null, attributes: { oilClass: 'evo', cultivars: ['nocellara', 'chemlali'] } }, 90)).toBe('oil_bulk:evo@tunisina');
+    // Prezzi di riferimento per origine: Nocellara 9,50 (premium 9,79, eccezionale 9,98), italiane 8, spagnole 4,70.
+    expect(fundamentalPrice('oil_bulk:evo@nocellara').toString()).toBe('9.5');
+    expect(fundamentalPrice('oil_bulk:evo_premium@nocellara').toNumber()).toBeCloseTo(9.79, 2);
+    expect(fundamentalPrice('oil_bulk:evo_exceptional@nocellara').toNumber()).toBeCloseTo(9.98, 2);
+    expect(fundamentalPrice('oil_bulk:evo@italiana').toString()).toBe('8');
+    expect(fundamentalPrice('oil_bulk:evo@iberica').toString()).toBe('4.7');
+    expect(fundamentalPrice('oil_bottle_500:evo@nocellara').toNumber()).toBeCloseTo(11 * 9.5 / 8 * 0.5, 2);
+    // Commesse: il prezzo segue l'origine richiesta (Nocellara > italiana > spagnola).
+    const price = (o: 'nocellara' | 'italiana' | 'iberica') => commissionUnitPrice({ family: 'oil', segment: 'standard', product: 'oil_bulk', oilClass: 'evo', categories: [],
+      minQuality: 70, certification: null, marketFactor: 1, totalContent: 100, oilOrigin: o }).unitPrice.toNumber();
+    expect(price('nocellara')).toBeGreaterThan(price('italiana'));
+    expect(price('italiana')).toBeGreaterThan(price('iberica'));
+    expect(price('nocellara') / price('iberica')).toBeCloseTo(9.5 / 4.7, 2);
     expect(specKeyOf({ product_code: 'olive_debittered', category_code: 'colossal', attributes: { conforming: false } })).toBeNull();
     expect(oilGrade('virgin', 99)).toBe('virgin');
   });
@@ -153,8 +173,9 @@ describe('famiglie mensa e certificazioni (catalogo v3.0)', () => {
   });
 
   it('BIO and DOP lots have their own spec; patè has a fixed spec; olive jars keep the calibre', () => {
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: 'evo', attributes: { oilClass: 'evo', bio: true } }, 70)).toBe('oil_bulk:evo_bio');
-    expect(specKeyOf({ product_code: 'oil_bulk', category_code: 'evo', attributes: { oilClass: 'evo', bio: true, dop: true } }, 70)).toBe('oil_bulk:evo_bio_dop');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: 'evo', attributes: { oilClass: 'evo', bio: true } }, 70)).toBe('oil_bulk:evo@italiana_bio');
+    expect(specKeyOf({ product_code: 'oil_bulk', category_code: 'evo', attributes: { oilClass: 'evo', bio: true, dop: true } }, 70)).toBe('oil_bulk:evo@italiana_bio_dop');
+    expect(fundamentalPrice('oil_bulk:evo@italiana_bio').toNumber()).toBeCloseTo(9.6, 2);
     expect(specKeyOf({ product_code: 'pate_base', category_code: null, attributes: {} })).toBe('pate_base:base');
     expect(specKeyOf({ product_code: 'denocciolate_jar_300', category_code: 'colossal', attributes: {} })).toBe('denocciolate_jar_300:colossal');
     expect(specKeyOf({ product_code: 'olive_crushed_treated', category_code: 'colossal', attributes: {} })).toBeNull(); // da maturare: non negoziabile

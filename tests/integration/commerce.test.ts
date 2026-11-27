@@ -84,13 +84,15 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
   it('NPC_DECISION publishes reference prices and finite NPC offers/bids', async () => {
     await withTx(pool, (tx) => npcDecision(tx, worldId, clock.now()));
     const ref = (await call(A, 'GET', '/api/v1/market/secondary/reference')).json();
-    const evo = ref.reference.find((r: { specKey: string }) => r.specKey === 'oil_bulk:evo');
-    expect(evo.fundamental).toBe('6.20'); // riferimento industriale EVO sfuso, catalogo v3.0
-    expect(Number(evo.price)).toBeGreaterThan(6.20 * 0.92 - 0.01);
-    expect(Number(evo.price)).toBeLessThan(6.20 * 1.08 + 0.01);
-    const book = (await call(A, 'GET', '/api/v1/market/secondary/book?spec=oil_bulk:evo')).json().orders;
+    const evo = ref.reference.find((r: { specKey: string }) => r.specKey === 'oil_bulk:evo@nocellara');
+    expect(evo.fundamental).toBe('9.50'); // EVO sfuso da Nocellara (decisione del 27/11/2026)
+    expect(Number(evo.price)).toBeGreaterThan(9.50 * 0.92 - 0.01);
+    expect(Number(evo.price)).toBeLessThan(9.50 * 1.08 + 0.01);
+    // Ogni regione offre il proprio olio: l'andaluso è un'altra specifica, a prezzo molto più basso.
+    expect(ref.reference.find((r: { specKey: string }) => r.specKey === 'oil_bulk:evo@iberica').fundamental).toBe('4.70');
+    const book = (await call(A, 'GET', '/api/v1/market/secondary/book?spec=oil_bulk:evo@nocellara')).json().orders;
     const asks = book.filter((o: { side: string; isNpc: boolean }) => o.side === 'sell' && o.isNpc);
-    expect(asks).toHaveLength(2);
+    expect(asks).toHaveLength(1); // solo il fornitore siciliano vende olio da Nocellara
     expect(asks[0].remaining).toBe(750); // finestra = 25% del programma d'annata
     expect(book.some((o: { side: string; isNpc: boolean }) => o.side === 'buy' && o.isNpc)).toBe(true);
   });
@@ -122,11 +124,11 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
   let ask: number;
   it('a player buys EVO oil from the NPC: executed at the resting price, delivered into an empty silo, fees and transport capitalized', async () => {
     const f = await facilityOf(A);
-    const book = (await call(A, 'GET', '/api/v1/market/secondary/book?spec=oil_bulk:evo')).json().orders;
+    const book = (await call(A, 'GET', '/api/v1/market/secondary/book?spec=oil_bulk:evo@nocellara')).json().orders;
     const sicilyAsk = book.find((o: { side: string; region: string; isNpc: boolean }) => o.side === 'sell' && o.isNpc && o.region === 'sicilia');
     ask = Number(sicilyAsk.price);
     const cashBefore = await bal(A.companyId, '1000');
-    const r = await call(A, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo', quantity: 500, limitPrice: (ask + 1).toFixed(2),
+    const r = await call(A, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 500, limitPrice: (ask + 1).toFixed(2),
       destinationLocationId: f.silos[0].id, minQuality: 75 });
     expect(r.statusCode, r.body).toBe(201);
     const res = r.json();
@@ -179,14 +181,14 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
     expect(Number((await lots(A)).find((l) => l.id === oil.id)!.reservedKg)).toBe(200);
     // A non può comprare da sé stesso.
     const f = await facilityOf(A);
-    const self = await call(A, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo', quantity: 10, limitPrice: '9.50', destinationLocationId: f.silos[1].id });
+    const self = await call(A, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 10, limitPrice: '9.50', destinationLocationId: f.silos[1].id });
     expect(self.json().trades).toEqual([]);
     await call(A, 'DELETE', `/api/v1/market/secondary/orders/${self.json().orderId}`);
     // B (Andalusia) compra 150 l: prezzo dell'offerta di A, trasporto interregionale.
     const fb = await facilityOf(B);
     const cashB = await bal(B.companyId, '1000');
     const cashA = await bal(A.companyId, '1000');
-    const buy = await call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo', quantity: 150, limitPrice: '9.80', destinationLocationId: fb.silos[0].id });
+    const buy = await call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 150, limitPrice: '9.80', destinationLocationId: fb.silos[0].id });
     const tr = buy.json().trades[0];
     expect(tr).toMatchObject({ quantity: 150, price: '9.50', gross: '1425.00', buyerFee: '7.13', sellerFee: '7.13' });
     expect(Number(tr.transport)).toBeCloseTo(tariff('sicilia', 'andalusia', 150 * 0.915), 2);
@@ -206,8 +208,8 @@ describe('M4 — NPC e mercato secondario (§13, §16)', () => {
     const oil = (await lots(A)).find((l) => l.productCode === 'oil_bulk')!;
     const sell = await call(A, 'POST', '/api/v1/market/secondary/orders', { side: 'sell', lotId: oil.id, quantity: 40, limitPrice: '9.90' });
     const fb = await facilityOf(B);
-    const p1 = call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo', quantity: 30, limitPrice: '9.90', destinationLocationId: fb.silos[0].id });
-    const p2 = call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo', quantity: 30, limitPrice: '9.90', destinationLocationId: fb.silos[0].id });
+    const p1 = call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 30, limitPrice: '9.90', destinationLocationId: fb.silos[0].id });
+    const p2 = call(B, 'POST', '/api/v1/market/secondary/orders', { side: 'buy', specKey: 'oil_bulk:evo@nocellara', quantity: 30, limitPrice: '9.90', destinationLocationId: fb.silos[0].id });
     const [r1, r2] = await Promise.all([p1, p2]);
     const filled = [...r1.json().trades, ...r2.json().trades].reduce((s: number, x: { quantity: number }) => s + x.quantity, 0);
     expect(filled).toBe(40);
@@ -287,7 +289,7 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
 
   let premiumOrder: string;
   it('acceptance is atomic, network level and geographic area are enforced', async () => {
-    premiumOrder = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 200, price: '6.50', minQuality: 70, minDesign: 45, minAwareness: 10, key: 'test-premium' });
+    premiumOrder = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 200, price: '10.00', minQuality: 70, minDesign: 45, minAwareness: 10, key: 'test-premium' });
     const race = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 100, price: '4.00', minQuality: 60, key: 'test-race' });
     const national = await insertCommission({ region: 'sicilia', product: 'oil_bottle_500', unit: 'unit', qty: 5000, price: '4.00', minQuality: 60, minNetwork: 3, key: 'test-national' });
     const spain = await insertCommission({ region: 'andalusia', product: 'oil_bottle_500', unit: 'unit', qty: 100, price: '4.00', minQuality: 60, key: 'test-spain' });
@@ -309,15 +311,15 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     const before = { rev: await bal(A.companyId, '4200'), rec: await bal(A.companyId, '1100'), cash: await bal(A.companyId, '1000'), stock: await bal(A.companyId, '1220') };
     const d = await call(A, 'POST', `/api/v1/contracts/${premiumOrder}/deliver`, { lots: [{ lotId: bottles.id, quantity: 100 }] });
     expect(d.statusCode, d.body).toBe(201);
-    expect(d.json()).toMatchObject({ status: 'partially_delivered', delivered: 100, remaining: 100, revenue: '650.00' });
-    expect(await bal(A.companyId, '4200')).toBeCloseTo(before.rev + 650, 2);
-    expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec + 650, 2);
+    expect(d.json()).toMatchObject({ status: 'partially_delivered', delivered: 100, remaining: 100, revenue: '1000.00' });
+    expect(await bal(A.companyId, '4200')).toBeCloseTo(before.rev + 1000, 2);
+    expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec + 1000, 2);
     const cogs = before.stock - (await bal(A.companyId, '1220'));
     expect(cogs).toBeCloseTo(Number(bottles.bookValue) / 2, 1);
     const transport = tariff('sicilia', 'sicilia', 100 * 0.858); // bottiglia 500 ml: 0,858 kg lordi
     expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport, 2);
     // Costi commerciali del segmento Premium (v2.9 §8.2): 3% marketing + 4% distribuzione, a debito.
-    expect(await bal(A.companyId, '5300')).toBeCloseTo(3500 + 2000 + 650 * 0.03, 2);
+    expect(await bal(A.companyId, '5300')).toBeCloseTo(3500 + 2000 + 1000 * 0.03, 2);
     // Lotto non conforme: bottiglie senza marchio non soddisfano la notorietà richiesta.
     const fake = await call(A, 'POST', `/api/v1/contracts/${premiumOrder}/deliver`, { lots: [{ lotId: (await lots(A)).find((l) => l.productCode === 'oil_bulk')!.id }] });
     expect(fake.json().error.code).toBe('CONTRACT_INELIGIBLE');
@@ -325,14 +327,14 @@ describe('M4 — brand, SKU, rete e commesse (§14, §15)', () => {
     const accepted = clock.now().getTime();
     await advanceTo(new Date(accepted + 24 * HOUR + 1000));
     expect(await bal(A.companyId, '1100')).toBeCloseTo(before.rec, 2);
-    expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport + 650, 2);
+    expect(await bal(A.companyId, '1000')).toBeCloseTo(before.cash - transport + 1000, 2);
     const notes = (await call(A, 'GET', `/api/v1/companies/${A.companyId}/notifications`)).json().notifications;
     expect(notes.filter((x: { type: string }) => x.type === 'INVOICE_PAID')).toHaveLength(1);
-    // Scadenza a 48 h dall'accettazione: consegnato il 50% → penale 15% sul valore mancante (€ 97,50, v2.9 §5.3).
+    // Scadenza a 48 h dall'accettazione: consegnato il 50% → penale 15% sul valore mancante (€ 150, v2.9 §5.3).
     await advanceTo(new Date(accepted + 48 * HOUR + 1000));
     const c = (await call(A, 'GET', '/api/v1/contracts')).json().contracts.find((x: { id: string }) => x.id === premiumOrder);
-    expect(c).toMatchObject({ status: 'defaulted', delivered: 100, penalty: '97.50' });
-    expect(await bal(A.companyId, '5900')).toBeGreaterThanOrEqual(97.5);
+    expect(c).toMatchObject({ status: 'defaulted', delivered: 100, penalty: '150.00' });
+    expect(await bal(A.companyId, '5900')).toBeGreaterThanOrEqual(150);
   });
 
   it('network upgrade: paid now, active only after the development time', async () => {

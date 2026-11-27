@@ -10,6 +10,7 @@ const STATUS: Record<string, string> = {
 function requirements(o: OpportunityDto | ContractDto): string[] {
   const r: string[] = [];
   if (o.oilClasses.length) r.push(o.oilClasses.map((c) => (c === 'evo' ? 'extravergine' : 'vergine')).join(' o '));
+  if (o.oilOriginName) r.push(`origine ${o.oilOriginName}`);
   if (o.categories.length) r.push(`calibro ${o.categories.map((c) => CATEGORY_SHORT[c] ?? c).join(', ')}`);
   r.push(`qualità ≥ ${o.minQuality}`);
   if (o.certification === 'bio') r.push('certificato BIO');

@@ -1,5 +1,5 @@
 import {
-  TABLE_ELIGIBLE_CALIBRES, bulkReferences, cultivarTraits, cultivars, farmOperations, freshMarket, harvestCrew, harvestMethods,
+  TABLE_ELIGIBLE_CALIBRES, bulkReferences, OIL_ORIGINS, cultivarOilOrigin, cultivarTraits, cultivars, farmOperations, freshMarket, harvestCrew, harvestMethods,
   machineInstallation, machineSpec, manualWork, npcDemand, officialMarket, officialPriceParams, officialOliveCategories, operationCosts, packagingCatalog,
   processes, regions, starterKit, tableCommerce, tableOliveContainers, tableTreatments, worldRules,
 } from '@olive/balance';
@@ -59,7 +59,8 @@ export function defaultStartupConfig(): StartupConfig {
     care: { fertilization: 1, treatments: 2, mulching: 1, pruningShare: 0.5 },
     sellThrough: 1,
     marketFactor: 1,
-    oilPriceL: Number(bulkReferences.oil_bulk.evo),
+    // Decisione del 27/11/2026: prezzo dell'olio secondo la cultivar dello starter kit.
+    oilPriceL: Number(OIL_ORIGINS[cultivarOilOrigin[starterKit.cultivarByRegion[region]!] ?? 'italiana'].evo),
     horecaMinQuality: 76,
     bucketKg: 10,
     npc: { advance: 0.5, cashShare: 0.5, tableShare: 0.8 },

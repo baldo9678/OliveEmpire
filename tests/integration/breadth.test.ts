@@ -99,7 +99,7 @@ describe('Beta — sei regioni e otto cultivar (§2)', () => {
     expect(npcs).toHaveLength(12);
     const nEff = Number((await one<{ n: string }>(pool, 'SELECT n_effective AS n FROM season_activity WHERE world_id = $1 AND season_no = 1', [worldId])).n);
     const evo = await one<{ planned: string }>(pool, `SELECT sum(v.planned)::text AS planned FROM npc_season_volumes v JOIN npc_profiles p ON p.company_id = v.company_id
-      WHERE p.world_id = $1 AND p.role = 'supplier' AND v.spec_key = 'oil_bulk:evo' AND v.season_no = 1`, [worldId]);
+      WHERE p.world_id = $1 AND p.role = 'supplier' AND v.spec_key LIKE 'oil_bulk:evo@%' AND v.season_no = 1`, [worldId]); // un'origine per regione
     const base = npcActors.find((a) => a.role === 'supplier')!.volumes['oil_bulk:evo'];
     // Totale mondo = 2 regioni tarate × volume; ripartito su 6 regioni (arrotondato per regione).
     expect(Number(evo.planned)).toBeCloseTo(6 * Math.round(base * nEff / 100 * 2 / 6), 0);

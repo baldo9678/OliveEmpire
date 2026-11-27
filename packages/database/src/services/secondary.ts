@@ -1,7 +1,8 @@
-import { credit, decayPerHour, products, secondaryMarket, transportClass, transportTariffs } from '@olive/balance';
+import { credit, decayPerHour, products, secondaryMarket, transportClass, transportTariffs, OIL_ORIGINS } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import {
   D, baseSpec, fundamentalPrice, marketFee, roundCent, roundQty, splitSpec, specKeyOf, toMoneyString, tradable, type Decimal,
+  splitOilSpec,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { assertFunds, reserveCash, consumeReservation, releaseReservation } from './context';
@@ -109,7 +110,10 @@ export async function placeOrder(tx: Tx, i: PlaceOrderInput): Promise<{ orderId:
     if (!i.specKey) throw new DomainError('VALIDATION_ERROR', 'Specifica il prodotto da acquistare');
     const { product, spec } = splitSpec(i.specKey);
     const p = tradable(product);
-    if (!p || !(p.specs as readonly string[]).includes(baseSpec(spec).spec)) throw new DomainError('CONTRACT_INELIGIBLE', 'Prodotto non negoziabile sul mercato secondario');
+    const sp = splitOilSpec(baseSpec(spec).spec);
+    // Olio: grado più origine; un'origine non premium non ha i gradi premium/eccezionale (decisione del 27/11/2026).
+    const validOil = p?.specBy !== 'oilClass' || (sp.origin !== null && (OIL_ORIGINS[sp.origin].premium || !['evo_premium', 'evo_exceptional'].includes(sp.grade)));
+    if (!p || !(p.specs as readonly string[]).includes(sp.grade) || !validOil) throw new DomainError('CONTRACT_INELIGIBLE', 'Prodotto non negoziabile sul mercato secondario');
     if (!i.destinationLocationId) throw new DomainError('VALIDATION_ERROR', 'Scegli dove ricevere la merce');
     const loc = await assertDestination(tx, i.companyId, product, i.destinationLocationId);
     if (loc.type === 'silo') {
