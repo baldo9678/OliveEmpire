@@ -1,0 +1,270 @@
+﻿codice,categoria,item,variante,file,riferimento,note
+FR01-S,Frantoio,Tramoggia,S,FR01-S.png,v3.0,
+FR01-M,Frantoio,Tramoggia,M,FR01-M.png,v3.0,
+FR01-L,Frantoio,Tramoggia,L,FR01-L.png,v3.0,
+FR01-XL,Frantoio,Tramoggia,XL,FR01-XL.png,v3.0,
+FR02-S,Frantoio,Lavatrice,S,FR02-S.png,v3.0,
+FR02-M,Frantoio,Lavatrice,M,FR02-M.png,v3.0,
+FR02-L,Frantoio,Lavatrice,L,FR02-L.png,v3.0,
+FR02-XL,Frantoio,Lavatrice,XL,FR02-XL.png,v3.0,
+FR03-S,Frantoio,Frangitore,S,FR03-S.png,v3.0,
+FR03-M,Frantoio,Frangitore,M,FR03-M.png,v3.0,
+FR03-L,Frantoio,Frangitore,L,FR03-L.png,v3.0,
+FR03-XL,Frantoio,Frangitore,XL,FR03-XL.png,v3.0,
+FR04-S,Frantoio,Gramolatrice,S,FR04-S.png,v3.0,
+FR04-M,Frantoio,Gramolatrice,M,FR04-M.png,v3.0,
+FR04-L,Frantoio,Gramolatrice,L,FR04-L.png,v3.0,
+FR04-XL,Frantoio,Gramolatrice,XL,FR04-XL.png,v3.0,
+FR05-S,Frantoio,Decanter,S,FR05-S.png,v3.0,
+FR05-M,Frantoio,Decanter,M,FR05-M.png,v3.0,
+FR05-L,Frantoio,Decanter,L,FR05-L.png,v3.0,
+FR05-XL,Frantoio,Decanter,XL,FR05-XL.png,v3.0,
+FR06-S,Frantoio,Separatore centrifugo,S,FR06-S.png,v3.0,
+FR06-M,Frantoio,Separatore centrifugo,M,FR06-M.png,v3.0,
+FR06-L,Frantoio,Separatore centrifugo,L,FR06-L.png,v3.0,
+FR06-XL,Frantoio,Separatore centrifugo,XL,FR06-XL.png,v3.0,
+FR07-S,Frantoio,Filtro,S,FR07-S.png,v3.0,
+FR07-M,Frantoio,Filtro,M,FR07-M.png,v3.0,
+FR07-L,Frantoio,Filtro,L,FR07-L.png,v3.0,
+FR07-XL,Frantoio,Filtro,XL,FR07-XL.png,v3.0,
+FR08,Frantoio,Microfrantoio integrato,,FR08.png,v3.0,
+OM01-S,Olive da mensa,Calibratrice / crivellatrice,S,OM01-S.png,v3.0,
+OM01-M,Olive da mensa,Calibratrice / crivellatrice,M,OM01-M.png,v3.0,
+OM01-L,Olive da mensa,Calibratrice / crivellatrice,L,OM01-L.png,v3.0,
+OM01-XL,Olive da mensa,Calibratrice / crivellatrice,XL,OM01-XL.png,v3.0,
+OM02-S,Olive da mensa,Selezionatrice ottica,S,OM02-S.png,v3.0,
+OM02-M,Olive da mensa,Selezionatrice ottica,M,OM02-M.png,v3.0,
+OM02-L,Olive da mensa,Selezionatrice ottica,L,OM02-L.png,v3.0,
+OM02-XL,Olive da mensa,Selezionatrice ottica,XL,OM02-XL.png,v3.0,
+OM03-S,Olive da mensa,Schiacciatrice,S,OM03-S.png,v3.0,
+OM03-M,Olive da mensa,Schiacciatrice,M,OM03-M.png,v3.0,
+OM03-L,Olive da mensa,Schiacciatrice,L,OM03-L.png,v3.0,
+OM03-XL,Olive da mensa,Schiacciatrice,XL,OM03-XL.png,v3.0,
+OM04-S,Olive da mensa,Denocciolatrice,S,OM04-S.png,v3.0,
+OM04-M,Olive da mensa,Denocciolatrice,M,OM04-M.png,v3.0,
+OM04-L,Olive da mensa,Denocciolatrice,L,OM04-L.png,v3.0,
+OM04-XL,Olive da mensa,Denocciolatrice,XL,OM04-XL.png,v3.0,
+OM05-S,Olive da mensa,Trituratore per patè,S,OM05-S.png,v3.0,
+OM05-M,Olive da mensa,Trituratore per patè,M,OM05-M.png,v3.0,
+OM05-L,Olive da mensa,Trituratore per patè,L,OM05-L.png,v3.0,
+OM05-XL,Olive da mensa,Trituratore per patè,XL,OM05-XL.png,v3.0,
+OM06-S,Olive da mensa,Miscelatore,S,OM06-S.png,v3.0,
+OM06-M,Olive da mensa,Miscelatore,M,OM06-M.png,v3.0,
+OM06-L,Olive da mensa,Miscelatore,L,OM06-L.png,v3.0,
+OM06-XL,Olive da mensa,Miscelatore,XL,OM06-XL.png,v3.0,
+CP01-S,Confezionamento,Imbottigliatrice,S,CP01-S.png,v3.0,
+CP01-M,Confezionamento,Imbottigliatrice,M,CP01-M.png,v3.0,
+CP01-L,Confezionamento,Imbottigliatrice,L,CP01-L.png,v3.0,
+CP01-XL,Confezionamento,Imbottigliatrice,XL,CP01-XL.png,v3.0,
+CP02-S,Confezionamento,Tappatrice / etichettatrice bottiglie,S,CP02-S.png,v3.0,
+CP02-M,Confezionamento,Tappatrice / etichettatrice bottiglie,M,CP02-M.png,v3.0,
+CP02-L,Confezionamento,Tappatrice / etichettatrice bottiglie,L,CP02-L.png,v3.0,
+CP02-XL,Confezionamento,Tappatrice / etichettatrice bottiglie,XL,CP02-XL.png,v3.0,
+CP03-S,Confezionamento,Dosatrice vasetti,S,CP03-S.png,v3.0,
+CP03-M,Confezionamento,Dosatrice vasetti,M,CP03-M.png,v3.0,
+CP03-L,Confezionamento,Dosatrice vasetti,L,CP03-L.png,v3.0,
+CP03-XL,Confezionamento,Dosatrice vasetti,XL,CP03-XL.png,v3.0,
+CP04-S,Confezionamento,Tappatrice vasetti,S,CP04-S.png,v3.0,
+CP04-M,Confezionamento,Tappatrice vasetti,M,CP04-M.png,v3.0,
+CP04-L,Confezionamento,Tappatrice vasetti,L,CP04-L.png,v3.0,
+CP04-XL,Confezionamento,Tappatrice vasetti,XL,CP04-XL.png,v3.0,
+CP05-S,Confezionamento,Pastorizzatore,S,CP05-S.png,v3.0,
+CP05-M,Confezionamento,Pastorizzatore,M,CP05-M.png,v3.0,
+CP05-L,Confezionamento,Pastorizzatore,L,CP05-L.png,v3.0,
+CP05-XL,Confezionamento,Pastorizzatore,XL,CP05-XL.png,v3.0,
+CP06-S,Confezionamento,Riempitrice secchielli,S,CP06-S.png,v3.0,
+CP06-M,Confezionamento,Riempitrice secchielli,M,CP06-M.png,v3.0,
+CP06-L,Confezionamento,Riempitrice secchielli,L,CP06-L.png,v3.0,
+CP06-XL,Confezionamento,Riempitrice secchielli,XL,CP06-XL.png,v3.0,
+CP07-S,Confezionamento,Chiuditrice secchielli,S,CP07-S.png,v3.0,
+CP07-M,Confezionamento,Chiuditrice secchielli,M,CP07-M.png,v3.0,
+CP07-L,Confezionamento,Chiuditrice secchielli,L,CP07-L.png,v3.0,
+CP07-XL,Confezionamento,Chiuditrice secchielli,XL,CP07-XL.png,v3.0,
+CP08-S,Confezionamento,Riempitrice fusti olive,S,CP08-S.png,v3.0,
+CP08-M,Confezionamento,Riempitrice fusti olive,M,CP08-M.png,v3.0,
+CP08-L,Confezionamento,Riempitrice fusti olive,L,CP08-L.png,v3.0,
+CP08-XL,Confezionamento,Riempitrice fusti olive,XL,CP08-XL.png,v3.0,
+CP09-S,Confezionamento,Riempitrice fusti olio,S,CP09-S.png,v3.0,
+CP09-M,Confezionamento,Riempitrice fusti olio,M,CP09-M.png,v3.0,
+CP09-L,Confezionamento,Riempitrice fusti olio,L,CP09-L.png,v3.0,
+CP09-XL,Confezionamento,Riempitrice fusti olio,XL,CP09-XL.png,v3.0,
+CP10-S,Confezionamento,Riempitrice IBC,S,CP10-S.png,v3.0,
+CP10-M,Confezionamento,Riempitrice IBC,M,CP10-M.png,v3.0,
+CP10-L,Confezionamento,Riempitrice IBC,L,CP10-L.png,v3.0,
+CP10-XL,Confezionamento,Riempitrice IBC,XL,CP10-XL.png,v3.0,
+CP11-S,Confezionamento,Incartonatrice,S,CP11-S.png,v3.0,
+CP11-M,Confezionamento,Incartonatrice,M,CP11-M.png,v3.0,
+CP11-L,Confezionamento,Incartonatrice,L,CP11-L.png,v3.0,
+CP11-XL,Confezionamento,Incartonatrice,XL,CP11-XL.png,v3.0,
+CP12-S,Confezionamento,Termosigillatrice vaschette,S,CP12-S.png,v3.0,
+CP12-M,Confezionamento,Termosigillatrice vaschette,M,CP12-M.png,v3.0,
+CP12-L,Confezionamento,Termosigillatrice vaschette,L,CP12-L.png,v3.0,
+CP12-XL,Confezionamento,Termosigillatrice vaschette,XL,CP12-XL.png,v3.0,
+CP13,Confezionamento,Banco manuale con tramoggia e bilancia,,CP13.png,v3.1,
+AG01,Mezzi agricoli,Trattore usato,,AG01.png,v3.0,
+AG02,Mezzi agricoli,Trattore compatto,,AG02.png,v3.0,
+AG03,Mezzi agricoli,Trattore professionale,,AG03.png,v3.0,
+AG04,Mezzi agricoli,Attrezzatura potatura,,AG04.png,v3.0,
+AG05,Mezzi agricoli,Trincia,,AG05.png,v3.0,
+AG06,Mezzi agricoli,Atomizzatore,,AG06.png,v3.0,
+AG07,Mezzi agricoli,Spandiconcime,,AG07.png,v3.0,
+AG08,Mezzi agricoli,Abbacchiatore,,AG08.png,v3.0,
+AG09,Mezzi agricoli,Scuotitore,,AG09.png,v3.0,
+AG10,Mezzi agricoli,Raccoglitrice scavallante,,AG10.png,v3.0,
+AG11,Mezzi agricoli,Rimorchio agricolo,,AG11.png,v3.0,
+AG12,Mezzi agricoli,Impianto irrigazione,,AG12.png,v3.0,
+TR01,Trasporto,Furgone,,TR01.png,v3.0,
+TR02,Trasporto,Furgone refrigerato,,TR02.png,v3.0,
+TR03,Trasporto,Autocarro leggero,,TR03.png,v3.0,
+TR04,Trasporto,Autocarro pesante,,TR04.png,v3.0,
+TR05,Trasporto,Autoarticolato,,TR05.png,v3.0,
+TR06,Trasporto,Autoarticolato refrigerato,,TR06.png,v3.0,
+TR07,Trasporto,Autocisterna,,TR07.png,v3.0,
+LG01,Movimentazione,Transpallet manuale,,LG01.png,v3.0,
+LG02,Movimentazione,Transpallet elettrico,,LG02.png,v3.0,
+LG03,Movimentazione,Muletto,,LG03.png,v3.0,
+LG04,Movimentazione,Scaffale leggero,,LG04.png,v3.0,
+LG05,Movimentazione,Scaffale industriale,,LG05.png,v3.0,
+LG06,Movimentazione,Bilancia,,LG06.png,v3.0,
+LG07,Movimentazione,Pesa camion,,LG07.png,v3.0,
+CO01,Concimi,Organico,,CO01.png,v3.0,
+CO02,Concimi,Minerale,,CO02.png,v3.0,
+CO03,Concimi,Fioritura,,CO03.png,v3.0,
+CO04,Concimi,Accrescimento,,CO04.png,v3.0,
+FT01,Fitofarmaci,Fungicida,,FT01.png,v3.0,
+FT02,Fitofarmaci,Contro mosca,,FT02.png,v3.0,
+FT03,Fitofarmaci,Fitosanitario BIO,,FT03.png,v3.0,
+PK01-E,Packaging,Bottiglia olio 250 ml,E,PK01-E.png,v3.0/v3.1/v3.5.1,
+PK01-S,Packaging,Bottiglia olio 250 ml,S,PK01-S.png,v3.0/v3.1/v3.5.1,
+PK01-P,Packaging,Bottiglia olio 250 ml,P,PK01-P.png,v3.0/v3.1/v3.5.1,
+PK01-L,Packaging,Bottiglia olio 250 ml,L,PK01-L.png,v3.0/v3.1/v3.5.1,
+PK02-E,Packaging,Bottiglia olio 500 ml,E,PK02-E.png,v3.0/v3.1/v3.5.1,
+PK02-S,Packaging,Bottiglia olio 500 ml,S,PK02-S.png,v3.0/v3.1/v3.5.1,
+PK02-P,Packaging,Bottiglia olio 500 ml,P,PK02-P.png,v3.0/v3.1/v3.5.1,
+PK02-L,Packaging,Bottiglia olio 500 ml,L,PK02-L.png,v3.0/v3.1/v3.5.1,
+PK03-E,Packaging,Bottiglia olio 750 ml,E,PK03-E.png,v3.0/v3.1/v3.5.1,
+PK03-S,Packaging,Bottiglia olio 750 ml,S,PK03-S.png,v3.0/v3.1/v3.5.1,
+PK03-P,Packaging,Bottiglia olio 750 ml,P,PK03-P.png,v3.0/v3.1/v3.5.1,
+PK03-L,Packaging,Bottiglia olio 750 ml,L,PK03-L.png,v3.0/v3.1/v3.5.1,
+PK04-E,Packaging,Bottiglia olio 1 l,E,PK04-E.png,v3.0/v3.1/v3.5.1,
+PK04-S,Packaging,Bottiglia olio 1 l,S,PK04-S.png,v3.0/v3.1/v3.5.1,
+PK04-P,Packaging,Bottiglia olio 1 l,P,PK04-P.png,v3.0/v3.1/v3.5.1,
+PK05-E,Packaging,Confezione olio 5 l,E,PK05-E.png,v3.0/v3.1/v3.5.1,
+PK05-S,Packaging,Confezione olio 5 l,S,PK05-S.png,v3.0/v3.1/v3.5.1,
+PK05-P,Packaging,Confezione olio 5 l,P,PK05-P.png,v3.0/v3.1/v3.5.1,
+PK06,Packaging,Vasetto olive 300 g,,PK06.png,v3.0/v3.1/v3.5.1,
+PK07,Packaging,Vasetto olive 500 g,,PK07.png,v3.0/v3.1/v3.5.1,
+PK08,Packaging,Vasetto olive 1 kg,,PK08.png,v3.0/v3.1/v3.5.1,
+PK09,Packaging,Vasetto patè 100 g,,PK09.png,v3.0/v3.1/v3.5.1,
+PK10,Packaging,Vasetto patè 180 g,,PK10.png,v3.0/v3.1/v3.5.1,
+PK11,Packaging,Vasetto patè 300 g,,PK11.png,v3.0/v3.1/v3.5.1,
+PK12,Packaging,Secchiello 5 kg,,PK12.png,v3.0/v3.1/v3.5.1,
+PK13,Packaging,Secchiello 10 kg,,PK13.png,v3.0/v3.1/v3.5.1,
+PK14,Packaging,Secchiello 15 kg,,PK14.png,v3.0/v3.1/v3.5.1,
+PK15,Packaging,Vaschetta 150 g,,PK15.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK16,Packaging,Vaschetta 250 g,,PK16.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK17,Packaging,Vaschetta 500 g,,PK17.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK18,Packaging,Cartone 6 bottiglie,,PK18.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK19,Packaging,Cartone 12 bottiglie,,PK19.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK20,Packaging,Cartone 12 vasetti,,PK20.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK21,Packaging,Cartone 24 vasetti,,PK21.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK22,Packaging,Separatore cartone,,PK22.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK23,Packaging,Film pallet,,PK23.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+PK24,Packaging,Confezione regalo,,PK24.png,v3.0/v3.1/v3.5.1,Verificare SKU attivo
+ST01-S,Stoccaggio,Silo PRFV olive,S,ST01-S.png,v3.0/v3.5.1,
+ST01-M,Stoccaggio,Silo PRFV olive,M,ST01-M.png,v3.0/v3.5.1,
+ST01-L,Stoccaggio,Silo PRFV olive,L,ST01-L.png,v3.0/v3.5.1,
+ST01-XL,Stoccaggio,Silo PRFV olive,XL,ST01-XL.png,v3.0/v3.5.1,
+ST02-S,Stoccaggio,Serbatoio inox olio,S,ST02-S.png,v3.0/v3.5.1,
+ST02-M,Stoccaggio,Serbatoio inox olio,M,ST02-M.png,v3.0/v3.5.1,
+ST02-L,Stoccaggio,Serbatoio inox olio,L,ST02-L.png,v3.0/v3.5.1,
+ST02-XL,Stoccaggio,Serbatoio inox olio,XL,ST02-XL.png,v3.0/v3.5.1,
+ST03,Stoccaggio,Fusto rosso 220 L,,ST03.png,v3.0/v3.3/v3.5.1,
+ST04,Stoccaggio,Cassone quadrato plastica 240 kg,,ST04.png,v3.0/v3.3/v3.5.1,
+ST05,Stoccaggio,Tanica olio 10 l,,ST05.png,v3.0/v3.3/v3.5.1,
+ST06,Stoccaggio,Tanica olio 25 l,,ST06.png,v3.0/v3.3/v3.5.1,
+ST07,Stoccaggio,Fusto olio 50 l,,ST07.png,v3.0/v3.3/v3.5.1,
+ST08,Stoccaggio,Fusto olio 100 l,,ST08.png,v3.0/v3.3/v3.5.1,
+ST09,Stoccaggio,Fusto olio 200 l,,ST09.png,v3.0/v3.3/v3.5.1,
+ST10,Stoccaggio,IBC 1000 l,,ST10.png,v3.0/v3.3/v3.5.1,
+ST11,Stoccaggio,Pallet legno,,ST11.png,v3.0/v3.3/v3.5.1,
+ST12,Stoccaggio,Pallet plastica,,ST12.png,v3.0/v3.3/v3.5.1,
+ST13,Stoccaggio,Cassetta 25 kg,,ST13.png,v3.0/v3.3/v3.5.1,Verificare se ancora attiva; non sostituisce cassone 240 kg
+ED01-S,Edifici,Capannone agricolo,S,ED01-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED01-M,Edifici,Capannone agricolo,M,ED01-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED01-L,Edifici,Capannone agricolo,L,ED01-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED01-XL,Edifici,Capannone agricolo,XL,ED01-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED02-S,Edifici,Magazzino ordinario,S,ED02-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED02-M,Edifici,Magazzino ordinario,M,ED02-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED02-L,Edifici,Magazzino ordinario,L,ED02-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED02-XL,Edifici,Magazzino ordinario,XL,ED02-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED03-S,Edifici,Stabilimento alimentare,S,ED03-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED03-M,Edifici,Stabilimento alimentare,M,ED03-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED03-L,Edifici,Stabilimento alimentare,L,ED03-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED03-XL,Edifici,Stabilimento alimentare,XL,ED03-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED04-S,Edifici,Locale climatizzato,S,ED04-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED04-M,Edifici,Locale climatizzato,M,ED04-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED04-L,Edifici,Locale climatizzato,L,ED04-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED04-XL,Edifici,Locale climatizzato,XL,ED04-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED05-S,Edifici,Cella refrigerata,S,ED05-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED05-M,Edifici,Cella refrigerata,M,ED05-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED05-L,Edifici,Cella refrigerata,L,ED05-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED05-XL,Edifici,Cella refrigerata,XL,ED05-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED06-S,Edifici,Frantoio (vista edificio),S,ED06-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED06-M,Edifici,Frantoio (vista edificio),M,ED06-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED06-L,Edifici,Frantoio (vista edificio),L,ED06-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED06-XL,Edifici,Frantoio (vista edificio),XL,ED06-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED07-S,Edifici,Stabilimento mensa (vista edificio),S,ED07-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED07-M,Edifici,Stabilimento mensa (vista edificio),M,ED07-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED07-L,Edifici,Stabilimento mensa (vista edificio),L,ED07-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED07-XL,Edifici,Stabilimento mensa (vista edificio),XL,ED07-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED08-S,Edifici,Deposito fresco,S,ED08-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED08-M,Edifici,Deposito fresco,M,ED08-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED08-L,Edifici,Deposito fresco,L,ED08-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED08-XL,Edifici,Deposito fresco,XL,ED08-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED09-S,Edifici,Magazzino prodotti finiti,S,ED09-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED09-M,Edifici,Magazzino prodotti finiti,M,ED09-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED09-L,Edifici,Magazzino prodotti finiti,L,ED09-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED09-XL,Edifici,Magazzino prodotti finiti,XL,ED09-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED10-S,Edifici,Magazzino packaging,S,ED10-S.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED10-M,Edifici,Magazzino packaging,M,ED10-M.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED10-L,Edifici,Magazzino packaging,L,ED10-L.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+ED10-XL,Edifici,Magazzino packaging,XL,ED10-XL.png,v3.0/v3.5.1,Variante grafica; non nuovo acquisto autonomo
+UL01-A,Ulivi,Nocellara del Belice,A,UL01-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL01-B,Ulivi,Nocellara del Belice,B,UL01-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL01-C,Ulivi,Nocellara del Belice,C,UL01-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL01-D,Ulivi,Nocellara del Belice,D,UL01-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL02-A,Ulivi,Bella di Cerignola,A,UL02-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL02-B,Ulivi,Bella di Cerignola,B,UL02-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL02-C,Ulivi,Bella di Cerignola,C,UL02-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL02-D,Ulivi,Bella di Cerignola,D,UL02-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL03-A,Ulivi,Manzanilla,A,UL03-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL03-B,Ulivi,Manzanilla,B,UL03-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL03-C,Ulivi,Manzanilla,C,UL03-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL03-D,Ulivi,Manzanilla,D,UL03-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL04-A,Ulivi,Kalamon,A,UL04-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL04-B,Ulivi,Kalamon,B,UL04-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL04-C,Ulivi,Kalamon,C,UL04-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL04-D,Ulivi,Kalamon,D,UL04-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL05-A,Ulivi,Biancolilla,A,UL05-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL05-B,Ulivi,Biancolilla,B,UL05-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL05-C,Ulivi,Biancolilla,C,UL05-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL05-D,Ulivi,Biancolilla,D,UL05-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL06-A,Ulivi,Coratina,A,UL06-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL06-B,Ulivi,Coratina,B,UL06-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL06-C,Ulivi,Coratina,C,UL06-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL06-D,Ulivi,Coratina,D,UL06-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL07-A,Ulivi,Arbequina,A,UL07-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL07-B,Ulivi,Arbequina,B,UL07-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL07-C,Ulivi,Arbequina,C,UL07-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL07-D,Ulivi,Arbequina,D,UL07-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL08-A,Ulivi,Chemlali,A,UL08-A.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL08-B,Ulivi,Chemlali,B,UL08-B.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL08-C,Ulivi,Chemlali,C,UL08-C.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+UL08-D,Ulivi,Chemlali,D,UL08-D.png,v3.0/v3.5.1,"Fascia grafica: A 1–3, B 5–10, C 15–40, D 80+ anni; interpolare età intermedie"
+VS01,Stati grafici,Fusto rosso 220 L aperto vuoto,,VS01.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"
+VS02,Stati grafici,Fusto rosso 220 L aperto parziale,,VS02.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"
+VS03,Stati grafici,Fusto rosso 220 L aperto pieno,,VS03.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"
+VS04,Stati grafici,Cassone 240 kg vuoto,,VS04.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"
+VS05,Stati grafici,Cassone 240 kg parziale,,VS05.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"
+VS06,Stati grafici,Cassone 240 kg pieno,,VS06.png,v3.3/v3.5.1,"Variante visiva, non item acquistabile"

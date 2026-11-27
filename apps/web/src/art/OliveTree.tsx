@@ -1,3 +1,4 @@
+import { treeSprite } from './assets';
 /**
  * v3.5.1 §2.2 — ulivo 2.5D procedurale (proiezione isometrica comune, luce da sinistra in alto).
  * Stadi 1–3, 5–10, 15–40, 80+ anni con interpolazione; salute e carico di frutti dallo stato reale.
@@ -13,9 +14,32 @@ function rng(seed: string) {
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 }
 
-export function OliveTree({ age, health = 90, fruit = 0, seed = 'olive', size = 220, base = true, title }: {
-  age: number; health?: number; fruit?: number; seed?: string; size?: number; base?: boolean; title?: string;
-}) {
+/**
+ * Ulivo: sprite del registro (fasce B–D, M9) quando disponibile, altrimenti disegno procedurale.
+ * Lo sprite cresce in scala con l'età dentro la fascia e vira al giallo con la salute bassa.
+ */
+export function OliveTree(props: TreeProps) {
+  const sprite = props.procedural ? null : treeSprite(ageStage(props.age));
+  if (!sprite) return <ProceduralTree {...props} />;
+  const { age, health = 90, seed = 'olive', size = 220, title } = props;
+  const t = Math.max(0, Math.min(1, Math.log1p(age) / Math.log1p(90)));
+  const w = 240 * (0.5 + 0.5 * t); const h = w * sprite.h / sprite.w;
+  const sick = Math.max(0, Math.min(1, (75 - health) / 45));
+  const id = `ots-${seed.replace(/[^a-z0-9]/gi, '')}`;
+  // Matrice: desatura e sposta verso il giallo-oliva in proporzione al deperimento.
+  const k = sick * 0.6;
+  const m = [1 - k * 0.2, k * 0.3, 0, 0, 0.02 * k, k * 0.1, 1 - k * 0.25, 0, 0, 0.01 * k, 0, 0, 1 - k * 0.5, 0, 0, 0, 0, 0, 1, 0].join(' ');
+  return (
+    <svg viewBox="0 0 240 230" width={size} height={size * 230 / 240} role="img" aria-label={title ?? `Ulivo di ${Math.round(age)} anni`}>
+      {sick > 0 && <defs><filter id={id}><feColorMatrix type="matrix" values={m} /></filter></defs>}
+      <image href={sprite.file} x={120 - w / 2} y={226 - h} width={w} height={h} filter={sick > 0 ? `url(#${id})` : undefined} />
+    </svg>
+  );
+}
+
+interface TreeProps { age: number; health?: number; fruit?: number; seed?: string; size?: number; base?: boolean; title?: string; procedural?: boolean }
+
+function ProceduralTree({ age, health = 90, fruit = 0, seed = 'olive', size = 220, base = true, title }: TreeProps) {
   const r = rng(seed);
   const t = Math.max(0, Math.min(1, Math.log1p(age) / Math.log1p(90)));
   const crownW = 26 + 66 * t;      // semiasse orizzontale della chioma

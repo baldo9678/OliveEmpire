@@ -4,6 +4,7 @@ import { Dialog, errorText, Meter } from '../components/Ui';
 import { WorkIcon } from '../components/WorkIcon';
 import { PlantView } from '../components/PlantView';
 import { YardScene } from '../art/YardScene';
+import { SPRITES } from '../art/assets';
 import {
   commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
@@ -434,6 +435,7 @@ function FacilityCard({ f, catalog, lots, serverNow, timezone, onLaunch, onDone,
       </header>
 
       <YardScene f={f} lots={lots} />
+      <LineFigures f={f} />
 
       <figure className="floor" aria-label={`Pianta: ${f.usedM2} m² occupati su ${f.coveredM2}`}>
         <div className="floor-bar">
@@ -1042,5 +1044,28 @@ function OrderDialog({ bases, catalog, onClose, onDone }: { bases: LotDto[]; cat
       {quote && <p className="hint">{quote.note}</p>}
       {err && <div className="error-box" role="alert">{err}</div>}
     </Dialog>
+  );
+}
+
+/** M9: vista d'insieme della linea (sprite di servizio) solo se lo stabilimento ha davvero quelle macchine. */
+const OIL_LINE = ['micro_mill', 'washer', 'oil_crusher', 'malaxer', 'decanter', 'separator'];
+const TABLE_LINE = ['calibrator', 'crusher', 'pitter', 'grinder', 'mixer'];
+function LineFigures({ f }: { f: FacilityDto }) {
+  const lines = [
+    { sprite: SPRITES.LN01, title: 'Linea olio', codes: OIL_LINE },
+    { sprite: SPRITES.LN02, title: 'Linea olive da mensa', codes: TABLE_LINE },
+  ].map((l) => ({ ...l, machines: f.machines.filter((m) => l.codes.includes(m.code)) })).filter((l) => l.machines.length > 0);
+  if (!lines.length) return null;
+  return (
+    <div className="line-figs">
+      {lines.map((l) => (
+        <figure key={l.title} className="line-fig">
+          <img src={l.sprite.file} alt={l.sprite.note} loading="lazy" />
+          <figcaption className="small">
+            <b>{l.title}</b>: {l.machines.map((m) => `${m.name} ${m.size}${m.activeOperation ? ' (in lavoro)' : m.state === 'broken' ? ' (guasta)' : ''}`).join(', ')}
+          </figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }

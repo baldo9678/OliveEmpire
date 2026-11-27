@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 26/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.14.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.14.0`
 
 ## Milestone
 
@@ -204,6 +204,15 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 | §9 segmenti mensa, listino, commesse per classe | segmenti Economy…Luxury anche per olive e patè; commesse per calibro | M1b (da fare) |
 | §6 agricoltori NPC, conferimento del sabato, credito commerciale | conferimento dai produttori della zona senza credito, per calibro | M1c (da fare) |
 | §11 tutorial isolato | assente | M21 (da fare) |
+
+## M9 — sprite del registro asset nelle scene (27/11/2026, manifest grafico 1.0.0)
+
+- Registro del proprietario versionato in `docs/assets/Olive_Empire_Registro_Asset.csv` (269 codici). Manifest `apps/web/src/art/assets.ts` (`ASSET_MANIFEST_VERSION 1.0.0`): ogni sprite è legato a un codice del registro; gli sprite sono solo grafica (nessuna capacità, nessun nuovo oggetto acquistabile).
+- Tavole 26/11 22:46 scontornate con `scripts/assets/process-sprites.py` → `apps/web/public/sprites/*.webp` (1,4 MB): ED06-S/M/L/XL (edificio), ST03 (fusto rosso 220 L chiuso), VS06 (cassone 240 kg pieno), UL00-B e UL00-D (ulivo generico), LN01/LN02 (viste d'insieme delle linee, **fuori registro**, marcate `registry: false`).
+- Piazzale: edificio come sprite per taglia grafica (in costruzione: desaturato + ponteggi); fusti pieni/in lavorazione e cassoni pieni come sprite, parziali/vuoti/da pulire restano procedurali; silos spostati sul piazzale; legenda con stato reale delle macchine (totale, in lavoro, guaste).
+- Ulivi: sprite B (5–10 anni) e C/D (15+ anni, scalato con l'età), tinta gialla col calo di salute; fascia A (1–3 anni) resta procedurale.
+- Scheda stabilimento: vista d'insieme della linea olio/mensa mostrata **solo** se lo stabilimento ha macchine di quella linea, con didascalia delle macchine reali.
+- Mancano (fallback procedurale o ED06 come variante): ED01–ED10 diversi da ED06, ulivi per cultivar UL01–UL08, VS01–VS05, macchine singole FR/OM/CF. Lo sprite degli ulivi mostra frutti anche fuori stagione: da sostituire con varianti con/senza frutti.
 
 ## M0 — aggiornamento del catalogo senza reset (26/11/2026, migrazione `0015`)
 

@@ -755,3 +755,9 @@ td.indent { padding-left: 1.6rem; color: var(--ink-soft); }
 .step-chip.completed { background: var(--olive); color: #fff; }
 .order-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; font-size: var(--t-sm); }
 .check { display: flex; gap: 0.5rem; align-items: center; font-size: var(--t-sm); }
+
+/* M9: viste d'insieme delle linee */
+.line-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 12px 0; }
+.line-fig { margin: 0; background: #f4efe4; border: 1px solid #e3dccb; border-radius: 10px; padding: 10px 12px; }
+.line-fig img { width: 100%; height: 150px; object-fit: contain; display: block; }
+.line-fig figcaption { color: #4b5248; margin-top: 6px; }

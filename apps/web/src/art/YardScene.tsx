@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { FacilityDto, LotDto } from '../lib/api';
 import { OliveTree } from './OliveTree';
+import { SPRITES, buildingSprite } from './assets';
 
 /**
  * v3.5.1 §2.2 — stabilimento e piazzale in 2.5D (assi isometrici a ±30°, luce da sinistra).
@@ -42,6 +43,10 @@ function cylinder(x: number, y: number, r: number, h: number, c: { body: string;
   );
 }
 function crate(x: number, y: number, z: number, fill: number, key: string | number) {
+  if (fill >= 1) {
+    const sp = SPRITES.VS06; const w = 21; const h = w * sp.h / sp.w; const [cx, cy] = P(x + 5.5, y + 5.5, 0);
+    return <image key={key} href={sp.file} x={cx - w / 2} y={cy + 6 - h} width={w} height={h} />;
+  }
   const g = box(x, y, z, 11, 11, 9, { top: '#a9afa9', left: '#c4c9c3', right: '#9aa09a' });
   const [tx, ty] = P(x + 5.5, y + 5.5, z + 9 * Math.max(0.25, fill));
   return (
@@ -54,11 +59,19 @@ function crate(x: number, y: number, z: number, fill: number, key: string | numb
   );
 }
 function drum(x: number, y: number, state: 'full' | 'empty' | 'dirty' | 'working', key: string | number) {
+  if (state === 'full' || state === 'working') {
+    const sp = SPRITES.ST03; const w = 8.6; const h = w * sp.h / sp.w; const [cx, cy] = P(x, y, 0);
+    return (
+      <g key={key}>
+        <image href={sp.file} x={cx - w / 2} y={cy + 2.5 - h} width={w} height={h} />
+        {state === 'working' && <circle cx={cx} cy={cy - h - 2} r="2.2" fill="#c5a361" />}
+      </g>
+    );
+  }
   const red = state === 'dirty' ? { body: '#8f3e36', shade: '#5c2621', top: '#6e2f29' } : { body: '#b2403a', shade: '#6f2420', top: state === 'empty' ? '#c95a52' : '#2b2b2b' };
   return (
     <g key={key}>
       {cylinder(x, y, 4, 13, red, undefined)}
-      {state === 'working' && (() => { const [cx, cy] = P(x, y, 15); return <circle cx={cx} cy={cy - 4} r="2.2" fill="#c5a361" />; })()}
     </g>
   );
 }
@@ -89,48 +102,29 @@ export function YardScene({ f, lots }: { f: FacilityDto; lots: LotDto[] }) {
   const els: ReactElement[] = [];
 
   // Piazzale: pavimentazione e strisce di percorso.
-  const yard = [P(-16, -14), P(W + 78, -14), P(W + 78, D + 64), P(-16, D + 64)] as const;
-  // Edificio: muri in pietra/intonaco, fronte aperto verso il piazzale (lato destro), tetto.
-  const wall = { top: '#ebe2cd', left: '#d8cbae', right: '#bfae8b' };
-  els.push(box(bx, by, 0, W, 3, H, wall, 'wall-back'));
-  els.push(box(bx, by, 0, 3, D, H, wall, 'wall-left'));
-  for (let k = 10; k < W - 12; k += 22) els.push(<polygon key={`win-${k}`} points={pts([P(k, 3, H * 0.45), P(k + 12, 3, H * 0.45), P(k + 12, 3, H * 0.8), P(k, 3, H * 0.8)])} fill="#7f9aa3" stroke="#6d6557" strokeWidth="0.8" />);
-  for (let k = 12; k < D - 10; k += 24) els.push(<polygon key={`winl-${k}`} points={pts([P(3, k, H * 0.45), P(3, k + 12, H * 0.45), P(3, k + 12, H * 0.8), P(3, k, H * 0.8)])} fill="#6f8890" stroke="#6d6557" strokeWidth="0.8" />);
-  // Portone del magazzino sul lato sinistro, verso il piazzale di carico.
-  els.push(<polygon key="door" points={pts([P(3, D - 30, 0), P(3, D - 10, 0), P(3, D - 10, H * 0.62), P(3, D - 30, H * 0.62)])} fill="#6f7f5c" />);
-  // Interno: pavimento in cemento con linee gialle.
-  els.push(<polygon key="floor" points={pts([P(3, 3, 0.2), P(W, 3, 0.2), P(W, D, 0.2), P(3, D, 0.2)])} fill="#cfcabd" />);
-  els.push(<polyline key="lane" points={pts([P(8, D - 10, 0.3), P(W - 6, D - 10, 0.3)])} stroke="#d8b23a" strokeWidth="1.2" fill="none" />);
-  // Macchine: un blocco inox per macchina installata (grandezza dalla taglia), stato dal server.
-  const machines = f.machines.filter((m) => !['oil_silo', 'fiberglass_tank'].includes(m.code));
-  machines.slice(0, 14).forEach((m, i) => {
-    const col = i % 7; const row = Math.floor(i / 7);
-    const s = { S: 10, M: 13, L: 16, XL: 19 }[m.size as 'S'] ?? 13;
-    const x = 10 + col * ((W - 24) / 7); const y = 12 + row * 24;
-    const busy = !!m.activeOperation; const broken = m.state === 'broken';
-    els.push(box(x, y, 0, s, s * 0.8, s * 0.9, { top: broken ? '#c7958f' : '#dfe4e5', left: '#b9c1c3', right: '#98a2a5' }, `m-${m.id}`));
-    if (busy) { const [cx, cy] = P(x + s / 2, y + s * 0.4, s * 0.9 + 3); els.push(<circle key={`mb-${m.id}`} cx={cx} cy={cy} r="2.2" fill="#6ea04a"><animate attributeName="opacity" values="1;0.3;1" dur="1.4s" repeatCount="indefinite" /></circle>); }
-  });
-  // Silos in vetroresina (sivigliana/olive) bianchi, con livello del contenuto.
+  const yard = [P(-16, -14), P(W + 78, -14), P(W + 78, D + 92), P(-16, D + 92)] as const;
+  // Edificio: sprite del registro (M9) per taglia grafica, appoggiato sull'impronta W × D.
+  // Le macchine non si disegnano una per una: lo sprite mostra l'interno, la legenda riporta lo stato reale.
+  const spr = buildingSprite(size);
+  const bw = (W + D) * C * 1.5; const bh = bw * spr.h / spr.w;
+  const bcx = (W - D) * C / 2; const bottom = (W + D) / 2 + 22;
+  els.push(
+    <image key="building" href={spr.file} x={bcx - bw / 2} y={bottom - bh} width={bw} height={bh}
+      style={operational ? undefined : { filter: 'grayscale(0.85) opacity(0.7)' }} />,
+  );
+  if (!operational) els.push(<g key="scaffold" opacity="0.9">{[10, 30, 50, 70].map((k) => box(k, -6, 0, 1, 1, H + 10, { top: '#c5a361', left: '#c5a361', right: '#a88a4f' }, `sc-${k}`))}</g>);
+  void bx; void by; void metalRoof;
+  // Silos in vetroresina sul piazzale (davanti al lato destro), con livello del contenuto.
   tanks.slice(0, 8).forEach((t, i) => {
     const r = { S: 6, M: 8.5, L: 11, XL: 13 }[t.variant as 'S'] ?? 8.5; const h = r * 3.2;
-    els.push(cylinder(W - 14 - (i % 4) * 22, D - 30 - Math.floor(i / 4) * 22, r, h, { body: '#eef0ec', shade: '#b9bfba', top: '#f8f9f6' },
+    els.push(cylinder(W + 18 + (i % 4) * 17, D + 22 + Math.floor(i / 4) * 22, r, h, { body: '#eef0ec', shade: '#b9bfba', top: '#f8f9f6' },
       { level: t.content ? Math.min(1, t.content.kg / t.usefulKg) : 0, color: '#778c59' }, `t-${t.id}`));
   });
-  // Silos inox dell'olio con livello.
+  // Silos inox dell'olio con livello, in fila davanti ai cassoni.
   f.silos.slice(0, 8).forEach((s, i) => {
-    els.push(cylinder(18 + i * 13, D - 18, 5.5, 22, { body: '#c9d0d3', shade: '#7f8a8e', top: '#e6eaec' },
+    els.push(cylinder(2 + i * 12, D + 76, 5.5, 22, { body: '#c9d0d3', shade: '#7f8a8e', top: '#e6eaec' },
       { level: s.capacityL > 0 ? s.usedL / s.capacityL : 0, color: '#c5a361' }, `s-${s.id}`));
   });
-  // Tetto: lato posteriore in tegole o lamiera (solo falda di fondo, l'interno resta visibile).
-  const roof = metalRoof ? '#8e979a' : '#b77953';
-  const RD = D * 0.3; const RZ = H + 14;
-  els.push(<polygon key="roof" points={pts([P(-3, -3, H), P(W + 3, -3, H), P(W + 3, RD, RZ), P(-3, RD, RZ)])} fill={roof} />);
-  els.push(<polygon key="roof-side" points={pts([P(-3, -3, H), P(-3, RD, RZ), P(-3, RD, H)])} fill="#d0c2a3" />);
-  els.push(<polygon key="roof-edge" points={pts([P(-3, RD, RZ), P(W + 3, RD, RZ), P(W + 3, RD, RZ - 2), P(-3, RD, RZ - 2)])} fill={metalRoof ? '#6c7477' : '#7d4f35'} />);
-  for (let k = 2; k < W; k += metalRoof ? 8 : 5) els.push(<line key={`tile-${k}`} x1={P(k, -3, H)[0]} y1={P(k, -3, H)[1]} x2={P(k, RD, RZ)[0]} y2={P(k, RD, RZ)[1]} stroke={metalRoof ? '#7c8588' : '#9a5e40'} strokeWidth="0.7" />);
-  if (!metalRoof && f.foodGrade) for (let k = 12; k < W - 30; k += 34) els.push(<polygon key={`pv-${k}`} points={pts([P(k, 2, H + 2.3), P(k + 22, 2, H + 2.3), P(k + 22, RD - 6, RZ - 1.6), P(k, RD - 6, RZ - 1.6)])} fill="#2d3f5a" stroke="#c0c8d0" strokeWidth="0.5" opacity="0.9" />);
-  if (!operational) els.push(<g key="scaffold" opacity="0.75">{[10, 30, 50].map((k) => box(k, -6, 0, 1, 1, H + 6, { top: '#c5a361', left: '#c5a361', right: '#a88a4f' }, `sc-${k}`))}</g>);
 
   // Piazzale: cassoni su pallet (raggruppati), fusti rossi su pallet da 4.
   crateList.slice(0, CRATE_MAX).forEach((fill, i) => {
@@ -140,13 +134,13 @@ export function YardScene({ f, lots }: { f: FacilityDto; lots: LotDto[] }) {
   });
   // Pallet prima, poi i fusti in ordine di profondità (x + y), per una sovrapposizione corretta.
   const placed = drums.slice(0, DRUM_MAX).map((d, i) => {
-    const p = Math.floor(i / 4); const k = i % 4; const px = W + 12 + (p % 4) * 15; const py = 6 + Math.floor(p / 4) * 15;
+    const p = Math.floor(i / 4); const k = i % 4; const px = W + 24 + (p % 4) * 15; const py = 6 + Math.floor(p / 4) * 15;
     return { d, p, px, py, x: px + 3 + (k % 2) * 5.5, y: py + 3 + Math.floor(k / 2) * 5.5 };
   });
   [...new Map(placed.map((q) => [q.p, q])).values()].sort((a, b) => a.px + a.py - b.px - b.py).forEach((q) => els.push(pallet(q.px, q.py, `p-${q.p}`)));
   placed.sort((a, b) => a.x + a.y - b.x - b.y).forEach((q) => els.push(drum(q.x, q.y, drumState(q.d), `d-${q.d.id}`)));
   // Ulivi intorno al piazzale (decorativi, deterministici).
-  const trees = [[-26, D + 50], [-24, -8], [W + 70, -18], [W + 74, D + 58]].map(([x, y], i) => {
+  const trees = [[-26, D + 70], [-24, -8], [W + 70, -18], [W + 74, D + 86]].map(([x, y], i) => {
     const [sx, sy] = P(x!, y!); return <g key={`tr-${i}`} transform={`translate(${sx - 30} ${sy - 56})`}><OliveTree age={25 + i * 10} seed={`yard-${i}`} size={60} base={false} /></g>;
   });
 
@@ -164,12 +158,12 @@ export function YardScene({ f, lots }: { f: FacilityDto; lots: LotDto[] }) {
         <defs>
           <linearGradient id="yard-pave" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#d6d0c2" /><stop offset="1" stopColor="#c2bba9" /></linearGradient>
         </defs>
-        <polygon points={pts([P(-40, -36), P(W + 100, -36), P(W + 100, D + 86), P(-40, D + 86)])} fill="#b8b48c" />
+        <polygon points={pts([P(-40, -36), P(W + 100, -36), P(W + 100, D + 114), P(-40, D + 114)])} fill="#b8b48c" />
         <polygon points={pts(yard)} fill="url(#yard-pave)" />
-        <polyline points={pts([P(W + 7, -12), P(W + 7, D + 62)])} stroke="#d8b23a" strokeWidth="1.4" strokeDasharray="6 4" fill="none" />
+        <polyline points={pts([P(W + 7, -12), P(W + 7, D + 90)])} stroke="#d8b23a" strokeWidth="1.4" strokeDasharray="6 4" fill="none" />
         <polyline points={pts([P(-14, D + 5), P(W + 76, D + 5)])} stroke="#d8b23a" strokeWidth="1.4" strokeDasharray="6 4" fill="none" />
-        <polygon points={pts([P(-16, D + 64), P(W + 78, D + 64), P(W + 78, D + 64, 5), P(-16, D + 64, 5)])} fill="#cdbf9f" />
-        <polygon points={pts([P(W + 78, -14), P(W + 78, D + 64), P(W + 78, D + 64, 5), P(W + 78, -14, 5)])} fill="#b9aa86" />
+        <polygon points={pts([P(-16, D + 92), P(W + 78, D + 92), P(W + 78, D + 92, 5), P(-16, D + 92, 5)])} fill="#cdbf9f" />
+        <polygon points={pts([P(W + 78, -14), P(W + 78, D + 92), P(W + 78, D + 92, 5), P(W + 78, -14, 5)])} fill="#b9aa86" />
         {trees.slice(0, 2)}
         {els}
         {trees.slice(2)}
@@ -179,6 +173,7 @@ export function YardScene({ f, lots }: { f: FacilityDto; lots: LotDto[] }) {
         <span><i className="sw drum" />Fusti: <b className="num">{counts.full}</b> pieni, <b className="num">{counts.working}</b> in lavorazione, <b className="num">{counts.empty}</b> vuoti puliti, <b className="num">{counts.dirty}</b> da pulire{drums.length > DRUM_MAX ? ` (disegnati ${DRUM_MAX})` : ''}</span>
         <span><i className="sw tank" />Silos in vetroresina: <b className="num">{tanks.length}</b></span>
         <span><i className="sw steel" />Silos inox olio: <b className="num">{f.silos.length}</b></span>
+        <span>Macchine: <b className="num">{f.machines.length}</b>, in lavoro <b className="num">{f.machines.filter((m) => m.activeOperation).length}</b>{f.machines.some((m) => m.state === 'broken') ? <>, guaste <b className="num">{f.machines.filter((m) => m.state === 'broken').length}</b></> : null}</span>
         <span className="muted">Taglia grafica {size} da {f.coveredM2.toLocaleString('it-IT')} m² coperti</span>
       </figcaption>
     </figure>
