@@ -22,7 +22,8 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "sim:startup": "tsx scripts/sim/startup-season.ts"
+    "sim:startup": "tsx scripts/sim/startup-season.ts",
+    "sim:v352": "tsx scripts/sim/v352-gate.ts"
   },
   "devDependencies": {
     "@olive/api": "workspace:*",

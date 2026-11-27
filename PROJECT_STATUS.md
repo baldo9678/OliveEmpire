@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.19.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.2 (prevalente dal 27/11/2026: gate economico eseguito, listini in attesa di decisione)** > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.19.0`
 
 ## Milestone
 
@@ -17,6 +17,8 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementa
 | — | v3.5.1 M1c: agricoltori NPC, conferimenti, credito commerciale | **Completata** (27/11/2026, catalogo 2.15.0, migrazione `0019`); vedi sotto |
 | — | v3.5.1 M21a: motore del tutorial isolato, definizioni, avanzamento, guida, enciclopedia | **Completata** (27/11/2026, migrazione `0020`) |
 | — | v3.5.1 M21b/M21c: percorsi completi, evidenziazione, «Mostra calcolo», guida contestuale | **Completata** (27/11/2026); restano le lezioni che dipendono da funzioni non ancora nel gioco (blend B07, fornitori con consegna D01 → M16) |
+| — | v3.5.2 M0: audit, matrice vecchio→nuovo, gate economico §10.4 (1.000 imprese × 20 annate) | **Completata** (27/11/2026); listini v3.5.2 **non attivi** fino alle decisioni in `docs/simulations/v3.5.2/CONCLUSIONI.md` |
+| — | v3.5.2 M22a/M22b/M22c (raccolta a giornate, listini cultivar/qualità, costi industriali, blend, fido rotativo) | Da fare dopo le decisioni |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
 
@@ -189,6 +191,14 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Reputazione = affidabilità commerciale della rete.
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## v3.5.2 — audit e gate economico (27/11/2026, catalogo invariato 2.19.0)
+
+- La v3.5.2 sostituisce la v3.5.1. Matrice vecchio→nuovo in `docs/v3.5.2/MATRICE_GAP.md`: già conformi naturale/Premium mensa eliminati, doppia qualità, basi DO/SV, listini e classi mensa, conferimenti e credito commerciale, tutorial isolato; da fare prezzi per cultivar e curva qualità, raccolta a giornate, costi colturali e industriali v3.5.2, cassetta 25 kg, blend con ottimizzatore, fido rotativo con rating, fornitori, cartella agronomica avanzata.
+- Tre regole della specifica contraddicono decisioni del 27/11 (prezzo degli oli esteri, abbacchiatore 1.050 kg/h, fido al 30% del fatturato) e una non è compatibile con lo starter kit (riferimenti e domanda ×1): nessuna è stata cambiata.
+- Gate §10.4: `packages/simulation/src/v352gate.ts`, `pnpm sim:v352` → `docs/simulations/v3.5.2/{config.json,results.json,report.md,CONCLUSIONI.md}`; opzioni per l'agricoltore in `farmer-options.md`. Scenari A (catalogo attivo), B (+50% costi), C (v3.5.2), D (C +20%), isolamenti per blocco, 15 stress, calibrazione della domanda, monocolture, sonde per strategia × cultivar × dimensione.
+- Esiti principali (C, ROE prima annata su E0): mensa trasformata 31–34% (Bella fino a 49%), frantoio+imbottigliamento 19%, frantoio 10%, agricoltore ~0% (20% del fresco invenduto). Domanda ×10 mai satura, ×1 rovinosa. La programmazione Premium vale fino a +15 punti tramite il decadimento. Il fido v3.5.2 copre la prima annata di frantoio e integrato. La rete NPC del catalogo è troppo piccola per 1.000 attivi. Otto decisioni aperte in `CONCLUSIONI.md` §5.
+- Test: `tests/unit/v352-gate.test.ts` (esempi T40, T41, T43, T47, T50, T53, T54, §10.4 e riproducibilità).
 
 ## v3.5.1 — audit del repository e piano (26/11/2026)
 
