@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.15.0';
+export const BALANCE_VERSION = '2.16.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -32,6 +32,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.9.0', notes: 'Aggiornamento v3.1 (prevale su v2.9 e catalogo v3.0 dove incompatibili): silos in vetroresina multifunzione S/M/L/XL e fusti alimentari riutilizzabili 50–250 kg al posto delle vasche di trattamento e fermentazione; carico, deamarizzazione, maturazione e conservazione nello stesso contenitore con stati, pulizia e riuso; budget dei trattamenti con ripartizione analitica consumabili/lavoro/energia e fattori operativi del contenitore; schiacciatura (resa 98%) e denocciolatura solo su olive intere già trattate, a fine ciclo; banco manuale per secchielli e fusti non retail a €20/ora reale × indice salari; retail solo industriale; termosigillatrice vaschette RETAIL_TRAY_SEALER con vaschette 150/250/500 g e contoterzismo €0,20/unità.' },
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
+  { version: '2.16.0', notes: 'Decisione del proprietario (27/11/2026): la classificazione è gratuita per gli agricoltori; ogni acquirente paga solo quella di ciò che compra. Chi compra la mensa non paga il sottocrivello (salvo se compra entrambe); chi compra l’olio paga la classificazione del sottocrivello; la parte che resta all’agricoltore non la paga nessuno. Confermate le proposte del 2.15.0 (rosa 4 + 3 per livello, avviso al 10% di cassa residua, orizzonte della previsione, classificazione alla consegna senza tempo macchina).' },
   { version: '2.15.0', notes: 'M1c v3.5.1 (chiusura): rosa personale di agricoltori (4 iniziali + 3 per livello di rete oltre il primo, B) con rinnovo annuo esplicito; classificazione del sottocrivello a carico del primo stabilimento che classifica (acquirente mensa, o acquirente olio se la mensa non è convocata: tutta la massa da classificare), alla tariffa della calibratrice propria o del contoterzista; previsione di cassa e avviso di deficit prospettico prima della convocazione (T36); conferimento per calibro dai produttori della zona ritirato.' },
   { version: '2.5.0', notes: 'Decisione del proprietario (26/11/2026): dotazione iniziale di ogni giocatore oltre ai 250.000 di capitale: 10 ha di uliveto tradizionale di 30 anni con la cultivar tipica della regione e un magazzino di stoccaggio da 200 m², conferiti come capitale in natura.' },
 ] as const;

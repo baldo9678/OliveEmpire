@@ -138,7 +138,7 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
             {quote.warnings.length > 0 && <ul className="alerts" style={{ color: 'var(--warn)' }} aria-label="Avvisi">{quote.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
           </>
         )}
-        <p className="hint">La stima non è una fattura: quantità e importo finali alla pesatura e classificazione. La classificazione la paga il primo stabilimento che classifica: chi convoca la mensa paga il sottocrivello; chi convoca solo l’olio di un raccolto misto classifica tutta la massa (i calibri idonei restano all’agricoltore).</p>
+        <p className="hint">La stima non è una fattura: quantità e importo finali alla pesatura e classificazione. La classificazione è gratuita per l’agricoltore: ognuno paga solo quella di ciò che compra. Chi convoca la mensa crivella i calibri idonei nel proprio stabilimento; chi convoca l’olio paga la classificazione del sottocrivello; con «Entrambe» si paga tutta la massa.</p>
         <div><button className="btn" disabled={busy || picked.length === 0 || !facilityId || (quote?.blocks.length ?? 0) > 0} onClick={async () => {
           setBusy(true); setError(null);
           try {

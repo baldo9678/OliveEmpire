@@ -95,18 +95,16 @@ export async function classificationRate(q: Queryable, facilityId: string) {
 }
 
 /**
- * Kg da classificare a carico di questa categoria (il primo stabilimento che classifica paga, una volta sola):
- * - mensa: il sottocrivello, separato alla consegna (i calibri idonei si crivellano poi come lavorazione);
- * - olio: nulla se la mensa dello stesso agricoltore è convocata (la classifica chi compra la mensa);
- *   altrimenti tutta la massa da classificare, perché i calibri idonei restano all'agricoltore.
+ * Kg da classificare a carico di questa categoria (decisione del proprietario, 27/11/2026): ogni acquirente
+ * paga la classificazione solo di ciò che compra; per l'agricoltore è gratuita e la parte che gli resta non la
+ * paga nessuno.
+ * - mensa: nulla alla consegna (i calibri idonei si crivellano poi come lavorazione di chi li ha comprati);
+ * - olio: il sottocrivello separato dalla massa da mensa (le olive interamente da olio non si classificano).
+ * Chi convoca entrambe paga quindi tutta la massa: sottocrivello alla consegna + calibri idonei in crivellatura.
  */
-async function classificationKgFor(q: Queryable, s: SeasonRow, category: 'table' | 'oil', tableBooked: boolean) {
-  const k = categoryKg(s);
-  if (category === 'table') return k.undersize;
-  return tableBooked ? 0 : roundQty(Number(s.table_kg));
+function classificationKgFor(s: SeasonRow, category: 'table' | 'oil') {
+  return category === 'table' ? 0 : categoryKg(s).undersize;
 }
-const tableSlotBooked = async (q: Queryable, farmerId: string, season: number) =>
-  !!(await maybeOne(q, `SELECT 1 FROM conferment_bookings WHERE farmer_id = $1 AND season_no = $2 AND category = 'table' AND status <> 'cancelled'`, [farmerId, season]));
 
 /** Numero massimo della rosa: iniziale + crescita con la rete commerciale (B). */
 async function rosterMax(q: Queryable, companyId: string) {
@@ -272,7 +270,6 @@ async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
   const kgTotal = cats.reduce((a, c) => a + (c === 'table' ? k.table : k.oil), 0);
   const free = Number(wh.capacity) - (await locationUsageKg(tx, wh.id)) - Number(incoming.kg) - extraIncomingKg;
   const cls = await classificationRate(tx, fac.id);
-  const tableBooked = cats.includes('table') || await tableSlotBooked(tx, f.id, season);
   let advanceTotal = D(0); let creditTotal = D(0); let classTotal = D(0);
   const rows: Array<{ id: string; category: 'table' | 'oil'; kg: number; price: Decimal; invoice: Decimal; advance: Decimal; classKg: number; classCost: Decimal }> = [];
   for (const c of cats) {
@@ -280,7 +277,7 @@ async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
     const kg = c === 'table' ? k.table : k.oil;
     const invoice = roundCent(price.times(kg));
     const adv = roundCent(invoice.times(advance));
-    const classKg = await classificationKgFor(tx, s, c, tableBooked);
+    const classKg = classificationKgFor(s, c);
     const classCost = roundCent(cls.rate.times(classKg));
     advanceTotal = advanceTotal.plus(adv); creditTotal = creditTotal.plus(invoice.minus(adv)); classTotal = classTotal.plus(classCost);
     rows.push({ id: randomUUID(), category: c, kg, price, invoice, advance: adv, classKg, classCost });
@@ -436,9 +433,8 @@ async function deliver(tx: Tx, b: { id: string; world_id: string; company_id: st
   const credit = invoice.minus(advance);
   const wh = await one<{ id: string; region_id: string }>(tx, `SELECT s.id, f.region_id FROM storage_locations s JOIN facilities f ON f.id = s.facility_id
     WHERE s.facility_id = $1 AND s.type = 'facility_warehouse'`, [b.facility_id]);
-  // Classificazione a carico del primo stabilimento che classifica, ricalcolata alla consegna (una convocazione
-  // della mensa annullata nel frattempo sposta la classificazione su chi compra l'olio). Capitalizzata nel lotto.
-  const classKg = await classificationKgFor(tx, s, b.category, b.category === 'table' || await tableSlotBooked(tx, f.id, b.season_no));
+  // Classificazione del sottocrivello a carico di chi compra l'olio (gratuita per l'agricoltore), capitalizzata nel lotto.
+  const classKg = classificationKgFor(s, b.category);
   const cls = await classificationRate(tx, b.facility_id);
   const classCost = roundCent(cls.rate.times(classKg));
   const lotValue = invoice.plus(classCost);

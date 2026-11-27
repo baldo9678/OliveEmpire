@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.15.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.1 (prevalente, in implementazione)** > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.16.0`
 
 ## Milestone
 
@@ -222,11 +222,11 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 ## M1c — chiusura (27/11/2026, catalogo 2.15.0, migrazione `0019`)
 
 - **Rosa personale (§6.2, B)**: 4 nominativi locali iniziali, scelti in modo deterministico e non esclusivi, +3 per ogni livello della rete commerciale oltre il primo; aggiungi/togli dalla schermata Agricoltori. **Rinnovo annuo esplicito**: senza rinnovo per l'annata l'agricoltore non si convoca (nessun obbligo automatico). Le aziende esistenti ricevono la rosa iniziale alla prima apertura, compresi gli agricoltori già convocati.
-- **Classificazione a carico del primo stabilimento che classifica**: chi convoca la mensa paga alla consegna la classificazione del sottocrivello (i calibri idonei si crivellano poi come lavorazione); chi convoca solo l'olio di un raccolto misto paga la classificazione di tutta la massa (i calibri idonei restano all'agricoltore); ricalcolata alla consegna (se la mensa viene annullata la paga chi compra l'olio). Tariffa della calibratrice propria installata (manodopera × indice salari + altri costi) o del contoterzista (€ 0,08/kg); capitalizzata nel lotto (D1200), pagata in cassa o, se manca, a servizi maturati (2300). Esempio T30: con calibratrice propria 4.500 × 0,025 alla consegna + 25.500 × 0,025 in crivellatura = € 750.
+- **Classificazione (decisione del proprietario, 27/11/2026, catalogo 2.16.0)**: gratuita per l'agricoltore; ogni acquirente paga solo quella di ciò che compra. Chi compra solo la mensa non paga il sottocrivello (crivella poi i calibri idonei come lavorazione propria); chi compra l'olio paga alla consegna la classificazione del sottocrivello; chi compra entrambe paga tutta la massa; la parte che resta all'agricoltore non la paga nessuno. Tariffa della calibratrice propria installata (manodopera × indice salari + altri costi) o del contoterzista (€ 0,08/kg), capitalizzata nel lotto (D1200), pagata in cassa o, se manca, a servizi maturati (2300). T30 con calibratrice propria: 4.500 × 0,025 alla consegna + 25.500 × 0,025 in crivellatura = € 750.
 - **Preventivo e previsione di cassa (T36)**: `POST /farmers/quote` (stesso calcolo della conferma) per più agricoltori insieme: kg, fattura, anticipo, classificazione, saldo, cassa dopo l'anticipo, plafond; **blocchi** inderogabili (cassa per anticipi, plafond, spazio) e **avvisi** (deficit prospettico senza incassi, deficit anche con gli incassi attesi, meno del 10% di cassa dopo gli anticipi). `GET /cash/forecast`: cassa disponibile fino al sabato successivo con saldi, convocazioni non consegnate, rate dei prestiti e incassi delle fatture emesse (non garantiti). Grafico a gradini e tabella nella schermata Agricoltori.
 - **Conferimento per calibro ritirato**: `POST /growers/deliveries` → `RULE_RETIRED` (410), offerta chiusa con motivo; i lotti legacy in conferimento si crivellano (pagati per calibro) o si restituiscono da un pannello che compare solo se ce ne sono.
 - Test: `farmers-v351` esteso (rosa, rinnovo, crescita con la rete, classificazione una sola volta, T30, solo olio da raccolto misto, T36), `growers` riscritto come legacy (le consegne di prova usano la funzione interna). 270 test verdi.
-- Proposte mie da confermare: dimensione della rosa (4 + 3 per livello), soglia del 10% di cassa residua per l'avviso, orizzonte della previsione (sabato successivo, massimo 21 giorni), classificazione alla consegna senza tempo macchina.
+- **Confermate dal proprietario (27/11/2026)**: dimensione della rosa (4 + 3 per livello), soglia del 10% di cassa residua per l'avviso, orizzonte della previsione (sabato successivo, massimo 21 giorni), classificazione alla consegna senza tempo macchina.
 
 ## Fase 4 — simulazione economica della prima annata (27/11/2026, catalogo 2.14.0)
 

@@ -84,8 +84,8 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(frac.statusCode).toBe(422);
     const a = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table' });
     expect(a.statusCode, a.body).toBe(201);
-    // Classificazione del sottocrivello (4,5 t) a carico del primo stabilimento che classifica: senza calibratrice, contoterzista € 0,08/kg.
-    expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50', classification: '360.00', classificationMode: 'contractor' });
+    // Chi compra solo la mensa non paga la classificazione del sottocrivello (decisione del 27/11/2026).
+    expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50', classification: '0.00' });
     await enlist(B, farmerId); // rapporti non esclusivi: lo stesso agricoltore può stare nella rosa di più aziende
     const dup = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'table' });
     expect(dup.json().error.code).toBe('RESOURCE_BUSY');
@@ -93,6 +93,8 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(both.json().error.code).toBe('RESOURCE_BUSY'); // atomico: nemmeno l'olio viene riservato
     const oil = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'oil', terms: 'credit' });
     expect(oil.statusCode, oil.body).toBe(201);
+    // Chi compra l'olio paga la classificazione del sottocrivello (4,5 t): senza calibratrice, contoterzista € 0,08/kg.
+    expect(oil.json()).toMatchObject({ classification: '360.00', classificationMode: 'contractor' });
     const third = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
     expect(third.json().error.code).toBe('RESOURCE_BUSY');
   });
@@ -102,13 +104,13 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     await advanceTo(5.4);
     const lots = (await call(A, 'GET', '/api/v1/inventory')).json().lots as Array<{ productCode: string; categoryCode: string | null; quantityKg: string; bookValue: string; attributes: Record<string, unknown> }>;
     const t = lots.find((l) => l.attributes.origin === 'conferimento')!;
-    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57735.00' }); // fattura 57.375 + classificazione 360
+    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57375.00' }); // solo la fattura: il sottocrivello non è a carico di chi compra la mensa
     expect(t.attributes.calibreShares).toEqual({ jumbo: 1 }); // solo calibri idonei, da crivellare in stabilimento
-    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57735, 2);
-    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5 + 360, 2); // anticipo + classificazione, nessun trasporto
+    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57375, 2);
+    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5, 2); // solo l'anticipo, nessun trasporto
     expect(await bal(A.companyId, '2000')).toBeCloseTo(28687.5, 2); // debito verso il fornitore
     const bl = (await call(B, 'GET', '/api/v1/inventory')).json().lots.find((l: { attributes: Record<string, unknown> }) => l.attributes.origin === 'conferimento');
-    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '5850.00' }); // l'olio non paga una seconda classificazione
+    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '6210.00' }); // fattura 5.850 + classificazione del sottocrivello 360
     // T30: entrambe le categorie dello stesso agricoltore = 57.375 + 5.850 = 63.225, nessuna massa doppia.
     expect(57375 + 5850).toBe(63225);
     const sched = (await call(A, 'GET', '/api/v1/conferments')).json();
@@ -203,7 +205,7 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect((await call(A, 'GET', '/api/v1/farmers')).json().roster.toRenew).toBe(0);
   });
 
-  it('§6.2 classification charged once to the first classifier; T30 both → €750 with own calibrator; oil-only buyer of a mixed harvest classifies the whole mass', async () => {
+  it('classification free for the farmer, each buyer pays only what it buys; T30 both → €750 with own calibrator', async () => {
     const v = (await call(A, 'GET', '/api/v1/farmers')).json();
     const f = v.farmers.find((x: { roster: { member: boolean; renewed: boolean }; table: { slot: string }; oil: { slot: string }; tableKg: number }) =>
       x.roster.member && x.roster.renewed && x.table.slot === 'free' && x.oil.slot === 'free' && x.tableKg > 0);
@@ -214,10 +216,11 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     const both = await quote('both');
     expect(both.invoice).toBe('63225.00'); // T30: 57.375 + 5.850, nessuna massa doppia
     const rows = both.lines[0].categories as Array<{ category: string; classificationKg: number; classification: string }>;
-    expect(rows.find((r) => r.category === 'table')).toMatchObject({ classificationKg: 4500 });
-    expect(rows.find((r) => r.category === 'oil')).toMatchObject({ classificationKg: 0, classification: '0.00' });
-    // Solo olio da un raccolto misto: chi compra l'olio classifica tutta la massa (i calibri idonei restano all'agricoltore).
-    expect((await quote('oil')).lines[0].categories[0]).toMatchObject({ classificationKg: 30000, classification: '2400.00' });
+    expect(rows.find((r) => r.category === 'table')).toMatchObject({ classificationKg: 0, classification: '0.00' });
+    expect(rows.find((r) => r.category === 'oil')).toMatchObject({ classificationKg: 4500, classification: '360.00' });
+    // Solo mensa: nessuna classificazione alla consegna. Solo olio: il solo sottocrivello; i calibri idonei restano all'agricoltore, gratis.
+    expect((await quote('table')).classification).toBe('0.00');
+    expect((await quote('oil')).lines[0].categories[0]).toMatchObject({ classificationKg: 4500, classification: '360.00' });
     // Con la calibratrice propria (€ 0,025/kg a indice salari 100) la classificazione di tutta la massa vale € 750:
     // sottocrivello alla consegna (112,50) + crivellatura dei calibri idonei come lavorazione (637,50).
     const wage = Number((await one<{ w: string }>(pool, `SELECT r.wage_index AS w FROM facilities f JOIN regions r ON r.id = f.region_id WHERE f.id = $1`, [A.facilityId])).w);
