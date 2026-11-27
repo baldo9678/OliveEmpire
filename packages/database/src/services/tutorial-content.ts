@@ -1,5 +1,5 @@
 import {
-  BALANCE_VERSION, applicationModes, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
+  BALANCE_VERSION, applicationModes, decayPerHour, freshDecay, fertilizers, manualWork, packagingCatalog, farmOperations, farmerNetwork, freshMarket, harvestMethods, machineSpec, processes, seasonPhases, tableOliveContainers, tradeCredit,
 } from '@olive/balance';
 
 /**
@@ -93,7 +93,7 @@ export const LESSONS: LessonDef[] = [
     'Il metodo cambia tempi, costi e qualità da mensa; la qualità olearia non cambia alla raccolta.',
     'Lavorazioni → Raccolta: metodo, destinazione mensa o olio, quantità; i cassoni a bordo campo limitano quanto puoi raccogliere senza svuotarli.',
     'Capacità nominali: {harvestCapacities}. Esempio 2.400 kg: a mano {manual2400}, con lo scuotitore {shaker2400}, più la preparazione.',
-    'Penalità sulla qualità da mensa: {harvestPenalties}. Lotti nei cassoni con doppia qualità.', { kind: 'operation', types: ['harvest'], status: 'started' }),
+    'Penalità sulla qualità da mensa: {harvestPenalties}. Lotti nei cassoni con doppia qualità. Il fresco perde {freshDecay} della qualità all’ora a temperatura ambiente, moltiplicato per il metodo ({decayMultipliers}); in cella {freshDecayCold}. Gli impianti intensivi e superintensivi producono solo olive da olio.', { kind: 'operation', types: ['harvest'], status: 'started' }),
   L('A10', 'A', 'warehouse', 'lot-sell', 'Vendita a peso', 'Vendi un lotto al mercato ufficiale come mensa o come olio.',
     'Il fresco ha due prezzi: mensa e olio, senza moltiplicatori di calibro.',
     'Magazzino → Vendi: scegli la categoria; la quota non idonea alla mensa è pagata come olio.',
@@ -229,6 +229,8 @@ export function lessonFacts(): Record<string, string> {
     phases: seasonPhases.map((s) => s.name).join(', '),
     harvestCapacities: harvestMethods.map((m) => `${m.name.toLowerCase()} ${fmt(m.capacityKgH, 0)} kg/h`).join('; '),
     harvestPenalties: harvestMethods.map((m) => `${m.name.toLowerCase()} ${m.tableQualityDelta}`).join('; '),
+    freshDecay: `${fmt(Number(decayPerHour.freshOrdinary) * 100, 1)}%`, freshDecayCold: `${fmt(Number(decayPerHour.freshRefrigerated) * 100, 1)}%`,
+    decayMultipliers: harvestMethods.map((m) => `${m.name.toLowerCase()} ×${fmt(freshDecay.damageMultiplier[m.code] ?? 1, 2)}`).join(', '),
     manual2400: dur(2400 / manual.capacityKgH), shaker2400: dur(2400 / shaker.capacityKgH),
     tablePrice: fmt(Number(freshMarket.categories[0]!.basePrice)), oilPrice: fmt(Number(freshMarket.categories[1]!.basePrice)),
     millCapacity: fmt(Number(mill?.capacity ?? 0), 0), mill1000: dur(1000 / Number(mill?.capacity ?? 1)),

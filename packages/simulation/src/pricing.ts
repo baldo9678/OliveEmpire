@@ -93,7 +93,7 @@ export function quoteNursery(input: NurseryQuoteInput): NurseryQuote {
 // ---------------------------------------------------------------------------------------------
 // Uliveti radicati da catalogo (§6)
 // ---------------------------------------------------------------------------------------------
-import { rootedOrchards, rootedTraditionalTreePrices } from '@olive/balance';
+import { cultivarRules, rootedOrchards, rootedTraditionalTreePrices } from '@olive/balance';
 import { ageFactor } from './agriculture';
 
 /** Prezzo base per pianta tradizionale con interpolazione lineare tra le età del catalogo (I §6). */
@@ -135,12 +135,17 @@ export function quoteRootedOrchard(input: LandQuoteInput & { cultivarCode: strin
   if (!(cultivar.allowedSystems as readonly string[]).includes(system.code)) {
     throw new DomainError('VALIDATION_ERROR', `${cultivar.name} non compatibile con impianto ${system.name}`);
   }
+  // v3.5.3 §8 R: il mercato NPC vende solo terreno nudo e uliveto tradizionale; intensivi e superintensivi li realizza il giocatore.
+  if (!(cultivarRules.npcOrchardSystems as readonly string[]).includes(system.code)) {
+    throw new DomainError('VALIDATION_ERROR', 'Il mercato vende solo uliveti tradizionali: intensivi e superintensivi si realizzano dal vivaio');
+  }
   const landQ = quoteEmptyLand(input);
   const trees = D(input.hectares).times(system.treesPerHa).floor().toNumber();
   const trad = rootedTraditionalPricePerTree(input.age);
   let pricePerTree: Decimal;
   if (system.code === 'traditional') {
-    pricePerTree = trad.times(cultivar.nurseryMultiplier);
+    // v3.5.3 §8.1 B: listino complessivo €/ha uguale per tutte le cultivar (adulto sano 30.000 €/ha a condizioni standard).
+    pricePerTree = trad;
   } else {
     const f = Math.max(Number(rootedOrchards.minAgeFactor), ageFactor(system.code as 'intensive' | 'superintensive', input.age));
     const perHa = D(150).times(trad).times(system.yieldMultiplier).times(f.toFixed(6)).times(cultivar.nurseryMultiplier);

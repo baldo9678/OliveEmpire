@@ -447,7 +447,8 @@ function TaskLauncher({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
     return () => clearTimeout(t);
   }, [req]);
 
-  const tableOk = catalog.cultivars.find((c) => c.code === o.cultivarCode)?.tableSuitable;
+  // v3.5.3 §8: mensa solo da impianto tradizionale (intensivo e superintensivo esclusivamente olio).
+  const tableOk = catalog.cultivars.find((c) => c.code === o.cultivarCode)?.tableSuitable && o.systemCode === 'traditional';
   if (o.activeOperation) {
     return <aside className="task-box"><h3>Lavorazioni</h3><p className="small">{TASK_LABELS[o.activeOperation.type]} {o.activeOperation.status === 'blocked' ? 'bloccata' : 'in corso'}: seguila nel Centro operativo.</p></aside>;
   }

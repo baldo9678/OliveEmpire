@@ -214,6 +214,7 @@ export async function upgradeWorldsToCurrentBalance(pool: pg.Pool, log: (m: stri
       await tx.query(`INSERT INTO world_regions(world_id, region_id, enabled)
         SELECT $1, r.id, false FROM regions r WHERE r.balance_version_id = $2
           AND NOT EXISTS (SELECT 1 FROM world_regions wr WHERE wr.world_id = $1 AND wr.region_id = r.id)`, [w.id, bv]);
+      await snapshotFreshDecayV353(tx, w.id);
       await tx.query('UPDATE worlds SET balance_version_id = $2 WHERE id = $1', [w.id, bv]);
       await tx.query(`INSERT INTO world_balance_upgrades(world_id, from_version, to_version, remapped_rows) VALUES ($1,$2,$3,$4)
         ON CONFLICT (world_id, from_version, to_version) DO NOTHING`, [w.id, w.version, B.BALANCE_VERSION, remapped]);
@@ -237,4 +238,20 @@ export async function assertWorldsOnCurrentBalance(pool: pg.Pool): Promise<void>
     throw new Error(`Mondi su versione di bilanciamento diversa da ${B.BALANCE_VERSION}: ${r.rows.map((x) => `${x.name} (${x.version})`).join(', ')}. ` +
       'Esegui upgradeWorldsToCurrentBalance (avvio di API, worker e demo) per aggiornarli senza reset.');
   }
+}
+
+/**
+ * v3.5.3 §2/§11: il fresco esistente col vecchio coefficiente (0,030 ordinario, 0,009 refrigerato) viene
+ * fotografato all'attivazione — qualità maturata fino a quel momento col vecchio k — e da lì decade col nuovo k
+ * × moltiplicatore del metodo. Nessun recupero di qualità; idempotente (tocca solo i lotti col vecchio coefficiente).
+ */
+export async function snapshotFreshDecayV353(tx: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }> }, worldId: string) {
+  const mult = B.freshDecay.damageMultiplier;
+  const r = await tx.query(`UPDATE inventory_lots SET
+      quality_score = round((quality_score * exp(-decay_per_hour * greatest(0, extract(epoch FROM (greatest(last_quality_at, now()) - last_quality_at)) / 3600)))::numeric, 4),
+      last_quality_at = greatest(last_quality_at, now()),
+      decay_per_hour = $2::numeric * CASE attributes->>'method' WHEN 'assisted' THEN $3::numeric WHEN 'mechanical' THEN $4::numeric WHEN 'straddle' THEN $5::numeric ELSE 1 END
+    WHERE world_id = $1 AND product_code = 'olive_fresh' AND decay_per_hour IN (0.030, 0.009) AND quantity > 0`,
+    [worldId, B.decayPerHour.freshOrdinary, mult.assisted, mult.mechanical, mult.straddle]);
+  return r.rowCount ?? 0;
 }

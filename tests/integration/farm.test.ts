@@ -89,12 +89,12 @@ describe('M2 — vertical slice agricola', () => {
     expect((await plant({ plotId: plotA, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 }, B.token)).json().error.code).toBe('NOT_FOUND');
     const r = await plant({ plotId: plotA, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 });
     expect(r.statusCode).toBe(201);
-    // 5 ha × 150 = 750 piante × €22 × 1,15 = €18.975 + preparazione €10.000.
-    expect(r.json()).toMatchObject({ trees: 750, treesCost: '18975.00', setupCost: '10000.00', total: '28975.00', cropThisSeason: false, firstCropSeason: 2 });
+    // v3.5.3: 5 ha × 150 = 750 piante × €8 × 1,15 = €6.900 + preparazione €10.000.
+    expect(r.json()).toMatchObject({ trees: 750, treesCost: '6900.00', setupCost: '10000.00', total: '16900.00', cropThisSeason: false, firstCropSeason: 2 });
     nurseryOrchard = r.json().orchardId;
     const again = await plant({ plotId: plotA, cultivarCode: 'coratina', systemCode: 'traditional', age: 2 });
     expect(again.json().error.code).toBe('RESOURCE_BUSY');
-    expect(await balance(A.companyId, '1510')).toBe('28975.00');
+    expect(await balance(A.companyId, '1510')).toBe('16900.00');
   });
 
   it('irrigation cannot be installed without water access; installs with water (§5, §6)', async () => {
@@ -110,14 +110,14 @@ describe('M2 — vertical slice agricola', () => {
       templateId: await templateId('sicilia', 'medium', 'medium', 'moderate'), hectares: 3, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30,
     });
     expect(r.statusCode).toBe(201);
-    // Terreno 3 × 7.500 × 0,95 = 21.375; piante 450 × 175 × 1,15 = 90.562,50; oneri 2% = 2.238,75.
-    expect(r.json()).toMatchObject({ trees: 450, total: '114176.25', cropThisSeason: true });
+    // v3.5.3: terreno 3 × 7.500 × 0,95 = 21.375; piante 450 × 150 = 67.500; oneri 2% = 1.777,50.
+    expect(r.json()).toMatchObject({ trees: 450, total: '90652.50', cropThisSeason: true });
     orchardA = r.json().orchardId;
     // Nessun doppio acquisto delle piante: 1500 terreno + 1510 piante = totale.
     const land = Number(await balance(A.companyId, '1500'));
     const trees = Number(await balance(A.companyId, '1510'));
-    expect(land + trees).toBeCloseTo(63112.5 + 28975 + 17500 + 114176.25, 2);
-    expect((await cash(A.token)).available).toBe('26236.25');
+    expect(land + trees).toBeCloseTo(63112.5 + 16900 + 17500 + 90652.5, 2);
+    expect((await cash(A.token)).available).toBe('61835.00');
   });
 
   it('insufficient funds: rejected with INSUFFICIENT_FUNDS and no debit', async () => {
@@ -380,15 +380,14 @@ describe('M2 — vertical slice agricola', () => {
     expect(processed1 - processed0).toBeLessThanOrEqual(7500 / 3 + 0.001);
   });
 
-  it('fresh olives deteriorate: after a day a table lot is only sellable as oil olives (§11)', async () => {
-    await advanceTo(4.8); // ~18 h dopo la raccolta: decadimento 3%/h del fresco ordinario; mensa < 50, olio ≥ 40
-    const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ id: string; categoryCode: string; quantityKg: string; quality: number; tableEligible: boolean; attributes: Record<string, number> }>;
-    const old = lots.find((l) => !l.tableEligible && !!l.categoryCode && TABLE_ELIGIBLE_CALIBRES.includes(l.categoryCode) && Number(l.quantityKg) >= 10)!;
+  it('fresh olives deteriorate (v3.5.3: k 0,010/h × metodo): after ~18 h a manual table lot keeps decaying slowly and is sellable as oil', async () => {
+    await advanceTo(4.8);
+    const lots = (await get(A.token, '/api/v1/inventory')).json().lots as Array<{ id: string; categoryCode: string; quantityKg: string; quality: number; decayPerHour: string; attributes: Record<string, number> }>;
+    const old = lots.find((l) => !!l.categoryCode && TABLE_ELIGIBLE_CALIBRES.includes(l.categoryCode) && Number(l.quantityKg) >= 10)!;
     expect(old).toBeTruthy();
+    expect(Number(old.decayPerHour)).toBeCloseTo(0.010, 6); // raccolta manuale: moltiplicatore 1
+    expect(old.quality).toBeLessThan(old.attributes.tableQuality!);
     const quotes = (await get(A.token, '/api/v1/market/official/prices')).json().quotes as Array<{ quoteId: string; categoryCode: string }>;
-    const asTable = quotes.find((q) => q.categoryCode === 'table')!;
-    const rej = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: old.id, quantityKg: 10, categoryCode: 'table', quoteId: asTable.quoteId });
-    expect(rej.json().error.code).toBe('CONTRACT_INELIGIBLE');
     const oil = quotes.find((q) => q.categoryCode === 'oil')!;
     const ok = await post(A.token, '/api/v1/market/official/trades', { side: 'sell', lotId: old.id, quantityKg: 10, categoryCode: 'oil', quoteId: oil.quoteId });
     expect(ok.statusCode, ok.body).toBe(201);

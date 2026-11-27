@@ -26,7 +26,8 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  const allowedSystems = useMemo(() => catalog?.cultivars.find((c) => c.code === cultivar)?.allowedSystems ?? ['traditional'], [catalog, cultivar]);
+  // v3.5.3 §8 R: il mercato vende solo uliveti tradizionali; intensivi e superintensivi si piantano dal vivaio.
+  const allowedSystems = useMemo(() => (catalog?.cultivars.find((c) => c.code === cultivar)?.allowedSystems ?? ['traditional']).filter((s): s is string => s === 'traditional') as string[], [catalog, cultivar]);
   useEffect(() => { if (!allowedSystems.includes(system)) setSystem('traditional'); }, [allowedSystems, system]);
 
   useEffect(() => {
@@ -86,7 +87,7 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
           </>
         )}
       </div>
-      {mode === 'rooted' && <p className="hint">L’uliveto fruttifica nell’annata in corso. Se compri ad annata avviata paghi anche le lavorazioni già eseguite dal sistema (concimazione, trinciatura, trattamenti): il prezzo dipende dal momento dell’acquisto.</p>}
+      {mode === 'rooted' && <p className="hint">Solo uliveti tradizionali: intensivi e superintensivi (solo olio) si realizzano dal vivaio su terreno nudo. L’uliveto fruttifica nell’annata in corso. Se compri ad annata avviata paghi anche le lavorazioni già eseguite dal sistema (concimazione, trinciatura, trattamenti): il prezzo dipende dal momento dell’acquisto.</p>}
       {done && <div className="notice" role="status">{done}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="table-wrap">

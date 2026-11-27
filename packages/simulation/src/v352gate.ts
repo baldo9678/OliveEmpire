@@ -35,6 +35,7 @@ export const V352 = {
     coratina: { table: null, oil: 1.50, evo: 9.00 },
     arbequina: { table: null, oil: 0.95, evo: 6.80 },
     chemlali: { table: null, oil: 0.85, evo: 6.00 },
+    lecciana: { table: null, oil: 1.10, evo: 8.00 },
   } as Record<string, { table: number | null; oil: number; evo: number }>,
   /** §6.5 — esponenti comune/specifico (I da testare) e curva qualità a nodi (interpolazione lineare). */
   elasticity: { table: [0.30, 0.35], oil: [0.45, 0.20] } as Record<'table' | 'oil', [number, number]>,

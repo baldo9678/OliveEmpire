@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  TABLE_ELIGIBLE_CALIBRES, advanceFor, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
+  TABLE_ELIGIBLE_CALIBRES, activeCultivars, advanceFor, cultivarRules, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
 import { loadWorldCtx, lockAvailableCash, overdraftLimit, releaseReservation, reserveCash } from './context';
-import { locationUsageKg } from './inventory';
+import { freshDecayPerHour, locationUsageKg } from './inventory';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
 
@@ -36,8 +36,10 @@ export async function ensureFarmers(tx: Tx, worldId: string) {
   const regions = await many<{ id: string; code: string }>(tx,
     `SELECT r.id, r.code FROM world_regions wr JOIN regions r ON r.id = wr.region_id WHERE wr.world_id = $1 AND wr.enabled`, [worldId]);
   for (const r of regions) {
-    const n = await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM farmer_npcs WHERE world_id = $1 AND region_id = $2', [worldId, r.id]);
-    for (let seq = n.n; seq < farmerNetwork.perRegion; seq++) {
+    // v3.5.3 §8: gli agricoltori con cultivar legacy (Chemlali) non producono più; la rete si reintegra con nuovi nominativi.
+    const n = await one<{ n: number; next: number }>(tx, `SELECT count(*) FILTER (WHERE cultivar_code <> ALL($3::text[]))::int AS n, coalesce(max(seq) + 1, 0)::int AS next
+      FROM farmer_npcs WHERE world_id = $1 AND region_id = $2`, [worldId, r.id, cultivarRules.legacy]);
+    for (let seq = n.next, k = n.n; k < farmerNetwork.perRegion; seq++, k++) {
       const key = `farmer:${worldId}:${r.code}:${seq}`;
       const bands = farmerNetwork.sizeBands;
       const total = bands.reduce((a, b) => a + b[2], 0);
@@ -45,7 +47,7 @@ export async function ensureFarmers(tx: Tx, worldId: string) {
       for (const b of bands) { if (u < b[2]) { band = b; break; } u -= b[2]; }
       const ha = Math.round(uniformBetween(`${key}:ha`, band[0], band[1]) * 100) / 100;
       const regional = starterKit.cultivarByRegion[r.code];
-      const pool = cultivars.filter((c) => c.code === regional || uniform(`${key}:cv:${c.code}`) < 0.15).map((c) => c.code);
+      const pool = activeCultivars().filter((c) => c.code === regional || uniform(`${key}:cv:${c.code}`) < 0.15).map((c) => c.code);
       const cultivar = pool[Math.floor(uniform(`${key}:cv`) * pool.length)] ?? regional ?? cultivars[0]!.code;
       const method = ha > farmerNetwork.mechanicalFromHa ? 'mechanical' : uniform(`${key}:m`) < 0.5 ? 'manual' : 'assisted';
       const name = farmerNetwork.names[(seq + r.code.length) % farmerNetwork.names.length]!;
@@ -120,8 +122,8 @@ async function rosterMax(q: Queryable, companyId: string) {
 export async function ensureRoster(tx: Tx, worldId: string, companyId: string, season: number, at: Date) {
   const c = await one<{ seeded: boolean }>(tx, 'SELECT farmer_roster_seeded AS seeded FROM companies WHERE id = $1 FOR UPDATE', [companyId]);
   if (c.seeded) return;
-  const local = await many<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.world_id = $1 AND f.region_id IN
-    (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)`, [worldId, companyId]);
+  const local = await many<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.world_id = $1 AND f.cultivar_code <> ALL($3::text[]) AND f.region_id IN
+    (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)`, [worldId, companyId, cultivarRules.legacy]);
   const picked = local.map((f) => ({ id: f.id, u: uniform(`roster:${companyId}:${f.id}`) })).sort((a, b) => a.u - b.u).slice(0, farmerNetwork.rosterInitial);
   const booked = await many<{ farmer_id: string }>(tx, `SELECT DISTINCT farmer_id FROM conferment_bookings WHERE company_id = $1`, [companyId]);
   const ids = [...new Set([...picked.map((p) => p.id), ...booked.map((b) => b.farmer_id)])];
@@ -139,8 +141,8 @@ export async function addToRoster(tx: Tx, i: { worldId: string; companyId: strin
   const season = await seasonOf(tx, i.worldId, i.at);
   await ensureFarmers(tx, i.worldId);
   await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
-  const f = await maybeOne<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.id = $1 AND f.world_id = $2 AND f.region_id IN
-    (SELECT region_id FROM facilities WHERE company_id = $3 UNION SELECT headquarters_region_id FROM companies WHERE id = $3)`, [i.farmerId, i.worldId, i.companyId]);
+  const f = await maybeOne<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.id = $1 AND f.world_id = $2 AND f.cultivar_code <> ALL($4::text[]) AND f.region_id IN
+    (SELECT region_id FROM facilities WHERE company_id = $3 UNION SELECT headquarters_region_id FROM companies WHERE id = $3)`, [i.farmerId, i.worldId, i.companyId, cultivarRules.legacy]);
   if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nelle regioni dei tuoi stabilimenti');
   const ex = await maybeOne(tx, 'SELECT 1 FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, i.farmerId]);
   if (ex) throw new DomainError('RESOURCE_BUSY', 'Questo agricoltore è già nella tua rosa');
@@ -202,8 +204,8 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
   const rel = await many<{ farmer_id: string; renewed_season: number; since_season: number }>(tx,
     'SELECT farmer_id, renewed_season, since_season FROM supplier_relationships WHERE company_id = $1', [companyId]);
   const farmers = await many<FarmerRow & { region_name: string }>(tx, `SELECT f.*, r.name AS region_name FROM farmer_npcs f JOIN regions r ON r.id = f.region_id
-    WHERE f.world_id = $1 AND f.region_id IN (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)
-    ORDER BY r.name, f.seq`, [worldId, companyId]);
+    WHERE f.world_id = $1 AND f.cultivar_code <> ALL($3::text[]) AND f.region_id IN (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)
+    ORDER BY r.name, f.seq`, [worldId, companyId, cultivarRules.legacy]);
   farmers.sort((a, b) => Number(!rel.some((x) => x.farmer_id === a.id)) - Number(!rel.some((x) => x.farmer_id === b.id)));
   const bookings = await many<{ farmer_id: string; category: string; company_id: string; status: string }>(tx,
     `SELECT farmer_id, category, company_id, status FROM conferment_bookings WHERE season_no = $1 AND farmer_id = ANY($2::uuid[]) AND status <> 'cancelled'`,
@@ -245,6 +247,7 @@ type BookingInput = { worldId: string; companyId: string; farmerId: string; faci
 async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
   const f = await maybeOne<FarmerRow>(tx, 'SELECT * FROM farmer_npcs WHERE id = $1 AND world_id = $2', [i.farmerId, i.worldId]);
   if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore inesistente');
+  if (cultivarRules.legacy.includes(f.cultivar_code)) throw new DomainError('RULE_RETIRED', 'Cultivar legacy: questo agricoltore non produce più (v3.5.3)');
   const fac = await maybeOne<{ id: string; status: string; region_id: string }>(tx, 'SELECT id, status, region_id FROM facilities WHERE id = $1 AND company_id = $2', [i.facilityId, i.companyId]);
   if (!fac) throw new DomainError('NOT_FOUND', 'Stabilimento inesistente');
   if (fac.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Lo stabilimento deve essere operativo per ricevere le olive');
@@ -449,7 +452,7 @@ async function deliver(tx: Tx, b: { id: string; world_id: string; company_id: st
   const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score,
       last_quality_at, decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at)
     VALUES ($1,$2,$3,'olive_fresh',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13,$8) RETURNING id`,
-    [b.world_id, b.company_id, wh.id, b.category === 'table' ? null : 'oil', kg, toMoneyString(lotValue), b.category === 'table' ? tq : oq, at, decayPerHour.freshOrdinary,
+    [b.world_id, b.company_id, wh.id, b.category === 'table' ? null : 'oil', kg, toMoneyString(lotValue), b.category === 'table' ? tq : oq, at, freshDecayPerHour(f.harvest_method),
       JSON.stringify({ origin: 'conferimento', farmerId: f.id, farmer: f.name, method: f.harvest_method, tableQuality: tq, oilQuality: oq,
         ...(b.category === 'table' ? { calibreShares: elig, destination: 'table' } : { destination: 'oil' }) }), wh.region_id, f.cultivar_code, b.season_no]);
   const eventId = `conferment:${b.id}`;

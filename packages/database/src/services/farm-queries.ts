@@ -147,7 +147,7 @@ export async function regionalEvents(q: Queryable, worldId: string, at: Date) {
 
 /** Catalogo agricolo: cultivar della fase corrente, sistemi, lavorazioni, trattamenti, metodi, finestre (dati di bilanciamento). */
 export function farmCatalog() {
-  const alpha = cultivars.filter((c) => enabledInPhase(c));
+  const alpha = cultivars.filter((c) => enabledInPhase(c) && !c.legacy); // v3.5.3: le cultivar legacy non si offrono più
   return {
     cultivars: alpha.map((c) => ({ code: c.code, name: c.name, use: c.use, yieldKgHa: c.yieldKgHa, oilYield: c.oilYield, meanFruitWeightG: c.meanFruitWeightG,
       nurseryMultiplier: c.nurseryMultiplier, allowedSystems: c.allowedSystems, tableSuitable: cultivarTraits[c.code]?.tableSuitable ?? false })),

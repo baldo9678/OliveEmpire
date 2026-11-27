@@ -1,4 +1,4 @@
-import { TABLE_ELIGIBLE_CALIBRES, decayPerHour, harvestQuality, products } from '@olive/balance';
+import { TABLE_ELIGIBLE_CALIBRES, decayPerHour, freshDecay, harvestQuality, products } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, decayedQuality, roundQty, toMoneyString } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
@@ -27,6 +27,10 @@ export interface LotRow {
   status: string;
   output_key?: string | null;
 }
+
+/** v3.5.3 §2: k del fresco × moltiplicatore di danno del metodo di raccolta (manuale 1, abbacchiatore 1,30, scuotitore 1,75, scavallante 2). */
+export const freshDecayPerHour = (method?: string, env: 'ordinary' | 'refrigerated' = 'ordinary') =>
+  (Number(env === 'ordinary' ? decayPerHour.freshOrdinary : decayPerHour.freshRefrigerated) * (freshDecay.damageMultiplier[method ?? 'manual'] ?? 1)).toFixed(6);
 
 /** Qualità corrente: Q0·exp(−k·Δh) dall'ultimo aggiornamento persistito (§11). */
 export const currentQuality = (lot: Pick<LotRow, 'quality_score' | 'last_quality_at' | 'decay_per_hour'>, at: Date) =>
@@ -114,7 +118,7 @@ export async function addHarvestToLot(
          quality_score, last_quality_at, decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, source_operation_id, produced_at, output_key)
        VALUES ($1,$2,$3,'olive_fresh',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$8,$15) RETURNING id`,
       [i.worldId, i.companyId, i.locationId, i.categoryCode, roundQty(i.kg), i.value, i.quality.toFixed(4), i.at,
-       decayPerHour.freshOrdinary, JSON.stringify(i.attributes), i.regionId, i.cultivarCode, i.season, i.operationId, outputKey],
+       freshDecayPerHour(i.attributes.method as string | undefined), JSON.stringify(i.attributes), i.regionId, i.cultivarCode, i.season, i.operationId, outputKey],
     );
     lotId = lot.id;
   }

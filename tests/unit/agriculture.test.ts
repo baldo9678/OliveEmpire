@@ -274,19 +274,20 @@ describe('official price (§12, §23)', () => {
 
 describe('rooted orchards (§6)', () => {
   it('traditional: interpolated tree price, land + trees + 2% fee', () => {
-    expect(rootedTraditionalPricePerTree(25).toFixed(2)).toBe('167.50');
+    expect(rootedTraditionalPricePerTree(25).toFixed(2)).toBe('150.00'); // v3.5.3: (30.000 − 7.500) / 150
     const q = quoteRootedOrchard({ hectares: 4, fertility: 'medium', water: 'medium', slope: 'moderate', cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 });
     expect(q.trees).toBe(600);
-    expect(toMoneyString(q.treesValue)).toBe('120750.00'); // 600 × 175 × 1,15
+    expect(toMoneyString(q.treesValue)).toBe('90000.00'); // 600 × 150 (listino complessivo uguale per cultivar)
     expect(toMoneyString(q.land.landValue)).toBe('28500.00');
-    expect(toMoneyString(q.acquisitionFee)).toBe('2985.00');
-    expect(toMoneyString(q.total)).toBe('152235.00');
+    expect(toMoneyString(q.acquisitionFee)).toBe('2370.00');
+    expect(toMoneyString(q.total)).toBe('120870.00');
   });
-  it('superintensive value is per hectare, not 1.600 × traditional tree', () => {
-    const q = quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'arbequina', systemCode: 'superintensive', age: 10 });
-    // 150 × 120 × 1,75 × 1,00 × 0,90 = 28.350 €/ha
-    expect(toMoneyString(q.treesValue)).toBe('28350.00');
-    expect(q.trees).toBe(1600);
+  it('v3.5.3 A25: il mercato non vende intensivi né superintensivi; adulto tradizionale standard 30.000 €/ha', () => {
+    expect(() => quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'arbequina', systemCode: 'superintensive', age: 10 })).toThrow(/solo uliveti tradizionali/);
+    expect(() => quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'coratina', systemCode: 'intensive', age: 10 })).toThrow(/solo uliveti tradizionali/);
+    const q = quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'nocellara', systemCode: 'traditional', age: 30 });
+    expect(q.land.landValue.div(1.10).plus(q.treesValue).toFixed(2)).toBe('30000.00'); // terreno base 7.500 + 22.500 di componente biologica
+    expect(() => quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'chemlali', systemCode: 'traditional', age: 30 })).toThrow();
   });
   it('rejects ages outside the catalog and incompatible systems', () => {
     expect(() => quoteRootedOrchard({ hectares: 1, fertility: 'medium', water: 'medium', slope: 'flat', cultivarCode: 'coratina', systemCode: 'traditional', age: 9 })).toThrow();

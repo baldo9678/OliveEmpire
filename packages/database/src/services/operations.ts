@@ -1,3 +1,4 @@
+import { tableDestinationAllowed } from '@olive/simulation';
 import { randomUUID } from 'node:crypto';
 import {
   cropRisks, cultivarTraits, farmOperations, harvestMethods, harvestQuality, pruningCooldownSeasons, pruningCostSplit,
@@ -340,6 +341,8 @@ export function buildQuote(l: Loaded, i: FarmTaskInput, at: Date): FarmTaskQuote
       if (i.destination === 'table') {
         const tw = windowCheck(l.day, farmOperations.harvest.windowTable, 'Raccolta da mensa');
         if (!cultivarTraits[l.o.cultivar_code]?.tableSuitable) block('VALIDATION_ERROR', 'Cultivar non idonea alla mensa: raccogliere per olio');
+        // v3.5.3 §8 R: intensivo e superintensivo esclusivamente olio.
+        if (!tableDestinationAllowed(l.o.system_code)) block('VALIDATION_ERROR', 'Gli impianti intensivi e superintensivi producono solo olive da olio');
         else if (!tw.open) block('INVALID_SEASON', `${tw.text}. Dopo la finestra le olive sono idonee solo all’olio.`);
       }
       break;
@@ -615,7 +618,7 @@ async function harvestTick(
   const tableQuality = outlook.tableQualityFor(method.tableQualityDelta);
   const oilQuality = outlook.oilQualityFor(method.oilQualityDelta);
   // Classificazione al momento della raccolta, una sola volta per kg (§7).
-  const tableOk = op.payload.destination === 'table' && traits.tableSuitable === true &&
+  const tableOk = op.payload.destination === 'table' && traits.tableSuitable === true && tableDestinationAllowed(o.system_code) &&
     day < Number(farmOperations.harvest.windowTable[1]) && health >= harvestQuality.tableMinHealth && tableQuality >= harvestQuality.tableMinQuality;
   const quality = tableOk ? tableQuality : oilQuality;
   const split: Array<{ code: string; kg: number }> = [];

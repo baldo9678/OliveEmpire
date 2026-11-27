@@ -93,7 +93,10 @@ describe('Beta — sei regioni e otto cultivar (§2)', () => {
     const farm = (await call(P, 'GET', '/api/v1/catalog/farm')).json();
     expect(farm.cultivars).toHaveLength(8);
     expect(farm.cultivars.find((x: { code: string }) => x.code === 'arbequina').allowedSystems).toContain('superintensive');
-    expect(farm.cultivars.filter((x: { allowedSystems: string[] }) => x.allowedSystems.includes('superintensive'))).toHaveLength(1);
+    // v3.5.3 §8: superintensivo per Arbequina e Lecciana; Chemlali legacy fuori catalogo; cultivar da mensa solo tradizionale.
+    expect(farm.cultivars.filter((x: { allowedSystems: string[] }) => x.allowedSystems.includes('superintensive')).map((x: { code: string }) => x.code).sort()).toEqual(['arbequina', 'lecciana']);
+    expect(farm.cultivars.map((x: { code: string }) => x.code)).not.toContain('chemlali');
+    expect(farm.cultivars.find((x: { code: string }) => x.code === 'nocellara').allowedSystems).toEqual(['traditional']);
 
     const npcs = await many<{ role: string; company_id: string }>(pool, 'SELECT role, company_id FROM npc_profiles WHERE world_id = $1', [worldId]);
     expect(npcs).toHaveLength(12);

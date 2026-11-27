@@ -12,7 +12,7 @@
  * senza passare per float.
  */
 
-export const BALANCE_VERSION = '2.19.0';
+export const BALANCE_VERSION = '2.20.0';
 
 /** Changelog delle versioni di bilanciamento (§23: modifiche ai parametri B con changelog). */
 export const BALANCE_CHANGELOG = [
@@ -33,6 +33,7 @@ export const BALANCE_CHANGELOG = [
   { version: '2.7.0', notes: 'Decisioni del proprietario (26/11/2026): cartoni S/M/L da 16/32/48 pezzi a €0,35/0,50/0,60, solo per i prodotti al dettaglio fino a 1 kg o 1 l, taglia scelta all’avvio; la schiacciatrice lavora olive già deamarizzate (fresche → deamarizzazione → schiacciatura → maturazione 12 h).' },
   { version: '2.6.0', notes: 'Richiesta del proprietario (26/11/2026): macchine di confezionamento e imballaggio. Riempitrice e chiuditrice secchielli, riempitrici fusti olive, fusti e taniche olio, IBC, incartonatrice (v2.9 §2.3) e termosigillatrice vaschette (B proposta). Formati: vaschette 300/500 g, secchielli 5/10/15 kg, fusti olive 50–250 kg (70% sgocciolato), taniche 10/25 l, fusti olio 50/100/200 l, IBC 1.000 l; cartoni obbligatori per bottiglie, vasetti e vaschette: con l’incartonatrice o a mano (60 cartoni/h, €0,35 a cartone).' },
   { version: '2.19.0', notes: 'Decisione del proprietario (27/11/2026, Fase 4 punto 1B): starter kit invariato, MARKET_SCALE = 10 su riferimenti del fresco, domanda finale delle commesse e acquisti dei grossisti NPC. Simulazione: mondo simmetrico a 1.000 attivi in utile per tutte le strategie, fresco ~7%.' },
+  { version: '2.20.0', notes: 'v3.5.3 M2: fresco k 0,010/h e cella 0,001/h × moltiplicatore del metodo (fotografia dei lotti esistenti all’attivazione); Lecciana al posto della Chemlali (legacy: nessun impianto, vivaio, NPC, commessa nuovi); compatibilità impianti (mensa solo tradizionale, intensivo/superintensivo solo olio); superintensivo resa ×2; vivaio 3…58 €/pianta; uliveto tradizionale adulto 30.000 €/ha; pagamenti clienti alla partenza, GDO +72 h; configurazione v3.5.3 nel catalogo.' },
   { version: '2.18.0', notes: 'Decisione del proprietario (27/11/2026): prezzo dell’olio per cultivar d’origine. EVO sfuso Nocellara 9,50 €/L, altre italiane 8,00, greche 5,30, spagnole/portoghesi 4,70, tunisine 3,80 (B); solo la Nocellara sale ai gradi premium (+3%) ed eccezionale (+5%); miscele = origine più bassa. Origine nella specifica del secondario, NPC con l’olio della propria regione, commesse d’olio con origine richiesta (Premium e Luxury solo Nocellara), listini confezionati in proporzione all’origine.' },
   { version: '2.17.0', notes: 'Decisioni del proprietario (27/11/2026): raccolta agevolata a squadra (N abbacchiatori × 1.050 kg/h, € 45 fissi per abbacchiatore del contoterzista, B; avviso della quota fuori finestra mensa); fido di cassa pari al 30% del fatturato più alto fra ultima annata chiusa e corrente (B), interessi 8% per annata sullo scoperto maturati ogni ora (B).' },
   { version: '2.16.0', notes: 'Decisione del proprietario (27/11/2026): la classificazione è gratuita per gli agricoltori; ogni acquirente paga solo quella di ciò che compra. Chi compra la mensa non paga il sottocrivello (salvo se compra entrambe); chi compra l’olio paga la classificazione del sottocrivello; la parte che resta all’agricoltore non la paga nessuno. Confermate le proposte del 2.15.0 (rosa 4 + 3 per livello, avviso al 10% di cassa residua, orizzonte della previsione, classificazione alla consegna senza tempo macchina).' },
@@ -128,50 +129,65 @@ export const regions = [
  * B §6 — cultivar. meanFruitWeightG contiene la MEDIANA del peso del frutto (v2.1 §8), non la media.
  * phase alpha = Nocellara, Coratina, Arbequina (§2); le altre entrano in Beta. */
 export const cultivars = [
-  { code: 'nocellara', name: 'Nocellara del Belice', use: 'mixed', yieldKgHa: 7000, oilYield: '0.16', meanFruitWeightG: '6.0', nurseryMultiplier: '1.15', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive'] },
-  { code: 'bella_cerignola', name: 'Bella di Cerignola', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: '8.5', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
-  { code: 'manzanilla', name: 'Manzanilla', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: '4.5', nurseryMultiplier: '1.00', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
-  { code: 'kalamon', name: 'Kalamon', use: 'table', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '5.5', nurseryMultiplier: '1.10', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
+  { code: 'nocellara', name: 'Nocellara del Belice', use: 'mixed', yieldKgHa: 7000, oilYield: '0.16', meanFruitWeightG: '6.0', nurseryMultiplier: '1.15', phase: 'alpha' as const, allowedSystems: ['traditional'] },
+  { code: 'bella_cerignola', name: 'Bella di Cerignola', use: 'table', yieldKgHa: 6000, oilYield: '0.12', meanFruitWeightG: '8.5', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional'] },
+  { code: 'manzanilla', name: 'Manzanilla', use: 'table', yieldKgHa: 8000, oilYield: '0.17', meanFruitWeightG: '4.5', nurseryMultiplier: '1.00', phase: 'beta' as const, allowedSystems: ['traditional'] },
+  { code: 'kalamon', name: 'Kalamon', use: 'table', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '5.5', nurseryMultiplier: '1.10', phase: 'beta' as const, allowedSystems: ['traditional'] },
   { code: 'biancolilla', name: 'Biancolilla', use: 'oil', yieldKgHa: 5500, oilYield: '0.18', meanFruitWeightG: '2.8', nurseryMultiplier: '0.95', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
   { code: 'coratina', name: 'Coratina', use: 'oil', yieldKgHa: 6500, oilYield: '0.22', meanFruitWeightG: '3.5', nurseryMultiplier: '1.00', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive'] },
   // I §6: per l'Alpha il superintensivo è ammesso soltanto per Arbequina.
   { code: 'arbequina', name: 'Arbequina', use: 'oil', yieldKgHa: 6000, oilYield: '0.19', meanFruitWeightG: '1.8', nurseryMultiplier: '0.90', phase: 'alpha' as const, allowedSystems: ['traditional', 'intensive', 'superintensive'] },
-  { code: 'chemlali', name: 'Chemlali', use: 'oil', yieldKgHa: 4500, oilYield: '0.21', meanFruitWeightG: '1.5', nurseryMultiplier: '0.85', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive'] },
-] as const;
+  // v3.5.3 §8 R: Lecciana prende il posto della Chemlali (olio, T/I/S). Peso del frutto B da confermare.
+  { code: 'lecciana', name: 'Lecciana', use: 'oil', yieldKgHa: 6500, oilYield: '0.19', meanFruitWeightG: '1.9', nurseryMultiplier: '1.20', phase: 'beta' as const, allowedSystems: ['traditional', 'intensive', 'superintensive'] },
+  // v3.5.3 §8 R: Chemlali solo legacy (lotti e uliveti esistenti leggibili e liquidabili): nessun impianto, vivaio, NPC o commessa nuovi.
+  { code: 'chemlali', name: 'Chemlali (legacy)', use: 'oil', yieldKgHa: 4500, oilYield: '0.21', meanFruitWeightG: '1.5', nurseryMultiplier: '0.85', phase: 'beta' as const, allowedSystems: [] as string[], legacy: true },
+] as ReadonlyArray<{ code: string; name: string; use: string; yieldKgHa: number; oilYield: string; meanFruitWeightG: string; nurseryMultiplier: string; phase: 'alpha' | 'beta'; allowedSystems: readonly string[]; legacy?: boolean }>;
+/** v3.5.3 §8 — cultivar per nuove produzioni (escluse le legacy). */
+export const activeCultivars = () => cultivars.filter((c) => !c.legacy);
 
 /** B §6 — sistemi d'impianto. setupCostHa esclude gli alberi. */
 export const plantingSystems = [
   { code: 'traditional', name: 'Tradizionale', treesPerHa: 150, yieldMultiplier: '1', setupCostHa: '2000', fullProductionYears: 15 },
   { code: 'intensive', name: 'Intensivo', treesPerHa: 400, yieldMultiplier: '1.45', setupCostHa: '3500', fullProductionYears: 9 },
-  { code: 'superintensive', name: 'Superintensivo', treesPerHa: 1600, yieldMultiplier: '1.75', setupCostHa: '6000', fullProductionYears: 5 },
+  { code: 'superintensive', name: 'Superintensivo', treesPerHa: 1600, yieldMultiplier: '2', setupCostHa: '6000', fullProductionYears: 5 },
 ] as const;
 
 /** B §6 — impianto irriguo, separato. */
 export const irrigationSetupCostHa = '3500';
 
-/** B §6 — prezzi vivaio per età 1–10 e produttività tradizionale %. */
+/** B §6 — prezzi vivaio per età 1–10 (v3.5.3 §8.1: 3…58 €/pianta × cultivar) e produttività tradizionale %. */
 export const nurseryPrices = [
-  { age: 1, pricePerTree: '8', traditionalProductivityPct: 0 },
-  { age: 2, pricePerTree: '14', traditionalProductivityPct: 0 },
-  { age: 3, pricePerTree: '22', traditionalProductivityPct: 5 },
-  { age: 4, pricePerTree: '35', traditionalProductivityPct: 15 },
-  { age: 5, pricePerTree: '50', traditionalProductivityPct: 25 },
-  { age: 6, pricePerTree: '75', traditionalProductivityPct: 35 },
-  { age: 7, pricePerTree: '105', traditionalProductivityPct: 45 },
-  { age: 8, pricePerTree: '140', traditionalProductivityPct: 55 },
-  { age: 9, pricePerTree: '185', traditionalProductivityPct: 60 },
-  { age: 10, pricePerTree: '240', traditionalProductivityPct: 67 },
+  { age: 1, pricePerTree: '3', traditionalProductivityPct: 0 },
+  { age: 2, pricePerTree: '5', traditionalProductivityPct: 0 },
+  { age: 3, pricePerTree: '8', traditionalProductivityPct: 5 },
+  { age: 4, pricePerTree: '12', traditionalProductivityPct: 15 },
+  { age: 5, pricePerTree: '17', traditionalProductivityPct: 25 },
+  { age: 6, pricePerTree: '23', traditionalProductivityPct: 35 },
+  { age: 7, pricePerTree: '30', traditionalProductivityPct: 45 },
+  { age: 8, pricePerTree: '38', traditionalProductivityPct: 55 },
+  { age: 9, pricePerTree: '47', traditionalProductivityPct: 60 },
+  { age: 10, pricePerTree: '58', traditionalProductivityPct: 67 },
 ] as const;
 
-/** B §6 — prezzi base per pianta di uliveti radicati tradizionali (interpolazione lineare, I). */
+/**
+ * v3.5.3 §8.1 B — prezzi per pianta degli uliveti tradizionali esistenti, derivati dal listino complessivo €/ha
+ * (adulto sano 30.000 €/ha con terreno base 7.500): pianta = (complessivo − 7.500) / 150. I moltiplicatori di
+ * fertilità, acqua e pendenza restano sul solo terreno (I). Interpolazione lineare.
+ */
 export const rootedTraditionalTreePrices = [
-  { age: 10, price: '120' },
-  { age: 15, price: '145' },
-  { age: 20, price: '160' },
-  { age: 30, price: '175' },
-  { age: 40, price: '190' },
-  { age: 60, price: '210' },
-  { age: 80, price: '230' },
+  { age: 1, price: '43.333333' },
+  { age: 3, price: '63.333333' },
+  { age: 5, price: '83.333333' },
+  { age: 7, price: '103.333333' },
+  { age: 10, price: '130' },
+  { age: 15, price: '150' },
+  { age: 20, price: '150' },
+  { age: 30, price: '150' },
+  { age: 40, price: '150' },
+  { age: 50, price: '140' },
+  { age: 60, price: '130' },
+  { age: 80, price: '110' },
+  { age: 100, price: '90' },
 ] as const;
 
 /** B §6 — curva età (% del potenziale per ettaro), interpolazione lineare. Valori a 80 per int/super = estensioni I. */
@@ -493,6 +509,8 @@ export const cultivarTraits: Record<string, { susceptibility: Partial<Record<Cro
   biancolilla: { susceptibility: { olive_fly: '0.90', peacock_spot: '1.00', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.15', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 78, qualityOil: 97 },
   coratina: { susceptibility: { olive_fly: '0.80', peacock_spot: '1.10', anthracnose: '0.80', olive_knot: '1.00' }, droughtTolerance: '0.20', tableSuitable: false, fruitWeightSigma: '0.30', qualityTable: 80, qualityOil: 98 },
   arbequina: { susceptibility: { olive_fly: '0.90', peacock_spot: '0.80', anthracnose: '1.00', olive_knot: '1.10' }, droughtTolerance: '0.05', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 75, qualityOil: 94 },
+  // v3.5.3 B: Lecciana — parametri propri (non ereditati dalla Chemlali), da calibrare: Q olio potenziale 96, tollerante ai patogeni principali.
+  lecciana: { susceptibility: { olive_fly: '0.90', peacock_spot: '0.70', anthracnose: '0.80', olive_knot: '0.90' }, droughtTolerance: '0.45', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 70, qualityOil: 96 },
   chemlali: { susceptibility: { olive_fly: '0.80', peacock_spot: '0.90', anthracnose: '0.90', olive_knot: '1.00' }, droughtTolerance: '0.30', tableSuitable: false, fruitWeightSigma: '0.25', qualityTable: 72, qualityOil: 92 },
 };
 
@@ -639,7 +657,7 @@ export const monitoring = { forecastSpreadWithout: '0.30', forecastSpreadWith: '
 export const starterKit = {
   orchard: { hectares: 10, age: 30, system: 'traditional', fertility: 'medium', water: 'medium', slope: 'flat', name: 'Uliveto di famiglia' },
   /** Cultivar tipica della regione (una del disciplinare DOP simulato). */
-  cultivarByRegion: { sicilia: 'nocellara', puglia: 'coratina', andalusia: 'manzanilla', alentejo: 'arbequina', peloponneso: 'kalamon', tunisia: 'chemlali' } as Record<string, string>,
+  cultivarByRegion: { sicilia: 'nocellara', puglia: 'coratina', andalusia: 'manzanilla', alentejo: 'arbequina', peloponneso: 'kalamon', tunisia: 'lecciana' } as Record<string, string>,
   warehouse: { buildingCode: 'warehouse', coveredM2: 200, storageM2: 180, name: 'Magazzino aziendale' },
 } as const;
 
@@ -648,8 +666,9 @@ export const fieldBufferKgPerHa = 2000;
 
 /** B §11 — deterioramento Q(t) = Q0·exp(−k·h). */
 export const decayPerHour = {
-  freshOrdinary: '0.030',
-  freshRefrigerated: '0.009',
+  /** v3.5.3 §2 B: 0,010/h ordinario e 0,001/h in cella (prima 0,030 e 0,009), × moltiplicatore del metodo di raccolta. */
+  freshOrdinary: '0.010',
+  freshRefrigerated: '0.001',
   treatedOlives: '0.0005',
   oilSilosOrdinary: '0.0003',
   oilSilosOptimized: '0.0001',
@@ -683,7 +702,8 @@ export const officialMarket = {
 
 /** I §5/§6 — uliveti radicati: età ammesse a catalogo. */
 export const rootedOrchards = {
-  ages: [10, 15, 20, 30, 40, 60, 80],
+  /** v3.5.3 §8.1: età del listino degli uliveti tradizionali esistenti. */
+  ages: [1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 60, 80, 100],
   /** Fattore residuo (floor) per intensivo/superintensivo nel valore piante. */ minAgeFactor: '0.10',
 } as const;
 
@@ -1433,18 +1453,18 @@ export type OilOrigin = keyof typeof OIL_ORIGINS;
 export const OIL_ORIGIN_RANK: readonly OilOrigin[] = ['tunisina', 'iberica', 'greca', 'italiana', 'nocellara'];
 export const cultivarOilOrigin: Record<string, OilOrigin> = {
   nocellara: 'nocellara', biancolilla: 'italiana', coratina: 'italiana', bella_cerignola: 'italiana',
-  kalamon: 'greca', manzanilla: 'iberica', arbequina: 'iberica', chemlali: 'tunisina',
+  kalamon: 'greca', manzanilla: 'iberica', arbequina: 'iberica', chemlali: 'tunisina', lecciana: 'italiana',
 };
 /** Origine dell'olio dei fornitori NPC per regione (producono l'olio tipico della zona). */
 export const regionOilOrigin: Record<string, OilOrigin> = {
-  sicilia: 'nocellara', puglia: 'italiana', andalusia: 'iberica', alentejo: 'iberica', peloponneso: 'greca', tunisia: 'tunisina',
+  sicilia: 'nocellara', puglia: 'italiana', andalusia: 'iberica', alentejo: 'iberica', peloponneso: 'greca', tunisia: 'italiana',
 };
 /** Fattori di grado sul riferimento dell'origine (B): vergine come 6,50/7,80; premium ed eccezionale solo per origini premium. */
 export const oilGradeFactor: Record<string, string> = { virgin: '0.83', evo: '1', evo_premium: '1.03', evo_exceptional: '1.05' };
 /** I listini dell'olio confezionato sono riferiti all'olio italiano: le altre origini in proporzione al loro riferimento. */
 export const OIL_LIST_ORIGIN: OilOrigin = 'italiana';
 /** B: origini richieste dalle commesse di olio Economy/Standard (Premium e Luxury: solo Nocellara). */
-export const commissionOilOriginWeights: ReadonlyArray<readonly [OilOrigin, number]> = [['nocellara', 0.15], ['italiana', 0.35], ['greca', 0.15], ['iberica', 0.25], ['tunisina', 0.10]];
+export const commissionOilOriginWeights: ReadonlyArray<readonly [OilOrigin, number]> = [['nocellara', 0.15 / 0.9], ['italiana', 0.35 / 0.9], ['greca', 0.15 / 0.9], ['iberica', 0.25 / 0.9]] /* v3.5.3: quota tunisina ridistribuita senza aumentare il totale */;
 /** Catalogo v3.0 §2 — maggiorazioni di certificazione (non si moltiplicano fra loro). */
 export const certificationPremiums = { bio: '0.20', dop: '0.15', both: '0.30' } as const;
 /** Catalogo v3.0 §2 — sconto volume sulla quantità totale del contratto (kg o l), interpolato; × fattore segmento. */
@@ -1520,7 +1540,7 @@ export const certifications = {
     plot: { applicationBase: '1800', applicationPerHa: '0', maintenanceBase: '600', maintenancePerHa: '0', conversionSeasons: 1 },
     /** I — disciplinari simulati: cultivar ammesse per regione d'origine. */
     disciplinari: { sicilia: ['nocellara', 'biancolilla'], puglia: ['coratina', 'bella_cerignola'], andalusia: ['manzanilla', 'arbequina'],
-      alentejo: ['arbequina'], peloponneso: ['kalamon'], tunisia: ['chemlali'] } as Record<string, string[]>,
+      alentejo: ['arbequina'], peloponneso: ['kalamon'], tunisia: ['lecciana'] } as Record<string, string[]>,
   },
 } as const;
 
@@ -1572,12 +1592,13 @@ export const npcDemand = {
   /** Canali: forme ammesse (sfuso o confezionato), tempi di pagamento del manuale, rete minima. */
   channels: [
     // formats: classi di formato ammesse nelle commesse confezionate (I): al dettaglio, ristorazione, industriali.
+    // v3.5.3 §6 R: incasso alla partenza per tutti i canali; GDO e grandi catene +72 h fisse. Nessun factoring in Alpha.
     { code: 'negozio', name: 'Negozio', paymentHours: [0, 0], minNetwork: 1, forms: ['packed'], formats: ['retail'] },
-    { code: 'horeca', name: 'Ho.Re.Ca.', paymentHours: [12, 48], minNetwork: 1, forms: ['bulk', 'packed'], formats: ['retail', 'foodservice'] },
-    { code: 'gourmet', name: 'Gourmet', paymentHours: [12, 24], minNetwork: 1, forms: ['packed'], formats: ['retail'] },
-    { code: 'grossisti', name: 'Grossista', paymentHours: [6, 24], minNetwork: 2, forms: ['bulk', 'packed'], formats: ['foodservice', 'industrial'] },
-    { code: 'gdo', name: 'GDO', paymentHours: [24, 72], minNetwork: 3, forms: ['packed'], formats: ['retail'] },
-    { code: 'importatori', name: 'Importatore', paymentHours: [24, 72], minNetwork: 4, forms: ['packed', 'bulk'], formats: ['retail', 'foodservice', 'industrial'] },
+    { code: 'horeca', name: 'Ho.Re.Ca.', paymentHours: [0, 0], minNetwork: 1, forms: ['bulk', 'packed'], formats: ['retail', 'foodservice'] },
+    { code: 'gourmet', name: 'Gourmet', paymentHours: [0, 0], minNetwork: 1, forms: ['packed'], formats: ['retail'] },
+    { code: 'grossisti', name: 'Grossista', paymentHours: [0, 0], minNetwork: 2, forms: ['bulk', 'packed'], formats: ['foodservice', 'industrial'] },
+    { code: 'gdo', name: 'GDO', paymentHours: [72, 72], minNetwork: 3, forms: ['packed'], formats: ['retail'] },
+    { code: 'importatori', name: 'Importatore', paymentHours: [0, 0], minNetwork: 4, forms: ['packed', 'bulk'], formats: ['retail', 'foodservice', 'industrial'] },
   ],
   /** I — probabilità del livello minimo di rete della commessa. */
   levelWeights: { 1: 60, 2: 25, 3: 10, 4: 5, 5: 0 },

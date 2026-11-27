@@ -69,15 +69,15 @@ describe('catalog quotes (§5, §6, §23)', () => {
     expect(() => quoteEmptyLand({ hectares: 31, fertility: 'medium', water: 'medium', slope: 'flat' })).toThrow();
   });
 
-  it('nursery 5 ha traditional Nocellara age 3: 750 trees, €18.975 + €10.000 + €37.500 neutral land = €66.475', () => {
+  it('nursery 5 ha traditional Nocellara age 3: 750 trees, €6.900 (v3.5.3: 8 €/pianta × 1,15) + €10.000 + €37.500 neutral land = €54.400', () => {
     const n = quoteNursery({ hectares: 5, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 });
     expect(n.trees).toBe(750);
-    expect(toMoneyString(n.treesCost)).toBe('18975.00');
+    expect(toMoneyString(n.treesCost)).toBe('6900.00');
     expect(toMoneyString(n.setupCost)).toBe('10000.00');
     const landQ = quoteEmptyLand({ hectares: 5, fertility: 'medium', water: 'medium', slope: 'flat' });
     // "terreno neutro" del test §23 = tutti i moltiplicatori 1; la pendenza pianeggiante vale 1,10
     // quindi il valore neutro si ricava dal prezzo base: 5 × 7.500.
-    expect(toMoneyString(n.total.plus(5 * 7500))).toBe('66475.00');
+    expect(toMoneyString(n.total.plus(5 * 7500))).toBe('54400.00');
     expect(toMoneyString(landQ.landValue)).toBe('41250.00');
   });
 
