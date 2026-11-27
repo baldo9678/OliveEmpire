@@ -3,7 +3,7 @@ import {
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
   enqueueMilling, cancelQueued, listMillingQueue, listAchievements,
-  bookFarmer, cancelBooking, confermentSchedule, listFarmers, payPayable, addToRoster, removeFromRoster, renewRoster, quoteBookings, cashForecast,
+  bookFarmer, searchFarmers, marketObservatory, cancelBooking, confermentSchedule, listFarmers, payPayable, addToRoster, removeFromRoster, renewRoster, quoteBookings, cashForecast,
 } from '@olive/database';
 import { MillingQueueRequest, DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, FarmerQuoteSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
@@ -148,6 +148,14 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     command(req, reply, 'farmer.roster.add', { farmerId: req.params.id }, (tx, c) => addToRoster(tx, { worldId: W(), companyId: c.companyId, farmerId: req.params.id, at: c.at })));
   app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/roster/remove', async (req, reply) =>
     command(req, reply, 'farmer.roster.remove', { farmerId: req.params.id }, (tx, c) => removeFromRoster(tx, { worldId: W(), companyId: c.companyId, farmerId: req.params.id, at: c.at })));
+  app.post<{ Body: { regionCode?: string } }>('/api/v1/farmers/search', async (req, reply) => {
+    const regionCode = String(req.body?.regionCode ?? '');
+    return command(req, reply, 'farmer.search', { regionCode }, (tx, c) => searchFarmers(tx, { worldId: W(), companyId: c.companyId, regionCode, at: c.at }));
+  });
+  app.get('/api/v1/market/observatory', async (req) => {
+    await requireCompany(req);
+    return withTx(pool, (tx) => marketObservatory(tx, W(), clock.now()));
+  });
   app.post('/api/v1/farmers/roster/renew', async (req, reply) =>
     command(req, reply, 'farmer.roster.renew', {}, (tx, c) => renewRoster(tx, { worldId: W(), companyId: c.companyId, at: c.at })));
   // Preventivo della convocazione (stesso calcolo della conferma, nessun effetto): fattura, anticipo, saldo, avvisi T36.

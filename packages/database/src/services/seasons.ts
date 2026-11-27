@@ -1,4 +1,5 @@
 import { reviewWorldCreditLines } from './credit';
+import { updateStructuralMarket } from './structural-market';
 import { renewCertifications } from './certifications';
 import { macroInitial } from '@olive/balance';
 import { seasonEnd, seasonStart } from '@olive/simulation';
@@ -59,6 +60,8 @@ export async function openSeason(tx: Tx, worldId: string, seasonNo: number, logi
   await npcSeasonPlan(tx, worldId, seasonNo, logicalNow);
   // v3.5.3 §5: revisione annuale delle linee di fido (rating, tetto aggregato, formula di prodotto).
   await reviewWorldCreditLines(tx, worldId, logicalNow);
+  // v3.5.3 §1.1: controller NPC per segmento e osservatorio (prezzi per segmento dietro feature flag).
+  await updateStructuralMarket(tx, worldId, seasonNo, logicalNow);
   await ensureDemandBudgets(tx, worldId, seasonNo);
   // Certificazioni (M5): mantenimento dell'annata e fine delle conversioni.
   await renewCertifications(tx, worldId, seasonNo, logicalNow);

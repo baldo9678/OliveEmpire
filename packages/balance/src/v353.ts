@@ -141,15 +141,37 @@ export const orders = {
   tender: { weights: { price: 0.40, quality: 0.25, reliability: 0.20, capacity: 0.10, solidity: 0.05 }, windowH: [72, 168] as [number, number] },
 } as const;
 
-/** §1.1 R/B — stabilizzazione NPC per 1.000 attivi (domanda finale e superficie produttiva totale NPC + player). */
-export const npcStabilizer = {
-  per1000: { oilLitres: 6_500_000, tableTons: 6100, productiveHa: 8000 },
-  oilDensity: 0.915, oilYield: 0.18, tableShare: 0.80, yieldTonsHa: 6, reserve: 0.15,
-  /** capacità annuali indicative per 1.000 attivi. */
-  capacity: { millingTons: [38000, 42000], tableProcessingTons: [8800, 9500], oilPackagingL: [7_500_000, 8_000_000], tablePackagingTons: [7000, 7500] },
+/**
+ * v3.5.3 consolidato §1 — mondo permanente senza limite di giocatori. Superficie fisica finita per regione (B, ordine di grandezza
+ * ispirato alla realtà europea, ≈ 4 milioni di ha): NPC e giocatori condividono la stessa riserva; un acquisto trasferisce
+ * proprietà, non crea superficie. Nessun cap individuale, nessuna riserva NPC percentuale fissa.
+ */
+export const landReserve = {
+  regionHa: {
+    sicilia: 177_000, puglia: 380_000, italia_centrale: 250_000, andalusia: 1_600_000, catalogna: 130_000, alentejo: 350_000,
+    peloponneso: 500_000, creta: 340_000, macedonia: 140_000, tunisia: 0,
+  } as Record<string, number>,
+} as const;
+
+/**
+ * v3.5.3 consolidato §1.1 R/B — mercato strutturale: domanda finale potenziale per annata, indipendente dal numero di giocatori
+ * (esiste anche con zero player). Gli NPC coprono la quota non conquistata dai player, per segmento (cultivar × settore).
+ * I prezzi del segmento restano dietro feature flag finché non sono calibrati.
+ */
+export const structuralMarket = {
+  enabled: false,
+  oilLitres: 2_250_000_000, tableFinishedTons: 900_000,
+  oilDensity: 0.915, tableFinishedYield: 0.80,
+  /** riserva di capacità NPC, separata dalla quantità immessa. */
+  capacityReserve: 0.15,
+  /** B da verificare: domanda finale accessibile 75% reti personali, 15% condivisa ordinaria, 10% grandi gare. */
+  accessibleSplit: { personal: 0.75, shared: 0.15, tenders: 0.10 },
+  /** P = P_base × (D/O)^ε, clamp. */
+  elasticity: 0.65, priceClamp: [0.45, 2.5] as [number, number],
   movingAverageSeasons: 4,
-  /** I: correzione massima per annata (quota del target). */
-  maxCorrectionPerSeason: 0.10,
+  /** I: correzione massima dell'offerta NPC per annata, quota del fabbisogno del segmento (graduale, nessuna distruzione di asset). */
+  maxCorrectionShare: 0.25,
+  refreshHours: 3,
 } as const;
 
 /**
@@ -301,4 +323,4 @@ export const achievements = {
 } as const;
 
 /** Versione della configurazione v3.5.3 (cambia con ogni ritaratura dei B). */
-export const V353_CONFIG_VERSION = '3.5.3-c1';
+export const V353_CONFIG_VERSION = '3.5.3-c2';

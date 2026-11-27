@@ -50,7 +50,7 @@ async function offerRows(q: Queryable, worldId: string, season: number, at: Date
 /** Offerta pubblica: ritirata (v3.5.1). La finestra storica resta solo per i lotti legacy. */
 export async function growerOffer(q: Queryable, worldId: string, at: Date): Promise<GrowerOffer> {
   const o = await legacyGrowerWindow(q, worldId, at);
-  return { ...o, open: false, reason: 'Ritirato (v3.5.1): convoca gli agricoltori della tua rosa per categorie intere dalla schermata Agricoltori' };
+  return { ...o, open: false, reason: 'Ritirato (v3.5.1): convoca gli agricoltori della tua rete per categorie intere dalla schermata Agricoltori' };
 }
 
 async function legacyGrowerWindow(q: Queryable, worldId: string, at: Date): Promise<GrowerOffer> {
@@ -77,7 +77,7 @@ async function legacyGrowerWindow(q: Queryable, worldId: string, at: Date): Prom
  * Al suo posto: convocazione degli agricoltori della propria rosa per categorie intere (services/farmers).
  */
 export async function conferFromGrowers(_tx: Tx, _i: { worldId: string; companyId: string; facilityId: string; quantityKg: number; at: Date }): Promise<never> {
-  throw new DomainError('RULE_RETIRED', 'Il conferimento per calibro dai produttori della zona non è più disponibile: convoca gli agricoltori della tua rosa (mensa, olio o entrambe) dalla schermata Agricoltori');
+  throw new DomainError('RULE_RETIRED', 'Il conferimento per calibro dai produttori della zona non è più disponibile: convoca gli agricoltori della tua rete (mensa, olio o entrambe) dalla schermata Agricoltori');
 }
 
 /** Solo per i lotti legacy (fixture dei test e salvataggi esistenti): la vecchia consegna per calibro. */

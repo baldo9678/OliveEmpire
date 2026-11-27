@@ -66,7 +66,7 @@ export async function contextualGuide(q: Queryable, worldId: string, companyId: 
   }
   // Rosa da rinnovare prima della consegna del sabato.
   const roster = await one<{ n: number }>(q, 'SELECT count(*)::int AS n FROM supplier_relationships WHERE company_id = $1 AND renewed_season < $2', [companyId, season]);
-  if (roster.n > 0 && day < 6) out.push({ id: 'roster', level: 'info', title: 'Rapporti con gli agricoltori da rinnovare', text: `${roster.n} agricoltori della rosa non sono rinnovati per l’annata ${season}: senza rinnovo non si possono convocare.`, screen: 'farmers', action: 'Apri gli agricoltori' });
+  if (roster.n > 0 && day < 6) out.push({ id: 'roster', level: 'info', title: 'Rapporti con gli agricoltori da rinnovare', text: `${roster.n} agricoltori della tua rete non sono rinnovati per l’annata ${season}: senza rinnovo non si possono convocare.`, screen: 'farmers', action: 'Apri gli agricoltori' });
   // Tutorial mai provato: invito facoltativo.
   const tut = await maybeOne(q, 'SELECT 1 FROM tutorial_progress WHERE user_id = $1 AND definition_version = $2 LIMIT 1', [userId, TUTORIAL_VERSION]);
   if (!tut) out.push({ id: 'tutorial', level: 'info', title: 'Tutorial disponibile', text: 'Prova una filiera in un mondo didattico isolato, con lo stesso motore e un orologio che avanzi tu: niente tocca la tua azienda.', screen: 'tutorial', action: 'Apri il tutorial' });

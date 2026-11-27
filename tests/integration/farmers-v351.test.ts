@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BuiltApp } from '@olive/api/src/app';
-import { drainDue, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
+import { drainDue, many, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
@@ -13,7 +13,7 @@ const handlers = { ...seasonHandlers, ...simulationHandlers };
 let pool: Pool; let built: BuiltApp; let clock: VirtualClock; let epoch: Date; let worldId: string;
 type Player = { token: string; companyId: string; facilityId: string };
 let A: Player; let B: Player; let n = 0;
-let farmerId = '';
+let farmerId = ''; let bFarmerId = '';
 
 async function advanceTo(days: number) {
   const target = new Date(epoch.getTime() + days * DAY);
@@ -63,21 +63,32 @@ beforeAll(async () => {
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
 describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
-  it('the farmer roster is persistent and finite: same farmers and same production on every read', async () => {
+  it('A01/§1: personal exclusive networks — persistent, finite, no overlap between players, same production on every read', async () => {
     const a = (await call(A, 'GET', '/api/v1/farmers')).json();
     const b = (await call(A, 'GET', '/api/v1/farmers')).json();
-    expect(a.farmers.length).toBeGreaterThanOrEqual(24);
+    expect(a.farmers).toHaveLength(12); // rete iniziale della startup (B 10–20)
+    expect(a.farmers.every((f: { roster: { member: boolean } }) => f.roster.member)).toBe(true);
+    expect(a.roster.max).toBeNull(); // nessun limite artificiale
     expect(a.farmers).toEqual(b.farmers);
+    const bv = (await call(B, 'GET', '/api/v1/farmers')).json();
+    expect(bv.farmers).toHaveLength(12);
+    const ids = new Set(a.farmers.map((f: { id: string }) => f.id));
+    expect(bv.farmers.some((f: { id: string }) => ids.has(f.id))).toBe(false); // reti distinte, nessuna massa duplicata
     expect(a.credit).toMatchObject({ reliability: 65, standardAdvance: 0.5 });
-    // Esempio T29: 30 t da classificare, 15% di sottocrivello.
-    farmerId = a.farmers[0].id;
+    // La superficie delle reti viene dalla riserva regionale una sola volta.
+    const net = await one<{ ha: string; farmers: string }>(pool, `SELECT network_ha::text AS ha,
+      (SELECT sum(f.hectares) FROM farmer_npcs f JOIN regions r ON r.id = f.region_id WHERE f.world_id = $1 AND r.code = 'sicilia')::text AS farmers
+      FROM region_land WHERE world_id = $1 AND region_code = 'sicilia'`, [worldId]);
+    expect(Number(net.ha)).toBeCloseTo(Number(net.farmers), 2);
+    // Esempio T29: 30 t da classificare, 15% di sottocrivello (stessi dati per un agricoltore di A e uno di B).
+    farmerId = a.farmers[0].id; bFarmerId = bv.farmers[0].id;
     await pool.query(`UPDATE farmer_seasons SET table_kg = 30000, oil_kg = 0, table_quality = 88, oil_quality = 90, calibre_shares = '{"jumbo":0.85,"medium":0.15}'
-      WHERE farmer_id = $1`, [farmerId]);
+      WHERE farmer_id = ANY($1::uuid[])`, [[farmerId, bFarmerId]]);
     const f = (await call(A, 'GET', '/api/v1/farmers')).json().farmers.find((x: { id: string }) => x.id === farmerId);
     expect(f).toMatchObject({ tableKg: 25500, oilKg: 4500, undersizeKg: 4500 });
   });
 
-  it('T31: no single calibres or fractions; T02: one buyer per category, at most two distinct buyers', async () => {
+  it('T31: no single calibres or fractions; T02: one buyer per category; A01: no access to another player\'s farmer', async () => {
     const bad = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'giants' });
     expect(bad.statusCode).toBe(422);
     const frac = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table', share: 0.1 });
@@ -86,17 +97,18 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(a.statusCode, a.body).toBe(201);
     // Chi compra solo la mensa non paga la classificazione del sottocrivello (decisione del 27/11/2026).
     expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50', classification: '0.00' });
-    await enlist(B, farmerId); // rapporti non esclusivi: lo stesso agricoltore può stare nella rosa di più aziende
-    const dup = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'table' });
+    // v3.5.3 §1: l'agricoltore di A non è accessibile a B (nessuna corsa), né aggiungibile alla sua rete.
+    const steal = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
+    expect(steal.statusCode).toBe(404);
+    expect((await call(B, 'POST', `/api/v1/farmers/${farmerId}/roster`)).statusCode).toBe(404);
+    const dup = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table' });
     expect(dup.json().error.code).toBe('RESOURCE_BUSY');
-    const both = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'both' });
+    const both = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'both' });
     expect(both.json().error.code).toBe('RESOURCE_BUSY'); // atomico: nemmeno l'olio viene riservato
-    const oil = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'oil', terms: 'credit' });
+    const oil = await call(B, 'POST', `/api/v1/farmers/${bFarmerId}/bookings`, { facilityId: B.facilityId, categories: 'oil', terms: 'credit' });
     expect(oil.statusCode, oil.body).toBe(201);
     // Chi compra l'olio paga la classificazione del sottocrivello (4,5 t): senza calibratrice, contoterzista € 0,08/kg.
     expect(oil.json()).toMatchObject({ classification: '360.00', classificationMode: 'contractor' });
-    const third = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
-    expect(third.json().error.code).toBe('RESOURCE_BUSY');
   });
 
   it('T29/T32: Saturday delivery — table invoice 25,5 t × 2,25, NPC undersize to the oil buyer, no inbound transport; stock +, cash − advance, payables + rest', async () => {
@@ -183,21 +195,30 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     for (const who of [A, B]) expect((await reconcile(pool, who.companyId)).ok).toBe(true);
   });
 
-  it('§6.2 roster: initial 3–5 local names, booking only within the roster and renewed for the season; growth with the commercial network', async () => {
+  it('§1/§6.2 network: no artificial cap, supplier search from the regional reserve, release, annual renewal', async () => {
     const v = (await call(A, 'GET', '/api/v1/farmers')).json();
-    expect(v.roster.max).toBe(4);
-    const members = v.farmers.filter((f: { roster: { member: boolean } }) => f.roster.member);
-    expect(members.length).toBeGreaterThanOrEqual(3);
-    expect(members.length).toBeLessThanOrEqual(5);
-    const outsider = v.farmers.find((f: { roster: { member: boolean }; oil: { slot: string } }) => !f.roster.member && f.oil.slot === 'free');
-    const refused = await call(A, 'POST', `/api/v1/farmers/${outsider.id}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
-    expect(refused.statusCode).toBe(422);
-    expect(refused.json().error.message).toMatch(/rosa/);
-    // Rosa piena al livello 1 della rete: serve togliere un nominativo o far crescere la rete.
-    if (v.roster.size >= v.roster.max) expect((await call(A, 'POST', `/api/v1/farmers/${outsider.id}/roster`)).json().error.code).toBe('NO_CAPACITY');
-    await pool.query('INSERT INTO commercial_networks(company_id, world_id, level) VALUES ($1,$2,2) ON CONFLICT (company_id) DO UPDATE SET level = 2', [A.companyId, worldId]);
-    expect((await call(A, 'GET', '/api/v1/farmers')).json().roster.max).toBe(7);
-    expect((await call(A, 'POST', `/api/v1/farmers/${outsider.id}/roster`)).statusCode).toBe(201);
+    expect(v.roster.max).toBeNull();
+    expect(v.roster.size).toBeGreaterThanOrEqual(10);
+    // Un agricoltore di B resta fuori dalla rete di A.
+    const other = (await call(B, 'GET', '/api/v1/farmers')).json().farmers[1];
+    expect((await call(A, 'POST', `/api/v1/farmers/${other.id}/bookings`, { facilityId: A.facilityId, categories: 'oil' })).statusCode).toBe(404);
+    const land0 = await one<{ ha: string }>(pool, `SELECT network_ha::text AS ha FROM region_land WHERE world_id = $1 AND region_code = 'sicilia'`, [worldId]);
+    const mk0 = await bal(A.companyId, '5300');
+    const found = await call(A, 'POST', '/api/v1/farmers/search', { regionCode: 'sicilia' });
+    expect(found.statusCode, found.body).toBe(201);
+    expect(found.json()).toMatchObject({ added: 4, cost: '1000.00' });
+    expect(await bal(A.companyId, '5300') - mk0).toBeCloseTo(1000, 2);
+    const added = (await many<{ ha: string }>(pool, 'SELECT hectares::text AS ha FROM farmer_npcs WHERE id = ANY($1::uuid[])', [found.json().farmerIds])).reduce((x, r) => x + Number(r.ha), 0);
+    const land1 = await one<{ ha: string }>(pool, `SELECT network_ha::text AS ha FROM region_land WHERE world_id = $1 AND region_code = 'sicilia'`, [worldId]);
+    expect(Number(land1.ha) - Number(land0.ha)).toBeCloseTo(added, 2);
+    expect((await call(A, 'GET', '/api/v1/farmers')).json().roster.size).toBe(v.roster.size + 4);
+    expect((await call(A, 'POST', '/api/v1/farmers/search', { regionCode: 'andalusia' })).statusCode).toBe(422); // solo regioni della sede/stabilimenti
+    // Lasciare un agricoltore lo fa uscire dalla rete (non torna ad altri giocatori).
+    const leave = found.json().farmerIds[0] as string;
+    expect((await call(A, 'POST', `/api/v1/farmers/${leave}/roster/remove`)).statusCode).toBe(201);
+    expect((await call(A, 'GET', '/api/v1/farmers')).json().farmers.some((f: { id: string }) => f.id === leave)).toBe(false);
+    expect((await one<{ o: string | null }>(pool, 'SELECT owner_company_id AS o FROM farmer_npcs WHERE id = $1', [leave])).o).toBeNull();
+    const outsider = { id: found.json().farmerIds[1] as string };
     // Annata nuova: i rapporti vanno rinnovati esplicitamente (nessun obbligo automatico).
     const cur = (await call(A, 'GET', '/api/v1/farmers')).json();
     await advanceTo((cur.season) * 7 + 0.5);

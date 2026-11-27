@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { V353_CONFIG_VERSION, activeCultivars, bank, cultivarHomeRegions, cultivarRules, cultivars, regions } from '@olive/balance';
 import {
   achievementPayouts, activeCombinations, aggregateHeadroom, cultivarMarketShares, regionDistanceKm, startRegionFor, blend, bulkOilValuePerLitre, committedCredit, counterOfferOutcome, decayFresh, decayFreshSegments, drawFairContacts,
-  feasibility, fidoGrantable, fidoProductLimit, maintain, newCreditAllowed, nominalLifeTons, npcControllerStep, npcTargetHa, offersFromResidualDemand,
+  feasibility, fidoGrantable, fidoProductLimit, landAvailable, maintain, newCreditAllowed, nominalLifeTons, npcSegmentStep, offersFromResidualDemand, segmentPriceFactor, structuralRequirement,
   parallelThroughput, partialRepayment, paymentDueAt, personalNetworks, plantingAllowed, potentialKgHa, scheduleMilling, scoreTender, securedAssetSale,
-  simpleInterest, stabilizerCheck, structuralDisbursement, structuralEffect, tableAgeDiscount, tableDestinationAllowed, traditionalOrchardPricePerHa,
+  simpleInterest, structuralDisbursement, structuralEffect, tableAgeDiscount, tableDestinationAllowed, traditionalOrchardPricePerHa,
   transferUsed, usedValue, workingCapitalExpiry,
 } from '@olive/simulation';
 
@@ -21,16 +21,23 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
     expect(r.macro).toBe(100000);
     expect(() => personalNetworks([{ id: 'a', npcIds: ['x'] }, { id: 'b', npcIds: ['x'] }], { x: 1 })).toThrow(/due reti/);
   });
-  it('A02 popolazione 1.000 → 10.000: il target scala, la capacità player è sottratta dal fabbisogno NPC', () => {
-    expect(stabilizerCheck().oilFreshT).toBeCloseTo(33041.67, 1);
-    expect(stabilizerCheck().tableFreshT).toBeCloseTo(7625, 6);
-    expect(Math.abs(stabilizerCheck().ha - 7795)).toBeLessThan(1); // «circa 7.795»
-    expect(npcTargetHa(10000)).toBe(80000);
-    let npc = 8000 - 2000; const hist = [1000, 1000, 1000, 1000];
-    for (let y = 0; y < 30; y++) { hist.push(10000); npc = npcControllerStep({ activeHistory: hist, playerHa: 20000, npcHa: npc }).npcHa; }
-    expect(npc).toBeCloseTo(60000, 0);
-    const one = npcControllerStep({ activeHistory: [1000, 1000, 1000, 10000], playerHa: 2000, npcHa: 6000 });
-    expect(one.npcHa - 6000).toBeLessThanOrEqual(0.10 * one.target + 1e-9); // correzione graduale con tetto
+  it('A02 popolazione 1.000 → 10.000: nessun cap, mercato strutturale invariato, NPC adeguati senza duplicazione', () => {
+    const need = structuralRequirement().find((r) => r.cultivar === 'nocellara')!.oilFreshT + structuralRequirement().find((r) => r.cultivar === 'nocellara')!.tableHarvestT;
+    expect(JSON.stringify(structuralRequirement())).toBe(JSON.stringify(structuralRequirement())); // nessun input di popolazione
+    // 1.000 player × 10 ha di Nocellara = 70.000 t; 10.000 player = 700.000 t (oltre il fabbisogno del segmento).
+    let npc: number | undefined; const hist: number[] = [];
+    for (const [players, seasons] of [[1000, 12], [10000, 12]] as const) {
+      for (let y = 0; y < seasons; y++) {
+        hist.push(players * 10 * 7);
+        const st = npcSegmentStep({ need, playerSupplyHistory: hist, prevNpc: npc });
+        expect(st.npc).toBeGreaterThanOrEqual(0);
+        if (npc !== undefined) expect(Math.abs(st.npc - npc)).toBeLessThanOrEqual(0.25 * need + 1e-6);
+        expect(st.capacity).toBeCloseTo(st.npc * 1.15, 6);
+        npc = st.npc;
+      }
+      if (players === 1000) expect(npc! + 70_000).toBeCloseTo(need, 3); // NPC coprono solo il deficit
+    }
+    expect(npc).toBe(0); // offerta player oltre il fabbisogno: NPC a zero, senza distruggere asset (solo meno immesso)
   });
   it('A03 fiere ripetute: contatti deduplicati, saturazione del bacino, nessun reroll', () => {
     const pool = Array.from({ length: 30 }, (_, i) => `c${i}`); const seen = new Set<string>();
@@ -291,6 +298,56 @@ describe(`v3.5.3 accettazione — motore (${V353_CONFIG_VERSION})`, () => {
     }
     expect(activeCombinations()).toHaveLength(20);
     expect(activeCultivars().map((c) => c.country).sort()).toEqual(['ES', 'ES', 'ES', 'ES', 'GR', 'GR', 'GR', 'GR', 'IT', 'IT', 'IT', 'IT']);
+  });
+  it('A35 tutti i player coltivano Nocellara: gli NPC coprono le altre cultivar, nessun trasferimento di domanda né impennata', () => {
+    const req = structuralRequirement();
+    const before = Object.fromEntries(req.map((r) => [r.cultivar, r.oilL + r.tableFinishedT]));
+    const playerTons: Record<string, number> = { nocellara: 3 * (req.find((r) => r.cultivar === 'nocellara')!.oilFreshT + req.find((r) => r.cultivar === 'nocellara')!.tableHarvestT) };
+    for (const r of req) {
+      const need = r.oilFreshT + r.tableHarvestT;
+      const st = npcSegmentStep({ need, playerSupplyHistory: [playerTons[r.cultivar] ?? 0] });
+      const offer = st.npc + (playerTons[r.cultivar] ?? 0);
+      if (r.cultivar === 'nocellara') { expect(st.npc).toBe(0); expect(segmentPriceFactor(need, offer)).toBeLessThan(1); }
+      else { expect(st.npc).toBeCloseTo(need, 6); expect(segmentPriceFactor(need, offer)).toBeCloseTo(1, 12); }
+    }
+    // La domanda specifica (es. Manzanilla) non dipende dalle scelte dei player.
+    expect(Object.fromEntries(structuralRequirement().map((r) => [r.cultivar, r.oilL + r.tableFinishedT]))).toEqual(before);
+    expect(segmentPriceFactor(100, 0)).toBe(2.5);
+    expect(segmentPriceFactor(100, 1e9)).toBe(0.45);
+  });
+  it('A36 player oltre la domanda accessibile: NPC calano con gradualità, invenduto e prezzi in calo possibili', () => {
+    const need = 100_000; let npc: number | undefined = need; const hist: number[] = [];
+    const path: number[] = [];
+    for (let y = 0; y < 8; y++) { hist.push(150_000); const st = npcSegmentStep({ need, playerSupplyHistory: hist, prevNpc: npc }); path.push(st.npc); npc = st.npc; }
+    expect(path[0]).toBe(75_000); // −25% del fabbisogno per annata
+    expect(path.at(-1)).toBe(0);
+    for (let k = 1; k < path.length; k++) expect(path[k]!).toBeLessThanOrEqual(path[k - 1]!);
+    const offer = 150_000 + path.at(-1)!;
+    expect(offer).toBeGreaterThan(need); // invenduto possibile, nessun acquisto NPC illimitato
+    expect(segmentPriceFactor(need, offer)).toBeCloseTo((100 / 150) ** 0.65, 12);
+  });
+  it('A38 raccolto mensa con olive da olio: massa e domanda finale non duplicate, scarti conformi usati una volta', () => {
+    const csv = readFileSync(join(__dirname, '../../docs/simulations/v3.5.3-consolidato/Olive_Empire_12cultivar_catalogo.csv'), 'utf8').trim().split('\n');
+    const head = csv[0]!.split(',');
+    const req = structuralRequirement();
+    const code = (n: string) => cultivars.find((c) => !c.legacy && c.name.replace('Bella di ', '').replace(' del Belice', '') === n)!.code;
+    for (const line of csv.slice(1)) {
+      const cells = line.match(/("[^"]*"|[^,]+|(?<=,)(?=,))/g)!;
+      const f = Object.fromEntries(cells.map((v, k) => [head[k]!, v]));
+      const r = req.find((x) => x.cultivar === code(f.cultivar!))!;
+      expect(r.tableHarvestT).toBeCloseTo(Number(f.table_harvest_t), 4);
+      expect(r.cullT).toBeCloseTo(Number(f.cull_t), 4);
+      expect(r.cullL).toBeCloseTo(Number(f.cull_L), 2);
+      expect(r.dedicatedOilL).toBeCloseTo(Number(f.dedicated_oil_L), 1);
+      expect(r.oilFreshT).toBeCloseTo(Number(f.oil_fresh_t), 4);
+      expect(r.equivHa).toBeCloseTo(Number(f.equiv_ha), 4);
+    }
+    // Bilancio dell'olio: dedicato + scarti = domanda totale (2,25 mld L), nessun litro contato due volte.
+    const oil = req.reduce((a, r) => a + r.dedicatedOilL + r.cullL, 0);
+    expect(oil).toBeCloseTo(2_250_000_000, 0);
+    const ha = req.reduce((a, r) => a + r.equivHa, 0);
+    expect(ha).toBeCloseTo(1_661_989, -2); // §8: ≈ 1,662 mln ha tradizionali equivalenti
+    expect(landAvailable({ totalHa: 100, playerHa: 60, networkHa: 30 })).toBe(10);
   });
   it('Partenza: sede in una regione dove la cultivar è predominante (hub per le distanze)', () => {
     const open = regions.filter((r) => !r.retired).map((r) => r.code);

@@ -43,3 +43,5 @@ export * from './services/overdraft';
 export * from './services/credit';
 export * from './services/milling-queue';
 export * from './services/achievements';
+export * from './services/land-reserve';
+export * from './services/structural-market';

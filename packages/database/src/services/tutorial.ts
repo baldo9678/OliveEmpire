@@ -129,8 +129,10 @@ async function seedPlant(pool: pg.Pool, handlers: HandlerRegistry, i: { worldId:
     for (const p of pick) {
       await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
         VALUES ($1,$2,$3,$4,$4,'initial',$5) ON CONFLICT DO NOTHING`, [i.companyId, p.id, i.worldId, season, i.at]);
+      // v3.5.3 §1: nel sandbox gli agricoltori didattici sono la rete personale (esclusiva) dell'azienda didattica.
+      await tx.query('UPDATE farmer_npcs SET owner_company_id = $2 WHERE id = $1', [p.id, i.companyId]);
     }
-    await tx.query('UPDATE companies SET farmer_roster_seeded = true WHERE id = $1', [i.companyId]);
+    await tx.query('UPDATE companies SET farmer_roster_seeded = true, farmer_network_seeded = true WHERE id = $1', [i.companyId]);
   });
 }
 

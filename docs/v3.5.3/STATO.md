@@ -1,7 +1,7 @@
 # v3.5.3 consolidato — stato di implementazione (27/11/2026)
 
 Specifica prevalente: `Olive_Empire_v3.5.3_Aggiornamento_Consolidato.md` (copia in questa cartella), che sostituisce l'Addendum Audit Parte 1.
-Base per le regole non modificate: v3.5.2 e manuale v1.2. Catalogo `2.21.0`, configurazione `3.5.3-c1`, nessun reset.
+Base per le regole non modificate: v3.5.2 e manuale v1.2. Catalogo `2.21.0`, configurazione `3.5.3-c2`, migrazione `0024`, nessun reset.
 Audit del repository, conflitti e roadmap C1–C8: `AUDIT_CONSOLIDATO.md`.
 
 ## Regole e parametri
@@ -33,6 +33,29 @@ Asset: nessuna immagine rigenerata; 6 cultivar nuove × 4 fasce d'età da produr
 - Sensibilità ai patogeni e tolleranza alla siccità delle sei nuove cultivar: valori neutri (1,00 e 0,15) finché non vengono parametrizzati, senza ereditare quelli di varietà eliminate.
 - Il benchmark TIR include l'irrigazione (3.500 €/ha) in ogni nuovo impianto, come il modello Python allegato; è configurabile (`tirModel.irrigationInCapex`).
 
+## C2 — mondo permanente (completata)
+
+| § | Contenuto | Test |
+|---|---|---|
+| 1 R | Superficie fisica finita per regione (B ≈ 3,9 mln ha; Sicilia 177.000): NPC e giocatori condividono la stessa riserva; acquisto di terreno e uliveto = trasferimento dalla riserva NPC con allocazione atomica; nessuna superficie creata, nessun cap individuale | A39 (DB, acquisti concorrenti) |
+| 1 R | Nessun limite di giocatori: nessun blocco oltre 1.000 aziende, nessuna generazione automatica di ettari | A40 (DB, 1.002 aziende) |
+| 1 R | Reti personali esclusive e persistenti: 12 agricoltori iniziali propri nella regione della sede (B 10–20), dalla superficie della regione; nessuno vede o convoca agricoltori di altri; nessun limite al numero; ricerca fornitori a pagamento (B € 1.000 per 4 nominativi) nelle regioni della sede o degli stabilimenti; lasciare un agricoltore lo fa uscire dalla rete (non passa ad altri) | A01 (motore e DB) |
+| 1 R | Migrazione senza reset: un agricoltore nella rosa di più aziende va alla prima che l'ha inserito; le convocazioni già fatte restano valide; chi lo perde riceve agricoltori propri | A01 migrazione (DB) |
+| 1.1 R/B | Mercato strutturale indipendente dai giocatori: 2,25 mld L e 900.000 t finite ripartite per cultivar; fabbisogno fresco a ritroso con le rese, scarti mensa usati una sola volta (identico alla fixture CSV) | A38 |
+| 1.1 I | Controller NPC per segmento: target = fabbisogno − offerta player (media 4 annate) − scorte; correzione massima 25% del fabbisogno per annata; mai sotto zero; capacità +15% separata; stato salvato all'apertura d'annata (`market_segments`, idempotente) | A02, A35, A36 (motore e DB) |
+| 1.1 B | Fattore di mercato (D/O)^0,65 con clamp 0,45–2,5 e salvaguardie per zero; **dietro feature flag** (`structuralMarket.enabled = false`) | A35, A36 |
+| 1.1 | Osservatorio Base (Mercato → Osservatorio): fabbisogno, giocatori ora e prossima annata, NPC, capacità, saturazione, fattore di mercato per cultivar; superficie per regione | DB |
+
+Interfacce: schermata Osservatorio; Agricoltori con la rete esclusiva e «Cerca agricoltori»; tutorial e guida con il nuovo testo.
+
+### Ancora attivo e da sostituire quando si accende il flag
+
+Il mercato agricolo, le commesse NPC e i budget di domanda restano quelli del catalogo v3.0 scalati per giocatori attivi
+(`N_effective`, `MARKET_SCALE`, riferimenti per 1.000 attivi). Il consolidato chiede di rimuoverli; lo farò accendendo i prezzi
+per segmento, dopo la taratura, perché cambiano i ricavi di tutte le aziende. Nel controller le scorte utilizzabili valgono 0
+finché le scorte commerciabili non sono tracciate per cultivar. I target di gioco (per 1.000 player) dell'addendum Parte 1 sono
+stati eliminati.
+
 ## Già verificati e confermati dal consolidato
 
 A05, A06 (fresco), A07, A33 (coda di molitura), A12, A13, A17, A18 (banca), A19, A20 (incassi), A25 (mercato terreni), A32 (traguardi).
@@ -43,12 +66,9 @@ Blend e prezzo per composizione (A08, A09), vita commerciale e ritenzione (A10, 
 domanda residua, fattibilità, gare (A03, A04, A21–A23), manutenzione C/W e usato (A28–A31): funzioni in `packages/simulation/src/v353.ts`,
 testate, non ancora collegate a database e interfaccia (milestone C4–C5).
 
-**Da riscrivere in C2:** A01 e A02 sono ancora testati sul vecchio stabilizzatore per 1.000 player dell'addendum Parte 1. Il consolidato lo
-elimina: mercato strutturale per segmento e NPC = deficit reale, senza quote per numero di iscritti.
-
 ## Da fare (roadmap C2–C8)
 
-Mondo permanente con riserva territoriale e mercato strutturale (A01, A02, A35, A36, A38–A40), logistica §13 (A41–A46), BIO/DOP e scarti
+Logistica §13 (A41–A46), BIO/DOP e scarti
 (A47–A53), operazioni massive e più sedi (A54, A55), eventi e marketing varietale (A56, A57), consorzi (A58–A65), Premium (A66–A68),
 simulazione integrata (A70).
 

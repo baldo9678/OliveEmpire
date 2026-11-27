@@ -20,11 +20,12 @@ import { Marketing } from './screens/Marketing';
 import { Calendar } from './screens/Calendar';
 import { LandCatalog } from './screens/LandCatalog';
 import { Market } from './screens/Market';
+import { Observatory } from './screens/Observatory';
 import { Onboarding } from './screens/Onboarding';
 import { Operations } from './screens/Operations';
 import { Warehouse } from './screens/Warehouse';
 
-type Screen = 'tutorial' | 'farmers' | 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
+type Screen = 'tutorial' | 'farmers' | 'observatory' | 'estate' | 'land' | 'agriculture' | 'industry' | 'operations' | 'calendar' | 'warehouse' | 'market' | 'secondary' | 'contracts' | 'marketing' | 'certifications' | 'finance';
 
 const EVENT_LABELS: Record<string, string> = {
   COMPANY_CREATED: 'azienda costituita',
@@ -90,7 +91,7 @@ const SECTIONS: Array<{ id: string; label: string; icon: string; items: Array<{ 
   { id: 'orchards', label: 'Uliveti', icon: 'agriculture', items: [{ id: 'agriculture', label: 'Cartella uliveti' }, { id: 'land', label: 'Terreni e impianti' }, { id: 'certifications', label: 'Certificazioni' }] },
   { id: 'plant', label: 'Stabilimento', icon: 'industry', items: [{ id: 'industry', label: 'Impianti e lavorazioni' }, { id: 'farmers', label: 'Agricoltori' }] },
   { id: 'stock', label: 'Magazzino', icon: 'warehouse', items: [{ id: 'warehouse', label: 'Lotti e giacenze' }] },
-  { id: 'trade', label: 'Mercato', icon: 'market', items: [{ id: 'market', label: 'Mercato agricolo' }, { id: 'secondary', label: 'Mercato secondario' }, { id: 'contracts', label: 'Commesse' }, { id: 'marketing', label: 'Marketing e rete' }] },
+  { id: 'trade', label: 'Mercato', icon: 'market', items: [{ id: 'market', label: 'Mercato agricolo' }, { id: 'observatory', label: 'Osservatorio' }, { id: 'secondary', label: 'Mercato secondario' }, { id: 'contracts', label: 'Commesse' }, { id: 'marketing', label: 'Marketing e rete' }] },
   { id: 'money', label: 'Finanze', icon: 'finance', items: [{ id: 'finance', label: 'Conti e credito' }] },
 ];
 const sectionOf = (screen: Screen) => SECTIONS.find((s) => s.items.some((i) => i.id === screen)) ?? SECTIONS[0]!;
@@ -290,7 +291,8 @@ export function App() {
         {screen === 'contracts' && <Contracts revision={revision} timezone={tz} serverNow={serverNow} onChanged={changed} />}
         {screen === 'marketing' && <Marketing revision={revision} timezone={tz} onChanged={changed} />}
         {screen === 'certifications' && <Certifications revision={revision} timezone={tz} seasonNo={world.clock.seasonNo} onChanged={changed} />}
-        {screen === 'farmers' && <Farmers revision={revision} timezone={tz} onChanged={changed} />}
+        {screen === 'farmers' && <Farmers revision={revision} timezone={tz} onChanged={changed} home={company.regionCode} regionNames={Object.fromEntries(world.regions.map((r) => [r.code, r.name]))} />}
+        {screen === 'observatory' && <Observatory revision={revision} regionNames={Object.fromEntries(world.regions.map((r) => [r.code, r.name]))} />}
         {screen === 'finance' && <Finance company={company} timezone={tz} revision={revision} onChanged={changed} />}
       </main>
 

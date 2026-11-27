@@ -1,4 +1,5 @@
 import { cropDynamics, fieldBufferKgPerHa, irrigationSetupCostHa } from '@olive/balance';
+import { allocateLand } from './land-reserve';
 import { DomainError } from '@olive/shared';
 import {
   D, careCostPerHa, catalogCareState, quoteEmptyLand, quoteNursery, quoteRootedOrchard, rainBetween, roundCent, toMoneyString,
@@ -59,6 +60,8 @@ async function createPlot(
   tx: Tx, ctx: WorldCtx, companyId: string, t: TemplateRow, hectares: number, q: LandQuote, fee: string, at: Date, name?: string,
 ): Promise<string> {
   const season = seasonOf(ctx, at).seasonNo;
+  // v3.5.3 §1: la superficie viene dalla riserva fisica della regione (trasferimento di proprietà, nessuna superficie creata).
+  await allocateLand(tx, { worldId: ctx.id, regionCode: t.region_code, hectares, to: 'player' });
   const g = await allocateGrid(tx, companyId, plotSide(hectares));
   const count = await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM land_plots WHERE company_id = $1', [companyId]);
   const plot = await one<{ id: string }>(
@@ -77,7 +80,7 @@ async function createPlot(
   return plot.id;
 }
 
-/** Acquisto di terreno vuoto dal catalogo di sistema (R §5): stesso prezzo per tutti, nessuna scarsità. */
+/** Acquisto di terreno vuoto dal catalogo di sistema (R §5): stesso prezzo per tutti, nessuna scarsità di prezzo; superficie dalla riserva regionale (v3.5.3). */
 export async function purchaseEmptyLand(
   tx: Tx, i: { worldId: string; companyId: string; templateId: string; hectares: number; name?: string; at: Date },
 ) {

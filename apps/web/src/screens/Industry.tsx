@@ -321,7 +321,7 @@ function LegacyConsignmentsPanel({ lots, onDone, onError, onCalibrate }: {
   return (
     <section className="panel growers" aria-label="Conferimenti per calibro ancora aperti">
       <h3>Conferimenti per calibro ancora aperti</h3>
-      <p className="small muted">Il conferimento per calibro dai produttori della zona non è più disponibile. Questi lotti restano tuoi da crivellare (pagati per calibro) o da restituire; per nuove olive convoca gli agricoltori della tua rosa dalla schermata Agricoltori.</p>
+      <p className="small muted">Il conferimento per calibro dai produttori della zona non è più disponibile. Questi lotti restano tuoi da crivellare (pagati per calibro) o da restituire; per nuove olive convoca gli agricoltori della tua rete dalla schermata Agricoltori.</p>
       <ul className="consigned">
         {consigned.map((l) => (
           <li key={l.id}>

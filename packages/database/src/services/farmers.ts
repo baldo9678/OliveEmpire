@@ -5,13 +5,17 @@ import {
 import { DomainError } from '@olive/shared';
 import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
-import { loadWorldCtx, lockAvailableCash, overdraftLimit, releaseReservation, reserveCash } from './context';
+import { assertFunds, loadWorldCtx, lockAvailableCash, overdraftLimit, releaseReservation, reserveCash } from './context';
 import { freshDecayPerHour, locationUsageKg } from './inventory';
+import { allocateLand } from './land-reserve';
 import { postEntry } from './ledger';
 import { notify, writeOutbox } from './outbox';
 
 /**
  * v3.5.1 §6 — rete di agricoltori NPC, conferimenti del sabato e credito commerciale.
+ * v3.5.3 consolidato §1 — rete PERSONALE esclusiva e persistente: ogni agricoltore appartiene al più a una rete
+ * (owner_company_id), nessuna corsa con altri giocatori; la rete si espande con la ricerca fornitori, senza limite artificiale;
+ * la superficie degli agricoltori viene dalla riserva fisica della regione (nessuna massa duplicata).
  * - Agricoltori persistenti per regione, produzione finita per annata generata una volta (deterministica):
  *   nessuna rigenerazione per refresh o per nuovo acquirente.
  * - Convocazione per categoria intera: mensa, olio o entrambe; mai singoli calibri o frazioni. Vincolo
@@ -26,7 +30,7 @@ import { notify, writeOutbox } from './outbox';
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-interface FarmerRow { id: string; world_id: string; region_id: string; seq: number; name: string; hectares: string; cultivar_code: string; harvest_method: string }
+interface FarmerRow { id: string; world_id: string; region_id: string; seq: number; name: string; hectares: string; cultivar_code: string; harvest_method: string; owner_company_id: string | null }
 interface SeasonRow { farmer_id: string; season_no: number; table_kg: string; oil_kg: string; table_quality: string; oil_quality: string; calibre_shares: Record<string, number> }
 
 const eligibleShare = (shares: Record<string, number>) => Object.entries(shares).reduce((a, [c, v]) => a + (TABLE_ELIGIBLE_CALIBRES.includes(c) ? v : 0), 0);
@@ -52,6 +56,9 @@ export async function ensureFarmers(tx: Tx, worldId: string) {
       const cultivar = pool[Math.floor(uniform(`${key}:cv`) * pool.length)] ?? regional[0] ?? activeCultivars()[0]!.code;
       const method = ha > farmerNetwork.mechanicalFromHa ? 'mechanical' : uniform(`${key}:m`) < 0.5 ? 'manual' : 'assisted';
       const name = farmerNetwork.names[(seq + r.code.length) % farmerNetwork.names.length]!;
+      const exists = await maybeOne(tx, 'SELECT 1 FROM farmer_npcs WHERE world_id = $1 AND region_id = $2 AND seq = $3', [worldId, r.id, seq]);
+      if (exists) continue;
+      await allocateLand(tx, { worldId, regionCode: r.code, hectares: ha, to: 'network' }).catch(() => undefined); // regione legacy senza superficie
       await tx.query(`INSERT INTO farmer_npcs(id, world_id, region_id, seq, name, hectares, cultivar_code, harvest_method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
         ON CONFLICT (world_id, region_id, seq) DO NOTHING`, [randomUUID(), worldId, r.id, seq, `${name} (${seq + 1})`, ha, cultivar, method]);
     }
@@ -109,57 +116,103 @@ function classificationKgFor(s: SeasonRow, category: 'table' | 'oil') {
   return category === 'table' ? 0 : categoryKg(s).undersize;
 }
 
-/** Numero massimo della rosa: iniziale + crescita con la rete commerciale (B). */
-async function rosterMax(q: Queryable, companyId: string) {
-  const n = await maybeOne<{ level: number }>(q, 'SELECT level FROM commercial_networks WHERE company_id = $1', [companyId]);
-  return farmerNetwork.rosterInitial + farmerNetwork.rosterPerNetworkLevel * Math.max(0, (n?.level ?? 1) - 1);
+/**
+ * v3.5.3 §1 — genera agricoltori NPC propri della rete dell'azienda in una regione: superficie dalla riserva (allocazione
+ * atomica), cultivar soprattutto fra quelle predominanti della regione, deterministici per chiave. Rapporto creato e valido
+ * per l'annata.
+ */
+async function createPersonalFarmers(tx: Tx, i: { worldId: string; companyId: string; regionId: string; regionCode: string; n: number; key: string; season: number; at: Date; origin: 'initial' | 'network' }) {
+  const plan: Array<{ ha: number; cultivar: string; method: string; k: string }> = [];
+  const bands = farmerNetwork.sizeBands;
+  const total = bands.reduce((a, b) => a + b[2], 0);
+  for (let j = 0; j < i.n; j++) {
+    const k = `${i.key}:${j}`;
+    let u = uniform(`${k}:size`) * total; let band = bands[0]!;
+    for (const b of bands) { if (u < b[2]) { band = b; break; } u -= b[2]; }
+    const ha = Math.round(uniformBetween(`${k}:ha`, band[0], band[1]) * 100) / 100;
+    const regional = regionCultivars[i.regionCode] ?? [];
+    const pool = activeCultivars().filter((c) => regional.includes(c.code) || uniform(`${k}:cv:${c.code}`) < 0.15).map((c) => c.code);
+    const cultivar = pool[Math.floor(uniform(`${k}:cv`) * pool.length)] ?? regional[0] ?? activeCultivars()[0]!.code;
+    const method = ha > farmerNetwork.mechanicalFromHa ? 'mechanical' : uniform(`${k}:m`) < 0.5 ? 'manual' : 'assisted';
+    plan.push({ ha, cultivar, method, k });
+  }
+  await allocateLand(tx, { worldId: i.worldId, regionCode: i.regionCode, hectares: Math.round(plan.reduce((a, p) => a + p.ha, 0) * 100) / 100, to: 'network' });
+  const next = await one<{ next: number }>(tx, 'SELECT coalesce(max(seq) + 1, 0)::int AS next FROM farmer_npcs WHERE world_id = $1 AND region_id = $2', [i.worldId, i.regionId]);
+  const ids: string[] = [];
+  for (const [j, p] of plan.entries()) {
+    const seq = next.next + j; const id = randomUUID();
+    const name = farmerNetwork.names[Math.floor(uniform(`${p.k}:name`) * farmerNetwork.names.length)]!;
+    await tx.query(`INSERT INTO farmer_npcs(id, world_id, region_id, seq, name, hectares, cultivar_code, harvest_method, owner_company_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, i.worldId, i.regionId, seq, `${name} (${seq + 1})`, p.ha, p.cultivar, p.method, i.companyId]);
+    await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
+      VALUES ($1,$2,$3,$4,$4,$5,$6)`, [i.companyId, id, i.worldId, i.season, i.origin, i.at]);
+    ids.push(id);
+  }
+  return ids;
 }
 
 /**
- * Rosa iniziale (una volta per azienda): nominativi locali disponibili scelti in modo deterministico,
- * non esclusivi (lo stesso agricoltore può essere nella rosa di più aziende). Gli agricoltori già convocati
- * dall'azienda entrano nella rosa, così nessuna convocazione esistente resta orfana.
+ * Rete iniziale (una volta per azienda): agricoltori propri nella regione della sede fino a `personalInitial` (B, 10–20 per una
+ * startup). Le aziende esistenti conservano gli agricoltori già propri (migrazione 0024) e ricevono solo quelli mancanti.
  */
 export async function ensureRoster(tx: Tx, worldId: string, companyId: string, season: number, at: Date) {
-  const c = await one<{ seeded: boolean }>(tx, 'SELECT farmer_roster_seeded AS seeded FROM companies WHERE id = $1 FOR UPDATE', [companyId]);
+  const c = await one<{ seeded: boolean; region_id: string; code: string }>(tx, `SELECT c.farmer_network_seeded AS seeded, r.id AS region_id, r.code FROM companies c
+    JOIN regions r ON r.id = c.headquarters_region_id WHERE c.id = $1 FOR UPDATE OF c`, [companyId]);
   if (c.seeded) return;
-  const local = await many<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.world_id = $1 AND f.cultivar_code <> ALL($3::text[]) AND f.region_id IN
-    (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)`, [worldId, companyId, cultivarRules.legacy]);
-  const picked = local.map((f) => ({ id: f.id, u: uniform(`roster:${companyId}:${f.id}`) })).sort((a, b) => a.u - b.u).slice(0, farmerNetwork.rosterInitial);
-  const booked = await many<{ farmer_id: string }>(tx, `SELECT DISTINCT farmer_id FROM conferment_bookings WHERE company_id = $1`, [companyId]);
-  const ids = [...new Set([...picked.map((p) => p.id), ...booked.map((b) => b.farmer_id)])];
-  for (const id of ids) {
-    await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
-      VALUES ($1,$2,$3,$4,$4,'initial',$5) ON CONFLICT DO NOTHING`, [companyId, id, worldId, season, at]);
+  const owned = await one<{ n: number }>(tx, `SELECT count(*)::int AS n FROM farmer_npcs WHERE owner_company_id = $1 AND cultivar_code <> ALL($2::text[])`, [companyId, cultivarRules.legacy]);
+  const missing = farmerNetwork.personalInitial - owned.n;
+  if (missing > 0) {
+    // Regione senza superficie disponibile (es. regione legacy): nessun agricoltore iniziale, la rete si costruisce altrove.
+    await createPersonalFarmers(tx, { worldId, companyId, regionId: c.region_id, regionCode: c.code, n: missing, key: `network:${companyId}:initial`, season, at, origin: 'initial' })
+      .catch((e: unknown) => { if (!(e instanceof DomainError && e.code === 'NO_CAPACITY')) throw e; });
   }
-  await tx.query('UPDATE companies SET farmer_roster_seeded = true WHERE id = $1', [companyId]);
+  await tx.query('UPDATE companies SET farmer_network_seeded = true, farmer_roster_seeded = true WHERE id = $1', [companyId]);
 }
 
 const seasonOf = async (tx: Tx, worldId: string, at: Date) => Math.max(1, seasonAt((await loadWorldCtx(tx, worldId)).epoch, at).seasonNo);
 
-/** Aggiunge un agricoltore della zona alla rosa (entro il limite della rete commerciale), valido per l'annata. */
-export async function addToRoster(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; at: Date }) {
+/**
+ * v3.5.3 §1 — ricerca fornitori: nuovi agricoltori propri in una regione della sede o di uno stabilimento, a pagamento (B),
+ * dalla superficie ancora libera della regione. Nessun limite al numero dei contatti; vincoli di superficie e liquidità.
+ */
+export async function searchFarmers(tx: Tx, i: { worldId: string; companyId: string; regionCode: string; at: Date }) {
   const season = await seasonOf(tx, i.worldId, i.at);
-  await ensureFarmers(tx, i.worldId);
   await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
-  const f = await maybeOne<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.id = $1 AND f.world_id = $2 AND f.cultivar_code <> ALL($4::text[]) AND f.region_id IN
-    (SELECT region_id FROM facilities WHERE company_id = $3 UNION SELECT headquarters_region_id FROM companies WHERE id = $3)`, [i.farmerId, i.worldId, i.companyId, cultivarRules.legacy]);
-  if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nelle regioni dei tuoi stabilimenti');
-  const ex = await maybeOne(tx, 'SELECT 1 FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, i.farmerId]);
-  if (ex) throw new DomainError('RESOURCE_BUSY', 'Questo agricoltore è già nella tua rosa');
-  const n = await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM supplier_relationships WHERE company_id = $1', [i.companyId]);
-  const max = await rosterMax(tx, i.companyId);
-  if (n.n >= max) throw new DomainError('NO_CAPACITY', `Rosa al completo (${n.n}/${max}): togli un nominativo o fai crescere la rete commerciale`, { max });
-  await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
-    VALUES ($1,$2,$3,$4,$4,'network',$5)`, [i.companyId, i.farmerId, i.worldId, season, i.at]);
-  return { added: true, size: n.n + 1, max };
+  const r = await maybeOne<{ id: string; code: string }>(tx, `SELECT r.id, r.code FROM regions r JOIN worlds w ON w.id = $1 AND w.balance_version_id = r.balance_version_id
+    WHERE r.code = $3 AND (r.id IN (SELECT region_id FROM facilities WHERE company_id = $2) OR r.id = (SELECT headquarters_region_id FROM companies WHERE id = $2))`,
+    [i.worldId, i.companyId, i.regionCode]);
+  if (!r) throw new DomainError('VALIDATION_ERROR', 'La ricerca di agricoltori si fa nelle regioni della sede o dei tuoi stabilimenti');
+  const cost = D(farmerNetwork.searchCost);
+  await assertFunds(tx, i.companyId, cost);
+  const n = await one<{ n: number }>(tx, `SELECT count(*)::int AS n FROM farmer_npcs WHERE owner_company_id = $1`, [i.companyId]);
+  const ids = await createPersonalFarmers(tx, { worldId: i.worldId, companyId: i.companyId, regionId: r.id, regionCode: r.code, n: farmerNetwork.searchYield,
+    key: `network:${i.companyId}:search:${n.n}`, season, at: i.at, origin: 'network' });
+  await postEntry(tx, { companyId: i.companyId, eventId: `farmer-search:${i.companyId}:${n.n}`, postingKey: 'farmer_search', effectiveAt: i.at,
+    description: `Ricerca fornitori in ${r.code}: ${ids.length} nuovi agricoltori nella rete`,
+    lines: [{ accountCode: '5300', debit: toMoneyString(cost) }, { accountCode: '1000', credit: toMoneyString(cost) }] });
+  return { added: ids.length, farmerIds: ids, cost: toMoneyString(cost) };
 }
 
-/** Toglie un agricoltore dalla rosa; le convocazioni già fatte restano valide. */
+/** Riattiva il rapporto con un agricoltore della propria rete (nessun limite di numero). */
+export async function addToRoster(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; at: Date }) {
+  const season = await seasonOf(tx, i.worldId, i.at);
+  await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
+  const f = await maybeOne<{ id: string }>(tx, `SELECT id FROM farmer_npcs WHERE id = $1 AND world_id = $2 AND owner_company_id = $3 AND cultivar_code <> ALL($4::text[])`,
+    [i.farmerId, i.worldId, i.companyId, cultivarRules.legacy]);
+  if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nella tua rete: cercane di nuovi con la ricerca fornitori');
+  const r = await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
+    VALUES ($1,$2,$3,$4,$4,'network',$5) ON CONFLICT DO NOTHING`, [i.companyId, i.farmerId, i.worldId, season, i.at]);
+  if (!r.rowCount) throw new DomainError('RESOURCE_BUSY', 'Questo agricoltore è già nella tua rete');
+  const size = await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM supplier_relationships WHERE company_id = $1', [i.companyId]);
+  return { added: true, size: size.n, max: null };
+}
+
+/** Lascia un agricoltore: esce dalla rete (torna NPC non accessibile ad altri); le convocazioni già fatte restano valide. */
 export async function removeFromRoster(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; at: Date }) {
   await ensureRoster(tx, i.worldId, i.companyId, await seasonOf(tx, i.worldId, i.at), i.at);
   const r = await tx.query('DELETE FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, i.farmerId]);
-  if (!r.rowCount) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nella tua rosa');
+  if (!r.rowCount) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nella tua rete');
+  await tx.query('UPDATE farmer_npcs SET owner_company_id = NULL WHERE id = $1 AND owner_company_id = $2', [i.farmerId, i.companyId]);
   return { removed: true };
 }
 
@@ -204,9 +257,12 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
   await ensureRoster(tx, worldId, companyId, season, at);
   const rel = await many<{ farmer_id: string; renewed_season: number; since_season: number }>(tx,
     'SELECT farmer_id, renewed_season, since_season FROM supplier_relationships WHERE company_id = $1', [companyId]);
+  // v3.5.3 §1: solo la propria rete (più gli agricoltori con convocazioni dell'azienda ancora da chiudere): nessuna visibilità
+  // né concorrenza sugli agricoltori di altri giocatori.
   const farmers = await many<FarmerRow & { region_name: string }>(tx, `SELECT f.*, r.name AS region_name FROM farmer_npcs f JOIN regions r ON r.id = f.region_id
-    WHERE f.world_id = $1 AND f.cultivar_code <> ALL($3::text[]) AND f.region_id IN (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)
-    ORDER BY r.name, f.seq`, [worldId, companyId, cultivarRules.legacy]);
+    WHERE f.world_id = $1 AND f.cultivar_code <> ALL($3::text[]) AND (f.owner_company_id = $2
+      OR f.id IN (SELECT farmer_id FROM conferment_bookings WHERE company_id = $2 AND season_no = $4 AND status <> 'cancelled'))
+    ORDER BY r.name, f.seq`, [worldId, companyId, cultivarRules.legacy, season]);
   farmers.sort((a, b) => Number(!rel.some((x) => x.farmer_id === a.id)) - Number(!rel.some((x) => x.farmer_id === b.id)));
   const bookings = await many<{ farmer_id: string; category: string; company_id: string; status: string }>(tx,
     `SELECT farmer_id, category, company_id, status FROM conferment_bookings WHERE season_no = $1 AND farmer_id = ANY($2::uuid[]) AND status <> 'cancelled'`,
@@ -232,7 +288,7 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
   }
   const credit = await creditPosition(tx, companyId);
   const start = ctx.epoch.getTime() + (season - 1) * 7 * DAY;
-  return { season, roster: { size: rel.length, max: await rosterMax(tx, companyId), toRenew: rel.filter((x) => x.renewed_season < season).length }, deliveryAt: new Date(start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR).toISOString(),
+  return { season, roster: { size: rel.length, max: null, toRenew: rel.filter((x) => x.renewed_season < season).length }, search: { cost: farmerNetwork.searchCost, yield: farmerNetwork.searchYield }, deliveryAt: new Date(start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR).toISOString(),
     prices: { table: tableP?.toFixed(2) ?? null, oil: oilP?.toFixed(2) ?? null },
     credit: { limit: toMoneyString(credit.limit), exposure: toMoneyString(credit.exposure), available: toMoneyString(credit.available), reliability: credit.reliability,
       standardAdvance: advanceFor(credit.reliability) },
@@ -249,6 +305,7 @@ async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
   const f = await maybeOne<FarmerRow>(tx, 'SELECT * FROM farmer_npcs WHERE id = $1 AND world_id = $2', [i.farmerId, i.worldId]);
   if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore inesistente');
   if (cultivarRules.legacy.includes(f.cultivar_code)) throw new DomainError('RULE_RETIRED', 'Cultivar legacy: questo agricoltore non produce più (v3.5.3)');
+  if (f.owner_company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nella tua rete');
   const fac = await maybeOne<{ id: string; status: string; region_id: string }>(tx, 'SELECT id, status, region_id FROM facilities WHERE id = $1 AND company_id = $2', [i.facilityId, i.companyId]);
   if (!fac) throw new DomainError('NOT_FOUND', 'Stabilimento inesistente');
   if (fac.status !== 'operational') throw new DomainError('RESOURCE_BUSY', 'Lo stabilimento deve essere operativo per ricevere le olive');
@@ -257,7 +314,7 @@ async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
   const season = Math.max(1, pos.seasonNo);
   await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
   const rel = await maybeOne<{ renewed_season: number }>(tx, 'SELECT renewed_season FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, f.id]);
-  if (!rel) throw new DomainError('VALIDATION_ERROR', `${f.name} non è nella tua rosa di agricoltori: aggiungilo prima di convocarlo`);
+  if (!rel) throw new DomainError('VALIDATION_ERROR', `${f.name} non è nella tua rete di agricoltori: riattiva il rapporto prima di convocarlo`);
   if (rel.renewed_season < season) throw new DomainError('VALIDATION_ERROR', `Il rapporto con ${f.name} non è ancora rinnovato per l'annata ${season}: rinnova la rosa`);
   const start = ctx.epoch.getTime() + (season - 1) * 7 * DAY;
   const deliverAt = new Date(Math.max(i.at.getTime(), start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR));
@@ -394,6 +451,9 @@ export async function quoteBookings(tx: Tx, i: { worldId: string; companyId: str
  */
 export async function bookFarmer(tx: Tx, i: BookingInput) {
   const p = await planBooking(tx, i);
+  const taken = await maybeOne<{ category: string }>(tx, `SELECT category FROM conferment_bookings WHERE farmer_id = $1 AND season_no = $2 AND status <> 'cancelled'
+    AND category = ANY($3::text[]) LIMIT 1`, [p.f.id, p.season, p.rows.map((r) => r.category)]);
+  if (taken) throw new DomainError('RESOURCE_BUSY', `La categoria ${taken.category === 'table' ? 'mensa' : 'olio'} di questo agricoltore è già convocata`);
   if (p.kgTotal > p.freeKg + 1e-6) throw new DomainError('NO_CAPACITY', `Spazio insufficiente nel magazzino per il conferimento: servono ${Math.round(p.kgTotal)} kg, liberi ${Math.max(0, Math.round(p.freeKg))} kg`);
   if (p.creditTotal.gt(0)) {
     const pos2 = await creditPosition(tx, i.companyId);

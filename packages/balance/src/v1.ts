@@ -1463,8 +1463,13 @@ export const farmerNetwork = {
   mechanicalFromHa: 3,
   /** Consegna il sabato (giorno 5 dell'annata) alle 08:00. */
   deliveryDay: 5, deliveryHour: 8,
-  /** B §6.2: rosa personale iniziale (3–5 nominativi locali, non esclusivi) e crescita per livello di rete commerciale oltre il primo. */
+  /** Storico v3.5.1 (rosa non esclusiva con limite per livello di rete): non più usato dal gioco, resta per il gate v3.5.2. */
   rosterInitial: 4, rosterPerNetworkLevel: 3,
+  /**
+   * v3.5.3 consolidato §1 R/B — rete personale esclusiva e persistente: agricoltori iniziali della startup (indicativo 10–20),
+   * espansione con la ricerca fornitori (costo e nominativi per ricerca B), nessun limite artificiale al numero.
+   */
+  personalInitial: 12, searchCost: '1000', searchYield: 4,
   names: ['Giuseppe Lo Bue', 'Rosa Ferrante', 'Antonino Russo', 'Maria Cusumano', 'Salvatore Pace', 'Francesca Bono', 'Vito Gentile', 'Caterina Leone',
     'Pietro Marino', 'Anna Greco', 'Calogero Messina', 'Lucia Barone', 'Domenico Vitale', 'Giovanna Rizzo', 'Carmelo Sciortino', 'Teresa Amato',
     'Michele Galati', 'Concetta Lombardo', 'Rosario Ferraro', 'Angela Parisi', 'Filippo Caruso', 'Grazia Morello', 'Gaetano Riccobono', 'Nunzia Palazzolo'],

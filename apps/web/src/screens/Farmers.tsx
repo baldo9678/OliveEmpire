@@ -4,7 +4,8 @@ import { farmersApi, industryApi, newIdempotencyKey, type CashForecast, type Con
 import { formatDateTime, formatEuro, formatKg } from '../lib/format';
 
 /**
- * v3.5.1 §6 — «I miei agricoltori»: rosa personale con rinnovo annuo, convocazione per categorie intere
+ * v3.5.1 §6 / v3.5.3 §1 — «I miei agricoltori»: rete personale esclusiva (nessun altro giocatore la vede o la contende),
+ * espandibile con la ricerca fornitori, con rinnovo annuo, convocazione per categorie intere
  * (mensa, olio o entrambe), consegna in stabilimento il sabato senza trasporto a carico, anticipo e saldo
  * automatico, classificazione a carico del primo stabilimento, scadenzario, plafond e previsione di cassa.
  * Nessuno slider di calibri: la stima non è una fattura (quantità e importo finali alla pesatura).
@@ -12,15 +13,16 @@ import { formatDateTime, formatEuro, formatKg } from '../lib/format';
  */
 type Choice = 'none' | 'table' | 'oil' | 'both';
 
-export function Farmers({ revision, timezone, onChanged }: { revision: number; timezone: string; onChanged: () => void }) {
+export function Farmers({ revision, timezone, onChanged, home, regionNames }: { revision: number; timezone: string; onChanged: () => void; home: string; regionNames: Record<string, string> }) {
   const [view, setView] = useState<FarmersView | null>(null);
   const [sched, setSched] = useState<ConfermentSchedule | null>(null);
   const [baseForecast, setBaseForecast] = useState<CashForecast | null>(null);
   const [facilities, setFacilities] = useState<FacilityDto[]>([]);
+  const [allRegions, setAllRegions] = useState<string[]>([]);
   const [facilityId, setFacilityId] = useState('');
   const [choice, setChoice] = useState<Record<string, Choice>>({});
   const [terms, setTerms] = useState<'credit' | 'immediate'>('credit');
-  const [showAll, setShowAll] = useState(false);
+  const [searchRegion, setSearchRegion] = useState('');
   const [quote, setQuote] = useState<FarmerQuote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
       setView(v); setSched(s); setBaseForecast(fc);
       const ok = f.facilities.filter((x) => x.status === 'operational' && x.warehouse);
       setFacilities(ok); setFacilityId((cur) => cur || ok[0]?.id || ''); setError(null);
+      setAllRegions([...new Set([home, ...f.facilities.map((x) => x.regionCode)])]);
     }).catch((e) => setError(errorText(e)));
   }, [revision]);
   const picked = useMemo(() => Object.entries(choice).filter(([, c]) => c !== 'none') as Array<[string, Exclude<Choice, 'none'>]>, [choice]);
@@ -52,13 +55,13 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
     try { await fn(); setNotice(ok); onChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const SLOT: Record<string, string> = { free: 'libera', mine: 'convocata da te', delivered_mine: 'consegnata', taken: 'di un altro acquirente', none: '—' };
-  const rows = view.farmers.filter((f) => showAll || f.roster.member);
-  const rosterFull = view.roster.size >= view.roster.max;
+  const rows = view.farmers;
+  const regionOptions = allRegions.map((code) => ({ code, name: regionNames[code] ?? code }));
   const forecast = quote?.forecast ?? baseForecast;
   return (
     <div className="page">
       <div className="page-head"><div><h1>Agricoltori</h1>
-        <p>Convoca i produttori della tua rosa per categorie intere: mensa (tutti i calibri idonei), olio (compreso il sottocrivello) o entrambe. Consegnano nel tuo stabilimento il sabato, senza costi di trasporto; un acquirente per categoria per annata.</p></div></div>
+        <p>Convoca i produttori della tua rete per categorie intere: mensa (tutti i calibri idonei), olio (compreso il sottocrivello) o entrambe. Consegnano nel tuo stabilimento il sabato, senza costi di trasporto; un acquirente per categoria per annata.</p></div></div>
       {error && <div className="error-box" role="alert">{error}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
       <div className="kpis">
@@ -69,21 +72,29 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
       </div>
 
       <section className="panel" aria-labelledby="ros-h">
-        <h2 id="ros-h">La tua rosa</h2>
-        <p className="small muted">{view.roster.size} nominativi su {view.roster.max} (crescono con il livello della rete commerciale). I rapporti non sono esclusivi e si rinnovano ogni annata: senza rinnovo l’agricoltore non si può convocare.</p>
+        <h2 id="ros-h">La tua rete di agricoltori</h2>
+        <p className="small muted">{view.roster.size} agricoltori, tutti tuoi: la rete è esclusiva, nessun altro giocatore li vede o li convoca. Nessun limite al numero:
+          con la ricerca fornitori ne trovi {view.search.yield} nuovi per {formatEuro(view.search.cost)}, finché la regione ha superficie agricola libera. I rapporti si rinnovano ogni annata:
+          senza rinnovo l’agricoltore non si può convocare.</p>
         <div className="inline-action">
           {view.roster.toRenew > 0 && (
             <button className="btn" disabled={busy} onClick={() => act(() => farmersApi.renewRoster(newIdempotencyKey()), `Rapporti rinnovati per l’annata ${view.season}.`)}>
               Rinnova {view.roster.toRenew} {view.roster.toRenew === 1 ? 'rapporto' : 'rapporti'} per l’annata {view.season}</button>
           )}
-          <label className="small"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Mostra tutti gli agricoltori della zona</label>
+          <label className="sr-only" htmlFor="srch-r">Regione della ricerca</label>
+          <select id="srch-r" value={searchRegion || regionOptions[0]?.code || ''} onChange={(e) => setSearchRegion(e.target.value)}>
+            {regionOptions.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
+          </select>
+          <button className="btn btn-quiet" disabled={busy || regionOptions.length === 0}
+            onClick={() => act(() => farmersApi.search(searchRegion || regionOptions[0]!.code, newIdempotencyKey()), 'Nuovi agricoltori aggiunti alla rete.')}>
+            Cerca agricoltori ({formatEuro(view.search.cost)})</button>
         </div>
       </section>
 
       <div className="table-wrap">
         <table>
           <thead><tr><th scope="col">Agricoltore</th><th scope="col">Cultivar e raccolta</th><th scope="col" className="r">ha</th><th scope="col" className="r">Q mensa / olio</th>
-            <th scope="col" className="r">Mensa (stima)</th><th scope="col" className="r">Olio (stima)</th><th scope="col">Convoca</th><th scope="col">Rosa</th></tr></thead>
+            <th scope="col" className="r">Mensa (stima)</th><th scope="col" className="r">Olio (stima)</th><th scope="col">Convoca</th><th scope="col">Rete</th></tr></thead>
           <tbody>{rows.map((f) => {
             const usable = f.roster.member && f.roster.renewed;
             const canT = usable && f.table.slot === 'free'; const canO = usable && f.oil.slot === 'free';
@@ -98,16 +109,15 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
                 <td>
                   <label className="sr-only" htmlFor={`c-${f.id}`}>Categorie per {f.name}</label>
                   <select id={`c-${f.id}`} value={choice[f.id] ?? 'none'} onChange={(e) => setChoice((c) => ({ ...c, [f.id]: e.target.value as Choice }))} disabled={!canT && !canO}>
-                    <option value="none">{!f.roster.member ? 'Fuori rosa' : !f.roster.renewed ? 'Da rinnovare' : 'Non convocare'}</option>
+                    <option value="none">{!f.roster.member ? 'Fuori rete' : !f.roster.renewed ? 'Da rinnovare' : 'Non convocare'}</option>
                     {canT && <option value="table">Mensa</option>}
                     {canO && <option value="oil">Olio</option>}
                     {canT && canO && <option value="both">Entrambe</option>}
                   </select>
                 </td>
                 <td>{f.roster.member
-                  ? <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => act(() => farmersApi.removeFromRoster(f.id, newIdempotencyKey()), `${f.name} tolto dalla rosa.`)}>Togli</button>
-                  : <button className="btn btn-quiet btn-small" disabled={busy || rosterFull} title={rosterFull ? 'Rosa al completo' : undefined}
-                    onClick={() => act(() => farmersApi.addToRoster(f.id, newIdempotencyKey()), `${f.name} aggiunto alla rosa.`)}>Aggiungi</button>}</td>
+                  ? <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => act(() => farmersApi.removeFromRoster(f.id, newIdempotencyKey()), `${f.name} esce dalla tua rete.`)}>Lascia</button>
+                  : <span className="small muted">solo convocazione in corso</span>}</td>
               </tr>
             );
           })}</tbody>
@@ -124,7 +134,7 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
               <option value="credit">Anticipo {Math.round(view.credit.standardAdvance * 100)}% al sabato, saldo {view.credit.standardAdvance >= 0.5 ? 'mercoledì' : 'giovedì'}</option>
               <option value="immediate">Pagamento immediato (100% al sabato)</option></select></div>
         </div>
-        {picked.length === 0 ? <p className="small muted">Scegli una categoria per almeno un agricoltore della rosa.</p> : quoteError ? <div className="error-box" role="alert">{quoteError}</div> : !quote ? <p className="small muted">Calcolo del preventivo…</p> : (
+        {picked.length === 0 ? <p className="small muted">Scegli una categoria per almeno un agricoltore della tua rete.</p> : quoteError ? <div className="error-box" role="alert">{quoteError}</div> : !quote ? <p className="small muted">Calcolo del preventivo…</p> : (
           <>
             <dl className="kv" style={{ maxWidth: 560 }}>
               <dt>Kg stimati</dt><dd className="num">{formatKg(quote.kg)}</dd>

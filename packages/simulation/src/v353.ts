@@ -4,7 +4,7 @@
  * simulazioni possono ritararli senza toccare il codice. I servizi del database usano queste funzioni.
  */
 import {
-  achievements, bank, cultivarHomeRegions, cultivarRules, cultivars as cultivarCatalog, marketShares, regions as regionCatalog, customerPayment, fairs, freshDecay, landPrices, maintenance, marketingV353 as marketing, npcStabilizer, oilQualityCurve,
+  achievements, bank, cultivarHomeRegions, cultivarRules, cultivars as cultivarCatalog, marketShares, regions as regionCatalog, customerPayment, fairs, freshDecay, landPrices, maintenance, marketingV353 as marketing, landReserve, structuralMarket, oilQualityCurve,
   oilRetention168h, orders, orchardHealth, plantingRules, tableShelfLife,
 } from '@olive/balance';
 import { uniform as hashUnit } from './rng';
@@ -228,7 +228,7 @@ export function scoreTender(i: { tenderId: string; bids: Array<{ company: string
   return scored.sort((a, b) => b.score - a.score || a.tie - b.tie);
 }
 
-// ------------------------------------------------------------------ §1 reti personali e stabilizzatore NPC
+// ------------------------------------------------------------------ §1 reti personali e mercato strutturale
 /** Allocazione personale: ogni rete vede solo i propri NPC; il conteggio macro somma ogni lotto una volta. */
 export function personalNetworks(companies: Array<{ id: string; npcIds: string[] }>, npcProduction: Record<string, number>) {
   const owner = new Map<string, string>();
@@ -237,24 +237,56 @@ export function personalNetworks(companies: Array<{ id: string; npcIds: string[]
   const macro = [...owner.keys()].reduce((s, n) => s + (npcProduction[n] ?? 0), 0);
   return { perCompany, macro };
 }
-/** Superficie produttiva totale (NPC + player) richiesta per N attivi; fabbisogno NPC con correzione graduale (media mobile 4 annate, cap per annata). */
-export function npcTargetHa(activePlayers: number) { return npcStabilizer.per1000.productiveHa * activePlayers / 1000; }
-export function npcControllerStep(i: { activeHistory: number[]; playerHa: number; npcHa: number }) {
-  const hist = i.activeHistory.slice(-npcStabilizer.movingAverageSeasons);
-  const avg = hist.reduce((a, b) => a + b, 0) / hist.length;
-  const target = npcTargetHa(avg);
-  const need = Math.max(0, target - i.playerHa);
-  const maxStep = npcStabilizer.maxCorrectionPerSeason * target;
-  const next = i.npcHa + clamp(need - i.npcHa, -maxStep, maxStep);
-  return { target, need, npcHa: Math.max(0, next) };
+/**
+ * §1.1 / §8 — fabbisogno strutturale a mercato completo per cultivar, a ritroso con le rese, senza contare due volte l'olio da
+ * scarti mensa: gli scarti conformi coprono prima la quota olio della propria cultivar; l'eccedenza (anche di cultivar con quota
+ * olio zero) entra solo nel pool generico e riduce pro rata l'olio dedicato delle altre. Indipendente dal numero di giocatori.
+ */
+export function structuralRequirement() {
+  const m = structuralMarket;
+  const sm = cultivarMarketShares('table'); const so = cultivarMarketShares('oil');
+  const rows = cultivarCatalog.filter((c) => !c.legacy).map((c) => {
+    const ext = Number(c.oilYield); const frac = cultivarRules.tableFraction[c.code] ?? 0;
+    const tableFinishedT = (sm[c.code] ?? 0) * m.tableFinishedTons; const oilL = (so[c.code] ?? 0) * m.oilLitres;
+    const tableFreshT = tableFinishedT / m.tableFinishedYield;
+    const tableHarvestT = frac > 0 ? tableFreshT / frac : 0;
+    const cullT = tableHarvestT - tableFreshT;
+    const cullL = cullT * 1000 * ext / m.oilDensity;
+    return { cultivar: c.code, yieldKgHa: c.yieldKgHa, ext, tableFinishedT, oilL, tableHarvestT, cullT, cullL };
+  });
+  const remaining = rows.map((r) => Math.max(0, r.oilL - r.cullL));
+  const pool = rows.reduce((a, r) => a + Math.max(0, r.cullL - r.oilL), 0);
+  const remSum = remaining.reduce((a, b) => a + b, 0);
+  return rows.map((r, i) => {
+    const dedicatedOilL = remaining[i]! * (1 - pool / remSum);
+    const oilFreshT = dedicatedOilL * m.oilDensity / r.ext / 1000;
+    return { ...r, dedicatedOilL, oilFreshT, equivHa: (r.tableHarvestT + oilFreshT) * 1000 / r.yieldKgHa };
+  });
 }
-/** Verifica del fabbisogno §1.1: domanda finale per 1.000 attivi → tonnellate fresche e ettari. */
-export function stabilizerCheck() {
-  const s = npcStabilizer;
-  const oilT = s.per1000.oilLitres * s.oilDensity / s.oilYield / 1000; const tableT = s.per1000.tableTons / s.tableShare;
-  const ha = (oilT + tableT) / s.yieldTonsHa * (1 + s.reserve);
-  return { oilFreshT: oilT, tableFreshT: tableT, ha };
+/**
+ * §1.1 I — controller NPC per segmento: target = max(0, fabbisogno − offerta player (media mobile 4 annate) − scorte utilizzabili);
+ * adeguamento graduale con tetto per annata (quota del fabbisogno), mai sotto zero; capacità con riserva separata. Alla prima
+ * annata (nessuno stato precedente) gli NPC coprono il deficit corrente: il mondo esiste anche con zero player.
+ */
+export function npcSegmentStep(i: { need: number; playerSupplyHistory: number[]; usableStock?: number; prevNpc?: number }) {
+  const m = structuralMarket;
+  const hist = i.playerSupplyHistory.slice(-m.movingAverageSeasons);
+  const avgPlayer = hist.length ? hist.reduce((a, b) => a + b, 0) / hist.length : 0;
+  const target = Math.max(0, i.need - avgPlayer - (i.usableStock ?? 0));
+  const cap = m.maxCorrectionShare * i.need;
+  const next = i.prevNpc === undefined ? target : Math.max(0, i.prevNpc + clamp(target - i.prevNpc, -cap, cap));
+  return { target, npc: next, capacity: next * (1 + m.capacityReserve), avgPlayer };
 }
+/** §1.1 B — fattore di mercato del segmento M = (D/O)^ε con clamp e salvaguardia per offerta nulla. */
+export function segmentPriceFactor(demand: number, offer: number) {
+  const [lo, hi] = structuralMarket.priceClamp;
+  if (demand <= 0) return lo;
+  if (offer <= 0) return hi;
+  return clamp((demand / offer) ** structuralMarket.elasticity, lo, hi);
+}
+/** §1 — riserva fisica: superficie disponibile alla vendita (NPC) = totale − giocatori − reti personali; nessuna superficie creata. */
+export function landAvailable(r: { totalHa: number; playerHa: number; networkHa: number }) { return Math.max(0, r.totalHa - r.playerHa - r.networkHa); }
+export const regionReserveHa = (region: string) => landReserve.regionHa[region] ?? 0;
 
 // ------------------------------------------------------------------ §8 cultivar, impianti, prezzi
 export function plantingAllowed(cultivar: string, system: string): { ok: boolean; reason?: string } {

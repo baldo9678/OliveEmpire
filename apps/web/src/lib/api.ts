@@ -448,7 +448,7 @@ export interface ProductionOrderQuote {
 /** v3.5.1 §6 — agricoltori, conferimenti e scadenzario. */
 export interface FarmersView {
   season: number; deliveryAt: string; prices: { table: string | null; oil: string | null };
-  roster: { size: number; max: number; toRenew: number };
+  roster: { size: number; max: number | null; toRenew: number }; search: { cost: string; yield: number };
   credit: { limit: string; exposure: string; available: string; reliability: number; standardAdvance: number };
   farmers: Array<{ roster: { member: boolean; since: number | null; renewed: boolean }; id: string; name: string; region: string; hectares: number; cultivarCode: string; cultivarName: string; harvestMethod: string; tableQuality: number; oilQuality: number;
     tableKg: number; oilKg: number; undersizeKg: number; eligibleShare: number; table: { slot: string; estimate: string | null }; oil: { slot: string; estimate: string | null } }>;
@@ -471,6 +471,7 @@ export const farmersApi = {
   list: () => request<FarmersView>('GET', '/farmers'),
   quote: (b: { facilityId: string; terms: string; items: Array<{ farmerId: string; categories: string }> }) => request<FarmerQuote>('POST', '/farmers/quote', b),
   forecast: () => request<CashForecast>('GET', '/cash/forecast'),
+  search: (regionCode: string, key: string) => request<{ added: number; cost: string }>('POST', '/farmers/search', { regionCode }, { 'idempotency-key': key }),
   addToRoster: (id: string, key: string) => request<unknown>('POST', `/farmers/${id}/roster`, {}, { 'idempotency-key': key }),
   removeFromRoster: (id: string, key: string) => request<unknown>('POST', `/farmers/${id}/roster/remove`, {}, { 'idempotency-key': key }),
   renewRoster: (key: string) => request<unknown>('POST', '/farmers/roster/renew', {}, { 'idempotency-key': key }),
@@ -510,3 +511,13 @@ export const encyclopediaApi = {
 
 export interface GuideItem { id: string; level: 'info' | 'warn' | 'alert'; title: string; text: string; screen: string; action: string }
 export const guideApi = { list: () => request<{ items: GuideItem[] }>('GET', '/guide') };
+
+/** v3.5.3 consolidato §1.1 — osservatorio del mercato strutturale (Base). */
+export interface MarketObservatory {
+  season: number; configVersion: string; pricesActive: boolean;
+  structural: { oilLitres: number; tableFinishedTons: number; accessibleSplit: { personal: number; shared: number; tenders: number } };
+  segments: Array<{ cultivar: string; name: string; oilLitres: number; tableFinishedTons: number; needTons: number; equivHa: number; playerTons: number; playerNextTons: number;
+    playerAtSeasonOpenTons: number; npcTons: number; npcCapacityTons: number; playerShare: number; saturation: number; priceFactor: number }>;
+  land: Array<{ regionCode: string; totalHa: number; playerHa: number; networkHa: number; availableHa: number }>;
+}
+export const observatoryApi = { get: () => request<MarketObservatory>('GET', '/market/observatory') };
