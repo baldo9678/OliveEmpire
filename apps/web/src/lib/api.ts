@@ -240,11 +240,6 @@ export interface MaintenanceOptions {
   options: Array<{ code: string; name: string; cost: string; hours: number; conditionAfter: number; gain: number }>;
 }
 
-export interface GrowerOffer {
-  open: boolean; reason: string | null; quality: number; availableKg: number; avgPricePerKg: string;
-  window: { from: string; to: string };
-  calibres: Array<{ code: string; name: string; share: number; availableKg: number; quotation: string; price: string }>;
-}
 
 export type ProcessCode = 'calibration' | 'milling' | 'table_load' | 'debittering' | 'fermentation' | 'treatment_do' | 'treatment_sv' | 'container_cleaning' | 'bottling' | 'transfer' | 'crushing' | 'pitting'
   | 'pate' | 'seasoning' | 'jarring' | 'traying' | 'bucketing' | 'olive_drumming' | 'oil_drumming' | 'ibc_filling';
@@ -280,13 +275,10 @@ export const industryApi = {
   quoteProcess: (b: ProcessRequest) => request<ProcessQuote>('POST', '/processes/quote', b),
   startProcess: (b: ProcessRequest, key: string) => request<{ operationId: string; quote: ProcessQuote }>('POST', '/processes', b, { 'idempotency-key': key }),
   locations: () => request<{ locations: LocationDto[] }>('GET', '/storage-locations'),
-  growerOffer: () => request<GrowerOffer>('GET', '/growers/offer'),
   orders: () => request<{ orders: ProductionOrderDto[] }>('GET', '/production-orders'),
   orderQuote: (b: Record<string, unknown>) => request<ProductionOrderQuote>('POST', '/production-orders/quote', b),
   startOrder: (b: Record<string, unknown>, key: string) => request<{ orderId: string }>('POST', '/production-orders', b, { 'idempotency-key': key }),
   resumeOrder: (id: string, key: string) => request<unknown>('POST', `/production-orders/${id}/resume`, {}, { 'idempotency-key': key }),
-  growerDelivery: (facilityId: string, quantityKg: number, key: string) =>
-    request<{ lotId: string; kg: number; estimate: string }>('POST', '/growers/deliveries', { facilityId, quantityKg }, { 'idempotency-key': key }),
   growerReturn: (lotId: string, key: string) => request<{ returnedKg: number }>('POST', `/growers/deliveries/${lotId}/return`, {}, { 'idempotency-key': key }),
   areaCheck: (machines: string[], storageM2: number) => request<{ requiredM2: number }>('GET', `/facilities/area-check?machines=${machines.join(',')}&storageM2=${storageM2}`),
 };
@@ -435,16 +427,32 @@ export interface ProductionOrderQuote {
 /** v3.5.1 §6 — agricoltori, conferimenti e scadenzario. */
 export interface FarmersView {
   season: number; deliveryAt: string; prices: { table: string | null; oil: string | null };
+  roster: { size: number; max: number; toRenew: number };
   credit: { limit: string; exposure: string; available: string; reliability: number; standardAdvance: number };
-  farmers: Array<{ id: string; name: string; region: string; hectares: number; cultivarCode: string; cultivarName: string; harvestMethod: string; tableQuality: number; oilQuality: number;
+  farmers: Array<{ roster: { member: boolean; since: number | null; renewed: boolean }; id: string; name: string; region: string; hectares: number; cultivarCode: string; cultivarName: string; harvestMethod: string; tableQuality: number; oilQuality: number;
     tableKg: number; oilKg: number; undersizeKg: number; eligibleShare: number; table: { slot: string; estimate: string | null }; oil: { slot: string; estimate: string | null } }>;
 }
 export interface ConfermentSchedule {
   bookings: Array<{ id: string; farmer: string; category: string; status: string; expectedKg: number; deliveredKg: number | null; price: string; advanceShare: number; deliverAt: string; invoice: string | null; estimate: string }>;
   payables: Array<{ id: string; farmer: string; amount: string; residual: string; dueAt: string; status: 'open' | 'overdue' | 'paid' }>;
 }
+export interface CashForecast {
+  start: string; horizon: string; min: string; minAt: string; minWithoutReceipts: string;
+  points: Array<{ at: string; balance: string; label: string; amount: string }>;
+}
+export interface FarmerQuote {
+  kg: number; invoice: string; advance: string; credit: string; classification: string; cashAvailable: string; cashAfterAdvance: string; plafondAvailable: string;
+  lines: Array<{ farmerId: string; farmer: string; deliverAt: string; dueAt: string | null;
+    categories: Array<{ category: string; kg: number; price: string; invoice: string; advance: string; classificationKg: number; classification: string }> }>;
+  forecast: CashForecast; warnings: string[]; blocks: string[];
+}
 export const farmersApi = {
   list: () => request<FarmersView>('GET', '/farmers'),
+  quote: (b: { facilityId: string; terms: string; items: Array<{ farmerId: string; categories: string }> }) => request<FarmerQuote>('POST', '/farmers/quote', b),
+  forecast: () => request<CashForecast>('GET', '/cash/forecast'),
+  addToRoster: (id: string, key: string) => request<unknown>('POST', `/farmers/${id}/roster`, {}, { 'idempotency-key': key }),
+  removeFromRoster: (id: string, key: string) => request<unknown>('POST', `/farmers/${id}/roster/remove`, {}, { 'idempotency-key': key }),
+  renewRoster: (key: string) => request<unknown>('POST', '/farmers/roster/renew', {}, { 'idempotency-key': key }),
   schedule: () => request<ConfermentSchedule>('GET', '/conferments'),
   book: (farmerId: string, b: Record<string, unknown>, key: string) => request<unknown>('POST', `/farmers/${farmerId}/bookings`, b, { 'idempotency-key': key }),
   cancel: (id: string, key: string) => request<unknown>('POST', `/conferments/${id}/cancel`, {}, { 'idempotency-key': key }),

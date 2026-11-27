@@ -1,44 +1,64 @@
 import { useEffect, useMemo, useState } from 'react';
 import { errorText } from '../components/Ui';
-import { farmersApi, industryApi, newIdempotencyKey, type FacilityDto, type FarmersView, type ConfermentSchedule } from '../lib/api';
+import { farmersApi, industryApi, newIdempotencyKey, type CashForecast, type ConfermentSchedule, type FacilityDto, type FarmerQuote, type FarmersView } from '../lib/api';
 import { formatDateTime, formatEuro, formatKg } from '../lib/format';
 
 /**
- * v3.5.1 §6 — «I miei agricoltori»: convocazione per categorie intere (mensa, olio o entrambe), consegna
- * in stabilimento il sabato senza trasporto a carico, anticipo e saldo automatico, scadenzario e plafond.
+ * v3.5.1 §6 — «I miei agricoltori»: rosa personale con rinnovo annuo, convocazione per categorie intere
+ * (mensa, olio o entrambe), consegna in stabilimento il sabato senza trasporto a carico, anticipo e saldo
+ * automatico, classificazione a carico del primo stabilimento, scadenzario, plafond e previsione di cassa.
  * Nessuno slider di calibri: la stima non è una fattura (quantità e importo finali alla pesatura).
+ * Tutti i numeri del riepilogo vengono dal preventivo del server (stesso calcolo della conferma).
  */
+type Choice = 'none' | 'table' | 'oil' | 'both';
+
 export function Farmers({ revision, timezone, onChanged }: { revision: number; timezone: string; onChanged: () => void }) {
   const [view, setView] = useState<FarmersView | null>(null);
   const [sched, setSched] = useState<ConfermentSchedule | null>(null);
+  const [baseForecast, setBaseForecast] = useState<CashForecast | null>(null);
   const [facilities, setFacilities] = useState<FacilityDto[]>([]);
   const [facilityId, setFacilityId] = useState('');
-  const [choice, setChoice] = useState<Record<string, 'none' | 'table' | 'oil' | 'both'>>({});
+  const [choice, setChoice] = useState<Record<string, Choice>>({});
   const [terms, setTerms] = useState<'credit' | 'immediate'>('credit');
+  const [showAll, setShowAll] = useState(false);
+  const [quote, setQuote] = useState<FarmerQuote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    Promise.all([farmersApi.list(), farmersApi.schedule(), industryApi.facilities()]).then(([v, s, f]) => {
-      setView(v); setSched(s);
+    Promise.all([farmersApi.list(), farmersApi.schedule(), industryApi.facilities(), farmersApi.forecast()]).then(([v, s, f, fc]) => {
+      setView(v); setSched(s); setBaseForecast(fc);
       const ok = f.facilities.filter((x) => x.status === 'operational' && x.warehouse);
       setFacilities(ok); setFacilityId((cur) => cur || ok[0]?.id || ''); setError(null);
     }).catch((e) => setError(errorText(e)));
   }, [revision]);
-  const picked = useMemo(() => Object.entries(choice).filter(([, c]) => c !== 'none'), [choice]);
+  const picked = useMemo(() => Object.entries(choice).filter(([, c]) => c !== 'none') as Array<[string, Exclude<Choice, 'none'>]>, [choice]);
+  const pickedKey = JSON.stringify(picked);
+  useEffect(() => {
+    if (picked.length === 0 || !facilityId) { setQuote(null); setQuoteError(null); return; }
+    let live = true;
+    const t = setTimeout(() => {
+      farmersApi.quote({ facilityId, terms, items: picked.map(([farmerId, categories]) => ({ farmerId, categories })) })
+        .then((q) => { if (live) { setQuote(q); setQuoteError(null); } })
+        .catch((e) => { if (live) { setQuote(null); setQuoteError(errorText(e)); } });
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [pickedKey, facilityId, terms, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!view) return <div className="page">{error ? <div className="error-box" role="alert">{error}</div> : <p className="muted">Caricamento agricoltori…</p>}</div>;
-  const advance = terms === 'immediate' ? 1 : view.credit.standardAdvance;
-  const est = picked.reduce((a, [id, c]) => {
-    const f = view.farmers.find((x) => x.id === id)!;
-    const v = (c === 'table' || c === 'both' ? Number(f.table.estimate ?? 0) : 0) + (c === 'oil' || c === 'both' ? Number(f.oil.estimate ?? 0) : 0);
-    const kg = (c === 'table' || c === 'both' ? f.tableKg : 0) + (c === 'oil' || c === 'both' ? f.oilKg : 0);
-    return { value: a.value + v, kg: a.kg + kg };
-  }, { value: 0, kg: 0 });
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true); setError(null);
+    try { await fn(); setNotice(ok); onChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
   const SLOT: Record<string, string> = { free: 'libera', mine: 'convocata da te', delivered_mine: 'consegnata', taken: 'di un altro acquirente', none: '—' };
+  const rows = view.farmers.filter((f) => showAll || f.roster.member);
+  const rosterFull = view.roster.size >= view.roster.max;
+  const forecast = quote?.forecast ?? baseForecast;
   return (
     <div className="page">
       <div className="page-head"><div><h1>Agricoltori</h1>
-        <p>Convoca i produttori della zona per categorie intere: mensa (tutti i calibri idonei), olio (compreso il sottocrivello) o entrambe. Consegnano nel tuo stabilimento il sabato, senza costi di trasporto; un acquirente per categoria per annata.</p></div></div>
+        <p>Convoca i produttori della tua rosa per categorie intere: mensa (tutti i calibri idonei), olio (compreso il sottocrivello) o entrambe. Consegnano nel tuo stabilimento il sabato, senza costi di trasporto; un acquirente per categoria per annata.</p></div></div>
       {error && <div className="error-box" role="alert">{error}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
       <div className="kpis">
@@ -47,14 +67,28 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
         <div className="kpi"><div><span>Affidabilità commerciale</span><b className="num">{Math.round(view.credit.reliability)}<small>/100</small></b><small>anticipo standard {Math.round(view.credit.standardAdvance * 100)}%</small></div></div>
         <div className="kpi"><div><span>Plafond commerciale</span><b className="num" style={{ fontSize: '1.2rem' }}>{formatEuro(view.credit.available)}</b><small>esposizione {formatEuro(view.credit.exposure)} su {formatEuro(view.credit.limit)}</small></div></div>
       </div>
+
+      <section className="panel" aria-labelledby="ros-h">
+        <h2 id="ros-h">La tua rosa</h2>
+        <p className="small muted">{view.roster.size} nominativi su {view.roster.max} (crescono con il livello della rete commerciale). I rapporti non sono esclusivi e si rinnovano ogni annata: senza rinnovo l’agricoltore non si può convocare.</p>
+        <div className="inline-action">
+          {view.roster.toRenew > 0 && (
+            <button className="btn" disabled={busy} onClick={() => act(() => farmersApi.renewRoster(newIdempotencyKey()), `Rapporti rinnovati per l’annata ${view.season}.`)}>
+              Rinnova {view.roster.toRenew} {view.roster.toRenew === 1 ? 'rapporto' : 'rapporti'} per l’annata {view.season}</button>
+          )}
+          <label className="small"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Mostra tutti gli agricoltori della zona</label>
+        </div>
+      </section>
+
       <div className="table-wrap">
         <table>
           <thead><tr><th scope="col">Agricoltore</th><th scope="col">Cultivar e raccolta</th><th scope="col" className="r">ha</th><th scope="col" className="r">Q mensa / olio</th>
-            <th scope="col" className="r">Mensa (stima)</th><th scope="col" className="r">Olio (stima)</th><th scope="col">Convoca</th></tr></thead>
-          <tbody>{view.farmers.map((f) => {
-            const canT = f.table.slot === 'free'; const canO = f.oil.slot === 'free';
+            <th scope="col" className="r">Mensa (stima)</th><th scope="col" className="r">Olio (stima)</th><th scope="col">Convoca</th><th scope="col">Rosa</th></tr></thead>
+          <tbody>{rows.map((f) => {
+            const usable = f.roster.member && f.roster.renewed;
+            const canT = usable && f.table.slot === 'free'; const canO = usable && f.oil.slot === 'free';
             return (
-              <tr key={f.id}>
+              <tr key={f.id} className={f.roster.member ? '' : 'muted'}>
                 <td>{f.name}<div className="small muted">{f.region}</div></td>
                 <td>{f.cultivarName}<div className="small muted">{f.harvestMethod}</div></td>
                 <td className="r num">{f.hectares.toLocaleString('it-IT')}</td>
@@ -63,18 +97,23 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
                 <td className="r num">{formatKg(f.oilKg)}<div className="small muted">{SLOT[f.oil.slot]}</div></td>
                 <td>
                   <label className="sr-only" htmlFor={`c-${f.id}`}>Categorie per {f.name}</label>
-                  <select id={`c-${f.id}`} value={choice[f.id] ?? 'none'} onChange={(e) => setChoice((c) => ({ ...c, [f.id]: e.target.value as 'none' }))} disabled={!canT && !canO}>
-                    <option value="none">Non convocare</option>
+                  <select id={`c-${f.id}`} value={choice[f.id] ?? 'none'} onChange={(e) => setChoice((c) => ({ ...c, [f.id]: e.target.value as Choice }))} disabled={!canT && !canO}>
+                    <option value="none">{!f.roster.member ? 'Fuori rosa' : !f.roster.renewed ? 'Da rinnovare' : 'Non convocare'}</option>
                     {canT && <option value="table">Mensa</option>}
                     {canO && <option value="oil">Olio</option>}
                     {canT && canO && <option value="both">Entrambe</option>}
                   </select>
                 </td>
+                <td>{f.roster.member
+                  ? <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => act(() => farmersApi.removeFromRoster(f.id, newIdempotencyKey()), `${f.name} tolto dalla rosa.`)}>Togli</button>
+                  : <button className="btn btn-quiet btn-small" disabled={busy || rosterFull} title={rosterFull ? 'Rosa al completo' : undefined}
+                    onClick={() => act(() => farmersApi.addToRoster(f.id, newIdempotencyKey()), `${f.name} aggiunto alla rosa.`)}>Aggiungi</button>}</td>
               </tr>
             );
           })}</tbody>
         </table>
       </div>
+
       <section className="panel" aria-labelledby="conv-h">
         <h2 id="conv-h">Riepilogo convocazione</h2>
         <div className="controls">
@@ -85,14 +124,22 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
               <option value="credit">Anticipo {Math.round(view.credit.standardAdvance * 100)}% al sabato, saldo {view.credit.standardAdvance >= 0.5 ? 'mercoledì' : 'giovedì'}</option>
               <option value="immediate">Pagamento immediato (100% al sabato)</option></select></div>
         </div>
-        <dl className="kv" style={{ maxWidth: 520 }}>
-          <dt>Kg stimati</dt><dd className="num">{formatKg(est.kg)}</dd>
-          <dt>Fattura stimata</dt><dd className="num">{formatEuro(est.value.toFixed(2), { cents: true })}</dd>
-          <dt>Anticipo al sabato</dt><dd className="num">{formatEuro((est.value * advance).toFixed(2), { cents: true })}</dd>
-          <dt className="total">A saldo</dt><dd className="num total">{formatEuro((est.value * (1 - advance)).toFixed(2), { cents: true })}</dd>
-        </dl>
-        <p className="hint">La stima non è una fattura: quantità e importo finali alla pesatura e classificazione. Il sottocrivello del mensa va a chi convoca l’olio; se nessuno lo convoca resta all’agricoltore.</p>
-        <div><button className="btn" disabled={busy || picked.length === 0 || !facilityId} onClick={async () => {
+        {picked.length === 0 ? <p className="small muted">Scegli una categoria per almeno un agricoltore della rosa.</p> : quoteError ? <div className="error-box" role="alert">{quoteError}</div> : !quote ? <p className="small muted">Calcolo del preventivo…</p> : (
+          <>
+            <dl className="kv" style={{ maxWidth: 560 }}>
+              <dt>Kg stimati</dt><dd className="num">{formatKg(quote.kg)}</dd>
+              <dt>Fattura stimata</dt><dd className="num">{formatEuro(quote.invoice, { cents: true })}</dd>
+              <dt>Anticipo al sabato</dt><dd className="num">{formatEuro(quote.advance, { cents: true })}</dd>
+              <dt>Classificazione (a carico tuo)</dt><dd className="num">{formatEuro(quote.classification, { cents: true })}</dd>
+              <dt className="total">A saldo</dt><dd className="num total">{formatEuro(quote.credit, { cents: true })}</dd>
+              <dt>Cassa dopo l’anticipo</dt><dd className="num">{formatEuro(quote.cashAfterAdvance, { cents: true })}</dd>
+            </dl>
+            {quote.blocks.length > 0 && <ul className="alerts" aria-label="Blocchi">{quote.blocks.map((b) => <li key={b}>{b}</li>)}</ul>}
+            {quote.warnings.length > 0 && <ul className="alerts" style={{ color: 'var(--warn)' }} aria-label="Avvisi">{quote.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+          </>
+        )}
+        <p className="hint">La stima non è una fattura: quantità e importo finali alla pesatura e classificazione. La classificazione la paga il primo stabilimento che classifica: chi convoca la mensa paga il sottocrivello; chi convoca solo l’olio di un raccolto misto classifica tutta la massa (i calibri idonei restano all’agricoltore).</p>
+        <div><button className="btn" disabled={busy || picked.length === 0 || !facilityId || (quote?.blocks.length ?? 0) > 0} onClick={async () => {
           setBusy(true); setError(null);
           try {
             for (const [id, c] of picked) await farmersApi.book(id, { facilityId, categories: c, terms }, newIdempotencyKey());
@@ -100,6 +147,9 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
           } catch (e) { setError(errorText(e)); onChanged(); } finally { setBusy(false); }
         }}>{busy ? 'Convocazione…' : 'Convoca'}</button></div>
       </section>
+
+      {forecast && <ForecastPanel forecast={forecast} timezone={timezone} withQuote={!!quote} />}
+
       {sched && (sched.bookings.length > 0 || sched.payables.length > 0) && (
         <section className="panel" aria-labelledby="sch-h">
           <h2 id="sch-h">Scadenzario</h2>
@@ -121,5 +171,49 @@ export function Farmers({ revision, timezone, onChanged }: { revision: number; t
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * Previsione di cassa fino al sabato successivo (§6.3): andamento a gradini del saldo disponibile con le
+ * uscite note (saldi, convocazioni, rate) e gli incassi attesi delle fatture (non garantiti). Tabella sempre
+ * disponibile come alternativa al grafico.
+ */
+function ForecastPanel({ forecast, timezone, withQuote }: { forecast: CashForecast; timezone: string; withQuote: boolean }) {
+  const pts = forecast.points.map((p) => ({ ...p, t: new Date(p.at).getTime(), v: Number(p.balance) }));
+  const t0 = pts[0]!.t; const t1 = Math.max(new Date(forecast.horizon).getTime(), t0 + 3_600_000);
+  const vals = pts.map((p) => p.v);
+  const lo = Math.min(0, ...vals); const hi = Math.max(1, ...vals);
+  const W = 640; const H = 180; const pad = 28;
+  const x = (t: number) => pad + ((t - t0) / (t1 - t0)) * (W - pad * 2);
+  const y = (v: number) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - pad * 2);
+  let d = `M ${x(t0)} ${y(pts[0]!.v)}`;
+  for (let i = 1; i < pts.length; i++) d += ` H ${x(pts[i]!.t)} V ${y(pts[i]!.v)}`;
+  d += ` H ${x(t1)}`;
+  const negative = Number(forecast.min) < 0;
+  return (
+    <section className="panel" aria-labelledby="fc-h">
+      <h2 id="fc-h">Previsione di cassa{withQuote ? ' con le convocazioni scelte' : ''}</h2>
+      <p className="small muted">Fino al {formatDateTime(forecast.horizon, timezone)}. Minimo {formatEuro(forecast.min, { cents: true })} il {formatDateTime(forecast.minAt, timezone)};
+        senza incassi (non garantiti) {formatEuro(forecast.minWithoutReceipts, { cents: true })}.</p>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Andamento previsto della cassa disponibile" style={{ width: '100%', maxWidth: W, height: 'auto' }}>
+        {lo < 0 && <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--danger)" strokeDasharray="4 3" strokeWidth="1" />}
+        <line x1={pad} x2={pad} y1={pad / 2} y2={H - pad} stroke="var(--line)" />
+        <line x1={pad} x2={W - pad} y1={H - pad} y2={H - pad} stroke="var(--line)" />
+        <path d={d} fill="none" stroke={negative ? 'var(--danger)' : 'var(--olive)'} strokeWidth="2" />
+        {pts.slice(1).map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.v)} r="3" fill={Number(p.amount) < 0 ? 'var(--terracotta)' : 'var(--ok)'}><title>{`${p.label}: ${formatEuro(p.amount, { cents: true })}`}</title></circle>)}
+        <text x={pad + 4} y={y(hi) + 12} fontSize="11" fill="var(--ink-soft)">{formatEuro(hi.toFixed(2))}</text>
+        <text x={pad + 4} y={H - pad - 4} fontSize="11" fill="var(--ink-soft)">{formatEuro(lo.toFixed(2))}</text>
+      </svg>
+      {pts.length > 1 && (
+        <div className="table-wrap flat"><table className="small">
+          <thead><tr><th scope="col">Data</th><th scope="col">Voce</th><th scope="col" className="r">Movimento</th><th scope="col" className="r">Cassa prevista</th></tr></thead>
+          <tbody>{pts.slice(1).map((p, i) => (
+            <tr key={i}><td>{formatDateTime(p.at, timezone)}</td><td>{p.label}</td><td className="r num">{formatEuro(p.amount, { cents: true })}</td>
+              <td className={`r num ${p.v < 0 ? 'bad' : ''}`}>{formatEuro(p.balance, { cents: true })}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
   );
 }

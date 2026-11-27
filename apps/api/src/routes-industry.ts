@@ -2,9 +2,9 @@ import {
   buildFacility, buyDrums, buyPackaging, companyForUser, conferFromGrowers, growerOffer, returnConsignment, industryCatalog, installMachine, listFacilities, maintainMachine, maintenanceOptions, many, quoteProcess, runIdempotent, startProcess, withTx,
   type Pool,
   listProductionOrders, quoteProductionOrder, resumeProductionOrder, startProductionOrder,
-  bookFarmer, cancelBooking, confermentSchedule, listFarmers, payPayable,
+  bookFarmer, cancelBooking, confermentSchedule, listFarmers, payPayable, addToRoster, removeFromRoster, renewRoster, quoteBookings, cashForecast,
 } from '@olive/database';
-import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, type UserDto } from '@olive/shared';
+import { DomainError, DrumPurchaseRequest, FacilityRequest, GrowerDeliveryRequest, InstallMachineRequest, MaintenanceRequest, PackagingRequest, ProcessRequestSchema, ProductionOrderSchema, FarmerBookingSchema, FarmerQuoteSchema, type UserDto } from '@olive/shared';
 import { quoteFacility, requiredAreaM2, toMoneyString, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -122,6 +122,23 @@ export function registerIndustryRoutes(app: FastifyInstance, deps: { pool: Pool;
     const body = FarmerBookingSchema.parse(req.body);
     return command(req, reply, 'farmer.book', { ...body, farmerId: req.params.id }, (tx, c) =>
       bookFarmer(tx, { ...body, farmerId: req.params.id, worldId, companyId: c.companyId, at: c.at }));
+  });
+  // Rosa personale (§6.2): aggiunta entro il limite della rete, rimozione, rinnovo annuo esplicito.
+  app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/roster', async (req, reply) =>
+    command(req, reply, 'farmer.roster.add', { farmerId: req.params.id }, (tx, c) => addToRoster(tx, { worldId, companyId: c.companyId, farmerId: req.params.id, at: c.at })));
+  app.post<{ Params: { id: string } }>('/api/v1/farmers/:id/roster/remove', async (req, reply) =>
+    command(req, reply, 'farmer.roster.remove', { farmerId: req.params.id }, (tx, c) => removeFromRoster(tx, { worldId, companyId: c.companyId, farmerId: req.params.id, at: c.at })));
+  app.post('/api/v1/farmers/roster/renew', async (req, reply) =>
+    command(req, reply, 'farmer.roster.renew', {}, (tx, c) => renewRoster(tx, { worldId, companyId: c.companyId, at: c.at })));
+  // Preventivo della convocazione (stesso calcolo della conferma, nessun effetto): fattura, anticipo, saldo, avvisi T36.
+  app.post('/api/v1/farmers/quote', async (req) => {
+    const { companyId } = await requireCompany(req);
+    const body = FarmerQuoteSchema.parse(req.body);
+    return withTx(pool, (tx) => quoteBookings(tx, { ...body, worldId, companyId, at: clock.now() }));
+  });
+  app.get('/api/v1/cash/forecast', async (req) => {
+    const { companyId } = await requireCompany(req);
+    return cashForecast(pool, worldId, companyId, clock.now());
   });
   app.post<{ Params: { id: string } }>('/api/v1/conferments/:id/cancel', async (req, reply) =>
     command(req, reply, 'farmer.cancel', { id: req.params.id }, (tx, c) => cancelBooking(tx, { companyId: c.companyId, bookingId: req.params.id })));

@@ -1,14 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TABLE_ELIGIBLE_CALIBRES } from '@olive/balance';
 import type { BuiltApp } from '@olive/api/src/app';
-import { drainDue, many, one, reconcile, seasonHandlers, simulationHandlers, type Pool } from '@olive/database';
+import { drainDue, legacyConferFromGrowers, many, one, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
 
-/** Decisione del proprietario (26/11/2026): conferimento dai produttori della zona, pagato per calibro dopo la crivellatura. */
+/**
+ * Conferimento dai produttori della zona (decisione del 26/11/2026), ritirato in v3.5.1 (§6.1, §12): nessuna nuova
+ * consegna per calibro. I lotti già in conferimento restano legacy: si crivellano (pagati per calibro) o si restituiscono.
+ * Le consegne legacy dei test sono create con la funzione interna, come i salvataggi preesistenti.
+ */
 const DAY = 86_400_000;
 const handlers = { ...seasonHandlers, ...simulationHandlers };
-let pool: Pool; let built: BuiltApp; let clock: VirtualClock; let epoch: Date;
+let pool: Pool; let built: BuiltApp; let clock: VirtualClock; let epoch: Date; let worldId: string;
 let A: { token: string; companyId: string };
 let n = 0; let facilityId: string; let calibrator: string;
 
@@ -26,9 +30,11 @@ const reserved = async () => Number((await one<{ r: string }>(pool,
   `SELECT coalesce(sum(amount),0)::text AS r FROM cash_reservations WHERE company_id = $1 AND source_type = 'consignment' AND state = 'active'`, [A.companyId])).r);
 interface Lot { id: string; productCode: string; categoryCode: string | null; quantityKg: string; bookValue: string; attributes: Record<string, unknown> }
 const lots = async () => (await get('/api/v1/inventory')).json().lots as Lot[];
+const legacyDelivery = (quantityKg: number) =>
+  withTx(pool, (tx) => legacyConferFromGrowers(tx, { worldId, companyId: A.companyId, facilityId, quantityKg, at: clock.now() }));
 
 beforeAll(async () => {
-  ({ pool, epoch } = await freshDatabase());
+  ({ pool, epoch, worldId } = await freshDatabase());
   clock = testClock(new Date(epoch.getTime() + 0.02 * DAY));
   built = await testApp(pool, clock);
   const p = await registerAndLogin(built.app, 'Trasformatore');
@@ -44,15 +50,18 @@ beforeAll(async () => {
 });
 afterAll(async () => { await built.app.close(); await pool.end(); });
 
-describe('conferimento dai produttori della zona', () => {
-  it('opens only during the table harvest; two prices (v3.5.1 §6.1): table quote for eligible calibres, oil quote for Superior/Small', async () => {
+describe('conferimento dai produttori della zona (legacy)', () => {
+  it('v3.5.1: retired — the public offer is closed and new per-calibre deliveries are refused (410), even in the table window', async () => {
     await advanceTo(2);
-    const closed = (await get('/api/v1/growers/offer')).json();
-    expect(closed.open).toBe(false);
-    expect((await post('/api/v1/growers/deliveries', { facilityId, quantityKg: 1000 })).json().error.code).toBe('INVALID_SEASON');
+    await expect(legacyDelivery(1000)).rejects.toMatchObject({ code: 'INVALID_SEASON' });
     await advanceTo(4.05);
     const o = (await get('/api/v1/growers/offer')).json();
-    expect(o.open).toBe(true);
+    expect(o.open).toBe(false);
+    expect(o.reason).toMatch(/Ritirato/);
+    const r = await post('/api/v1/growers/deliveries', { facilityId, quantityKg: 1000 });
+    expect(r.statusCode).toBe(410);
+    expect(r.json().error.code).toBe('RULE_RETIRED');
+    // Prezzi storici dell'offerta legacy: due categorie (v3.5.1 §6.1).
     expect(o.quality).toBe(85);
     expect(o.qualityFactor).toBeUndefined();
     expect(o.calibres.reduce((s: number, c: { share: number }) => s + c.share, 0)).toBeCloseTo(1, 9);
@@ -65,8 +74,7 @@ describe('conferimento dai produttori della zona', () => {
   let consigned: Lot;
   it('growers deliver uncalibrated olives to the warehouse: nothing paid yet, cash reserved, not sellable or millable', async () => {
     const cash0 = await balance('1000');
-    const r = await post('/api/v1/growers/deliveries', { facilityId, quantityKg: 2000 });
-    expect(r.statusCode, r.body).toBe(201);
+    const d = await legacyDelivery(2000) as { lotId: string; estimate: string; shares: Record<string, number> }; const r = { json: () => d } as const;
     expect(await balance('1000')).toBe(cash0);
     expect(await reserved()).toBeCloseTo(Number(r.json().estimate) + 0.01 * Object.keys(r.json().shares).length, 2);
     consigned = (await lots()).find((l) => l.id === r.json().lotId)!;
@@ -101,8 +109,7 @@ describe('conferimento dai produttori della zona', () => {
 
   it('olives not wanted can be returned: no payment, reservation released', async () => {
     const cash0 = await balance('1000');
-    const r = await post('/api/v1/growers/deliveries', { facilityId, quantityKg: 500 });
-    expect(r.statusCode, r.body).toBe(201);
+    const d = await legacyDelivery(500) as { lotId: string }; const r = { json: () => d } as const;
     expect(await reserved()).toBeGreaterThan(0);
     const back = await post(`/api/v1/growers/deliveries/${r.json().lotId}/return`);
     expect(back.statusCode, back.body).toBe(201);

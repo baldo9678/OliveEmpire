@@ -232,6 +232,12 @@ export const FarmerBookingSchema = z.object({
   categories: z.enum(['table', 'oil', 'both']),
   terms: z.enum(['immediate', 'credit']).default('credit'),
 }).strict();
+/** Preventivo di più convocazioni insieme (riepilogo cumulativo §6.2). */
+export const FarmerQuoteSchema = z.object({
+  facilityId: z.string().uuid(),
+  terms: z.enum(['immediate', 'credit']).default('credit'),
+  items: z.array(z.object({ farmerId: z.string().uuid(), categories: z.enum(['table', 'oil', 'both']) }).strict()).min(1).max(30),
+}).strict();
 /** v3.5.1 §8.4 — ordine commerciale di produzione dalla base matura; confezionamento facoltativo. */
 export const ProductionOrderSchema = z.object({
   recipe: z.enum(['do_whole', 'do_crushed', 'sv_whole', 'sv_pitted', 'sv_seasoned', 'sv_pate']),

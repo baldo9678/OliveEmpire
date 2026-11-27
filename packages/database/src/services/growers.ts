@@ -47,7 +47,13 @@ async function offerRows(q: Queryable, worldId: string, season: number, at: Date
   return { stock: Math.max(0, Number(pool.sell_stock_kg) - Number(pool.sold_kg)), rows };
 }
 
+/** Offerta pubblica: ritirata (v3.5.1). La finestra storica resta solo per i lotti legacy. */
 export async function growerOffer(q: Queryable, worldId: string, at: Date): Promise<GrowerOffer> {
+  const o = await legacyGrowerWindow(q, worldId, at);
+  return { ...o, open: false, reason: 'Ritirato (v3.5.1): convoca gli agricoltori della tua rosa per categorie intere dalla schermata Agricoltori' };
+}
+
+async function legacyGrowerWindow(q: Queryable, worldId: string, at: Date): Promise<GrowerOffer> {
   const ctx = await loadWorldCtx(q, worldId);
   const pos = seasonAt(ctx.epoch, at);
   const [from, to] = farmOperations.harvest.windowTable.map(Number) as [number, number];
@@ -65,8 +71,17 @@ export async function growerOffer(q: Queryable, worldId: string, at: Date): Prom
   return { open, reason, quality, availableKg: Math.floor(total), avgPricePerKg: avg.toFixed(4), window, calibres };
 }
 
-/** Consegna nel magazzino dello stabilimento: lotto non calibrato «in conferimento», cassa prenotata. */
-export async function conferFromGrowers(tx: Tx, i: { worldId: string; companyId: string; facilityId: string; quantityKg: number; at: Date }) {
+/**
+ * v3.5.1 §6.1/§12 — il conferimento per calibro dai «produttori della zona» è ritirato: niente nuove consegne.
+ * I lotti già in conferimento restano legacy (si crivellano e si pagano per calibro, o si restituiscono).
+ * Al suo posto: convocazione degli agricoltori della propria rosa per categorie intere (services/farmers).
+ */
+export async function conferFromGrowers(_tx: Tx, _i: { worldId: string; companyId: string; facilityId: string; quantityKg: number; at: Date }): Promise<never> {
+  throw new DomainError('RULE_RETIRED', 'Il conferimento per calibro dai produttori della zona non è più disponibile: convoca gli agricoltori della tua rosa (mensa, olio o entrambe) dalla schermata Agricoltori');
+}
+
+/** Solo per i lotti legacy (fixture dei test e salvataggi esistenti): la vecchia consegna per calibro. */
+export async function legacyConferFromGrowers(tx: Tx, i: { worldId: string; companyId: string; facilityId: string; quantityKg: number; at: Date }) {
   const f = await maybeOne<{ id: string; name: string; status: string; region_id: string }>(tx,
     'SELECT id, name, status, region_id FROM facilities WHERE id = $1 AND company_id = $2 FOR UPDATE', [i.facilityId, i.companyId]);
   if (!f) throw new DomainError('NOT_FOUND', 'Stabilimento inesistente');
@@ -74,7 +89,7 @@ export async function conferFromGrowers(tx: Tx, i: { worldId: string; companyId:
   const wh = await maybeOne<{ id: string; capacity: string }>(tx,
     `SELECT id, capacity FROM storage_locations WHERE facility_id = $1 AND type = 'facility_warehouse' FOR UPDATE`, [f.id]);
   if (!wh) throw new DomainError('NO_CAPACITY', 'Serve un magazzino nello stabilimento per ricevere le olive');
-  const offer = await growerOffer(tx, i.worldId, i.at);
+  const offer = await legacyGrowerWindow(tx, i.worldId, i.at);
   if (!offer.open) throw new DomainError('INVALID_SEASON', offer.reason ?? 'Conferimento non disponibile');
   const kg = roundQty(i.quantityKg);
   if (!(kg > 0)) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');

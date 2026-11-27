@@ -26,6 +26,20 @@ const call = (who: { token: string }, method: 'GET' | 'POST', url: string, paylo
 const bal = async (companyId: string, code: string) => Number((await one<{ balance: string }>(pool, 'SELECT balance FROM accounts WHERE company_id = $1 AND code = $2', [companyId, code])).balance);
 const reliability = async (companyId: string) => Number((await one<{ r: string }>(pool, 'SELECT commercial_reliability AS r FROM companies WHERE id = $1', [companyId])).r);
 
+/** Mette l'agricoltore nella rosa (§6.2) e rinnova i rapporti per l'annata; se la rosa è piena libera un posto non convocato. */
+async function enlist(who: Player, id: string) {
+  let r = await call(who, 'POST', `/api/v1/farmers/${id}/roster`);
+  if (r.statusCode === 409 && r.json().error.code === 'NO_CAPACITY') {
+    const v = (await call(who, 'GET', '/api/v1/farmers')).json();
+    const spare = v.farmers.find((f: { id: string; roster: { member: boolean }; table: { slot: string }; oil: { slot: string } }) => f.id !== id && f.roster.member
+      && !['mine', 'delivered_mine'].includes(f.table.slot) && !['mine', 'delivered_mine'].includes(f.oil.slot));
+    expect((await call(who, 'POST', `/api/v1/farmers/${spare.id}/roster/remove`)).statusCode).toBe(201);
+    r = await call(who, 'POST', `/api/v1/farmers/${id}/roster`);
+  }
+  expect([201, 409]).toContain(r.statusCode);
+  expect((await call(who, 'POST', '/api/v1/farmers/roster/renew')).statusCode).toBe(201);
+}
+
 async function player(name: string): Promise<Player> {
   const p = await registerAndLogin(built.app, name);
   const c = await built.app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(p.token, { 'idempotency-key': `frm-co-${name}` }), payload: { name: `Olive ${name}`, regionCode: 'sicilia' } });
@@ -70,7 +84,9 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(frac.statusCode).toBe(422);
     const a = await call(A, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: A.facilityId, categories: 'table' });
     expect(a.statusCode, a.body).toBe(201);
-    expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50' });
+    // Classificazione del sottocrivello (4,5 t) a carico del primo stabilimento che classifica: senza calibratrice, contoterzista € 0,08/kg.
+    expect(a.json()).toMatchObject({ advanceShare: 0.5, balanceDays: 4, advance: '28687.50', credit: '28687.50', classification: '360.00', classificationMode: 'contractor' });
+    await enlist(B, farmerId); // rapporti non esclusivi: lo stesso agricoltore può stare nella rosa di più aziende
     const dup = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'table' });
     expect(dup.json().error.code).toBe('RESOURCE_BUSY');
     const both = await call(B, 'POST', `/api/v1/farmers/${farmerId}/bookings`, { facilityId: B.facilityId, categories: 'both' });
@@ -86,13 +102,13 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     await advanceTo(5.4);
     const lots = (await call(A, 'GET', '/api/v1/inventory')).json().lots as Array<{ productCode: string; categoryCode: string | null; quantityKg: string; bookValue: string; attributes: Record<string, unknown> }>;
     const t = lots.find((l) => l.attributes.origin === 'conferimento')!;
-    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57375.00' });
+    expect(t).toMatchObject({ productCode: 'olive_fresh', categoryCode: null, quantityKg: '25500.000', bookValue: '57735.00' }); // fattura 57.375 + classificazione 360
     expect(t.attributes.calibreShares).toEqual({ jumbo: 1 }); // solo calibri idonei, da crivellare in stabilimento
-    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57375, 2);
-    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5, 2); // solo l'anticipo, nessun trasporto
+    expect(await bal(A.companyId, '1200') - st0).toBeCloseTo(57735, 2);
+    expect(cash0 - await bal(A.companyId, '1000')).toBeCloseTo(28687.5 + 360, 2); // anticipo + classificazione, nessun trasporto
     expect(await bal(A.companyId, '2000')).toBeCloseTo(28687.5, 2); // debito verso il fornitore
     const bl = (await call(B, 'GET', '/api/v1/inventory')).json().lots.find((l: { attributes: Record<string, unknown> }) => l.attributes.origin === 'conferimento');
-    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '5850.00' });
+    expect(bl).toMatchObject({ categoryCode: 'oil', quantityKg: '4500.000', bookValue: '5850.00' }); // l'olio non paga una seconda classificazione
     // T30: entrambe le categorie dello stesso agricoltore = 57.375 + 5.850 = 63.225, nessuna massa doppia.
     expect(57375 + 5850).toBe(63225);
     const sched = (await call(A, 'GET', '/api/v1/conferments')).json();
@@ -125,6 +141,7 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     // Agricoltori generati dal seme del mondo: si scelgono i più piccoli per non dipendere dallo spazio di magazzino.
     const small = (list: Array<{ id: string; oil: { slot: string }; oilKg: number }>) => list.filter((f) => f.oil.slot === 'free' && f.oilKg > 0).sort((x, y) => x.oilKg - y.oilKg)[0]!;
     const f2 = small(farmers.farmers);
+    await enlist(B, f2.id);
     await pool.query(`UPDATE official_olive_prices SET price = CASE category_code WHEN 'table' THEN 2.25 ELSE 1.30 END
       WHERE world_id = $1 AND quote_time = (SELECT max(quote_time) FROM official_olive_prices WHERE world_id = $1)`, [worldId]);
     const book = await call(B, 'POST', `/api/v1/farmers/${f2.id}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
@@ -143,6 +160,11 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(await reliability(B.companyId)).toBe(r0 - 10); // una sola penalità per evento
     // Nessuna nuova dilazione oltre il plafond: con cassa zero la convocazione è rifiutata.
     const more = small((await call(B, 'GET', '/api/v1/farmers')).json().farmers);
+    await enlist(B, more.id);
+    // T36: il preventivo segnala il blocco (anticipo senza cassa) e il deficit prospettico prima di convocare.
+    const q = (await call(B, 'POST', '/api/v1/farmers/quote', { facilityId: B.facilityId, terms: 'credit', items: [{ farmerId: more.id, categories: 'oil' }] })).json();
+    expect(q.blocks.join(' ')).toMatch(/Cassa disponibile insufficiente|Plafond/);
+    expect(q.forecast.points.length).toBeGreaterThan(1);
     const refused = await call(B, 'POST', `/api/v1/farmers/${more.id}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
     expect(refused.json().error.code).toBe('INSUFFICIENT_FUNDS');
     // Ritorna la cassa: il saldo estingue il residuo una volta sola.
@@ -153,5 +175,58 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     expect(paid.status).toBe('paid');
     expect(await bal(B.companyId, '2000')).toBeCloseTo(0, 2);
     for (const who of [A, B]) expect((await reconcile(pool, who.companyId)).ok).toBe(true);
+  });
+
+  it('§6.2 roster: initial 3–5 local names, booking only within the roster and renewed for the season; growth with the commercial network', async () => {
+    const v = (await call(A, 'GET', '/api/v1/farmers')).json();
+    expect(v.roster.max).toBe(4);
+    const members = v.farmers.filter((f: { roster: { member: boolean } }) => f.roster.member);
+    expect(members.length).toBeGreaterThanOrEqual(3);
+    expect(members.length).toBeLessThanOrEqual(5);
+    const outsider = v.farmers.find((f: { roster: { member: boolean }; oil: { slot: string } }) => !f.roster.member && f.oil.slot === 'free');
+    const refused = await call(A, 'POST', `/api/v1/farmers/${outsider.id}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.message).toMatch(/rosa/);
+    // Rosa piena al livello 1 della rete: serve togliere un nominativo o far crescere la rete.
+    if (v.roster.size >= v.roster.max) expect((await call(A, 'POST', `/api/v1/farmers/${outsider.id}/roster`)).json().error.code).toBe('NO_CAPACITY');
+    await pool.query('INSERT INTO commercial_networks(company_id, world_id, level) VALUES ($1,$2,2) ON CONFLICT (company_id) DO UPDATE SET level = 2', [A.companyId, worldId]);
+    expect((await call(A, 'GET', '/api/v1/farmers')).json().roster.max).toBe(7);
+    expect((await call(A, 'POST', `/api/v1/farmers/${outsider.id}/roster`)).statusCode).toBe(201);
+    // Annata nuova: i rapporti vanno rinnovati esplicitamente (nessun obbligo automatico).
+    const cur = (await call(A, 'GET', '/api/v1/farmers')).json();
+    await advanceTo((cur.season) * 7 + 0.5);
+    const next = (await call(A, 'GET', '/api/v1/farmers')).json();
+    expect(next.roster.toRenew).toBe(next.roster.size);
+    const stale = await call(A, 'POST', `/api/v1/farmers/${outsider.id}/bookings`, { facilityId: A.facilityId, categories: 'oil' });
+    expect(stale.json().error.message).toMatch(/rinnov/);
+    expect((await call(A, 'POST', '/api/v1/farmers/roster/renew')).json()).toMatchObject({ renewed: next.roster.size });
+    expect((await call(A, 'GET', '/api/v1/farmers')).json().roster.toRenew).toBe(0);
+  });
+
+  it('§6.2 classification charged once to the first classifier; T30 both → €750 with own calibrator; oil-only buyer of a mixed harvest classifies the whole mass', async () => {
+    const v = (await call(A, 'GET', '/api/v1/farmers')).json();
+    const f = v.farmers.find((x: { roster: { member: boolean; renewed: boolean }; table: { slot: string }; oil: { slot: string }; tableKg: number }) =>
+      x.roster.member && x.roster.renewed && x.table.slot === 'free' && x.oil.slot === 'free' && x.tableKg > 0);
+    await pool.query(`UPDATE farmer_seasons SET table_kg = 30000, oil_kg = 0, calibre_shares = '{"jumbo":0.85,"medium":0.15}' WHERE farmer_id = $1 AND season_no = $2`, [f.id, v.season]);
+    await pool.query(`UPDATE official_olive_prices SET price = CASE category_code WHEN 'table' THEN 2.25 ELSE 1.30 END
+      WHERE world_id = $1 AND quote_time = (SELECT max(quote_time) FROM official_olive_prices WHERE world_id = $1)`, [worldId]);
+    const quote = async (categories: string) => (await call(A, 'POST', '/api/v1/farmers/quote', { facilityId: A.facilityId, terms: 'immediate', items: [{ farmerId: f.id, categories }] })).json();
+    const both = await quote('both');
+    expect(both.invoice).toBe('63225.00'); // T30: 57.375 + 5.850, nessuna massa doppia
+    const rows = both.lines[0].categories as Array<{ category: string; classificationKg: number; classification: string }>;
+    expect(rows.find((r) => r.category === 'table')).toMatchObject({ classificationKg: 4500 });
+    expect(rows.find((r) => r.category === 'oil')).toMatchObject({ classificationKg: 0, classification: '0.00' });
+    // Solo olio da un raccolto misto: chi compra l'olio classifica tutta la massa (i calibri idonei restano all'agricoltore).
+    expect((await quote('oil')).lines[0].categories[0]).toMatchObject({ classificationKg: 30000, classification: '2400.00' });
+    // Con la calibratrice propria (€ 0,025/kg a indice salari 100) la classificazione di tutta la massa vale € 750:
+    // sottocrivello alla consegna (112,50) + crivellatura dei calibri idonei come lavorazione (637,50).
+    const wage = Number((await one<{ w: string }>(pool, `SELECT r.wage_index AS w FROM facilities f JOIN regions r ON r.id = f.region_id WHERE f.id = $1`, [A.facilityId])).w);
+    await pool.query(`INSERT INTO company_assets(world_id, company_id, facility_id, asset_code, acquisition_cost, acquired_at) VALUES ($1,$2,$3,'calibrator',0,now())`,
+      [worldId, A.companyId, A.facilityId]);
+    const rate = 0.010 * wage / 100 + 0.015;
+    const own = await quote('both');
+    expect(Number(own.classification)).toBeCloseTo(Math.round(4500 * rate * 100) / 100, 2);
+    if (wage === 100) expect(Number(own.classification) + 25500 * rate).toBeCloseTo(750, 2);
+    await pool.query(`DELETE FROM company_assets WHERE facility_id = $1 AND asset_code = 'calibrator' AND acquisition_cost = 0`, [A.facilityId]);
   });
 });

@@ -6,7 +6,7 @@ import { PlantView } from '../components/PlantView';
 import { YardScene } from '../art/YardScene';
 import { SPRITES } from '../art/assets';
 import {
-  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type GrowerOffer, type LocationDto, type LotDto,
+  commerceApi, farmApi, industryApi, newIdempotencyKey, type FacilityDto, type FacilityQuote, type IndustryCatalog, type MaintenanceOptions, type LocationDto, type LotDto,
   type ProcessCode, type ProcessQuote, type ProcessRequest, type ProductionOrderDto, type ProductionOrderQuote,
 } from '../lib/api';
 import { CATEGORY_SHORT, formatCountdown, formatDateTime, formatEuro, formatQty } from '../lib/format';
@@ -171,8 +171,7 @@ export function Industry({ company, world, revision, serverNow, timezone, onChan
           ))}
         </div>
         <div className="industry-side">
-          <GrowersPanel facilities={facilities} lots={lots} timezone={timezone} revision={revision} onDone={done} onError={setError}
-            onCalibrate={() => setLaunch({ process: 'calibration' })} />
+          <LegacyConsignmentsPanel lots={lots} onDone={done} onError={setError} onCalibrate={() => setLaunch({ process: 'calibration' })} />
           <BuildPanel catalog={catalog} company={company} world={world} onDone={done} />
         </div>
       </div>
@@ -265,65 +264,33 @@ function RecipeBook({ catalog }: { catalog: IndustryCatalog }) {
   );
 }
 
-/** Conferimento dai produttori della zona: olive non calibrate in magazzino, pagate per calibro dopo la crivellatura. */
-function GrowersPanel({ facilities, lots, timezone, revision, onDone, onError, onCalibrate }: {
-  facilities: FacilityDto[]; lots: LotDto[]; timezone: string; revision: number; onDone: (m: string) => void; onError: (m: string) => void; onCalibrate: () => void;
+/**
+ * Lotti legacy del vecchio conferimento per calibro (ritirato in v3.5.1 §6.1): si crivellano (pagati per calibro)
+ * o si restituiscono. Le nuove olive dei produttori si convocano per categorie intere nella schermata Agricoltori.
+ */
+function LegacyConsignmentsPanel({ lots, onDone, onError, onCalibrate }: {
+  lots: LotDto[]; onDone: (m: string) => void; onError: (m: string) => void; onCalibrate: () => void;
 }) {
-  const [offer, setOffer] = useState<GrowerOffer | null>(null);
-  const [facilityId, setFacility] = useState('');
-  const [kg, setKg] = useState(2000);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { industryApi.growerOffer().then(setOffer).catch(() => setOffer(null)); }, [revision]);
-  const usable = facilities.filter((f) => f.status === 'operational' && f.warehouse);
-  const fid = facilityId || usable[0]?.id || '';
   const consigned = lots.filter((l) => (l.attributes as Record<string, unknown>).consignment);
-  if (!offer) return null;
-  const free = usable.find((f) => f.id === fid)?.warehouse;
-  const estimate = Number(offer.avgPricePerKg) * kg;
+  if (consigned.length === 0) return null;
   return (
-    <section className="panel growers" aria-label="Olive dai produttori della zona">
-      <h3>Olive dai produttori della zona</h3>
-      <p className="small muted">I contadini portano olive da mensa non calibrate nel tuo magazzino. Le crivelli tu (o un contoterzista) e paghi i kg separati: i calibri da mensa al prezzo delle olive da mensa, Superior e Small al prezzo delle olive da olio, fissati alla consegna. Qualità {offer.quality}.</p>
-      {offer.open ? (
-        <>
-          <table className="small recipe-table">
-            <thead><tr><th>Calibro</th><th>Quota</th><th>€/kg</th></tr></thead>
-            <tbody>{offer.calibres.filter((c) => c.share > 0).map((c) => (
-              <tr key={c.code}><td>{c.name}</td><td className="num">{(c.share * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%</td><td className="num">{Number(c.price).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>
-            ))}</tbody>
-          </table>
-          <p className="small">Disponibili {formatQty(offer.availableKg, 'kg')}; conferimenti fino a {formatDateTime(offer.window.to, timezone)}.</p>
-          {usable.length === 0 ? <p className="small bad">Serve uno stabilimento operativo con magazzino.</p> : (
-            <div className="inline-action">
-              <label htmlFor="gr-f" className="sr-only">Stabilimento</label>
-              <select id="gr-f" value={fid} onChange={(e) => setFacility(e.target.value)}>{usable.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
-              <label htmlFor="gr-kg" className="sr-only">Chilogrammi</label>
-              <input id="gr-kg" type="number" min={100} step={100} value={kg} onChange={(e) => setKg(Number(e.target.value))} style={{ width: '7rem' }} />
-              <button className="btn btn-small" disabled={busy || !(kg > 0)} onClick={async () => {
-                setBusy(true);
-                try { const r = await industryApi.growerDelivery(fid, kg, newIdempotencyKey()); onDone(`${formatQty(r.kg, 'kg')} consegnati in magazzino. Alla crivellatura pagherai circa ${formatEuro(r.estimate, { cents: true })} (cassa già impegnata).`); }
-                catch (e) { onError(errorText(e)); } finally { setBusy(false); }
-              }}>Fai conferire</button>
-            </div>
-          )}
-          {free && <p className="small muted">Magazzino: {formatQty(free.capacityKg - free.usedKg, 'kg')} liberi. Spesa stimata {formatEuro(estimate.toFixed(2), { cents: true })}.</p>}
-        </>
-      ) : <p className="small muted">{offer.reason}</p>}
-      {consigned.length > 0 && (
-        <ul className="consigned">
-          {consigned.map((l) => (
-            <li key={l.id}>
-              <span>{formatQty(Number(l.quantityKg), 'kg')} in conferimento</span>
-              <button className="btn btn-small" onClick={onCalibrate}>Crivella</button>
-              <button className="btn btn-quiet btn-small" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try { const r = await industryApi.growerReturn(l.id, newIdempotencyKey()); onDone(`${formatQty(r.returnedKg, 'kg')} restituiti al produttore.`); }
-                catch (e) { onError(errorText(e)); } finally { setBusy(false); }
-              }}>Restituisci</button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section className="panel growers" aria-label="Conferimenti per calibro ancora aperti">
+      <h3>Conferimenti per calibro ancora aperti</h3>
+      <p className="small muted">Il conferimento per calibro dai produttori della zona non è più disponibile. Questi lotti restano tuoi da crivellare (pagati per calibro) o da restituire; per nuove olive convoca gli agricoltori della tua rosa dalla schermata Agricoltori.</p>
+      <ul className="consigned">
+        {consigned.map((l) => (
+          <li key={l.id}>
+            <span>{formatQty(Number(l.quantityKg), 'kg')} in conferimento</span>
+            <button className="btn btn-small" onClick={onCalibrate}>Crivella</button>
+            <button className="btn btn-quiet btn-small" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { const r = await industryApi.growerReturn(l.id, newIdempotencyKey()); onDone(`${formatQty(r.returnedKg, 'kg')} restituiti al produttore.`); }
+              catch (e) { onError(errorText(e)); } finally { setBusy(false); }
+            }}>Restituisci</button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

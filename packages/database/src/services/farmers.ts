@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  TABLE_ELIGIBLE_CALIBRES, advanceFor, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, starterKit, tradeCredit,
+  TABLE_ELIGIBLE_CALIBRES, advanceFor, cultivarTraits, cultivars, decayPerHour, farmerNetwork, harvestMethods, processes, starterKit, tradeCredit,
 } from '@olive/balance';
 import { DomainError } from '@olive/shared';
 import { D, calibreMassShares, roundCent, roundQty, seasonAt, toMoneyString, uniform, uniformBetween, type Decimal } from '@olive/simulation';
@@ -82,6 +82,94 @@ export function categoryKg(s: SeasonRow) {
   return { table, oil: roundQty(Number(s.oil_kg) + Number(s.table_kg) - table), undersize: roundQty(Number(s.table_kg) - table), eligibleShare: share };
 }
 
+/**
+ * v3.5.1 §6.2 — tariffa di classificazione dello stabilimento che riceve: calibratrice propria installata
+ * (manodopera × indice salari + altri costi) oppure servizio industriale del contoterzista (mai in campo).
+ */
+export async function classificationRate(q: Queryable, facilityId: string) {
+  const r = await one<{ wage_index: string; own: boolean }>(q, `SELECT r.wage_index, EXISTS (SELECT 1 FROM company_assets a WHERE a.facility_id = f.id
+      AND a.asset_code = 'calibrator' AND a.status = 'installed') AS own FROM facilities f JOIN regions r ON r.id = f.region_id WHERE f.id = $1`, [facilityId]);
+  const c = processes.calibration;
+  return r.own ? { mode: 'own' as const, rate: D(c.labor).times(r.wage_index).div(100).plus(c.other) }
+    : { mode: 'contractor' as const, rate: D(c.contractor.pricePerKg) };
+}
+
+/**
+ * Kg da classificare a carico di questa categoria (il primo stabilimento che classifica paga, una volta sola):
+ * - mensa: il sottocrivello, separato alla consegna (i calibri idonei si crivellano poi come lavorazione);
+ * - olio: nulla se la mensa dello stesso agricoltore è convocata (la classifica chi compra la mensa);
+ *   altrimenti tutta la massa da classificare, perché i calibri idonei restano all'agricoltore.
+ */
+async function classificationKgFor(q: Queryable, s: SeasonRow, category: 'table' | 'oil', tableBooked: boolean) {
+  const k = categoryKg(s);
+  if (category === 'table') return k.undersize;
+  return tableBooked ? 0 : roundQty(Number(s.table_kg));
+}
+const tableSlotBooked = async (q: Queryable, farmerId: string, season: number) =>
+  !!(await maybeOne(q, `SELECT 1 FROM conferment_bookings WHERE farmer_id = $1 AND season_no = $2 AND category = 'table' AND status <> 'cancelled'`, [farmerId, season]));
+
+/** Numero massimo della rosa: iniziale + crescita con la rete commerciale (B). */
+async function rosterMax(q: Queryable, companyId: string) {
+  const n = await maybeOne<{ level: number }>(q, 'SELECT level FROM commercial_networks WHERE company_id = $1', [companyId]);
+  return farmerNetwork.rosterInitial + farmerNetwork.rosterPerNetworkLevel * Math.max(0, (n?.level ?? 1) - 1);
+}
+
+/**
+ * Rosa iniziale (una volta per azienda): nominativi locali disponibili scelti in modo deterministico,
+ * non esclusivi (lo stesso agricoltore può essere nella rosa di più aziende). Gli agricoltori già convocati
+ * dall'azienda entrano nella rosa, così nessuna convocazione esistente resta orfana.
+ */
+export async function ensureRoster(tx: Tx, worldId: string, companyId: string, season: number, at: Date) {
+  const c = await one<{ seeded: boolean }>(tx, 'SELECT farmer_roster_seeded AS seeded FROM companies WHERE id = $1 FOR UPDATE', [companyId]);
+  if (c.seeded) return;
+  const local = await many<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.world_id = $1 AND f.region_id IN
+    (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)`, [worldId, companyId]);
+  const picked = local.map((f) => ({ id: f.id, u: uniform(`roster:${companyId}:${f.id}`) })).sort((a, b) => a.u - b.u).slice(0, farmerNetwork.rosterInitial);
+  const booked = await many<{ farmer_id: string }>(tx, `SELECT DISTINCT farmer_id FROM conferment_bookings WHERE company_id = $1`, [companyId]);
+  const ids = [...new Set([...picked.map((p) => p.id), ...booked.map((b) => b.farmer_id)])];
+  for (const id of ids) {
+    await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
+      VALUES ($1,$2,$3,$4,$4,'initial',$5) ON CONFLICT DO NOTHING`, [companyId, id, worldId, season, at]);
+  }
+  await tx.query('UPDATE companies SET farmer_roster_seeded = true WHERE id = $1', [companyId]);
+}
+
+const seasonOf = async (tx: Tx, worldId: string, at: Date) => Math.max(1, seasonAt((await loadWorldCtx(tx, worldId)).epoch, at).seasonNo);
+
+/** Aggiunge un agricoltore della zona alla rosa (entro il limite della rete commerciale), valido per l'annata. */
+export async function addToRoster(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; at: Date }) {
+  const season = await seasonOf(tx, i.worldId, i.at);
+  await ensureFarmers(tx, i.worldId);
+  await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
+  const f = await maybeOne<{ id: string }>(tx, `SELECT f.id FROM farmer_npcs f WHERE f.id = $1 AND f.world_id = $2 AND f.region_id IN
+    (SELECT region_id FROM facilities WHERE company_id = $3 UNION SELECT headquarters_region_id FROM companies WHERE id = $3)`, [i.farmerId, i.worldId, i.companyId]);
+  if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nelle regioni dei tuoi stabilimenti');
+  const ex = await maybeOne(tx, 'SELECT 1 FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, i.farmerId]);
+  if (ex) throw new DomainError('RESOURCE_BUSY', 'Questo agricoltore è già nella tua rosa');
+  const n = await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM supplier_relationships WHERE company_id = $1', [i.companyId]);
+  const max = await rosterMax(tx, i.companyId);
+  if (n.n >= max) throw new DomainError('NO_CAPACITY', `Rosa al completo (${n.n}/${max}): togli un nominativo o fai crescere la rete commerciale`, { max });
+  await tx.query(`INSERT INTO supplier_relationships(company_id, farmer_id, world_id, since_season, renewed_season, origin, created_at)
+    VALUES ($1,$2,$3,$4,$4,'network',$5)`, [i.companyId, i.farmerId, i.worldId, season, i.at]);
+  return { added: true, size: n.n + 1, max };
+}
+
+/** Toglie un agricoltore dalla rosa; le convocazioni già fatte restano valide. */
+export async function removeFromRoster(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; at: Date }) {
+  await ensureRoster(tx, i.worldId, i.companyId, await seasonOf(tx, i.worldId, i.at), i.at);
+  const r = await tx.query('DELETE FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, i.farmerId]);
+  if (!r.rowCount) throw new DomainError('NOT_FOUND', 'Agricoltore non presente nella tua rosa');
+  return { removed: true };
+}
+
+/** Rinnovo annuo esplicito dei rapporti (nessun obbligo futuro automatico). */
+export async function renewRoster(tx: Tx, i: { worldId: string; companyId: string; at: Date }) {
+  const season = await seasonOf(tx, i.worldId, i.at);
+  await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
+  const r = await tx.query('UPDATE supplier_relationships SET renewed_season = $2 WHERE company_id = $1 AND renewed_season < $2', [i.companyId, season]);
+  return { renewed: r.rowCount ?? 0, season };
+}
+
 async function quote(q: Queryable, worldId: string, category: 'table' | 'oil', at: Date) {
   const r = await maybeOne<{ price: string }>(q, `SELECT price FROM official_olive_prices WHERE world_id = $1 AND category_code = $2 AND quote_time <= $3
     ORDER BY quote_time DESC LIMIT 1`, [worldId, category, at]);
@@ -112,9 +200,13 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
   await ensureFarmers(tx, worldId);
   const ctx = await loadWorldCtx(tx, worldId);
   const season = Math.max(1, seasonAt(ctx.epoch, at).seasonNo);
+  await ensureRoster(tx, worldId, companyId, season, at);
+  const rel = await many<{ farmer_id: string; renewed_season: number; since_season: number }>(tx,
+    'SELECT farmer_id, renewed_season, since_season FROM supplier_relationships WHERE company_id = $1', [companyId]);
   const farmers = await many<FarmerRow & { region_name: string }>(tx, `SELECT f.*, r.name AS region_name FROM farmer_npcs f JOIN regions r ON r.id = f.region_id
     WHERE f.world_id = $1 AND f.region_id IN (SELECT region_id FROM facilities WHERE company_id = $2 UNION SELECT headquarters_region_id FROM companies WHERE id = $2)
     ORDER BY r.name, f.seq`, [worldId, companyId]);
+  farmers.sort((a, b) => Number(!rel.some((x) => x.farmer_id === a.id)) - Number(!rel.some((x) => x.farmer_id === b.id)));
   const bookings = await many<{ farmer_id: string; category: string; company_id: string; status: string }>(tx,
     `SELECT farmer_id, category, company_id, status FROM conferment_bookings WHERE season_no = $1 AND farmer_id = ANY($2::uuid[]) AND status <> 'cancelled'`,
     [season, farmers.map((f) => f.id)]);
@@ -128,7 +220,9 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
       const b = bookings.find((x) => x.farmer_id === f.id && x.category === cat);
       return b ? (b.company_id === companyId ? (b.status === 'delivered' ? 'delivered_mine' : 'mine') : 'taken') : 'free';
     };
-    out.push({ id: f.id, name: f.name, region: f.region_name, hectares: Number(f.hectares), cultivarCode: f.cultivar_code,
+    const r = rel.find((x) => x.farmer_id === f.id);
+    out.push({ roster: r ? { member: true, since: r.since_season, renewed: r.renewed_season >= season } : { member: false, since: null, renewed: false },
+      id: f.id, name: f.name, region: f.region_name, hectares: Number(f.hectares), cultivarCode: f.cultivar_code,
       cultivarName: cultivars.find((c) => c.code === f.cultivar_code)?.name ?? f.cultivar_code, harvestMethod: harvestMethods.find((m) => m.code === f.harvest_method)?.name ?? f.harvest_method,
       tableQuality: Number(Number(s.table_quality).toFixed(0)), oilQuality: Number(Number(s.oil_quality).toFixed(0)),
       tableKg: k.table, oilKg: k.oil, undersizeKg: k.undersize, eligibleShare: Number(k.eligibleShare.toFixed(4)),
@@ -137,19 +231,20 @@ export async function listFarmers(tx: Tx, worldId: string, companyId: string, at
   }
   const credit = await creditPosition(tx, companyId);
   const start = ctx.epoch.getTime() + (season - 1) * 7 * DAY;
-  return { season, deliveryAt: new Date(start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR).toISOString(),
+  return { season, roster: { size: rel.length, max: await rosterMax(tx, companyId), toRenew: rel.filter((x) => x.renewed_season < season).length }, deliveryAt: new Date(start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR).toISOString(),
     prices: { table: tableP?.toFixed(2) ?? null, oil: oilP?.toFixed(2) ?? null },
     credit: { limit: toMoneyString(credit.limit), exposure: toMoneyString(credit.exposure), available: toMoneyString(credit.available), reliability: credit.reliability,
       standardAdvance: advanceFor(credit.reliability) },
     farmers: out };
 }
 
+type BookingInput = { worldId: string; companyId: string; farmerId: string; facilityId: string; categories: 'table' | 'oil' | 'both'; terms: 'immediate' | 'credit'; at: Date };
+
 /**
- * Convocazione atomica di una o due categorie intere. Prezzo congelato; anticipo riservato in cassa;
- * plafond verificato sul residuo; spazio di magazzino verificato prima della convocazione.
+ * Piano di una convocazione (usato da preventivo e conferma, stesso calcolo): kg e prezzi congelati per
+ * categoria, classificazione a carico del primo stabilimento, anticipo, credito, verifiche fisiche.
  */
-export async function bookFarmer(tx: Tx, i: { worldId: string; companyId: string; farmerId: string; facilityId: string; categories: 'table' | 'oil' | 'both';
-  terms: 'immediate' | 'credit'; at: Date }) {
+async function planBooking(tx: Tx, i: BookingInput, extraIncomingKg = 0) {
   const f = await maybeOne<FarmerRow>(tx, 'SELECT * FROM farmer_npcs WHERE id = $1 AND world_id = $2', [i.farmerId, i.worldId]);
   if (!f) throw new DomainError('NOT_FOUND', 'Agricoltore inesistente');
   const fac = await maybeOne<{ id: string; status: string; region_id: string }>(tx, 'SELECT id, status, region_id FROM facilities WHERE id = $1 AND company_id = $2', [i.facilityId, i.companyId]);
@@ -158,6 +253,10 @@ export async function bookFarmer(tx: Tx, i: { worldId: string; companyId: string
   const ctx = await loadWorldCtx(tx, i.worldId);
   const pos = seasonAt(ctx.epoch, i.at);
   const season = Math.max(1, pos.seasonNo);
+  await ensureRoster(tx, i.worldId, i.companyId, season, i.at);
+  const rel = await maybeOne<{ renewed_season: number }>(tx, 'SELECT renewed_season FROM supplier_relationships WHERE company_id = $1 AND farmer_id = $2', [i.companyId, f.id]);
+  if (!rel) throw new DomainError('VALIDATION_ERROR', `${f.name} non è nella tua rosa di agricoltori: aggiungilo prima di convocarlo`);
+  if (rel.renewed_season < season) throw new DomainError('VALIDATION_ERROR', `Il rapporto con ${f.name} non è ancora rinnovato per l'annata ${season}: rinnova la rosa`);
   const start = ctx.epoch.getTime() + (season - 1) * 7 * DAY;
   const deliverAt = new Date(Math.max(i.at.getTime(), start + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR));
   if (pos.dayFraction >= 6) throw new DomainError('INVALID_SEASON', 'La raccolta dell’annata è finita: gli agricoltori conferiscono il sabato');
@@ -171,40 +270,148 @@ export async function bookFarmer(tx: Tx, i: { worldId: string; companyId: string
   const wh = await one<{ id: string; capacity: string }>(tx, `SELECT id, capacity FROM storage_locations WHERE facility_id = $1 AND type = 'facility_warehouse' FOR UPDATE`, [fac.id]);
   const incoming = await one<{ kg: string }>(tx, `SELECT coalesce(sum(expected_kg),0)::text AS kg FROM conferment_bookings WHERE facility_id = $1 AND status = 'booked'`, [fac.id]);
   const kgTotal = cats.reduce((a, c) => a + (c === 'table' ? k.table : k.oil), 0);
-  const free = Number(wh.capacity) - (await locationUsageKg(tx, wh.id)) - Number(incoming.kg);
-  if (kgTotal > free + 1e-6) throw new DomainError('NO_CAPACITY', `Spazio insufficiente nel magazzino per il conferimento: servono ${Math.round(kgTotal)} kg, liberi ${Math.max(0, Math.round(free))} kg`);
-  let advanceTotal = D(0); let creditTotal = D(0);
-  const rows: Array<{ id: string; category: string; kg: number; price: Decimal }> = [];
+  const free = Number(wh.capacity) - (await locationUsageKg(tx, wh.id)) - Number(incoming.kg) - extraIncomingKg;
+  const cls = await classificationRate(tx, fac.id);
+  const tableBooked = cats.includes('table') || await tableSlotBooked(tx, f.id, season);
+  let advanceTotal = D(0); let creditTotal = D(0); let classTotal = D(0);
+  const rows: Array<{ id: string; category: 'table' | 'oil'; kg: number; price: Decimal; invoice: Decimal; advance: Decimal; classKg: number; classCost: Decimal }> = [];
   for (const c of cats) {
     const price = await quote(tx, i.worldId, c, i.at);
     const kg = c === 'table' ? k.table : k.oil;
-    const est = roundCent(price.times(kg));
-    advanceTotal = advanceTotal.plus(roundCent(est.times(advance)));
-    creditTotal = creditTotal.plus(est.minus(roundCent(est.times(advance))));
-    rows.push({ id: randomUUID(), category: c, kg, price });
+    const invoice = roundCent(price.times(kg));
+    const adv = roundCent(invoice.times(advance));
+    const classKg = await classificationKgFor(tx, s, c, tableBooked);
+    const classCost = roundCent(cls.rate.times(classKg));
+    advanceTotal = advanceTotal.plus(adv); creditTotal = creditTotal.plus(invoice.minus(adv)); classTotal = classTotal.plus(classCost);
+    rows.push({ id: randomUUID(), category: c, kg, price, invoice, advance: adv, classKg, classCost });
   }
-  if (creditTotal.gt(0)) {
+  const sat = new Date(deliverAt); sat.setUTCHours(farmerNetwork.deliveryHour, 0, 0, 0);
+  return { f, fac, season, deliverAt, dueAt: new Date(sat.getTime() + balanceDays * DAY), advance, balanceDays, rows, kgTotal, freeKg: free,
+    advanceTotal, creditTotal, classTotal, classification: cls };
+}
+
+/**
+ * Previsione di cassa (§6.3) dall'istante attuale fino al sabato successivo all'ultima scadenza nota:
+ * cassa disponibile (al netto degli anticipi già riservati), saldi ai fornitori, convocazioni non ancora
+ * consegnate (quota a credito alla scadenza), rate dei prestiti e incassi delle fatture emesse (non garantiti).
+ */
+export async function cashForecast(q: Queryable, worldId: string, companyId: string, at: Date,
+  extra: Array<{ at: Date; amount: Decimal; label: string }> = []) {
+  const cash = await one<{ v: string }>(q, `SELECT (a.balance - coalesce((SELECT sum(amount) FROM cash_reservations WHERE company_id = $1 AND state = 'active'),0))::text AS v
+    FROM accounts a WHERE a.company_id = $1 AND a.code = '1000'`, [companyId]);
+  const ctx = await loadWorldCtx(q, worldId);
+  const events: Array<{ at: Date; amount: Decimal; label: string; kind: 'out' | 'in' }> = [];
+  for (const p of await many<{ due_at: Date; left: string; farmer: string }>(q, `SELECT p.due_at, (p.amount - p.paid)::text AS left, f.name AS farmer FROM supplier_payables p
+    JOIN conferment_bookings b ON b.id = p.booking_id JOIN farmer_npcs f ON f.id = b.farmer_id WHERE p.company_id = $1 AND p.status <> 'paid'`, [companyId])) {
+    events.push({ at: new Date(Math.max(new Date(p.due_at).getTime(), at.getTime())), amount: D(p.left).neg(), label: `Saldo ${p.farmer}`, kind: 'out' });
+  }
+  for (const b of await many<{ deliver_at: Date; balance_days: number; credit: string; farmer: string }>(q, `SELECT b.deliver_at, b.balance_days,
+      (b.expected_kg * b.price * (1 - b.advance_share))::text AS credit, f.name AS farmer FROM conferment_bookings b JOIN farmer_npcs f ON f.id = b.farmer_id
+      WHERE b.company_id = $1 AND b.status = 'booked'`, [companyId])) {
+    if (D(b.credit).lte(0)) continue;
+    const sat = new Date(b.deliver_at); sat.setUTCHours(farmerNetwork.deliveryHour, 0, 0, 0);
+    events.push({ at: new Date(sat.getTime() + b.balance_days * DAY), amount: roundCent(D(b.credit)).neg(), label: `Saldo ${b.farmer} (convocato)`, kind: 'out' });
+  }
+  for (const r of await many<{ due_at: Date; amount: string }>(q, `SELECT i.due_at, (i.principal_due + i.interest_due)::text AS amount FROM loan_installments i
+      JOIN loans l ON l.id = i.loan_id WHERE l.company_id = $1 AND l.status = 'active' AND i.status = 'scheduled'`, [companyId])) {
+    events.push({ at: new Date(r.due_at), amount: D(r.amount).neg(), label: 'Rata del prestito', kind: 'out' });
+  }
+  for (const r of await many<{ due_at: Date; amount: string; debtor_name: string }>(q, `SELECT due_at, amount::text, debtor_name FROM invoices
+      WHERE company_id = $1 AND status <> 'paid'`, [companyId])) {
+    events.push({ at: new Date(Math.max(new Date(r.due_at).getTime(), at.getTime())), amount: D(r.amount), label: `Incasso ${r.debtor_name}`, kind: 'in' });
+  }
+  for (const e of extra) events.push({ ...e, kind: e.amount.lt(0) ? 'out' : 'in' });
+  // Orizzonte: il sabato successivo (08:00 dell'annata dopo) o oltre l'ultima scadenza nota.
+  const seasonStart = (n: number) => ctx.epoch.getTime() + (n - 1) * 7 * DAY;
+  const season = Math.max(1, seasonAt(ctx.epoch, at).seasonNo);
+  const nextSat = seasonStart(season + 1) + farmerNetwork.deliveryDay * DAY + farmerNetwork.deliveryHour * HOUR;
+  const last = Math.max(nextSat, ...events.map((e) => e.at.getTime()));
+  const horizon = new Date(Math.min(last, at.getTime() + 21 * DAY));
+  const inWindow = events.filter((e) => e.at.getTime() <= horizon.getTime()).sort((a, b) => a.at.getTime() - b.at.getTime());
+  let bal = D(cash.v); let min = bal; let minAt = at;
+  const points = [{ at: at.toISOString(), balance: toMoneyString(bal), label: 'Oggi', amount: '0.00' }];
+  for (const e of inWindow) {
+    bal = bal.plus(e.amount);
+    if (bal.lt(min)) { min = bal; minAt = e.at; }
+    points.push({ at: e.at.toISOString(), balance: toMoneyString(bal), label: e.label, amount: toMoneyString(e.amount) });
+  }
+  const outflowsOnly = inWindow.filter((e) => e.kind === 'out').reduce((a, e) => a.plus(e.amount), D(cash.v));
+  return { start: toMoneyString(D(cash.v)), horizon: horizon.toISOString(), points, min: toMoneyString(min), minAt: minAt.toISOString(),
+    /** Senza contare gli incassi (non garantiti). */
+    minWithoutReceipts: toMoneyString(outflowsOnly) };
+}
+
+/**
+ * Preventivo di una o più convocazioni (stesso calcolo della conferma): fattura, anticipo, saldo,
+ * classificazione, plafond, spazio, previsione di cassa e avvisi (T36). Gli avvisi non bloccano;
+ * bloccano solo i vincoli inderogabili (anticipo senza cassa, plafond, spazio), segnalati in `blocks`.
+ */
+export async function quoteBookings(tx: Tx, i: { worldId: string; companyId: string; facilityId: string; terms: 'immediate' | 'credit';
+  items: Array<{ farmerId: string; categories: 'table' | 'oil' | 'both' }>; at: Date }) {
+  const lines = []; const extra: Array<{ at: Date; amount: Decimal; label: string }> = [];
+  let incoming = 0; let adv = D(0); let cred = D(0); let cls = D(0); let invoice = D(0); let kg = 0;
+  const blocks: string[] = [];
+  for (const it of i.items) {
+    const p = await planBooking(tx, { ...i, ...it }, incoming);
+    incoming += p.kgTotal; kg += p.kgTotal;
+    if (p.kgTotal > p.freeKg + 1e-6) blocks.push(`Spazio insufficiente per ${p.f.name}: servono ${Math.round(p.kgTotal)} kg, liberi ${Math.max(0, Math.round(p.freeKg))} kg`);
+    adv = adv.plus(p.advanceTotal); cred = cred.plus(p.creditTotal); cls = cls.plus(p.classTotal);
+    for (const r of p.rows) invoice = invoice.plus(r.invoice);
+    if (p.creditTotal.gt(0)) extra.push({ at: p.dueAt, amount: p.creditTotal.neg(), label: `Saldo ${p.f.name} (nuova convocazione)` });
+    lines.push({ farmerId: p.f.id, farmer: p.f.name, deliverAt: p.deliverAt.toISOString(), dueAt: p.creditTotal.gt(0) ? p.dueAt.toISOString() : null,
+      categories: p.rows.map((r) => ({ category: r.category, kg: r.kg, price: r.price.toFixed(2), invoice: toMoneyString(r.invoice), advance: toMoneyString(r.advance),
+        classificationKg: r.classKg, classification: toMoneyString(r.classCost) })) });
+  }
+  const credit = await creditPosition(tx, i.companyId);
+  const available = await lockAvailableCash(tx, i.companyId);
+  const firstCash = adv.plus(cls);
+  if (firstCash.gt(available)) blocks.push(`Cassa disponibile insufficiente per anticipi e classificazione: servono € ${firstCash.toFixed(2)}, disponibili € ${available.toFixed(2)}`);
+  if (cred.gt(credit.available)) blocks.push(`Plafond commerciale insufficiente: servono € ${cred.toFixed(2)} di credito, disponibili € ${credit.available.toFixed(2)}`);
+  const first = lines[0];
+  if (first) extra.push({ at: new Date(first.deliverAt), amount: firstCash.neg(), label: 'Anticipi e classificazione (nuove convocazioni)' });
+  const forecast = await cashForecast(tx, i.worldId, i.companyId, i.at, extra);
+  const warnings: string[] = [];
+  if (D(forecast.minWithoutReceipts).lt(0)) {
+    warnings.push(`Deficit prospettico: senza incassi la cassa scende a € ${D(forecast.minWithoutReceipts).toFixed(2)} prima del sabato successivo. Prevedi vendite o riduci le convocazioni.`);
+  }
+  if (D(forecast.min).lt(0)) warnings.push(`Anche contando gli incassi attesi (non garantiti) la cassa scende a € ${D(forecast.min).toFixed(2)}.`);
+  const afterAdvance = available.minus(firstCash);
+  if (afterAdvance.gte(0) && afterAdvance.lt(D(available).times('0.10'))) warnings.push('Dopo gli anticipi resta meno del 10% della cassa disponibile per le lavorazioni della tua annata.');
+  return { kg, invoice: toMoneyString(invoice), advance: toMoneyString(adv), credit: toMoneyString(cred), classification: toMoneyString(cls),
+    cashAvailable: toMoneyString(available), cashAfterAdvance: toMoneyString(afterAdvance), plafondAvailable: toMoneyString(credit.available),
+    lines, forecast, warnings, blocks };
+}
+
+/**
+ * Convocazione atomica di una o due categorie intere. Prezzo congelato; anticipo e classificazione
+ * riservati in cassa; plafond verificato sul residuo; spazio di magazzino verificato prima.
+ */
+export async function bookFarmer(tx: Tx, i: BookingInput) {
+  const p = await planBooking(tx, i);
+  if (p.kgTotal > p.freeKg + 1e-6) throw new DomainError('NO_CAPACITY', `Spazio insufficiente nel magazzino per il conferimento: servono ${Math.round(p.kgTotal)} kg, liberi ${Math.max(0, Math.round(p.freeKg))} kg`);
+  if (p.creditTotal.gt(0)) {
     const pos2 = await creditPosition(tx, i.companyId);
-    if (creditTotal.gt(pos2.available)) {
-      throw new DomainError('INSUFFICIENT_FUNDS', `Plafond commerciale insufficiente: servono € ${creditTotal.toFixed(2)} di credito, disponibili € ${pos2.available.toFixed(2)}`,
+    if (p.creditTotal.gt(pos2.available)) {
+      throw new DomainError('INSUFFICIENT_FUNDS', `Plafond commerciale insufficiente: servono € ${p.creditTotal.toFixed(2)} di credito, disponibili € ${pos2.available.toFixed(2)}`,
         { limit: pos2.limit.toFixed(2), exposure: pos2.exposure.toFixed(2) });
     }
   }
-  for (const r of rows) {
+  for (const r of p.rows) {
     await tx.query(`INSERT INTO conferment_bookings(id, world_id, company_id, facility_id, farmer_id, season_no, category, price, expected_kg, advance_share, balance_days,
-      deliver_at, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'booked',$13)`,
-      [r.id, i.worldId, i.companyId, fac.id, f.id, season, r.category, r.price.toFixed(4), r.kg, advance.toFixed(4), balanceDays, deliverAt, i.at])
+      deliver_at, status, created_at, classification_kg, classification_cost) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'booked',$13,$14,$15)`,
+      [r.id, i.worldId, i.companyId, p.fac.id, p.f.id, p.season, r.category, r.price.toFixed(4), r.kg, p.advance.toFixed(4), p.balanceDays, p.deliverAt, i.at,
+        r.classKg, toMoneyString(r.classCost)])
       .catch((e: { code?: string }) => {
         if (e.code === '23505') throw new DomainError('RESOURCE_BUSY', `La categoria ${r.category === 'table' ? 'mensa' : 'olio'} di questo agricoltore è già convocata da un altro acquirente`);
         throw e;
       });
-    await reserveCash(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: 'conferment', sourceId: r.id,
-      amount: roundCent(r.price.times(r.kg).times(advance)) });
+    await reserveCash(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: 'conferment', sourceId: r.id, amount: r.advance.plus(r.classCost) });
   }
-  await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'FARMER_BOOKED', aggregateType: 'farmer', aggregateId: f.id,
-    payload: { categories: cats, advance: toMoneyString(advanceTotal), credit: toMoneyString(creditTotal) }, actor: `company:${i.companyId}` });
-  return { bookingIds: rows.map((r) => r.id), deliverAt: deliverAt.toISOString(), advanceShare: advance, advance: toMoneyString(advanceTotal),
-    credit: toMoneyString(creditTotal), balanceDays, kg: rows.map((r) => ({ category: r.category, kg: r.kg, price: r.price.toFixed(2) })) };
+  await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'FARMER_BOOKED', aggregateType: 'farmer', aggregateId: p.f.id,
+    payload: { categories: p.rows.map((r) => r.category), advance: toMoneyString(p.advanceTotal), credit: toMoneyString(p.creditTotal) }, actor: `company:${i.companyId}` });
+  return { bookingIds: p.rows.map((r) => r.id), deliverAt: p.deliverAt.toISOString(), advanceShare: p.advance, advance: toMoneyString(p.advanceTotal),
+    credit: toMoneyString(p.creditTotal), classification: toMoneyString(p.classTotal), classificationMode: p.classification.mode, balanceDays: p.balanceDays,
+    kg: p.rows.map((r) => ({ category: r.category, kg: r.kg, price: r.price.toFixed(2), classificationKg: r.classKg })) };
 }
 
 /** Annulla una convocazione non ancora consegnata (slot e cassa liberati, tracciato). */
@@ -229,19 +436,33 @@ async function deliver(tx: Tx, b: { id: string; world_id: string; company_id: st
   const credit = invoice.minus(advance);
   const wh = await one<{ id: string; region_id: string }>(tx, `SELECT s.id, f.region_id FROM storage_locations s JOIN facilities f ON f.id = s.facility_id
     WHERE s.facility_id = $1 AND s.type = 'facility_warehouse'`, [b.facility_id]);
+  // Classificazione a carico del primo stabilimento che classifica, ricalcolata alla consegna (una convocazione
+  // della mensa annullata nel frattempo sposta la classificazione su chi compra l'olio). Capitalizzata nel lotto.
+  const classKg = await classificationKgFor(tx, s, b.category, b.category === 'table' || await tableSlotBooked(tx, f.id, b.season_no));
+  const cls = await classificationRate(tx, b.facility_id);
+  const classCost = roundCent(cls.rate.times(classKg));
+  const lotValue = invoice.plus(classCost);
   const tq = Number(s.table_quality); const oq = Number(s.oil_quality);
   // Mensa: lotto da crivellare con i soli calibri idonei; olio: lotto da olio (olio + sottocrivello).
   const elig = Object.fromEntries(Object.entries(s.calibre_shares).filter(([c]) => TABLE_ELIGIBLE_CALIBRES.includes(c)).map(([c, v]) => [c, v / Math.max(1e-9, k.eligibleShare)]));
   const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score,
       last_quality_at, decay_per_hour, attributes, origin_region_id, cultivar_code, harvest_season, produced_at)
     VALUES ($1,$2,$3,'olive_fresh',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13,$8) RETURNING id`,
-    [b.world_id, b.company_id, wh.id, b.category === 'table' ? null : 'oil', kg, toMoneyString(invoice), b.category === 'table' ? tq : oq, at, decayPerHour.freshOrdinary,
+    [b.world_id, b.company_id, wh.id, b.category === 'table' ? null : 'oil', kg, toMoneyString(lotValue), b.category === 'table' ? tq : oq, at, decayPerHour.freshOrdinary,
       JSON.stringify({ origin: 'conferimento', farmerId: f.id, farmer: f.name, method: f.harvest_method, tableQuality: tq, oilQuality: oq,
         ...(b.category === 'table' ? { calibreShares: elig, destination: 'table' } : { destination: 'oil' }) }), wh.region_id, f.cultivar_code, b.season_no]);
   const eventId = `conferment:${b.id}`;
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at)
-    VALUES ($1,$2,$3,$4,'purchase',$5,$6,$7,$8)`, [b.world_id, b.company_id, eventId, lot.id, kg, toMoneyString(invoice), b.category === 'table' ? tq : oq, at]);
+    VALUES ($1,$2,$3,$4,'purchase',$5,$6,$7,$8)`, [b.world_id, b.company_id, eventId, lot.id, kg, toMoneyString(lotValue), b.category === 'table' ? tq : oq, at]);
   await releaseReservation(tx, b.company_id, 'conferment', b.id);
+  if (classCost.gt(0)) {
+    const cash = await lockAvailableCash(tx, b.company_id);
+    const payNow = cash.gte(classCost);
+    await postEntry(tx, { companyId: b.company_id, eventId, postingKey: 'conferment_classification', effectiveAt: at,
+      description: `Classificazione ${Math.round(classKg).toLocaleString('it-IT')} kg del conferimento ${f.name} (${cls.mode === 'own' ? 'calibratrice propria' : 'contoterzista'})`,
+      lines: [{ accountCode: '1200', debit: toMoneyString(classCost) }, { accountCode: payNow ? '1000' : '2300', credit: toMoneyString(classCost) }] });
+  }
+  await tx.query('UPDATE conferment_bookings SET classification_kg = $2, classification_cost = $3 WHERE id = $1', [b.id, classKg, toMoneyString(classCost)]);
   const lines = [{ accountCode: '1200', debit: toMoneyString(invoice) }] as Array<{ accountCode: string; debit?: string; credit?: string }>;
   if (advance.gt(0)) lines.push({ accountCode: '1000', credit: toMoneyString(advance) });
   if (credit.gt(0)) lines.push({ accountCode: '2000', credit: toMoneyString(credit) });
