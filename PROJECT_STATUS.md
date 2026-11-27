@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.2 (prevalente dal 27/11/2026: gate economico eseguito, listini in attesa di decisione)** > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.19.0`
+Ultimo aggiornamento: 27/11/2026. Specifica: **addendum v3.5.3 parte 1 (prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.20.0` (configurazione v3.5.3 `3.5.3-b1`)
 
 ## Milestone
 
@@ -18,6 +18,7 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.2 (prevalente dal 27/11/2026
 | — | v3.5.1 M21a: motore del tutorial isolato, definizioni, avanzamento, guida, enciclopedia | **Completata** (27/11/2026, migrazione `0020`) |
 | — | v3.5.1 M21b/M21c: percorsi completi, evidenziazione, «Mostra calcolo», guida contestuale | **Completata** (27/11/2026); restano le lezioni che dipendono da funzioni non ancora nel gioco (blend B07, fornitori con consegna D01 → M16) |
 | — | v3.5.2 M0: audit, matrice vecchio→nuovo, gate economico §10.4 (1.000 imprese × 20 annate) | **Completata** (27/11/2026); listini v3.5.2 **non attivi** fino alle decisioni in `docs/simulations/v3.5.2/CONCLUSIONI.md` |
+| — | v3.5.3 M1–M4: configurazione e motore (A01–A34), fresco/cultivar/impianti/terreni/pagamenti, banca NPC, coda di molitura e traguardi | **Completate** (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`); staging in `docs/v3.5.3/STATO.md` |
 | — | v3.5.2 M22a/M22b/M22c (raccolta a giornate, listini cultivar/qualità, costi industriali, blend, fido rotativo) | Da fare dopo le decisioni |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
@@ -191,6 +192,15 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Reputazione = affidabilità commerciale della rete.
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## v3.5.3 — addendum audit parte 1 (27/11/2026, catalogo 2.20.0, migrazioni `0022`–`0023`)
+
+Dettaglio completo, staging e punti aperti in `docs/v3.5.3/STATO.md`.
+- **M1** configurazione versionata `packages/balance/src/v353.ts` (B configurabili, R come vincoli) e motore puro `packages/simulation/src/v353.ts`; test di accettazione A01–A34 sul motore (`tests/unit/v353-acceptance.test.ts`); report TIR delle 14 combinazioni (`docs/simulations/v3.5.3/tir-report.md`).
+- **M2** fresco k 0,010/0,001 × metodo con fotografia dei lotti esistenti; Lecciana al posto della Chemlali (legacy); compatibilità impianti (mensa solo tradizionale, I/S solo olio); mercato solo tradizionale; vivaio e uliveti a listino v3.5.3; incassi alla partenza, GDO +72 h. Tutorial A09 e interfacce aggiornati.
+- **M3** banca NPC: tetto aggregato per rating, fido accordato alla revisione annuale (formula × rating, entro il tetto), tassi per rating, interessi semplici a debito, nessun rinnovo di un fido in uso, rate ed estinzioni con sola cassa propria.
+- **M4** coda di molitura per tutti con avvio automatico offline; traguardi una tantum (conto 4900, fuori dai ricavi operativi).
+- Test: 323 verdi (35 file), compresi `v353-m2`, `v353-m4`, `overdraft` riscritto. Prova API sulla demo con PostgreSQL esterno: dotazione Lecciana in Tunisia, catalogo con 8 cultivar attive, fido € 60.092 su patrimonio € 631.150 (BBB). Verifica nel browser non eseguita.
 
 ## v3.5.2 — audit e gate economico (27/11/2026, catalogo invariato 2.19.0)
 
