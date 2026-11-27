@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BuiltApp } from '@olive/api/src/app';
 import { createInitialCompany, drainDue, many, one, registerUser, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
 
 /**
  * v3.5.3 consolidato C2 — mondo permanente: riserva fisica di superficie (A39), nessun limite di giocatori (A40),
@@ -37,7 +37,7 @@ describe('v3.5.3 consolidato C2 — mondo permanente', () => {
     const s0 = await land('sicilia');
     expect(Number(s0.total)).toBe(177000);
     expect(Number(s0.player)).toBeCloseTo(10, 2); // dotazione iniziale: 10 ha dalla riserva
-    const buy = await call('POST', '/api/v1/land/purchase', { templateId: await templateId('sicilia'), hectares: 3 });
+    const buy = await legacyBareLand(built, pool, P.token, { templateId: await templateId('sicilia'), hectares: 3 }, clock.now());
     expect(buy.statusCode, buy.body).toBe(201);
     const s1 = await land('sicilia');
     expect(s1.total).toBe(s0.total);
@@ -45,7 +45,7 @@ describe('v3.5.3 consolidato C2 — mondo permanente', () => {
     // Riserva quasi esaurita: due acquisti concorrenti da 4 ha con 5 ha liberi → uno solo va a buon fine.
     await pool.query(`UPDATE region_land SET total_ha = player_ha + network_ha + 5 WHERE world_id = $1 AND region_code = 'sicilia'`, [worldId]);
     const tpl = await templateId('sicilia');
-    const res = await Promise.all([call('POST', '/api/v1/land/purchase', { templateId: tpl, hectares: 4 }), call('POST', '/api/v1/land/purchase', { templateId: tpl, hectares: 4 })]);
+    const res = await Promise.all([legacyBareLand(built, pool, P.token, { templateId: tpl, hectares: 4 }, clock.now()), legacyBareLand(built, pool, P.token, { templateId: tpl, hectares: 4 }, clock.now())]);
     expect(res.map((r) => r.statusCode).sort()).toEqual([201, 409]);
     expect(res.find((r) => r.statusCode === 409)!.json().error.code).toBe('NO_CAPACITY');
     const s2 = await land('sicilia');

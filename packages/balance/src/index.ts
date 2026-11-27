@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import * as v1 from './v1';
 import * as v353 from './v353';
+import * as v355 from './v355';
 
 export * from './v1';
 export * from './v353';
+export * as v355 from './v355';
 
 /** Snapshot serializzabile del catalogo corrente, usato per hash e per il seed. */
 export function balanceSnapshot() {
   const { BALANCE_VERSION, ...rest } = v1;
-  return { version: BALANCE_VERSION, ...rest, v353 };
+  return { version: BALANCE_VERSION, ...rest, v353, v355 };
 }
 
 /** JSON con chiavi ordinate, per hash deterministici. */

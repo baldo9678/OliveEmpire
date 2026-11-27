@@ -5,7 +5,7 @@ import {
 } from '@olive/database';
 import { npcActors, npcDemand } from '@olive/balance';
 import type { VirtualClock } from '@olive/simulation';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -329,7 +329,7 @@ describe('Certificazione BIO (§14)', () => {
   it('a plot in conversion is revoked by a treatment not allowed in organic farming', async () => {
     const tpl = await one<{ id: string }>(pool,
       `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id WHERE r.code = 'puglia' AND p.land_type = 'empty' ORDER BY p.id LIMIT 1`);
-    const land = await call(P, 'POST', '/api/v1/land/purchase', { templateId: tpl.id, hectares: 2 });
+    const land = await legacyBareLand(built, pool, P.token, { templateId: tpl.id, hectares: 2 }, clock.now());
     expect(land.statusCode, land.body).toBe(201);
     const plotId = land.json().plotId as string;
     const q = await call(P, 'POST', '/api/v1/certifications/quote', { scope: 'plot', targetId: plotId });

@@ -6,7 +6,7 @@ import {
 } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
 import { TABLE_ELIGIBLE_CALIBRES } from '@olive/balance';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
 
 const DAY = 86_400_000;
 const handlers = { ...seasonHandlers, ...simulationHandlers };
@@ -71,8 +71,8 @@ describe('M2 — vertical slice agricola', () => {
 
   it('standard land: same template, same price for two players, both can buy (§5, §23)', async () => {
     const t = await templateId('sicilia', 'high', 'high', 'flat');
-    const ra = await post(A.token, '/api/v1/land/purchase', { templateId: t, hectares: 5 });
-    const rb = await post(B.token, '/api/v1/land/purchase', { templateId: t, hectares: 5 });
+    const ra = await legacyBareLand(built, pool, A.token, { templateId: t, hectares: 5 }, clock.now());
+    const rb = await legacyBareLand(built, pool, B.token, { templateId: t, hectares: 5 }, clock.now());
     expect(ra.statusCode).toBe(201);
     expect(rb.statusCode).toBe(201);
     expect(ra.json()).toMatchObject({ landValue: '61875.00', acquisitionFee: '1237.50', total: '63112.50' });
@@ -98,7 +98,7 @@ describe('M2 — vertical slice agricola', () => {
   });
 
   it('irrigation cannot be installed without water access; installs with water (§5, §6)', async () => {
-    const dry = await post(B.token, '/api/v1/land/purchase', { templateId: await templateId('andalusia', 'low', 'none', 'steep'), hectares: 1 });
+    const dry = await legacyBareLand(built, pool, B.token, { templateId: await templateId('andalusia', 'low', 'none', 'steep'), hectares: 1 }, clock.now());
     const res = await post(B.token, `/api/v1/plots/${dry.json().plotId}/irrigation`);
     expect(res.statusCode).toBe(422);
     const ok = await post(A.token, `/api/v1/plots/${plotA}/irrigation`);

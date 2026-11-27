@@ -1,25 +1,25 @@
-import type { CompanyDto, LandQuoteDto, WorldStateDto } from '@olive/shared';
+import type { CompanyDto, WorldStateDto } from '@olive/shared';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Dialog, errorText } from '../components/Ui';
-import { api, farmApi, newIdempotencyKey, type FarmCatalog, type OrchardQuoteRow } from '../lib/api';
+import { farmApi, newIdempotencyKey, type FarmCatalog, type OrchardQuoteRow } from '../lib/api';
 import { LAND_LABELS, formatEuro, subtractMoney } from '../lib/format';
 
-type Mode = 'empty' | 'rooted';
+// v3.5.5 §0.1: la terra nuda e il vivaio non si comprano più; resta l'uliveto radicato (catalogo v3.5.5 in arrivo con D2).
+type Mode = 'rooted';
 interface Pending { title: string; lines: Array<[string, string]>; total: string; run: (key: string) => Promise<unknown> }
 
 /**
- * Catalogo standard (§5): terreni vuoti e uliveti radicati, stesso prezzo per tutti, disponibilità
+ * Catalogo standard (§5): uliveti radicati (v3.5.5: niente terra nuda), stesso prezzo per tutti, disponibilità
  * non esauribile. Nessuna offerta tra giocatori, nessun affitto.
  */
 export function LandCatalog({ company, world, catalog, onChanged }: { company: CompanyDto; world: WorldStateDto; catalog: FarmCatalog | null; onChanged: () => void }) {
   const regions = world.regions.filter((r) => r.alphaEnabled);
-  const [mode, setMode] = useState<Mode>('empty');
+  const mode: Mode = 'rooted';
   const [region, setRegion] = useState(company.regionCode);
   const [hectares, setHectares] = useState(5);
   const [cultivar, setCultivar] = useState('nocellara');
   const [system, setSystem] = useState('traditional');
   const [age, setAge] = useState(20);
-  const [land, setLand] = useState<LandQuoteDto[] | null>(null);
   const [rooted, setRooted] = useState<OrchardQuoteRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -33,8 +33,7 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
   useEffect(() => {
     const t = setTimeout(() => {
       setError(null);
-      if (mode === 'empty') api.landQuotes(region, hectares).then((r) => setLand(r.quotes)).catch(() => setError('Preventivi non disponibili. Riprova tra poco.'));
-      else farmApi.orchardQuotes({ regionCode: region, hectares, cultivarCode: cultivar, systemCode: system, age }).then((r) => setRooted(r.quotes))
+      farmApi.orchardQuotes({ regionCode: region, hectares, cultivarCode: cultivar, systemCode: system, age }).then((r) => setRooted(r.quotes))
         .catch((e) => setError(errorText(e, 'Preventivi non disponibili.')));
     }, 150);
     return () => clearTimeout(t);
@@ -67,10 +66,6 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
           <p>Catalogo di sistema uguale per tutti i giocatori. Prezzo base unico di € 7.500/ha corretto per fertilità, acqua e pendenza, più il 2% di oneri sul valore acquistato.</p>
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Tipo di offerta">
-        <button role="tab" aria-selected={mode === 'empty'} onClick={() => setMode('empty')}>Terreno vuoto</button>
-        <button role="tab" aria-selected={mode === 'rooted'} onClick={() => setMode('rooted')}>Uliveto radicato</button>
-      </div>
       <div className="controls">
         <div className="field"><label htmlFor="region">Regione</label>
           <select id="region" value={region} onChange={(e) => setRegion(e.target.value)}>{regions.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}</select></div>
@@ -87,7 +82,7 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
           </>
         )}
       </div>
-      {mode === 'rooted' && <p className="hint">Solo uliveti tradizionali: intensivi e superintensivi (solo olio) si realizzano dal vivaio su terreno nudo. L’uliveto fruttifica nell’annata in corso. Se compri ad annata avviata paghi anche le lavorazioni già eseguite dal sistema (concimazione, trinciatura, trattamenti): il prezzo dipende dal momento dell’acquisto.</p>}
+      {mode === 'rooted' && <p className="hint">Uliveti già radicati: terreno nudo e vivaio non sono più in vendita (v3.5.5). Gli uliveti intensivi e superintensivi arrivano con il nuovo catalogo degli appezzamenti. L’uliveto fruttifica nell’annata in corso. Se compri ad annata avviata paghi anche le lavorazioni già eseguite dal sistema (concimazione, trinciatura, trattamenti): il prezzo dipende dal momento dell’acquisto.</p>}
       {done && <div className="notice" role="status">{done}</div>}
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="table-wrap">
@@ -103,23 +98,6 @@ export function LandCatalog({ company, world, catalog, onChanged }: { company: C
             </tr>
           </thead>
           <tbody>
-            {mode === 'empty' && land?.map((q) => {
-              const a = after(q.total);
-              return (
-                <tr key={q.templateId}>
-                  <td>{label('fertility', q.fertility)}</td><td>{label('water', q.water)}</td><td>{label('slope', q.slope)}</td>
-                  <td className="r num">{formatEuro(q.landValue, { cents: true })}</td><td className="r num">{formatEuro(q.acquisitionFee, { cents: true })}</td>
-                  <td className="r num"><b>{formatEuro(q.total, { cents: true })}</b></td>
-                  <td className="r num" style={{ color: a.startsWith('-') ? 'var(--danger)' : undefined }}>{a.startsWith('-') ? 'Fondi insufficienti' : formatEuro(a)}</td>
-                  <td className="r"><button className="btn btn-small" disabled={a.startsWith('-')} onClick={() => setPending({
-                    title: `Acquisto terreno ${hectares} ha`, total: q.total,
-                    lines: [['Regione', regions.find((r) => r.code === region)?.name ?? region], ['Caratteristiche', `${label('fertility', q.fertility)} / acqua ${label('water', q.water).toLowerCase()} / ${label('slope', q.slope).toLowerCase()}`],
-                      ['Valore terreno', formatEuro(q.landValue, { cents: true })], ['Oneri 2%', formatEuro(q.acquisitionFee, { cents: true })]],
-                    run: (key) => farmApi.buyLand({ templateId: q.templateId, hectares }, key),
-                  })}>Acquista</button></td>
-                </tr>
-              );
-            })}
             {mode === 'rooted' && rooted?.map((q) => {
               const a = after(q.total);
               return (

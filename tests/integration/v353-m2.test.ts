@@ -4,7 +4,7 @@ const channels = npcDemand.channels;
 import type { BuiltApp } from '@olive/api/src/app';
 import { drainDue, many, one, seasonHandlers, simulationHandlers, snapshotFreshDecayV353, withTx, type Pool } from '@olive/database';
 import type { VirtualClock } from '@olive/simulation';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
 
 /**
  * v3.5.3 M2 — integrazione nel gioco: fresco (A05/A06 coefficiente per metodo, fotografia all'attivazione),
@@ -63,7 +63,7 @@ describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
   });
 
   it('A27: Chemlali, Biancolilla e Lecciana legacy non si piantano, non si comprano, non si convocano; nessun relabel', async () => {
-    const land = await post(T.token, '/api/v1/land/purchase', { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1 });
+    const land = await legacyBareLand(built, pool, T.token, { templateId: await templateId('creta', 'medium', 'medium', 'flat'), hectares: 1 }, clock.now());
     expect(land.statusCode, land.body).toBe(201);
     for (const cultivarCode of ['chemlali', 'biancolilla', 'lecciana']) {
       const plant = await post(T.token, '/api/v1/orchards/plant', { plotId: land.json().plotId, cultivarCode, systemCode: 'traditional', age: 3 });
@@ -86,7 +86,7 @@ describe('v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti', () => {
   });
 
   it('A24: Nocellara solo tradizionale; intensivo/superintensivo solo olio; Koroneiki superintensiva ammessa', async () => {
-    const land = await post(S.token, '/api/v1/land/purchase', { templateId: await templateId('sicilia', 'medium', 'high', 'flat'), hectares: 2 });
+    const land = await legacyBareLand(built, pool, S.token, { templateId: await templateId('sicilia', 'medium', 'high', 'flat'), hectares: 2 }, clock.now());
     expect(land.statusCode, land.body).toBe(201);
     const plotId = land.json().plotId;
     for (const systemCode of ['intensive', 'superintensive']) {

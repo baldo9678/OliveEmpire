@@ -1,4 +1,4 @@
-import { TABLE_ELIGIBLE_CALIBRES, harvestQuality } from '@olive/balance';
+import { TABLE_ELIGIBLE_CALIBRES, harvestQuality, v355 } from '@olive/balance';
 import {
   buyFarmEquipment, buyFromOfficialMarket, careQuote, listFarmEquipment, companyForUser, farmCatalog, installIrrigation, landQuotes, latestOfficialQuotes, listLots, listOperations,
   listPlots, nurseryQuote, plantNursery, purchaseEmptyLand, purchaseRootedOrchard, quoteFarmTask, regionalEvents, resumeOperation,
@@ -69,8 +69,13 @@ export function registerFarmRoutes(app: FastifyInstance, deps: { pool: Pool; clo
   });
 
   // ---------------------------------------------------------------- terreni e impianti
+  // v3.5.5 §0.1 R: niente terra nuda né vivaio per i nuovi acquisti; i terreni nudi già posseduti restano e si completano.
   app.post('/api/v1/land/purchase', async (req, reply) => {
+    requireUser(req);
     const body = PurchaseLandRequest.parse(req.body);
+    if (v355.retired.bareLandPurchase) {
+      throw new DomainError('RULE_RETIRED', 'La terra nuda non si compra più: scegli un uliveto già radicato del catalogo (v3.5.5)');
+    }
     return command(req, reply, 'land.purchase', body, (tx, c) => purchaseEmptyLand(tx, { worldId: W(), companyId: c.companyId, ...body, at: c.at }));
   });
 

@@ -31,8 +31,8 @@ const t = reg.token as string;
 await call('POST', '/api/v1/companies', t, { name: 'Oleificio Valle del Belice', regionCode: 'sicilia' });
 const land = await call('GET', '/api/v1/catalog/land?regionCode=sicilia&hectares=5', t);
 const empty = land.quotes.find((q: { fertility: string; water: string; slope: string }) => q.fertility === 'high' && q.water === 'high' && q.slope === 'flat');
-const plot = await call('POST', '/api/v1/land/purchase', t, { templateId: empty.templateId, hectares: 5, name: 'Contrada Giacalone' });
-await call('POST', '/api/v1/orchards/plant', t, { plotId: plot.plotId, cultivarCode: 'nocellara', systemCode: 'traditional', age: 3 });
+// v3.5.5: niente terra nuda né vivaio; un uliveto radicato al posto dell'impianto da vivaio.
+const plot = await call('POST', '/api/v1/orchards/purchase', t, { templateId: empty.templateId, hectares: 5, cultivarCode: 'nocellara', systemCode: 'traditional', age: 10, name: 'Contrada Giacalone' });
 await call('POST', `/api/v1/plots/${plot.plotId}/irrigation`, t);
 const med = land.quotes.find((q: { fertility: string; water: string; slope: string }) => q.fertility === 'medium' && q.water === 'medium' && q.slope === 'moderate');
 const rooted = await call('POST', '/api/v1/orchards/purchase', t, { templateId: med.templateId, hectares: 3, cultivarCode: 'nocellara', systemCode: 'traditional', age: 30, name: 'Uliveto Sant’Anna' });

@@ -327,8 +327,9 @@ function NurseryPanel({ plot, catalog, onChanged }: { plot: PlotDto; catalog: Fa
   }, [plot.areaHa, cultivar, system, age]);
   const productivity = catalog.nurseryAges.find((a) => a.age === age)?.traditionalProductivityPct ?? 0;
   return (
-    <section className="nursery" aria-label="Vivaio">
-      <h3>Vivaio: metti a dimora</h3>
+    <section className="nursery" aria-label="Completamento del terreno nudo">
+      <h3>Terreno nudo: completa l’impianto</h3>
+      <p className="hint">Il vivaio non è più in vendita per i nuovi acquisti (v3.5.5). Il terreno nudo che possiedi già si completa qui oppure si vende.</p>
       <div className="controls">
         <div className="field"><label htmlFor={`cv-${plot.id}`}>Cultivar</label>
           <select id={`cv-${plot.id}`} value={cultivar} onChange={(e) => setCultivar(e.target.value)}>{catalog.cultivars.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>

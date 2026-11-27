@@ -1,6 +1,6 @@
 # Olive Empire — PROJECT_STATUS
 
-Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato (sostituisce l'addendum parte 1, prevalente sui punti incompatibili)** > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.22.0` (configurazione v3.5.3 `3.5.3-c4`)
+Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.5 aggiornamento consolidato (prevalente sulle regole riscritte)** > v3.5.3 aggiornamento consolidato > v3.5.2 > v3.5.1 > aggiornamento v3.1 (olive da mensa) > catalogo prezzi v3.0 > aggiornamento v2.9 > aggiornamento v2.1 > manuale v1.2. Catalogo di bilanciamento: `2.23.0` (configurazioni v3.5.3 `3.5.3-c4`, v3.5.5 `3.5.5-d1`)
 
 ## Milestone
 
@@ -23,6 +23,7 @@ Ultimo aggiornamento: 27/11/2026. Specifica: **v3.5.3 aggiornamento consolidato 
 | — | v3.5.3 consolidato C2: mondo permanente — superficie finita per regione, nessun limite di giocatori, reti personali esclusive con ricerca fornitori, mercato strutturale e controller NPC per cultivar (prezzi dietro flag), osservatorio (A01, A02, A35, A36, A38, A39, A40) | **Completata** (27/11/2026, migrazione `0024`) |
 | — | v3.5.3 consolidato C3: logistica §13 — spedizioni internal_local/farm_direct/commercial, tariffe agricole €/kg e a pallet per distanza, merce in viaggio con arrivo al minuto idempotente, portale fornitori del packaging, trasporto a carico di chi compra (secondario, commesse NPC, conferimenti), autocarro proprio con overflow autorizzato (A41–A46) | **Completata** (27/11/2026, migrazione `0025`) |
 | — | v3.5.3 consolidato C4 (parziale): blend dei silos, condizione C e vita W per ora/tonnellata, ripristino unico, vendita con ritiro NPC e usato con seriale, ritenzione dell'olio, capacità condivisa delle linee (A08, A09, A28–A31) | **Chiusa per la v3.5.5** (27/11/2026, catalogo 2.22.0, migrazione `0026`); UI e mensa/celle passano alla v3.5.5 |
+| — | v3.5.5 D1: audit e roadmap D1–D6, cataloghi versionati generati dal documento (420 categorie fondiarie, 60 linee, 48 distretti, metodi, listini, curve), motore puro dei prezzi marginali, del rinnovo e dell'amministrazione, terra nuda ritirata (A01; A02–A04, A08, I01, I05, I06, I13, E02, E07 sul motore) | **Completata** (27/11/2026, catalogo 2.23.0, migrazione `0027`); dettaglio in `docs/v3.5.5/STATO.md` |
 | — | v3.5.2 M22a/M22b/M22c (raccolta a giornate, listini cultivar/qualità, costi industriali, blend, fido rotativo) | Da fare dopo le decisioni |
 | 6 | Rifinitura UI | — |
 | 7 | QA e rilascio | — |
@@ -196,6 +197,11 @@ Precedenza applicata: catalogo v3.0 per prezzi, capacità e domanda; v2.9 per le
 - Reputazione = affidabilità commerciale della rete.
 - Condite: olio come peso lordo nel prodotto sgocciolato; pastorizzazione €0,025 a vasetto.
 - Regolazione dei servizi maturati alla chiusura con la cassa disponibile.
+
+## v3.5.5 — aggiornamento consolidato (27/11/2026, catalogo 2.23.0)
+
+Semplifica il modello d'investimento: appezzamenti preconfigurati per categoria al posto di vivaio e terra nuda, 60 linee complete al posto dei macchinari singoli, prezzo marginale esponenziale per categoria/famiglia, 48 distretti. Audit e roadmap in `docs/v3.5.5/AUDIT.md`, stato in `docs/v3.5.5/STATO.md`.
+- **D1** (migrazione `0027`): tabelle del documento lette da `scripts/v355/gen-catalog.py` in `packages/balance/src/v355-data.ts`, configurazione `v355.ts` (namespace `v355`), seme per versione di bilanciamento in `land_categories`, `line_skus`, `districts`; contatori `company_asset_counters` e `orchards.land_category_id` (NULL = legacy) vuoti; motore puro `packages/simulation/src/v355.ts` (prezzo marginale fondiario e industriale, multi-acquisto sequenziale, rinnovo, curve di resa, amministrazione progressiva e C-level). `POST /api/v1/land/purchase` risponde 410 `RULE_RETIRED`, scheda «Terreno vuoto» rimossa, tutorial aggiornato; il terreno nudo già posseduto si completa ancora. Componenti industriali singoli ancora acquistabili fino a D3 (unico modo di trasformare). Prezzi operativi invariati fino a D4 (§8). 366 test verdi.
 
 ## v3.5.3 — aggiornamento consolidato (27/11/2026, catalogo 2.21.0)
 

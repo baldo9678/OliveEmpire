@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BuiltApp } from '@olive/api/src/app';
 import { arriveShipment, drainDue, many, one, postEntry, reconcile, seasonHandlers, simulationHandlers, withTx, type Pool } from '@olive/database';
 import { palletPrice, palletsOf, regionDistanceKm, commercialMinutes, type VirtualClock } from '@olive/simulation';
-import { auth, freshDatabase, registerAndLogin, testApp, testClock } from './helpers';
+import { auth, freshDatabase, registerAndLogin, testApp, testClock, legacyBareLand } from './helpers';
 
 /**
  * v3.5.3 consolidato C3 — logistica (§13) sul database: movimentazione locale a +1 minuto (A41), portale fornitori (A44),
@@ -124,7 +124,7 @@ describe('v3.5.3 consolidato C3 — logistica', () => {
   it('A46: own truck — 50% of the contractor tariff; busy until it returns; overflow to the contractor only if authorized', async () => {
     const tpl = await one<{ id: string }>(pool, `SELECT p.id FROM property_catalog p JOIN regions r ON r.id = p.region_id JOIN worlds w ON w.balance_version_id = p.balance_version_id AND w.id = $1
       WHERE r.code = 'puglia' AND p.fertility = 'medium' AND p.water_access = 'medium' AND p.slope = 'flat' AND p.land_type = 'empty'`, [worldId]);
-    expect((await call('POST', '/api/v1/land/purchase', { templateId: tpl.id, hectares: 1 })).statusCode).toBe(201);
+    expect((await legacyBareLand(built, pool, P.token, { templateId: tpl.id, hectares: 1 }, clock.now())).statusCode).toBe(201);
     const buffer = await bufferIn('puglia');
     const a = await freshLot(buffer, 960, 'a46a');
     const km = regionDistanceKm('puglia', 'sicilia');

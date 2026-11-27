@@ -113,6 +113,23 @@ async function insertCatalogRows(tx: Tx, bv: string): Promise<void> {
       [bv, c.code, c.name, c.minFruits, c.maxFruits, fresh.basePrice, fresh.referenceTonsPer1000],
     );
   }
+  await insertV355Catalog(tx, bv);
+}
+
+/** v3.5.5 D1: categorie fondiarie, linee complete e distretti, una riga per voce (seed deterministico dal catalogo versionato). */
+async function insertV355Catalog(tx: Tx, bv: string): Promise<void> {
+  for (const c of B.v355.landCategories) {
+    await tx.query(`INSERT INTO land_categories(balance_version_id, id, cultivar_code, technology, initial_age, size_code, area_ha, base_price_per_ha)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, [bv, c.id, c.cultivar, c.tech, c.initialAge, c.size, c.areaHa, c.basePricePerHa]);
+  }
+  for (const l of B.v355.lineCatalog) {
+    await tx.query(`INSERT INTO line_skus(balance_version_id, id, family, size_code, capacity, capacity_unit, cycle_hours, price_base, footprint_m2, install_hours, setup_cost)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`, [bv, l.sku, l.family, l.size, l.capacity, l.unit, l.cycleHours, l.price, l.m2, l.installHours, l.setup]);
+  }
+  for (const d of B.v355.districts) {
+    await tx.query(`INSERT INTO districts(balance_version_id, id, name, cultivar_code, country, weight, total_ha, productive_ha, reserve_ha)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, [bv, d.id, d.name, d.cultivar, d.id.slice(0, 2), d.weight, d.totalHa, d.productiveHa, d.reserveHa]);
+  }
 }
 
 export interface EnsureWorldInput {

@@ -53,3 +53,21 @@ export async function registerAndLogin(app: BuiltApp['app'], displayName = 'Gioc
 }
 
 export const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...extra });
+
+/**
+ * v3.5.5 §0.1: la terra nuda non si compra più dall'API. Alcuni test (superficie finita, certificazioni, irrigazione,
+ * compatibilità cultivar) hanno bisogno di un appezzamento nudo come quello di un salvataggio legacy: lo crea il servizio
+ * storico, nella stessa transazione e con la stessa contabilità, e risponde con la forma di `app.inject`.
+ */
+export async function legacyBareLand(built: BuiltApp, pool: Pool, token: string, body: { templateId: string; hectares: number; name?: string }, at: Date) {
+  const { purchaseEmptyLand, withTx } = await import('@olive/database');
+  const me = (await built.app.inject({ method: 'GET', url: '/api/v1/me', headers: auth(token) })).json();
+  try {
+    const r = await withTx(pool, (tx) => purchaseEmptyLand(tx, { worldId: me.worldId, companyId: me.company.id, ...body, at }));
+    return { statusCode: 201, body: JSON.stringify(r), json: () => r as Record<string, any> };
+  } catch (e) {
+    const err = e as { code?: string; message: string; httpStatus?: number };
+    const payload = { error: { code: err.code ?? 'INTERNAL_ERROR', message: err.message } };
+    return { statusCode: err.httpStatus ?? 500, body: JSON.stringify(payload), json: () => payload as Record<string, any> };
+  }
+}
