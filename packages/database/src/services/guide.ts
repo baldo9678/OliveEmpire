@@ -34,7 +34,7 @@ export async function contextualGuide(q: Queryable, worldId: string, companyId: 
   if (Number(fc.minWithoutReceipts) < 0) {
     const beyond = -Number(fc.minWithoutReceipts) > Number(fc.overdraftLimit);
     out.push({ id: 'cash', level: beyond ? 'alert' : 'warn', title: beyond ? 'Deficit di cassa oltre il fido' : 'Cassa sotto zero coperta dal fido',
-      text: `Senza nuovi incassi la cassa scende a ${fmtEur(Number(fc.minWithoutReceipts))} prima del sabato successivo; fido ${fmtEur(Number(fc.overdraftLimit))}${beyond ? ': i pagamenti oltre il fido non passano' : ', con interessi settimanali sullo scoperto'}.`,
+      text: `Senza nuovi incassi la cassa scende a ${fmtEur(Number(fc.minWithoutReceipts))} prima del sabato successivo; fido ${fmtEur(Number(fc.overdraftLimit))}${beyond ? ': i pagamenti oltre il fido non passano' : ', con interessi semplici solo sullo scoperto; se resta in uso alla revisione d’annata non si rinnova'}.`,
       screen: 'farmers', action: 'Vedi la previsione' });
   }
   // Olive fresche in magazzino: perdono qualità ogni ora.

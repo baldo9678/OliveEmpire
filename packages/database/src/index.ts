@@ -40,3 +40,4 @@ export * from './services/tutorial-content';
 export * from './services/encyclopedia';
 export * from './services/guide';
 export * from './services/overdraft';
+export * from './services/credit';

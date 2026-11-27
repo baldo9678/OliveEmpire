@@ -149,10 +149,14 @@ describe('v3.5.1 M1c — agricoltori e conferimenti', () => {
     const book = await call(B, 'POST', `/api/v1/farmers/${f2.id}/bookings`, { facilityId: B.facilityId, categories: 'oil' });
     expect(book.statusCode, book.body).toBe(201);
     await advanceTo(12.4); // consegna del sabato dell'annata 2
+    await advanceTo(14.2); // annata 3 aperta: linea di fido rivista (v3.5.3 §5)
     const cash = await bal(B.companyId, '1000');
     const reserved = Number((await one<{ r: string }>(pool, `SELECT coalesce(sum(amount),0)::text AS r FROM cash_reservations WHERE company_id = $1 AND state = 'active'`, [B.companyId])).r);
+    // Si consuma anche il fido accordato: alla scadenza del saldo non resta né cassa né fido.
+    const fido = Number((await one<{ f: string }>(pool, 'SELECT coalesce(fido_limit, 0)::text AS f FROM companies WHERE id = $1', [B.companyId])).f);
+    const drain = cash - reserved + fido;
     await withTx(pool, (tx) => postEntry(tx, { companyId: B.companyId, eventId: 'test-drain', postingKey: 'test', effectiveAt: clock.now(), description: 'Prelievo di prova',
-      lines: [{ accountCode: '3000', debit: (cash - reserved).toFixed(2) }, { accountCode: '1000', credit: (cash - reserved).toFixed(2) }] }));
+      lines: [{ accountCode: '3000', debit: drain.toFixed(2) }, { accountCode: '1000', credit: drain.toFixed(2) }] }));
     const r0 = await reliability(B.companyId);
     await advanceTo(16.5); // oltre il mercoledì dell'annata 3
     const due = (await call(B, 'GET', '/api/v1/conferments')).json().payables.find((p: { status: string }) => p.status !== 'paid');

@@ -4,7 +4,7 @@ import {
   administrationCost, annuity, creditRating, D, nextInstallment, nextMacro, roundCent, spreadOf, taxComputation, toMoneyString, type Decimal, type MacroState,
 } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../db';
-import { lockAvailableCash } from './context';
+import { lockAvailableCash, lockOwnCash } from './context';
 import { notify, writeOutbox } from './outbox';
 import { postEntry } from './ledger';
 import { scheduleEvent } from './scheduler';
@@ -366,9 +366,13 @@ export async function loanQuote(q: Queryable, worldId: string, companyId: string
   if (rating.equity <= 0) blocking.push('Patrimonio netto non positivo');
   if (amount.gt(limit)) blocking.push(`Importo oltre il limite delle garanzie: € ${limit.toLocaleString('it-IT')}`);
   if (dscr !== null && dscr < Number(credit.minDscr)) blocking.push(`DSCR prospettico ${dscr.toFixed(2)} sotto ${credit.minDscr}`);
+  // v3.5.3 §5 R: tetto aggregato per rating sul patrimonio (fido accordato compreso); oltre, nessun nuovo credito.
+  const { creditLine } = await import('./credit');
+  const line = await creditLine(q, companyId, at);
+  if (amount.gt(line.headroom)) blocking.push(`Oltre il tetto di indebitamento aggregato (${rating.cls}): disponibili € ${Math.floor(line.headroom).toLocaleString('it-IT')}`);
   return { product: p.code, name: p.name, rateType: p.rateType, rating: rating.cls, score: rating.score, provisional: rating.provisional, baseRate: base.toFixed(4),
     spread: spread ?? null, rate: rate?.toFixed(4) ?? null, amount: amount.toFixed(2), seasons: i.seasons, installment: installment?.toFixed(2) ?? null,
-    totalInterest: installment ? installment.times(i.seasons).minus(amount).toFixed(2) : null, limit, dscr: dscr !== null ? Math.round(dscr * 100) / 100 : null, blocking };
+    totalInterest: installment ? installment.times(i.seasons).minus(amount).toFixed(2) : null, limit, aggregateHeadroom: Math.floor(line.headroom), aggregateCap: Math.floor(line.cap), fidoGranted: line.fido, dscr: dscr !== null ? Math.round(dscr * 100) / 100 : null, blocking };
 }
 
 export async function applyLoan(tx: Tx, i: { worldId: string; companyId: string; product: string; amount: number; seasons: number; at: Date }) {
@@ -416,7 +420,8 @@ export async function loanPayment(tx: Tx, loanId: string, n: number, at: Date) {
   }
   const inst = await one<{ principal_due: string; interest_due: string }>(tx, 'SELECT principal_due, interest_due FROM loan_installments WHERE loan_id = $1 AND n = $2', [l.id, n]);
   const total = D(inst.principal_due).plus(inst.interest_due);
-  const available = await lockAvailableCash(tx, l.company_id);
+  // v3.5.3 §5.1 R: le rate non si pagano col fido (nessun finanziamento degli interessi con nuovo credito).
+  const available = await lockOwnCash(tx, l.company_id);
   if (available.lt(total)) {
     await tx.query(`UPDATE loan_installments SET status = 'missed' WHERE loan_id = $1 AND n = $2`, [l.id, n]);
     await setStatus(tx, l.company_id, 'distress', `rata ${n} del prestito non pagata (€ ${total.toFixed(2)}).`);
@@ -440,7 +445,7 @@ export async function repayLoan(tx: Tx, i: { companyId: string; loanId: string; 
   if (!l || l.status === 'repaid') throw new DomainError('NOT_FOUND', 'Prestito inesistente o estinto');
   const amount = roundCent(Math.min(i.amount, Number(l.outstanding)));
   if (amount.lte(0)) throw new DomainError('VALIDATION_ERROR', 'Importo non valido');
-  const available = await lockAvailableCash(tx, i.companyId);
+  const available = await lockOwnCash(tx, i.companyId); // v3.5.3: niente estinzioni col fido
   if (available.lt(amount)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità disponibile insufficiente', { required: amount.toFixed(2), available: available.toFixed(2) });
   await postEntry(tx, { companyId: i.companyId, eventId: `loan-prepay:${i.loanId}:${i.at.getTime()}`, postingKey: 'prepayment', effectiveAt: i.at, description: 'Rimborso anticipato del prestito',
     lines: [{ accountCode: '2100', debit: amount.toFixed(2) }, { accountCode: '1000', credit: amount.toFixed(2) }] });
@@ -503,6 +508,8 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
       nextThreshold: bracket.to, brackets: administration.brackets.map((b) => ({ ...b })) },
     structuralCosts: { ...structuralCosts }, macro: { season: macro.season_no, baseRate: macro.base_rate, inflation: macro.inflation, outputGap: macro.output_gap },
     rating: { score: rating.score, cls: rating.cls, provisional: rating.provisional, components: rating.components, debt: rating.debt, debtService: rating.debtService, equity: rating.equity },
+    creditLine: await (async () => { const { creditLine, grantedFido } = await import('./credit'); const l = await creditLine(q, companyId, at); const g = await grantedFido(q, companyId);
+      return { rating: l.rating, cap: Math.floor(l.cap), loans: l.loans, fidoGranted: Number(g.limit.toFixed(2)), fidoRate: g.rate, formula: Math.floor(l.formula), headroom: Math.floor(Math.max(0, l.cap - l.loans - Number(g.limit))), equity: Math.floor(l.equity) }; })(),
     products: credit.products.map((p) => ({ code: p.code, name: p.name, maxSeasons: p.maxSeasons, ltv: p.ltv, rateType: p.rateType,
       limit: Math.max(0, Math.floor(rating.collateral[p.code as keyof typeof rating.collateral] * Number(p.ltv) * (rating.provisional ? Number(credit.startupHaircut) : 1) - loans.filter((l) => l.product === p.code && l.status !== 'repaid').reduce((s, l) => s + Number(l.outstanding), 0))) })),
     loans: loans.map((l) => ({ id: l.id, product: l.product, name: productOf(l.product)?.name ?? l.product, principal: l.principal, outstanding: l.outstanding, rateType: l.rate_type,

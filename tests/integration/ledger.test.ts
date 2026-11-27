@@ -94,7 +94,8 @@ describe('ledger — database-level invariants (§17, §20)', () => {
       `INSERT INTO cash_reservations(world_id, company_id, source_type, source_id, amount) VALUES ($1,$2,'test','r1',1234.56)`,
       [worldId, companyA],
     );
-    expect(await cashPosition(pool, companyA)).toEqual({ ledger: '250000.00', reserved: '1234.56', available: '248765.44', overdraftLimit: '0.00', overdraftUsed: '0.00' });
+    // v3.5.3 §5: fido accordato alla costituzione = 0,10 × E 250.000 × fattore BBB 0,80 (A12) = 20.000; non entra nella cassa contabile.
+    expect(await cashPosition(pool, companyA)).toEqual({ ledger: '250000.00', reserved: '1234.56', available: '248765.44', overdraftLimit: '20000.00', overdraftUsed: '0.00' });
     await pool.query(`UPDATE cash_reservations SET state='released' WHERE company_id=$1 AND source_id='r1'`, [companyA]);
     expect((await cashPosition(pool, companyA)).available).toBe('250000.00');
   });

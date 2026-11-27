@@ -200,7 +200,7 @@ function ForecastPanel({ forecast, timezone, withQuote }: { forecast: CashForeca
       <h2 id="fc-h">Previsione di cassa{withQuote ? ' con le convocazioni scelte' : ''}</h2>
       <p className="small muted">Fino al {formatDateTime(forecast.horizon, timezone)}. Minimo {formatEuro(forecast.min, { cents: true })} il {formatDateTime(forecast.minAt, timezone)};
         senza incassi (non garantiti) {formatEuro(forecast.minWithoutReceipts, { cents: true })}.
-        {fido > 0 ? ` Fido ${formatEuro(fido.toFixed(2))}: sotto zero paghi interessi settimanali solo sullo scoperto.` : ' Nessun fido finché non fatturi: il fido è una quota del fatturato.'}</p>
+        {fido > 0 ? ` Fido ${formatEuro(fido.toFixed(2))}: sotto zero paghi interessi semplici solo sullo scoperto; le rate dei mutui non si pagano col fido.` : ' Nessun fido accordato per questa annata (rating, tetto di indebitamento o fido precedente non rientrato).'}</p>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Andamento previsto della cassa disponibile" style={{ width: '100%', maxWidth: W, height: 'auto' }}>
         {lo < 0 && <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeDasharray="4 3" strokeWidth="1" />}
         {lo < 0 && fido > 0 && <><line x1={pad} x2={W - pad} y1={y(-fido)} y2={y(-fido)} stroke="var(--danger)" strokeDasharray="4 3" strokeWidth="1" />

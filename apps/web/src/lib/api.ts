@@ -379,6 +379,7 @@ export interface FinanceOverviewDto {
   administration: { revenue: string; accrued: string; marginalRate: string; nextThreshold: number | null; brackets: Array<{ from: number; to: number | null; rate: string }> };
   structuralCosts: { landPerHa: string; buildingRate: string; electricityPerFacility: string; inspectionsPerFacility: string };
   rating: { score: number; cls: string; provisional: boolean; components: Record<string, number>; debt: number; debtService: number; equity: number };
+  creditLine: { rating: string; cap: number; loans: number; fidoGranted: number; fidoRate: number; formula: number; headroom: number; equity: number };
   products: Array<{ code: string; name: string; maxSeasons: number; ltv: string; rateType: string; limit: number }>;
   loans: Array<{ id: string; product: string; name: string; principal: string; outstanding: string; rateType: string; rate: string; spread: string; rating: string; termSeasons: number;
     installmentsLeft: number; status: string; issuedAt: string; suspendedUntil: string | null; nextDueAt: string | null }>;

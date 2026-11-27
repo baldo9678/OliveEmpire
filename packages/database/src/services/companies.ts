@@ -1,3 +1,4 @@
+import { reviewCreditLine } from './credit';
 import { DomainError, type CompanyDto } from '@olive/shared';
 import { maybeOne, one, type Queryable, type Tx } from '../db';
 import { cashPosition, ensureChartOfAccounts, postEntry } from './ledger';
@@ -100,6 +101,7 @@ export async function createInitialCompany(
     ],
   });
   if (world.starter_kit) await grantStarterKit(tx, { worldId: input.worldId, companyId: company.id, regionCode: input.regionCode, at: input.now });
+  await reviewCreditLine(tx, company.id, input.now); // v3.5.3 §5: fido accordato dalla costituzione
   await writeOutbox(tx, {
     worldId: input.worldId,
     companyId: company.id,

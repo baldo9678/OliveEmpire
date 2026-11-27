@@ -65,6 +65,18 @@ export function Credit({ revision, timezone, onChanged }: { revision: number; ti
         </div>
 
         <div className="panel">
+          <h3>Banca: tetto di indebitamento</h3>
+          <p className="small muted">Mutui, leasing e fido insieme non superano una quota del patrimonio secondo il rating ({o.creditLine.rating}). Il fido accordato occupa il tetto per intero; le rate non si pagano col fido.</p>
+          <dl className="kv">
+            <dt>Patrimonio considerato</dt><dd className="num">{formatEuro(String(o.creditLine.equity))}</dd>
+            <dt>Tetto aggregato</dt><dd className="num">{formatEuro(String(o.creditLine.cap))}</dd>
+            <dt>Finanziamenti in essere</dt><dd className="num">{formatEuro(o.creditLine.loans.toFixed(2), { cents: true })}</dd>
+            <dt>Fido accordato (annata)</dt><dd className="num">{formatEuro(o.creditLine.fidoGranted.toFixed(2), { cents: true })} al {pct(String(o.creditLine.fidoRate))} per annata sul solo utilizzato</dd>
+            <dt>Disponibile per nuovo credito</dt><dd className="num">{formatEuro(String(o.creditLine.headroom))}</dd>
+          </dl>
+        </div>
+
+        <div className="panel">
           <h3>Nuovo finanziamento</h3>
           <div className="field"><label htmlFor="lp">Prodotto</label>
             <select id="lp" value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>

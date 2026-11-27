@@ -33,10 +33,10 @@ export async function lockAvailableCash(tx: Tx, companyId: string): Promise<Deci
 }
 
 /** Fido: quota del fatturato esterno più alto fra l'ultima annata chiusa e quella in corso. */
+/** v3.5.3 §5: fido accordato dalla revisione annuale (tetto aggregato per rating e formula di prodotto). */
 export async function overdraftLimit(q: Queryable, companyId: string): Promise<Decimal> {
-  const r = await one<{ rev: string }>(q, `SELECT coalesce(max(r.revenue), 0)::text AS rev FROM company_season_revenue r
-    WHERE r.company_id = $1 AND r.season_no >= (SELECT coalesce(max(s.season_no), 1) FROM seasons s JOIN companies c ON c.world_id = s.world_id WHERE c.id = $1) - 1`, [companyId]);
-  return D(r.rev).times(overdraft.revenueShare).toDecimalPlaces(2);
+  const { grantedFido } = await import('./credit');
+  return (await grantedFido(q, companyId)).limit;
 }
 
 /** Solo cassa propria (senza fido): ledger − prenotazioni, con il blocco del conto. */
