@@ -1,0 +1,10 @@
+programma,CO01_fraction,CO02_fraction,CO03_fraction,CO04_fraction,irrigation_quota_fraction,fito_n,CO01_timing,CO02_timing,CO03_timing,CO04_timing
+trascurato,0.5,0.5,0.5,0.25,0.35,1,1.0,1.0,1.0,1.0
+economico,0.65,0.85,0.85,0.55,0.65,2,1.0,1.0,1.0,1.0
+bilanciato,0.75,0.85,0.85,0.75,0.75,2,1.0,1.0,1.0,1.0
+qualita,1.0,1.0,1.0,1.0,1.0,3,1.0,1.0,1.0,1.0
+ritardo,1.0,1.0,1.0,1.0,1.0,3,0.85,0.85,0.6,0.6
+senza_irrigazione,1.0,1.0,1.0,1.0,0.0,3,1.0,1.0,1.0,1.0
+CO04_meta,1.0,1.0,1.0,0.5,1.0,3,1.0,1.0,1.0,1.0
+CO03_meta,1.0,1.0,0.5,1.0,1.0,3,1.0,1.0,1.0,1.0
+CO04_zero,1.0,1.0,1.0,0.0,1.0,3,1.0,1.0,1.0,1.0

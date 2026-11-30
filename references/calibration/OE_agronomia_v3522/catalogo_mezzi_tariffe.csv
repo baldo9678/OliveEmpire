@@ -1,0 +1,23 @@
+asset,tier,capex,capacity_per_work_h,unit,tractor_min,hourly_eur,life_years,tank,refill_hours,note
+Trattore usato,S,15000,,,-,22,8,,,includes operator and ordinary running cost
+Trattore compatto,M,35000,,,-,28,20,,,includes operator and ordinary running cost
+Trattore professionale,L,75000,,,-,39,20,,,includes operator and ordinary running cost
+concime,S,2000,1,ha/h,S,3,12,400,0.15,incremental hourly cost; field rate before setup/refill
+concime,M,4000,2.5,ha/h,M,3,12,1000,0.15,incremental hourly cost; field rate before setup/refill
+concime,L,10000,4,ha/h,L,5,12,2000,0.15,incremental hourly cost; field rate before setup/refill
+fito,S,4500,0.7,ha/h,S,5,12,400,0.2,incremental hourly cost; field rate before setup/refill
+fito,M,9000,1.5,ha/h,M,5,12,1000,0.2,incremental hourly cost; field rate before setup/refill
+fito,L,22000,3,ha/h,L,8,12,2000,0.2,incremental hourly cost; field rate before setup/refill
+trincia,S,2500,0.6,ha/h,S,6,10,,,incremental hourly cost; field rate before setup/refill
+trincia,M,5000,1.2,ha/h,M,6,10,,,incremental hourly cost; field rate before setup/refill
+trincia,L,12000,2,ha/h,L,10,10,,,incremental hourly cost; field rate before setup/refill
+rimorchio,S,3500,3,t/load,S,2,12,,,1.5 simulated h/trip; 0.25 h/ha loading; 1.5 t/ha pruning residues ordinary
+rimorchio,M,7000,6,t/load,M,3,12,,,1.5 simulated h/trip; 0.25 h/ha loading; 1.5 t/ha pruning residues ordinary
+rimorchio,L,15000,12,t/load,L,5,12,,,1.5 simulated h/trip; 0.25 h/ha loading; 1.5 t/ha pruning residues ordinary
+potatrice_bassa,L,18000,1.2,ha/h field,L,12,10,,,only I/S low canopy; technology multipliers 1.4/1.8
+scuotitore,M,28000,0.25,ha/h,M,70,12,,,complete own operational cost incl tractor and crew
+scuotitore,L,65000,0.5,ha/h,L,100,12,,,complete own operational cost incl tractor and crew
+scavallante,-,230000,0.75,ha/h,semovente,160,15,,,complete own operational cost incl crew; only S
+kit_potatura_selettiva,-,2500,0.1,ha/team-h,-,52,8,,,4 workers 12.5 EUR/h each plus tools running 2 EUR/team-h; residue hauling separate
+abbacchiatore,-,1500,,kg/day varies by load,-,,6,,,2 beaters/team; cost EUR306 own / EUR340 CT per 8 working hours
+impianto_irriguo,-,3500,5,mm/day simulated,-,,15,,,CAPEX/ha; water+service 0.28 own vs 0.40 CT EUR/m3; 90% efficiency
