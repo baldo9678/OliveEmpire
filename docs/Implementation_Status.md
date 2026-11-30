@@ -4,14 +4,15 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 
 ## Handoff (aggiornare a fine sessione)
 
-- Modulo prossimo: M03 — Agricoltura (non avviato: attende autorizzazione). In alternativa, su decisione del proprietario, chiusura dei punti aperti (DEC-011, DEC-012, MIG-DISC-07, DEC-013).
-- Ultima slice completata: M02 (S01 Design System, shell e dashboard, login/registrazione, creazione azienda; S02 scelta distretto/cultivar, tutorial, stati bloccati; S03 navigazione mobile). Precedenti: M01, M01-a, M00.
+- Modulo prossimo: M03-S03 (raccolta, calendario agricolo, evoluzione dinamica dello stato biologico) — non avviato: attende autorizzazione. Prima, su decisione del proprietario, proposte in `docs/M03_Proposte_Agricole.md` (DEC-011, DEC-012, MIG-DISC-07, P0-01, P0-26, DEC-009 agricoli) e decisioni DEC-019…023.
+- Ultima slice completata: M03-S01/S02 (OE-002 Uliveti, OE-010 Mappa distretti, OE-011 Acquisto terreni; OE-012 Cartella agronomica, OE-013 Trattamenti cumulativi [anteprima, autorizzazione bloccata], OE-014 Parco macchine [lettura, acquisto bloccato]; migrazione 0032). Precedenti: M02 (S01 Design System, shell e dashboard, login/registrazione, creazione azienda; S02 scelta distretto/cultivar, tutorial, stati bloccati; S03 navigazione mobile). Precedenti: M01, M01-a, M00.
 - Stato di attivazione: con `API_ENGINE=3.5.22` l'API serve solo le rotte 3.5.22 (`/me`, `/world/state`, `/companies`, `/catalog/starter`, `/onboarding/*`, `/shell`, `/dashboard`, `/notifications`); il web sceglie shell nuova o legacy da `/api/v1/health` → `engine`. La scelta starter è registrata (definitiva, trigger DB) ma **nessun terreno viene assegnato** (`starter_land_status = choice_recorded_land_blocked`) finché non sono approvate età iniziale ed eventuale eccezione Arbequina. Fido, ricavi, utile, XP: «Non disponibile» (M06–M09), mai zero.
 - Repository/branch/commit: `baldo9678/OliveEmpire`, branch `migration-v3.5.22`; commit nel Registro sessioni.
-- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run --testTimeout=180000` → 54 file, 489/489; `pnpm typecheck` OK; e2e `scripts/m02/e2e-checks.py` 53/53. Dettaglio: `docs/test-evidence/2026-11-30_M02_shell.md`.
-- Screenshot: `docs/screenshots/m02/` (13 desktop + 12 mobile) per il controllo di fedeltà da parte del proprietario.
+- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run --testTimeout=180000` → 57 file, 527/527; `pnpm typecheck` OK; e2e `scripts/m03/e2e-checks.py` 58/58 (M02: 53/53). Dettaglio: `docs/test-evidence/2026-11-30_M03_land.md` (e `…_M02_shell.md`).
+- Screenshot: `docs/screenshots/m03/` (10 desktop + 10 mobile) e `docs/screenshots/m02/` (13 desktop + 12 mobile) per il controllo di fedeltà da parte del proprietario.
 - Mockup: non consultati; `references/ux/OE-*.png` assenti dal repository, audit visivo resta `non_auditata`.
 - Asset mancanti (segnaposto sostituibili espliciti): logo di marca approvato (testo + icona foglia), fotografia panoramica del login, banner fotografico della dashboard.
+- Parametri che bloccano funzioni M03: P0-01 (serie climatica: bilancio idrico, asciutta), P0-02 (installazione irrigua), P0-26 (scheduler cumulativo: autorizzazione OE-013), null DEC-009 (mezzi: costo orario/capacità/serbatoio; potatura meccanica; perdite malattie), starter (età iniziale, Arbequina). Nessun fallback numerico.
 - Blocchi aperti: DEC-011 (offset fenologici: nessun documento storico v3.5.2/3/5 ne descrive semantica o unità, verificato), DEC-012 (età terreno starter; il catalogo ha due SKU Nocellara T da 10 ha con età d'acquisto 5 e 15 anni), MIG-DISC-07 (Arbequina), DEC-013 (posizione della vacanza al confine d'annata: ordine generale approvato, casi limite non verificati con codice dedicato), 26 parametri pending.
 - Neon: nessun accesso; backup indipendente e tag `legacy-baseline-v3.5.5-D2` restano a cura del proprietario.
 - Avvertenza operativa: dopo un futuro merge su `main`, la demo Render troverà le migrazioni 0029–0031 in sospeso e si fermerà senza toccare Neon finché non si imposta `OLIVE_DB_AUTHORIZED` (dopo backup).
@@ -23,7 +24,7 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 | M00 | Ricognizione repository e contratto | 0 | in_corso | Slice contratto Balance completata e testata (`packages/balance/src/v3522/`, `pnpm m00:validate`, 24 test); aperti DEC-008, DEC-009 |
 | M01 | Fondazioni server, tempo, ledger, inventario e account minimo | 0 | implementato_da_testare | M01-a e fondamenta 3.5.22 implementate e testate (migrazioni 0029–0030, `simulation/src/v3522`, `database/src/services/v3522`, 60 test nuovi); non `verified` per DEC-011, DEC-012, MIG-DISC-07 e pending P0-20/P0-26 |
 | M02 | Design System, shell e onboarding | 7 | implementato_da_testare | S01–S03 implementate: migrazione 0031, `routes-v3522.ts`, `shell.ts`, `apps/web/src/{ui,routes,features}`; 489/489 vitest, e2e 53/53, 25 screenshot; vedi `docs/test-evidence/2026-11-30_M02_shell.md`. Non `verified`: fedeltà ai mockup non verificabile (PNG assenti), DEC-011/012, MIG-DISC-07 aperti |
-| M03 | Agricoltura | 22 | da_verificare | — |
+| M03 | Agricoltura | 22 | implementato_da_testare | S01/S02 implementate: migrazione 0032, `simulation/v3522/land.ts`, `database/services/v3522/{land,agronomy}.ts`, `routes-v3522.ts`, `apps/web/src/features/pages/land/`; 527/527 vitest, e2e 58/58, 20 screenshot; `docs/test-evidence/2026-11-30_M03_land.md`. Non `verified`: S03+ non avviate, P0-01/02/26 e null DEC-009 bloccanti, fedeltà ai mockup non verificabile, DEC-011/012, MIG-DISC-07 aperti |
 | M04 | Immobili, industria, olio e ricette | 23 | da_verificare | — |
 | M05 | Magazzino, contenitori e logistica | 5 | da_verificare | — |
 | M06 | Mercato NPC, P2P e aste | 9 | da_verificare | — |
@@ -53,7 +54,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | ID | Schermata | Modulo | Immagine | Audit | Implementazione | Test |
 |---|---|---|---|---|---|---|
 | OE-001 | Dashboard | M02 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
-| OE-002 | Uliveti | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
+| OE-002 | Uliveti | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
 | OE-003 | Stabilimenti | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-004 | Magazzino | M05 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-005 | Mercato | M06 | da_verificare | non_auditata | non_attestata | non_eseguito |
@@ -61,11 +62,11 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | OE-007 | Finanza | M08 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-008 | Ricerca & Sviluppo | M09 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-009 | Consorzio | M10 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-010 | Mappa dei distretti | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-011 | Acquisto terreni | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-012 | Cartella agronomica | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-013 | Trattamenti cumulativi | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-014 | Parco macchine agricolo | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
+| OE-010 | Mappa dei distretti | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
+| OE-011 | Acquisto terreni | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
+| OE-012 | Cartella agronomica | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
+| OE-013 | Trattamenti cumulativi | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
+| OE-014 | Parco macchine agricolo | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
 | OE-015 | Raccolta | M03 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-016 | Acquisto e ampliamento stabilimenti | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-017 | Layout interno stabilimento | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
@@ -219,6 +220,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | 2026-11-30 | M01-a salvaguardie + M00 Balance | MIG-005, 006, 044, 047, 048; FC-0001 (parziale) | `guards.ts`, migrazione 0029, scheduler/worker/API/demo, `packages/balance/src/v3522/`, `balance-v3522.ts`, script `m00:*`, 4 file di test; vedi commit di sessione | typecheck OK; vitest 421/422 + ripetizione 3/3 → 422/422; migrazione progressiva su DB 0028 popolato con ledger e stock invariati; demo avviata | DEC-002…007 approvate o applicate; DEC-008, DEC-009 da confermare | Approvazione prossima slice M01 |
 | 2026-11-30 | M01 fondamenta motore 3.5.22 | MIG-001…004, 011, 024, 049; FC-0001, FC-0003…0006 | migrazione 0030, `packages/simulation/src/v3522/`, `packages/database/src/services/v3522/`, estensione `scheduleEvent`, worker `WORKER_ENGINE`; 2 file di test; vedi commit di sessione | typecheck OK; vitest 461/462 + ripetizione 3/3 → 462/462 | DEC-011…015; MIG-DISC-07…10 | M02 (su autorizzazione) |
 | 2026-11-30 | M02 Design System, shell e onboarding | OE-001, 039–044; FC-0003, 0009, 0118, 0226–0233 | migrazione 0031, `apps/api/src/routes-v3522.ts`, `database/src/services/v3522/shell.ts`, `apps/web/src/{ui,routes,features}`, `scripts/m02/`, 3 file test web + `m02-shell-v3522.test.ts`; vedi commit di sessione | typecheck OK; vitest 489/489; e2e 53/53; 25 screenshot | DEC-016…018; asset mancanti; mockup assenti | M03 (su autorizzazione) |
+| 2026-11-30 | M03-S01/S02 Agricoltura, prima tranche | OE-002, 010–014; FC-0008, 0010–0012, 0016, 0020–0022, 0026, 0028, 0122–0124, 0150–0163, 0354–0356, 0389 | migrazione 0032, `simulation/v3522/land.ts`, `database/services/v3522/{land,agronomy}.ts`, `routes-v3522.ts`, `apps/web/src/features/pages/land/`, `scripts/m03/`, `docs/M03_Proposte_Agricole.md`, 3 file test; vedi commit di sessione | typecheck OK; vitest 527/527; e2e 58/58; 20 screenshot | DEC-019…023; P0-01/02/26 e null DEC-009 bloccanti; proposte da approvare | S03 (su autorizzazione) |
 
 ## Registro decisioni
 
@@ -242,3 +244,8 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | DEC-016 | 2026-11-30 | Con `API_ENGINE=3.5.22` si registrano solo le rotte 3.5.22; il web decide shell/legacy da `health.engine` | Migration_Master; MIG-048 | Scelta implementativa, da confermare | Nessun mescolamento legacy/3.5.22 |
 | DEC-017 | 2026-11-30 | Lo starter è registrato una sola volta (trigger DB) ma il terreno non è assegnato: `starter_land_status = choice_recorded_land_blocked` | Master §3; DEC-012; richiesta M02 | Applicata (blocco richiesto dal proprietario) | Sblocco in M03 dopo approvazione età iniziale/Arbequina |
 | DEC-018 | 2026-11-30 | Dashboard/shell leggibili appena scelto lo starter (il tutorial gira sulla dashboard reale); mutazioni di dominio restano bloccate | UX OE-042 | Scelta implementativa, da confermare | `requireOnboarded` = azienda + starter |
+| DEC-019 | 2026-11-30 | Conteggio storico del prezzo marginale = acquisti personali storici dello SKU prima dell'acquisto corrente | Master §3 (formulazione da confermare) | Da confermare | `land_sku_counters` monotono; nessun azzeramento |
+| DEC-020 | 2026-11-30 | Saturazione S = ettari controllati dopo l'acquisto / area nominale del distretto (può superare 1); cap aziendale `land.company_area_cap`; `direct_crop_cap` «non valutabile» finché non esiste il raccolto | Master §3; Balance `land` | Da confermare | Ordine lock: azienda → registro distretto → contatore SKU |
+| DEC-021 | 2026-11-30 | Commissione fondiaria capitalizzata nel conto 1500 insieme al terreno | Master §3 | Da confermare | Una sola volta, nello stesso commit dell'acquisto |
+| DEC-022 | 2026-11-30 | Età biologica derivata (età d'acquisto + stagioni trascorse); `age_health_risk` letto come [età_da, moltiplicatore]; stato agronomico persistito senza riscritture | Balance `agriculture.biology` | Da confermare | Nessun valore numerico nel codice |
+| DEC-023 | 2026-11-30 | Mappa distretti schematica (il Balance non ha coordinate); IsoMap legacy non riusata | Balance; UX OE-010 | Da confermare | Nessuna coordinata inventata |

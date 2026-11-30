@@ -11,6 +11,11 @@ import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ShellLayout } from './pages/ShellLayout';
 import { StarterPage } from './pages/StarterPage';
 import { TutorialPage } from './pages/TutorialPage';
+import { DistrictMapPage } from './pages/land/DistrictMapPage';
+import { LandPurchasePage } from './pages/land/LandPurchasePage';
+import { MachinesPage } from './pages/land/MachinesPage';
+import { PlotFolderPage } from './pages/land/PlotFolderPage';
+import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
@@ -34,7 +39,17 @@ export function Routes() {
   const screen = screenForPath(p);
   return (
     <ShellLayout>
-      {() => (screen?.id === 'OE-001' ? <DashboardPage /> : screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />)}
+      {() => {
+        switch (screen?.id) {
+          case 'OE-001': return <DashboardPage />;
+          case 'OE-002': return <UlivetiPage />;
+          case 'OE-010': return <DistrictMapPage />;
+          case 'OE-011': return <LandPurchasePage />;
+          case 'OE-012': return <PlotFolderPage />;
+          case 'OE-014': return <MachinesPage />;
+          default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;
+        }
+      }}
     </ShellLayout>
   );
 }

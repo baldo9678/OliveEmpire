@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link } from '../../routes/router';
 import { useServerNow } from '../clock';
 import { formatDateTimeUtc, formatDecimal, formatMoney, formatQuantity, formatRealDuration } from '../format';
@@ -73,7 +73,8 @@ export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', e
         <tbody>{data.map((r) => {
           const id = rowId(r);
           return (
-            <tr key={id} aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? () => onSelect(id) : undefined}>
+            <tr key={id} aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? () => onSelect(id) : undefined}
+              {...(onSelect ? { tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(id); } } } : {})}>
               {columns.map((c) => <td key={c.key} className={c.align === 'right' ? 'oe-right' : undefined}>{c.render(r)}</td>)}
             </tr>);
         })}</tbody>

@@ -81,7 +81,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .oe-kpi__note { font-size: 12px; color: var(--oe-muted); }
 
 /* Tabelle */
-.oe-table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--oe-border); border-radius: var(--oe-radius-card); background: var(--oe-surface); }
+.oe-table-wrap { position: relative; overflow-x: auto; max-width: 100%; border: 1px solid var(--oe-border); border-radius: var(--oe-radius-card); background: var(--oe-surface); }
 .oe-table { width: 100%; border-collapse: collapse; }
 .oe-table th, .oe-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--oe-border); vertical-align: top; }
 .oe-table th { background: var(--oe-subtle); font-size: 12px; font-weight: 700; }

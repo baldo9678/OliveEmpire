@@ -29,9 +29,11 @@ const FOCUSABLE = 'a[href], button:not([aria-disabled="true"]), input, select, t
 export interface ConfirmDialogProps {
   open: boolean; title: string; object?: string; summary: ReactNode; consequences?: ReactNode; confirmLabel: string; cancelLabel?: string;
   submitting?: boolean; destructive?: boolean; onConfirm: () => void; onCancel: () => void; returnFocusRef?: RefObject<HTMLElement | null>;
+  /** Se presente la conferma è disabilitata e il motivo è mostrato (azione bloccata da una guardia del server). */
+  confirmDisabledReason?: string;
 }
 /** Conferma unica prima del commit: focus trap, ESC prima dell'invio, ritorno del focus, doppio invio bloccato. */
-export function ConfirmDialog({ open, title, object, summary, consequences, confirmLabel, cancelLabel = 'Annulla', submitting, destructive, onConfirm, onCancel, returnFocusRef }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, object, summary, consequences, confirmLabel, cancelLabel = 'Annulla', submitting, destructive, onConfirm, onCancel, returnFocusRef, confirmDisabledReason }: ConfirmDialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [sent, setSent] = useState(false);
@@ -63,7 +65,7 @@ export function ConfirmDialog({ open, title, object, summary, consequences, conf
         {consequences ? <Banner tone="warning">{consequences}</Banner> : null}
         <div className="oe-row" style={{ justifyContent: 'flex-end' }}>
           <Button variant="secondary" onClick={onCancel} data-autofocus>{cancelLabel}</Button>
-          <Button variant={destructive ? 'destructive' : 'primary'} loading={busy} onClick={() => { if (busy) return; setSent(true); onConfirm(); }}>{confirmLabel}</Button>
+          <Button variant={destructive ? 'destructive' : 'primary'} loading={busy} {...(confirmDisabledReason ? { disabled: true, disabledReason: confirmDisabledReason } : {})} onClick={() => { if (busy) return; setSent(true); onConfirm(); }}>{confirmLabel}</Button>
         </div>
       </div>
     </div>

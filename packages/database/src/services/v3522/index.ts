@@ -12,6 +12,8 @@ export * from './company';
 export * from './reservations';
 export * from './jobs';
 export * from './shell';
+export * from './land';
+export * from './agronomy';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {

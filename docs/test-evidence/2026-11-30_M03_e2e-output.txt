@@ -1,0 +1,80 @@
+PASS desktop: OE-002 stato vuoto con terreno starter non assegnato (DEC-012)
+PASS desktop: OE-002 nessun terreno inventato
+PASS desktop: OE-002 senza overflow orizzontale
+shot desktop-01-uliveti-vuoto
+PASS desktop: OE-010 48 distretti
+PASS desktop: OE-010 senza overflow orizzontale
+PASS desktop: OE-010 selezione da tastiera apre il dettaglio
+shot desktop-02-mappa-distretti
+PASS desktop: OE-011 distretto precompilato dalla mappa
+shot desktop-03-acquisto-catalogo
+PASS desktop: OE-011 preventivo reale (totale € 147.900,00)
+PASS desktop: OE-011 senza overflow orizzontale
+shot desktop-04-acquisto-preventivo
+shot desktop-05-acquisto-conferma
+PASS desktop: OE-011 ESC chiude la conferma senza acquistare
+PASS desktop: OE-012 aperta dopo l'acquisto (route /uliveti/terreni/:id)
+PASS desktop: OE-012 stato dal Balance (salute 95%, fertilità 80%)
+PASS desktop: OE-012 acqua/previsione non disponibili con motivo
+PASS desktop: OE-012 azioni bloccate senza pulsanti finti
+PASS desktop: OE-012 senza overflow orizzontale
+shot desktop-06-cartella-agronomica
+PASS desktop: OE-012 il refresh mantiene la route e i dati
+PASS desktop: OE-013 conferma disabilitata con motivo P0-26
+PASS desktop: OE-013 preventivo non disponibile (nessun totale inventato)
+PASS desktop: OE-013 passaggi di riferimento dal Balance (6)
+shot desktop-07-trattamenti-cumulativi
+PASS desktop: OE-013 ESC chiude il dialogo e il focus torna al pulsante
+PASS desktop: OE-002 elenca il terreno acquistato (1 riga, 10 ha, 1.500 piante)
+PASS desktop: OE-002 potenziale teorico 17.500 kg
+PASS desktop: OE-002 senza overflow orizzontale
+shot desktop-08-uliveti-con-terreno
+PASS desktop: OE-014 21 mezzi dal Balance
+PASS desktop: OE-014 valori null come «Non disponibile» e acquisto bloccato
+PASS desktop: OE-014 nessun pulsante «Acquista» attivo
+PASS desktop: OE-014 senza overflow orizzontale
+shot desktop-09-parco-macchine
+PASS desktop: nessun errore di pagina/console
+PASS desktop: terreno inesistente → stato esplicito
+shot desktop-10-terreno-non-disponibile
+PASS mobile: OE-002 stato vuoto con terreno starter non assegnato (DEC-012)
+PASS mobile: OE-002 nessun terreno inventato
+PASS mobile: OE-002 senza overflow orizzontale
+shot mobile-01-uliveti-vuoto
+PASS mobile: OE-010 48 distretti
+PASS mobile: OE-010 senza overflow orizzontale
+PASS mobile: OE-010 selezione da tastiera apre il dettaglio
+shot mobile-02-mappa-distretti
+PASS mobile: OE-011 distretto precompilato dalla mappa
+shot mobile-03-acquisto-catalogo
+PASS mobile: OE-011 preventivo reale (totale € 147.900,00)
+PASS mobile: OE-011 senza overflow orizzontale
+shot mobile-04-acquisto-preventivo
+shot mobile-05-acquisto-conferma
+PASS mobile: OE-011 ESC chiude la conferma senza acquistare
+PASS mobile: OE-012 aperta dopo l'acquisto (route /uliveti/terreni/:id)
+PASS mobile: OE-012 stato dal Balance (salute 95%, fertilità 80%)
+PASS mobile: OE-012 acqua/previsione non disponibili con motivo
+PASS mobile: OE-012 azioni bloccate senza pulsanti finti
+PASS mobile: OE-012 senza overflow orizzontale
+shot mobile-06-cartella-agronomica
+PASS mobile: OE-012 il refresh mantiene la route e i dati
+PASS mobile: OE-013 conferma disabilitata con motivo P0-26
+PASS mobile: OE-013 preventivo non disponibile (nessun totale inventato)
+PASS mobile: OE-013 passaggi di riferimento dal Balance (6)
+shot mobile-07-trattamenti-cumulativi
+PASS mobile: OE-013 ESC chiude il dialogo e il focus torna al pulsante
+PASS mobile: OE-002 elenca il terreno acquistato (1 riga, 10 ha, 1.500 piante)
+PASS mobile: OE-002 potenziale teorico 17.500 kg
+PASS mobile: OE-002 senza overflow orizzontale
+shot mobile-08-uliveti-con-terreno
+PASS mobile: OE-014 21 mezzi dal Balance
+PASS mobile: OE-014 valori null come «Non disponibile» e acquisto bloccato
+PASS mobile: OE-014 nessun pulsante «Acquista» attivo
+PASS mobile: OE-014 senza overflow orizzontale
+shot mobile-09-parco-macchine
+PASS mobile: nessun errore di pagina/console
+PASS mobile: terreno inesistente → stato esplicito
+shot mobile-10-terreno-non-disponibile
+
+58/58 controlli superati

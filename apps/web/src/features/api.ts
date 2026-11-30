@@ -3,10 +3,10 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: Record<string, unknown>) { super(message); }
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method, credentials: 'include',
-    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    headers: body !== undefined || extraHeaders ? { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(extraHeaders ?? {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -18,7 +18,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return data as T;
 }
 export const get = <T>(path: string) => request<T>('GET', path);
-export const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {});
+export const post = <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', path, body ?? {}, headers);
 
 // ---- tipi dei read model (specchio dei DTO del server: services/v3522/shell.ts e routes-v3522.ts) ----
 export type Maybe<T> = { status: 'available'; value: T } | { status: 'unavailable'; reason: string };

@@ -144,4 +144,69 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     if (!done) throw new DomainError('NOT_FOUND', 'Notifica inesistente');
     return { ok: true };
   });
+
+  // ---------------------------------------------------------------------------------------------- M03-S01 terreni
+  const Ids = z.object({ districtId: z.string().min(3).max(40), sku: z.string().min(3).max(60) });
+  const PurchaseBody = Ids.extend({ expectedTotalEur: z.string().regex(/^\d+\.\d{2}$/).optional(), quoteToken: z.string().min(8).max(64).optional() });
+  const uuidOr404 = (id: string, what: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new DomainError('NOT_FOUND', `${what} inesistente`); };
+
+  app.get('/api/v1/land/plots', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const q = z.object({ districtId: z.string().max(40).optional() }).parse(req.query);
+    const plots = await v3522.listPlots(pool, worldId, companyId, clock.now(), q.districtId ? { districtId: q.districtId } : undefined);
+    return { plots, summary: await v3522.ownedPlotsSummary(pool, worldId, companyId), starterLand: await v3522.starterLandStatus(pool, companyId) };
+  });
+
+  app.get('/api/v1/land/districts', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return { districts: await v3522.listDistricts(pool, worldId, companyId) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/v1/land/districts/:id/catalog', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return v3522.districtCatalog(pool, worldId, companyId, req.params.id);
+  });
+
+  app.post('/api/v1/land/quote', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const b = Ids.parse(req.body);
+    return { quote: await v3522.quoteLandPurchase(pool, { worldId, companyId, districtId: b.districtId, sku: b.sku }) };
+  });
+
+  app.post('/api/v1/land/purchases', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    const k = req.headers['idempotency-key'];
+    if (typeof k !== 'string' || k.length < 8 || k.length > 128) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED', 'Header Idempotency-Key obbligatorio');
+    const b = PurchaseBody.parse(req.body);
+    const r = await v3522.purchaseLand(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, sku: b.sku, idempotencyKey: k, now: clock.now(),
+      ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.quoteToken ? { expectedToken: b.quoteToken } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+
+  app.get('/api/v1/land/purchases', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return { purchases: await v3522.listPurchases(pool, companyId) };
+  });
+
+  // ------------------------------------------------------------------------------------------ M03-S02 agronomia
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    return v3522.agronomyFolder(pool, worldId, companyId, req.params.id, clock.now());
+  });
+
+  app.get('/api/v1/agronomy/treatments', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return v3522.treatmentsOverview(pool, worldId, companyId, clock.now());
+  });
+
+  app.post('/api/v1/agronomy/treatments', async (req) => {
+    await requireOnboarded(req);
+    return v3522.requestTreatmentChain(pool, worldId);
+  });
+
+  app.get('/api/v1/agronomy/machines', async (req) => {
+    await requireOnboarded(req);
+    return v3522.machinePark((await world()).reg);
+  });
 }
