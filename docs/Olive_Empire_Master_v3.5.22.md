@@ -2,7 +2,9 @@
 
 Specifiche consolidate del motore · documento per implementazione
 
-Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json`.
+Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.1).
+
+**Revisione 3.5.22.1 (2026-11-30, approvazioni del proprietario).** Recepisce DEC-012 (età iniziale dello starter), MIG-DISC-07 (concessione starter registro per Arbequina S e Koroneiki S) e P0-02 (durata di installazione dell'impianto irriguo) in §3 e §4; nessun'altra regola è cambiata. La release 3.5.22 precedente resta archiviata in `docs/balance-history/` con il suo hash e non viene riscritta.
 
 ## 1. Contratto di configurazione e obiettivo
 
@@ -45,7 +47,7 @@ Per raccolta, team retribuiti a giornata lavorativa configurata; un turno giorna
 
 Catalogo fondiario completo per SKU con cultivar, sistema, età di acquisto, superficie e prezzo base per ettaro. Distretti con denominatore nominale e cultivar. T tradizionale, I intensivo, S superintensivo. La Hojiblanca T è mensa con sottocrivello da olio, la Hojiblanca I solo olio. Coratina, Leccino, Picual, Arbequina, Koroneiki e Tsounati sono oleari. Nocellara, Cerignola, Hojiblanca T, Manzanilla, Kalamon e Chalkidiki possono produrre mensa o olio conforme in base al raccolto. Arbequina I e Koroneiki T solo legacy: vietare nuovi acquisti NPC ma preservare proprietà e produzione. Il potenziale T delle cultivar non acquistabili in T è un denominatore biologico, non uno SKU nuovo.
 
-Starter: liquidità e appezzamento gratuito dal registro. Nessuna riserva speciale. NPC hanno catalogo di terreni illimitato come offerte, non come quantità controllabile: cap aziendale su area nominale del distretto e su quota del raccolto diretto locale, includendo propria produzione e acquisti NPC diretti; non conteggiare acquisti P2P indipendenti come produzione diretta. Non duplicare raccolto, disponibilità NPC o titoli di proprietà.
+Starter: liquidità `land.starter_cash` e appezzamento gratuito dal registro di `land.starter_ha` ettari, assegnati una sola volta nell'onboarding. Età iniziale per tecnologia in `land.starter_age_by_tech` (T 15, I 5, S 5 anni); per T e I si usa lo SKU esistente del catalogo con quella superficie ed età. Per le combinazioni senza SKU di quella superficie ed età, elencate in `land.starter_registry_grants` (Arbequina S, Koroneiki S), la concessione è dal registro e non è uno SKU: non entra nel catalogo commerciale dei 100 terreni, non incrementa il contatore storico degli acquisti NPC, non cambia le restrizioni sulle combinazioni legacy, concorre alla superficie aziendale e alla saturazione distrettuale e segue le stesse regole agronomiche degli altri appezzamenti. La concessione è gratuita e non è un acquisto. Nessuna riserva speciale. NPC hanno catalogo di terreni illimitato come offerte, non come quantità controllabile: cap aziendale su area nominale del distretto e su quota del raccolto diretto locale, includendo propria produzione e acquisti NPC diretti; non conteggiare acquisti P2P indipendenti come produzione diretta. Non duplicare raccolto, disponibilità NPC o titoli di proprietà.
 
 Prezzo acquisto NPC:
 
@@ -79,7 +81,7 @@ La pioggia non ferma o sospende lavorazioni agricole. Aumenta riserva idrica e p
 
 ### Irrigazione esclusivamente con impianto
 
-Acquistare impianto per appezzamento a costo per ettaro da `agriculture.irrigation`, ammortamento e manutenzione propri. L'impianto è cespite del terreno, non richiede trattore e può funzionare durante altre operazioni. Nessun servizio irriguo conto terzi, nessuna irrigazione senza impianto. Terreni in asciutta ricevono pioggia e usano riserva suolo, possono sopravvivere e produrre, ma resa e calibro dipendono da resistenza, densità, clima e gestione. Non applicare perdita progressiva certa per sola assenza di impianto. Coltivazione in asciutta negli impianti ad alta densità è possibile ma più rischiosa.
+Acquistare impianto per appezzamento a costo per ettaro da `agriculture.irrigation`, ammortamento e manutenzione propri. L'installazione dura `agriculture.irrigation.installation_real_h_per_ha` ore reali per ettaro (`durata_ore_reali = superficie_ha × installation_real_h_per_ha`, ad es. 10 ha = 6 h): è già espressa in ore reali e non si applica di nuovo il fattore di compressione temporale. L'impianto è cespite del terreno, non richiede trattore e può funzionare durante altre operazioni. Nessun servizio irriguo conto terzi, nessuna irrigazione senza impianto. Terreni in asciutta ricevono pioggia e usano riserva suolo, possono sopravvivere e produrre, ma resa e calibro dipendono da resistenza, densità, clima e gestione. Non applicare perdita progressiva certa per sola assenza di impianto. Coltivazione in asciutta negli impianti ad alta densità è possibile ma più rischiosa.
 
 Bilancio per intervallo (mm):
 

@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `ce3c0c1cf5a42e75927e32019c4fcebc326f5e7beb3fc672c4f45a7ddf53d8db` |
-| sha256 del file | `6f145661763528aa23f4727c8ac67fdf69ba15f8154db3c293943c7e8ab9ed73` |
+| meta.version / schema_version | 3.5.22.1 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `506db4fb1293ddf27b1e27790163177c1c67f98a6e269c7add094181e266239f` |
+| sha256 del file | `c82ae912bf9345e0519ddb59332dd8d5d702eaa96c02b863e59cc556780b179d` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 26 (23 presenti come null, 3 assenti) |
+| Parametri pending (bloccanti) | 25 (22 presenti come null, 3 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -18,31 +18,30 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | # | Percorso | Nel JSON | Nota |
 |---:|---|---|---|
 | 1 | `agriculture.climate.historical_daily_data` | null | Observed/reanalysis climate not fetched; synthetic seed usable in tests only. |
-| 2 | `agriculture.irrigation.installation_h` | null | Installation time not agreed. |
-| 3 | `industry.pack_process_time_share` | null | Split fixed mass vs time-linked costs pending. |
-| 4 | `industry.transfer_process_eur` | null | Direct bulk transfer cost pending; no CF/IM used. |
-| 5 | `industry.silo.underground_preparation_eur_m2` | null | Predisposition separate cost not set. |
-| 6 | `industry.wear.upgrade_wear_recovery` | null | Partial structural recovery approved; fraction not agreed. |
-| 7 | `industry.wear.revision_cost` | null | Revision recovery and cost not agreed; cannot use unlimited revision. |
-| 8 | `industry.wear.replacement_install_h` | null | Replacement delay unresolved; use explicit validated value before enabling. |
-| 9 | `logistics.distance_matrix_km` | null | 48x48 fixed validated distance matrix absent; no invented route costs. |
-| 10 | `research.center_area_m2` | null | Research center space unresolved. |
-| 11 | `research.retrofit_prices` | null | Physical activation costs other than IN incremental percentages missing. |
-| 12 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
-| 13 | `market.supplier_credit_cap` | null | Supplier ceiling formula to validate. |
-| 14 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
-| 15 | `commercial.customer_size_distribution` | null | Distribution of small/medium/large demand and segment calibration pending. |
-| 16 | `commercial.b2b_aggregation_min_window_h` | null | Window for aggregating sub-pallet demand pending. |
-| 17 | `commercial.retail.rental_site_permission` | null | Optional retail building on rental complex not decided. |
-| 18 | `packaging.tare_kg_by_format` | null | Gross load and weight validation pending. |
-| 19 | `packaging.container_cleaning_eur` | null | Cleaning/return price not decided. |
-| 20 | `clock.empty_return_utc_hour` | null | Thursday evening exact hour pending. |
-| 21 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
-| 22 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 23 | `industry.wear.revision_life_recovery` | null | Recovery fraction not approved; disable structural revision until validated. |
-| 24 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
-| 25 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
-| 26 | `agriculture.cumulative_scheduler` | assente | Prototype scheduler must be updated for multi-product sequential passes; master is authoritative. |
+| 2 | `industry.pack_process_time_share` | null | Split fixed mass vs time-linked costs pending. |
+| 3 | `industry.transfer_process_eur` | null | Direct bulk transfer cost pending; no CF/IM used. |
+| 4 | `industry.silo.underground_preparation_eur_m2` | null | Predisposition separate cost not set. |
+| 5 | `industry.wear.upgrade_wear_recovery` | null | Partial structural recovery approved; fraction not agreed. |
+| 6 | `industry.wear.revision_cost` | null | Revision recovery and cost not agreed; cannot use unlimited revision. |
+| 7 | `industry.wear.replacement_install_h` | null | Replacement delay unresolved; use explicit validated value before enabling. |
+| 8 | `logistics.distance_matrix_km` | null | 48x48 fixed validated distance matrix absent; no invented route costs. |
+| 9 | `research.center_area_m2` | null | Research center space unresolved. |
+| 10 | `research.retrofit_prices` | null | Physical activation costs other than IN incremental percentages missing. |
+| 11 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
+| 12 | `market.supplier_credit_cap` | null | Supplier ceiling formula to validate. |
+| 13 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
+| 14 | `commercial.customer_size_distribution` | null | Distribution of small/medium/large demand and segment calibration pending. |
+| 15 | `commercial.b2b_aggregation_min_window_h` | null | Window for aggregating sub-pallet demand pending. |
+| 16 | `commercial.retail.rental_site_permission` | null | Optional retail building on rental complex not decided. |
+| 17 | `packaging.tare_kg_by_format` | null | Gross load and weight validation pending. |
+| 18 | `packaging.container_cleaning_eur` | null | Cleaning/return price not decided. |
+| 19 | `clock.empty_return_utc_hour` | null | Thursday evening exact hour pending. |
+| 20 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
+| 21 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
+| 22 | `industry.wear.revision_life_recovery` | null | Recovery fraction not approved; disable structural revision until validated. |
+| 23 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 24 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 25 | `agriculture.cumulative_scheduler` | assente | Prototype scheduler must be updated for multi-product sequential passes; master is authoritative. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

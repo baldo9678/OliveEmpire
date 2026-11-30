@@ -44,25 +44,35 @@ beforeAll(async () => {
 afterAll(async () => { await app?.close(); await pool?.end(); });
 
 describe('M03-S01 — letture dai dati reali del motore', () => {
-  it('autenticazione e onboarding richiesti; nessun terreno starter assegnato', async () => {
+  it('autenticazione e onboarding richiesti; il terreno starter gratuito è già assegnato (DEC-012)', async () => {
     for (const [m, u] of [['GET', '/api/v1/land/plots'], ['GET', '/api/v1/land/districts'], ['POST', '/api/v1/land/quote'], ['POST', '/api/v1/land/purchases'], ['GET', '/api/v1/agronomy/treatments'], ['GET', '/api/v1/agronomy/machines']] as const) {
       expect((await app.inject({ method: m, url: u })).statusCode, `${m} ${u}`).toBe(401);
     }
     const p = await player('Lettura');
     const plots = await app.inject({ method: 'GET', url: '/api/v1/land/plots', headers: auth(p.token) });
-    const body = plots.json() as { plots: unknown[]; summary: { plots: number }; starterLand: { status: string; reason: string } };
-    expect(body.plots).toEqual([]);
-    expect(body.summary.plots).toBe(0);
-    expect(body.starterLand.status).toBe('choice_recorded_land_blocked');
-    expect(body.starterLand.reason).toMatch(/DEC-012/);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('0');
+    const body = plots.json() as { plots: Array<{ origin: string; sku: string; purchaseAge: number }>; summary: { plots: number }; starterLand: { status: string; reason: string | null } };
+    expect(body.plots).toHaveLength(1);
+    expect(body.plots[0]).toMatchObject({ origin: 'starter_grant', sku: 'NOCELLARA-T-15-10', purchaseAge: 15 });
+    expect(body.summary.plots).toBe(1);
+    expect(body.starterLand.status).toBe('assigned');
+    expect(body.starterLand.reason).toBeNull();
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1');
   });
 
   it('48 distretti con saturazione e quota aziendale; catalogo del distretto con preventivi reali', async () => {
     const p = await player('Distretti');
     const d = (await app.inject({ method: 'GET', url: '/api/v1/land/districts', headers: auth(p.token) })).json() as { districts: Array<{ districtId: string; nominalHa: number; saturation: string; companyShare: string; purchasableSkuCount: number }> };
     expect(d.districts).toHaveLength(48);
-    expect(d.districts.every((x) => x.saturation === '0.000000' && x.companyShare === '0.000000')).toBe(true);
+    // DEC-012: il terreno starter gratuito concorre alla saturazione distrettuale e alla quota aziendale; gli altri distretti restano a zero
+    const led = new Map((await many<{ district_id: string; controlled_ha: string }>(pool, 'SELECT district_id, controlled_ha::text FROM district_land_ledger WHERE world_id = $1', [worldId])).map((x) => [x.district_id, Number(x.controlled_ha)]));
+    for (const x of d.districts) {
+      const ha = led.get(x.districtId) ?? 0;
+      expect(Number(x.saturation), x.districtId).toBeCloseTo(ha / x.nominalHa, 5);
+      if (ha === 0) expect(x.saturation).toBe('0.000000');
+    }
+    const mine = d.districts.find((x) => x.districtId === DISTRICT)!;
+    expect(Number(mine.companyShare)).toBeCloseTo(10 / mine.nominalHa, 5);
+    expect(d.districts.filter((x) => x.companyShare !== '0.000000').map((x) => x.districtId)).toEqual([DISTRICT]);
     const c = (await app.inject({ method: 'GET', url: `/api/v1/land/districts/${DISTRICT}/catalog`, headers: auth(p.token) })).json() as { rows: Array<{ sku: string; purchasable: boolean; quote: { totalEur: string; priceEur: string; feeEur: string } }> };
     const nocSkus = reg.document.land.catalog.filter((s) => s.cultivar === 'Nocellara');
     expect(c.rows).toHaveLength(nocSkus.length);
@@ -97,9 +107,9 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     expect(lines).toEqual([{ code: '1000', debit: '0.00', credit: '147900.00' }, { code: '1500', debit: '147900.00', credit: '0.00' }]);
     expect((await one<{ n: string }>(pool, `SELECT (sum(debit) - sum(credit))::text AS n FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE e.company_id = $1`, [p.companyId])).n).toBe('0.00');
     // lettura: il terreno compare con età, piante e potenziale dal Balance
-    const list = (await app.inject({ method: 'GET', url: '/api/v1/land/plots', headers: auth(p.token) })).json() as { plots: Array<{ ha: string; plants: number; biologicalAge: number; potentialKg: string; matureKg: string }> };
-    expect(list.plots).toHaveLength(1);
-    expect(list.plots[0]).toMatchObject({ ha: '10.0000', plants: 1500, biologicalAge: 5, potentialKg: '17500', matureKg: '70000' });
+    const list = (await app.inject({ method: 'GET', url: '/api/v1/land/plots', headers: auth(p.token) })).json() as { plots: Array<{ origin: string; ha: string; plants: number; biologicalAge: number; potentialKg: string; matureKg: string }> };
+    expect(list.plots).toHaveLength(2); // starter gratuito (DEC-012) + terreno acquistato
+    expect(list.plots.find((x) => x.origin === 'npc_purchase')).toMatchObject({ ha: '10.0000', plants: 1500, biologicalAge: 5, potentialKg: '17500', matureKg: '70000' });
   });
 
   it('replay con la stessa chiave: nessun secondo terreno né secondo addebito; chiave riusata su altro SKU → errore', async () => {
@@ -110,7 +120,7 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     expect(a.statusCode).toBe(201);
     expect(b.statusCode).toBe(200);
     expect((b.json() as { plotId: string }).plotId).toBe((a.json() as { plotId: string }).plotId);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('2'); // starter + un solo acquisto
     expect(await cashOf(p.companyId)).toBe('102100.00');
     const c = await buy(p, { districtId: DISTRICT, sku: 'NOCELLARA-T-5-5' }, k);
     expect(c.statusCode).toBe(409);
@@ -147,7 +157,7 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     expect(stale.json()).toMatchObject({ error: { code: 'QUOTE_EXPIRED' } });
     const stale2 = await buy(p, { districtId: DISTRICT, sku: 'NOCELLARA-T-5-5', expectedTotalEur: q.quote.totalEur });
     expect(stale2.statusCode).toBe(409);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('2'); // starter + un solo acquisto
   });
 
   it('saturazione distrettuale: oltre la soglia il prezzo cresce secondo exp(dc·(S−soglia)²) e S può superare 1', async () => {
@@ -173,11 +183,11 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     const cap = reg.param<number>('land.company_area_cap');
     const sku = 'CERIGNOLA-T-5-10';
     // fixture: l'azienda controlla già area vicina al tetto (15 ha sotto il limite → il lotto da 10 ha ci sta, il secondo no)
-    const nearCap = d.ha_totali * cap - 15;
+    const nearCap = d.ha_totali * cap - 25; // 10 ha del terreno starter (DEC-012) + 15 ha sotto il limite
     const fx = await one<{ id: string }>(pool, `INSERT INTO agri_plots(world_id, company_id, district_id, sku, cultivar, tech, purchase_age, ha, acquired_season_no, acquired_at, origin)
        VALUES ($1,$2,'IT-CERIGNOLA-04','CERIGNOLA-T-5-50','Cerignola','T',5,$3,1,now(),'npc_purchase') RETURNING id`, [worldId, p.companyId, nearCap]);
     await pool.query(`INSERT INTO agri_plot_state(plot_id, health, fertility, reserves, state_season_no) VALUES ($1,0.95,0.8,75,1)`, [fx.id]);
-    await pool.query(`INSERT INTO district_land_ledger(world_id, district_id, controlled_ha) VALUES ($1,'IT-CERIGNOLA-04',$2) ON CONFLICT (world_id, district_id) DO UPDATE SET controlled_ha = EXCLUDED.controlled_ha`, [worldId, nearCap]);
+    await pool.query(`INSERT INTO district_land_ledger(world_id, district_id, controlled_ha) VALUES ($1,'IT-CERIGNOLA-04',$2) ON CONFLICT (world_id, district_id) DO UPDATE SET controlled_ha = EXCLUDED.controlled_ha`, [worldId, nearCap + 10]);
     const quote = (await app.inject({ method: 'POST', url: '/api/v1/land/quote', headers: auth(p.token), payload: { districtId: 'IT-CERIGNOLA-04', sku } })).json() as { quote: { constraints: { companyAreaCap: { status: string }; directCropCap: { status: string } }; blocked: unknown } };
     expect(quote.quote.constraints.companyAreaCap.status).toBe('ok');
     expect(quote.quote.blocked).toBeNull();
@@ -187,7 +197,7 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     expect(ko.statusCode).toBe(409);
     expect(ko.json()).toMatchObject({ error: { code: 'LAND_CAP_EXCEEDED' } });
     expect(await cashOf(p.companyId)).toBe(cash);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('2');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('3'); // starter + fixture + un acquisto
     // il limite sul raccolto diretto è dichiarato non valutabile (nessun raccolto nel motore), mai inventato
     expect(quote.quote.constraints.directCropCap.status).toBe('not_evaluable');
   });
@@ -197,7 +207,7 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     expect((await buy(p, { districtId: DISTRICT, sku: 'CERIGNOLA-T-5-10' })).json()).toMatchObject({ error: { code: 'SKU_NOT_PURCHASABLE' } });
     expect((await buy(p, { districtId: DISTRICT, sku: 'NON-ESISTE-T-5-10' })).statusCode).toBe(404);
     expect((await buy(p, { districtId: DISTRICT, sku: 'NOCELLARA-T-15-50' })).json()).toMatchObject({ error: { code: 'INSUFFICIENT_FUNDS' } });
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('0');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1'); // solo lo starter
     expect(await cashOf(p.companyId)).toBe('250000.00');
     expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM land_purchases WHERE company_id = $1', [p.companyId])).n).toBe('0');
   });
@@ -208,8 +218,8 @@ describe('M03-S01 — acquisto atomico, prezzo marginale, saturazione', () => {
     const ledgerBefore = await maybeOne<{ controlled_ha: string }>(pool, 'SELECT controlled_ha::text FROM district_land_ledger WHERE world_id = $1 AND district_id = $2', [worldId, DISTRICT]);
     const r = await buy(p, { districtId: DISTRICT, sku: SKU });
     expect(r.statusCode).toBeGreaterThanOrEqual(400);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('0');
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plot_state s JOIN agri_plots p ON p.id = s.plot_id WHERE p.company_id = $1', [p.companyId])).n).toBe('0');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1'); // solo lo starter
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plot_state s JOIN agri_plots p ON p.id = s.plot_id WHERE p.company_id = $1', [p.companyId])).n).toBe('1');
     expect((await maybeOne<{ n: string }>(pool, 'SELECT count::text AS n FROM land_sku_counters WHERE company_id = $1', [p.companyId]))?.n ?? '0').toBe('0');
     expect((await maybeOne<{ controlled_ha: string }>(pool, 'SELECT controlled_ha::text FROM district_land_ledger WHERE world_id = $1 AND district_id = $2', [worldId, DISTRICT]))?.controlled_ha).toBe(ledgerBefore?.controlled_ha);
     expect(await cashOf(p.companyId)).toBe('250000.00');
@@ -224,7 +234,7 @@ describe('M03-S01 — concorrenza e doppia assegnazione', () => {
     expect(rs.every((r) => [200, 201].includes(r.statusCode))).toBe(true);
     expect(rs.filter((r) => r.statusCode === 201)).toHaveLength(1);
     expect(new Set(rs.map((r) => (r.json() as { plotId: string }).plotId)).size).toBe(1);
-    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('1');
+    expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_plots WHERE company_id = $1', [p.companyId])).n).toBe('2'); // starter + un solo acquisto
     expect(await cashOf(p.companyId)).toBe('102100.00');
   });
 
@@ -299,12 +309,14 @@ describe('M03-S02 — cartella, trattamenti e parco macchine: blocchi espliciti'
       compatibleActions: Array<{ key: string; enabled: boolean; reason: string | null }>; history: unknown[]; biology: { initialHealth: number };
     };
     expect(f.sections.water.status).toBe('unavailable');
-    expect(f.sections.water.reason).toMatch(/agriculture\.irrigation\.installation_h/);
+    expect(f.sections.water.reason).not.toMatch(/installation_h/); // P0-02 risolto (DEC-012/P0-02): resta solo il blocco climatico P0-01
     expect(f.sections.forecast.status).toBe('unavailable');
     expect(f.sections.forecast.reason).toMatch(/historical_daily_data/);
     expect(f.sections.treatments.blockers.map((b) => b.key)).toEqual(['agriculture.cumulative_scheduler']);
-    expect(f.compatibleActions.every((a) => a.enabled === false && !!a.reason)).toBe(true);
-    expect(f.history).toHaveLength(1);
+    // P0-02 risolto: l'impianto irriguo è l'unica azione abilitata; trattamenti (P0-26) e raccolta (M03-S03) restano bloccati con motivo
+    expect(f.compatibleActions.filter((a) => a.key !== 'irrigation').every((a) => a.enabled === false && !!a.reason)).toBe(true);
+    expect(f.compatibleActions.find((a) => a.key === 'irrigation')).toMatchObject({ enabled: true, reason: null });
+    expect(f.history.length).toBeGreaterThanOrEqual(1);
     expect(f.biology.initialHealth).toBe(reg.param<number>('agriculture.biology.initial_health'));
   });
 
@@ -315,7 +327,7 @@ describe('M03-S02 — cartella, trattamenti e parco macchine: blocchi espliciti'
     expect((await app.inject({ method: 'GET', url: `/api/v1/agronomy/plots/${plotId}`, headers: auth(b.token) })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/api/v1/agronomy/plots/non-un-uuid', headers: auth(b.token) })).statusCode).toBe(404);
     const bl = (await app.inject({ method: 'GET', url: '/api/v1/land/plots', headers: auth(b.token) })).json() as { plots: unknown[] };
-    expect(bl.plots).toEqual([]);
+    expect(JSON.stringify(bl.plots)).not.toContain(plotId); // b vede solo il proprio starter, mai il terreno di a
   });
 
   it('trattamenti cumulativi: riferimenti dal Balance, programmazione bloccata da P0-26 (PARAMETER_PENDING), nessuna riga scritta', async () => {

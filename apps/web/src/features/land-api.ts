@@ -5,7 +5,7 @@ export type Availability<T> = { status: 'available'; value: T } | { status: 'una
 export type { _M };
 
 export interface PlotDto {
-  id: string; districtId: string; locality: string; sku: string; cultivar: string; tech: string; ha: string; plants: number;
+  id: string; districtId: string; locality: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number;
   purchaseAge: number; biologicalAge: number; origin: string; acquiredSeasonNo: number;
   health: string; fertility: string; reserves: string; stateSeasonNo: number;
   potentialKg: string; matureKg: string; potentialShare: string; ageHealthMultiplier: string;
@@ -13,7 +13,7 @@ export interface PlotDto {
 export interface PlotsResponse {
   plots: PlotDto[];
   summary: { plots: number; ha: string; plants: number; byTech: Record<string, string> };
-  starterLand: { status: string; reason: string | null; choice: { districtId: string; cultivar: string; tech: string } | null };
+  starterLand: { status: string; reason: string | null; choice: { districtId: string; cultivar: string; tech: string } | null; grant: StarterGrantDto | null };
 }
 export interface DistrictDto {
   districtId: string; country: string; locality: string; cultivar: string; nominalHa: number;
@@ -39,13 +39,14 @@ export interface AgronomyFolder {
   plot: PlotDto;
   biology: { initialHealth: number; healthFloor: number; initialFertility: number; fertilityFloor: number; initialReserves: number };
   sections: { water: { status: 'unavailable'; reason: string }; forecast: { status: 'unavailable'; reason: string }; treatments: { status: 'blocked' | 'empty'; blockers: Blocker[]; passes: number } };
+  irrigation: IrrigationDto;
   history: Array<{ type: string; at: string; label: string }>;
   compatibleActions: Array<{ key: string; label: string; enabled: boolean; reason: string | null }>;
 }
 export interface PassRef { passId: string; sku: string; annualShare: string; startH: number; endH: number; referenceKg: string; referenceMaterialEur: string }
 export interface TreatmentsOverview {
   scheduler: { status: 'blocked'; blockers: Blocker[] }; quote: { status: 'unavailable'; reason: string };
-  plots: Array<{ plotId: string; sku: string; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRef[] }>;
+  plots: Array<{ plotId: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRef[] }>;
   products: Array<{ sku: string; eurKgList: string }>;
   phytosanitary: Array<{ id: string; eurKg: string; doseKgHa: string; protectionH: number; efficacy: string }>;
 }
@@ -54,3 +55,15 @@ export interface MachineDto {
   hourlyEur: Availability<string>; capacityPerWorkH: Availability<string>; tank: Availability<number> | null; maintenanceAnnualEur: string;
 }
 export interface MachinePark { catalog: MachineDto[]; owned: unknown[]; purchase: { status: 'unavailable'; reason: string }; maintenanceAssetFraction: string }
+
+export interface IrrigationDto { status: 'none' | 'installing' | 'installed'; capexEur: string | null; durationRealH: string | null; startedAt: string | null; readyAt: string | null; installedAt: string | null }
+export interface IrrigationQuote {
+  plotId: string; districtId: string; ha: string; status: 'none' | 'installing' | 'installed'; capexEur: string | null; durationRealH: string | null;
+  readyAtIfStartedNow: string | null; cashAvailableEur: string; affordable: boolean; blocked: { code: string; reason: string } | null; quoteToken: string;
+}
+export interface StarterGrantDto {
+  plotId: string; kind: 'catalog_sku' | 'registry_grant'; sku: string | null; districtId: string; cultivar: string; tech: string; ha: string; initialAge: number; seasonNo: number;
+  bookValueEur: string; referenceValueEur: string | null;
+}
+/** Etichetta del terreno: SKU del catalogo oppure «Concessione starter» (la concessione dal registro non è uno SKU). */
+export const plotLabel = (p: { sku: string | null }): string => p.sku ?? 'Concessione starter';

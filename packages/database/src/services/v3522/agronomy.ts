@@ -5,11 +5,12 @@ import type { BalanceRegistry } from '@olive/balance/v3522';
 import { many, maybeOne, type Queryable } from '../../db';
 import { loadWorldV3522 } from './context';
 import { listPlots, type PlotDto } from './land';
+import { irrigationForPlot, irrigationQuote, type IrrigationDto } from './irrigation';
 
 /**
  * M03-S02 — Base del motore agronomico: cartella del terreno, trattamenti cumulativi e parco macchine.
  * Solo lettura e guardie: la programmazione cumulativa multiprodotto resta BLOCCATA da P0-26
- * (`agriculture.cumulative_scheduler`), clima e bilancio idrico da P0-01 e installazione irrigua da P0-02.
+ * (`agriculture.cumulative_scheduler`) e clima/bilancio idrico da P0-01. L'installazione irrigua è sbloccata (P0-02 approvato).
  * Nessun valore ricavato da mockup; null del Balance = «non disponibile», mai zero (Master §1).
  */
 
@@ -24,7 +25,6 @@ function blockersFor(reg: BalanceRegistry, keys: readonly string[]): Blocker[] {
 
 export const SCHEDULER_KEY = 'agriculture.cumulative_scheduler';
 export const CLIMATE_KEY = 'agriculture.climate.historical_daily_data';
-export const IRRIGATION_KEY = 'agriculture.irrigation.installation_h';
 
 // ------------------------------------------------------------------------------------------------ cartella agronomica
 export interface AgronomyFolder {
@@ -35,7 +35,9 @@ export interface AgronomyFolder {
     forecast: Availability<never>;
     treatments: { status: 'blocked' | 'empty'; blockers: Blocker[]; passes: number };
   };
-  history: Array<{ type: 'purchase' | 'state'; at: string; label: string }>;
+  /** Impianto irriguo del terreno (P0-02 approvato): installazione e stato. */
+  irrigation: IrrigationDto;
+  history: Array<{ type: 'purchase' | 'starter_grant' | 'irrigation' | 'state'; at: string; label: string }>;
   compatibleActions: Array<{ key: string; label: string; enabled: boolean; reason: string | null }>;
 }
 
@@ -45,25 +47,30 @@ export async function agronomyFolder(q: Queryable, worldId: string, companyId: s
   if (!plot) throw new DomainError('NOT_FOUND', 'Terreno inesistente');
   const bio = (k: string) => w.reg.param<number>(`agriculture.biology.${k}`);
   const clim = blockersFor(w.reg, [CLIMATE_KEY]);
-  const irr = blockersFor(w.reg, [IRRIGATION_KEY]);
+  const irrigation = await irrigationForPlot(q, plotId);
+  const irrQuote = await irrigationQuote(q, worldId, companyId, plotId, now);
   const sched = blockersFor(w.reg, [SCHEDULER_KEY]);
   const passes = await maybeOne<{ n: string }>(q, 'SELECT count(*)::text AS n FROM agri_passes WHERE plot_id = $1', [plotId]);
   const purchase = await maybeOne<{ sku: string; total_eur: string; created_at: Date }>(q, 'SELECT sku, total_eur::text, created_at FROM land_purchases WHERE plot_id = $1', [plotId]);
   const history: AgronomyFolder['history'] = [];
   if (purchase) history.push({ type: 'purchase', at: purchase.created_at.toISOString(), label: `Acquisto ${purchase.sku}, totale € ${purchase.total_eur}` });
+  const grant = await maybeOne<{ created_at: Date; initial_age: number; kind: string; sku: string | null }>(q, 'SELECT created_at, initial_age, kind, sku FROM starter_grants WHERE plot_id = $1', [plotId]);
+  if (grant) history.push({ type: 'starter_grant', at: grant.created_at.toISOString(), label: `Concessione starter gratuita (${grant.kind === 'catalog_sku' ? `SKU ${grant.sku}` : 'dal registro, non uno SKU'}), età iniziale ${grant.initial_age} anni` });
+  if (irrigation.status !== 'none') history.push({ type: 'irrigation', at: irrigation.installedAt ?? irrigation.startedAt!, label: irrigation.status === 'installed' ? `Impianto irriguo installato (€ ${irrigation.capexEur})` : `Installazione impianto irriguo in corso, fine prevista ${irrigation.readyAt}` });
   return {
     plot,
     biology: { initialHealth: bio('initial_health'), healthFloor: bio('health_floor'), initialFertility: bio('initial_fertility'), fertilityFloor: bio('fertility_floor'), initialReserves: bio('initial_reserves') },
     sections: {
-      water: unavailable(irr[0] ? `Impianto irriguo e bilancio idrico non disponibili: ${irr[0].reason} (${irr[0].key}); clima non disponibile (${CLIMATE_KEY})` : 'Impianto irriguo non installato'),
+      water: unavailable(clim[0] ? `Bilancio idrico non calcolabile: ${clim[0].reason} (${clim[0].key})` : 'Bilancio idrico non disponibile in questa tranche'),
       forecast: unavailable(clim[0] ? `Previsione di raccolto non calcolabile: ${clim[0].reason} (${clim[0].key})` : 'Previsione non disponibile'),
       treatments: { status: Number(passes?.n ?? 0) > 0 ? 'blocked' : 'empty', blockers: sched, passes: Number(passes?.n ?? 0) },
     },
+    irrigation,
     history,
     compatibleActions: [
       { key: 'treatments', label: 'Trattamenti cumulativi', enabled: false, reason: sched[0] ? `${sched[0].key}: ${sched[0].reason}` : null },
       { key: 'harvest', label: 'Raccolta', enabled: false, reason: 'Raccolta in M03-S03 (non ancora implementata)' },
-      { key: 'irrigation', label: 'Impianto irriguo', enabled: false, reason: irr[0] ? `${irr[0].key}: ${irr[0].reason}` : 'Impianto irriguo in M03-S03' },
+      { key: 'irrigation', label: 'Impianto irriguo', enabled: irrQuote.blocked === null, reason: irrQuote.blocked?.reason ?? null },
     ],
   };
 }
@@ -79,7 +86,7 @@ export interface TreatmentsOverview {
   scheduler: { status: 'blocked'; blockers: Blocker[] };
   /** Preventivo/autorizzazione: richiedono scheduler (P0-26), mezzi (parco) e CT; non disponibili in questa tranche. */
   quote: { status: 'unavailable'; reason: string };
-  plots: Array<{ plotId: string; sku: string; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRefDto[] }>;
+  plots: Array<{ plotId: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRefDto[] }>;
   products: Array<{ sku: string; eurKgList: string }>;
   phytosanitary: Array<{ id: string; eurKg: string; doseKgHa: string; protectionH: number; efficacy: string }>;
 }

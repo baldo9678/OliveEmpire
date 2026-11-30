@@ -1,5 +1,7 @@
 # M03 — Proposte sulle discrepanze agricole (da approvare)
 
+> **Aggiornamento 2026-11-30 (decisioni del proprietario):** DEC-012, MIG-DISC-07 e P0-02 sono approvate e recepite nel Balance/Master 3.5.22.1; le relative sezioni qui sotto sono storiche. Restano aperte DEC-011, P0-01, P0-26 e i null DEC-009. Dotazioni: `docs/M03_Squilibri_Dotazioni.md`.
+
 Data 2026-11-30 · Nessuna proposta è definitiva; **nessuna modifica a Master o Balance**; il codice isola ogni interpretazione. Dati calcolati con `python3 scripts/m03/proposal-data.py` dal Balance v3.5.22 (`yield_T_kg_ha × yield_factor × interpolate(age_curve, età) × ha`).
 
 ## DEC-011 — Offset fenologici

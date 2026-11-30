@@ -46,7 +46,7 @@ describe('M01: mondo 3.5.22 e snapshot del Balance', () => {
   it('mondo sul motore 3.5.22 collegato allo snapshot registrato (stesso hash del file)', async () => {
     const w = await one<{ engine_version: string; version: string; config_hash: string; tax_rate: string }>(pool,
       `SELECT w.engine_version, b.version, b.config_hash, w.tax_rate FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1`, [world]);
-    expect(w).toMatchObject({ engine_version: '3.5.22', version: '3.5.22', config_hash: reg.hash });
+    expect(w).toMatchObject({ engine_version: '3.5.22', version: '3.5.22.1', config_hash: reg.hash });
     expect(D(w.tax_rate).eq(reg.param<number>('finance.tax_rate'))).toBe(true);
     expect(await v3522.createWorldV3522(pool, { name: 'Mondo 3.5.22 (test)', epochAt: epoch, seed: 'm01' })).toBe(world);
   });
@@ -72,8 +72,9 @@ describe('M01: account minimo e liquidità iniziale (una sola volta)', () => {
     companyId = r.companyId;
     expect(r.created).toBe(true);
     expect(D(r.starterCash).eq(reg.param<number>('land.starter_cash'))).toBe(true);
-    expect(r.starterLand.status).toBe('blocked');
-    expect(r.starterLand.option?.skus.every((s) => s.startsWith('NOCELLARA-T-') && s.endsWith(`-${reg.param<number>('land.starter_ha')}`))).toBe(true);
+    expect(r.starterLand.status).toBe('pending_choice');
+    // DEC-012: Nocellara T parte a 15 anni, SKU esistente da 10 ha
+    expect(r.starterLand.option?.skus).toEqual(['NOCELLARA-T-15-10']);
     const again = await v3522.createCompanyV3522(pool, { worldId: world, userId, name: 'Azienda 3.5.22', now: epoch });
     expect(again).toMatchObject({ companyId, created: false });
     const cash = await one<{ balance: string }>(pool, `SELECT balance FROM accounts WHERE company_id = $1 AND code = '1000'`, [companyId]);
@@ -87,16 +88,23 @@ describe('M01: account minimo e liquidità iniziale (una sola volta)', () => {
     await expect(pool.query(`INSERT INTO companies(world_id, owner_user_id, name, headquarters_region_id, is_initial) VALUES ($1,$2,'Y',NULL,true)`,
       [legacyWorld, u2.id])).rejects.toThrow(/mondo legacy senza regione/);
   });
-  it('opzioni starter: un distretto è escluso solo se il catalogo non ha SKU della superficie starter per la sua cultivar', () => {
+  it('opzioni starter (DEC-012, MIG-DISC-07): ogni distretto è coperto; SKU esistente con età per tecnologia, oppure concessione dal registro', () => {
     const opts = v3522.starterLandOptions(reg);
     const ha = reg.param<number>('land.starter_ha');
+    const ages = reg.param<Record<string, number>>('land.starter_age_by_tech');
     const covered = new Set(opts.map((o) => o.districtId));
-    for (const d of reg.document.land.districts) {
-      const hasSku = reg.document.land.catalog.some((c) => c.cultivar === d.cultivar && c.ha === ha);
-      expect(covered.has(d.district_id), d.district_id).toBe(hasSku);
+    for (const d of reg.document.land.districts) expect(covered.has(d.district_id), d.district_id).toBe(true);
+    for (const o of opts) {
+      expect(o.ha).toBe(ha);
+      expect(o.initialAge).toBe(ages[o.tech]);
+      if (o.kind === 'catalog_sku') {
+        const c = reg.document.land.catalog.find((x) => x.sku === o.skus[0])!;
+        expect([c.cultivar, c.tecnologia, c.ha, c.eta_acquisto]).toEqual([o.cultivar, o.tech, ha, ages[o.tech]]);
+      } else {
+        expect(o.skus).toEqual([]);
+        expect(['Arbequina|S', 'Koroneiki|S']).toContain(`${o.cultivar}|${o.tech}`);
+      }
     }
-    // Esito sul Balance 3.5.22: i distretti Arbequina (solo S da 25/50 ha) non hanno starter (MIG-DISC-07).
-    expect(reg.document.land.districts.filter((d) => !covered.has(d.district_id)).every((d) => d.cultivar === 'Arbequina')).toBe(true);
   });
 });
 

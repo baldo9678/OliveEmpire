@@ -3,8 +3,9 @@ import { AuditTimeline, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, L
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { useRouter } from '../../../routes/router';
-import type { AgronomyFolder, PassRef, TreatmentsOverview } from '../../land-api';
-import { useApi } from '../../session';
+import { plotLabel, type AgronomyFolder, type IrrigationQuote, type PassRef, type TreatmentsOverview } from '../../land-api';
+import { ApiError, post } from '../../api';
+import { useApi, useSession } from '../../session';
 import { TECH_LABEL, pct } from './shared';
 
 const PASS_H = (h: number) => `${h} h`;
@@ -26,7 +27,7 @@ export function PlotFolderPage() {
   return (
     <div className="oe-stack">
       <div className="oe-page-head">
-        <div><h1>Cartella agronomica</h1><p className="oe-meta">{plot.sku} · {plot.locality} ({plot.districtId}) · {plot.cultivar} {TECH_LABEL[plot.tech] ?? plot.tech}</p></div>
+        <div><h1>Cartella agronomica</h1><p className="oe-meta">{plotLabel(plot)} · {plot.locality} ({plot.districtId}) · {plot.cultivar} {TECH_LABEL[plot.tech] ?? plot.tech}</p></div>
         <StatusLabel state="ready" label="Dati dal server" />
       </div>
       <section aria-label="Stato del terreno" className="oe-grid oe-grid--kpi">
@@ -41,7 +42,12 @@ export function PlotFolderPage() {
         Il potenziale è il denominatore biologico (ettari × resa × curva d’età). Salute, fertilità e riserve restano quelle conservate: le variazioni stagionali richiedono il clima, non ancora disponibile.
       </Banner>
       <div className="oe-grid oe-grid--2">
-        <Card title="Acqua e irrigazione"><LockedAction label="Bilancio idrico" kind="parameter" reason={sections.water.reason} /></Card>
+        <Card title="Acqua e irrigazione">
+          <div className="oe-stack">
+            <IrrigationStatus folder={data} onChanged={reload} />
+            <LockedAction label="Bilancio idrico" kind="parameter" reason={sections.water.reason} />
+          </div>
+        </Card>
         <Card title="Previsione di raccolto"><LockedAction label="Previsione" kind="parameter" reason={sections.forecast.reason} /></Card>
       </div>
       <Card title="Trattamenti">
@@ -51,7 +57,7 @@ export function PlotFolderPage() {
         </div>
       </Card>
       <Card title="Azioni compatibili">
-        <div className="oe-stack">{data.compatibleActions.map((a) => <LockedAction key={a.key} label={a.label} kind={a.key === 'treatments' ? 'parameter' : 'not_implemented'} reason={a.reason ?? 'Non disponibile'} />)}</div>
+        <div className="oe-stack">{data.compatibleActions.filter((a) => a.key !== 'irrigation').map((a) => <LockedAction key={a.key} label={a.label} kind={a.key === 'treatments' ? 'parameter' : 'not_implemented'} reason={a.reason ?? 'Non disponibile'} />)}</div>
       </Card>
       <Card title="Storico">
         <AuditTimeline events={data.history.map((h, i) => ({ id: `${h.type}-${i}`, at: h.at, description: h.label }))} emptyMessage="Nessun evento registrato per questo terreno" />
@@ -68,7 +74,7 @@ function TreatmentsDialog({ open, plotId, onClose, returnFocusRef }: { open: boo
   const blocker = data?.scheduler.blockers[0] ?? null;
   const reason = blocker ? `${blocker.key}: ${blocker.reason}` : 'Programmazione non disponibile';
   return (
-    <ConfirmDialog open={open} title="Trattamenti cumulativi" object={plot ? `${plot.sku} · ${formatDecimal(plot.ha)} ha · ${formatDecimal(String(plot.plants))} piante` : undefined}
+    <ConfirmDialog open={open} title="Trattamenti cumulativi" object={plot ? `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha · ${formatDecimal(String(plot.plants))} piante` : undefined}
       confirmLabel="Autorizza catena" confirmDisabledReason={reason} cancelLabel="Chiudi" onConfirm={onClose} onCancel={onClose} returnFocusRef={returnFocusRef}
       summary={
         <div className="oe-stack">
@@ -94,5 +100,64 @@ function TreatmentsDialog({ open, plotId, onClose, returnFocusRef }: { open: boo
           ) : null}
         </div>
       } />
+  );
+}
+
+const newKey = (): string => `irrigation-${crypto.randomUUID()}`;
+const fmtUtc = (iso: string): string => new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC';
+
+/** Impianto irriguo del terreno: stato, preventivo del server e installazione (durata e costo dal Balance, P0-02 approvato). */
+function IrrigationStatus({ folder, onChanged }: { folder: AgronomyFolder; onChanged: () => void }) {
+  const { refresh } = useSession();
+  const { irrigation, plot } = folder;
+  const action = folder.compatibleActions.find((a) => a.key === 'irrigation');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<string | null>(null);
+  const keyRef = useRef<{ intent: string; key: string } | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const quote = useApi<{ quote: IrrigationQuote }>(open ? `/agronomy/plots/${encodeURIComponent(plot.id)}/irrigation/quote` : null);
+  const q = quote.data?.quote ?? null;
+
+  async function commit() {
+    if (!q) return;
+    setBusy(true); setFail(null);
+    const intent = `${plot.id}|${q.quoteToken}`;
+    if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey() };
+    try {
+      await post(`/agronomy/plots/${encodeURIComponent(plot.id)}/irrigation`, { expectedCapexEur: q.capexEur, quoteToken: q.quoteToken }, { 'Idempotency-Key': keyRef.current.key });
+      await refresh(); setOpen(false); onChanged();
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === 'QUOTE_EXPIRED') { keyRef.current = null; quote.reload(); setFail('Il preventivo è cambiato: controlla il nuovo costo e conferma di nuovo.'); }
+      else { setOpen(false); setFail(err?.message ?? 'Installazione non riuscita'); onChanged(); }
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="oe-stack">
+      {irrigation.status === 'installed' ? <p><StatusLabel state="ready" label="Impianto installato" /> Costo <Money value={irrigation.capexEur ?? '0'} />, operativo dal {irrigation.installedAt ? fmtUtc(irrigation.installedAt) : ''}.</p> : null}
+      {irrigation.status === 'installing' ? <p><StatusLabel state="running" label="Installazione in corso" /> Fine prevista {irrigation.readyAt ? fmtUtc(irrigation.readyAt) : ''}; costo prenotato <Money value={irrigation.capexEur ?? '0'} />.</p> : null}
+      {irrigation.status === 'none' ? (
+        action?.enabled
+          ? <div><Button ref={trigger} variant="secondary" onClick={() => { setOpen(true); setFail(null); }}>Installa impianto irriguo</Button></div>
+          : <LockedAction label="Installa impianto irriguo" kind="resource" reason={action?.reason ?? 'Non disponibile'} />
+      ) : null}
+      {fail && !open ? <Banner tone="danger" title="Operazione non riuscita">{fail}</Banner> : null}
+      <ConfirmDialog open={open} title="Installare l’impianto irriguo?" object={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} submitting={busy}
+        confirmLabel="Installa" confirmDisabledReason={q?.blocked?.reason ?? (q ? undefined : 'Preventivo non disponibile')}
+        onConfirm={() => void commit()} onCancel={() => setOpen(false)} returnFocusRef={trigger}
+        summary={
+          <div className="oe-stack">
+            {quote.error && !quote.data ? <ErrorState message={quote.error.message} onRetry={quote.reload} /> : null}
+            {quote.loading && !q ? <LoadingState label="Calcolo il preventivo" /> : null}
+            {q ? (q.capexEur && q.durationRealH && q.readyAtIfStartedNow
+              ? <QuoteSummary state="ready" balanceVersion="Balance del mondo"
+                  lines={[{ label: 'Superficie', quantity: q.ha, unit: 'ha' }, { label: 'Costo dell’impianto (ettari × costo per ettaro)', amount: q.capexEur }, { label: 'Durata dei lavori (ore reali)', quantity: q.durationRealH, unit: 'h' }]}
+                  warnings={[`Fine lavori prevista ${fmtUtc(q.readyAtIfStartedNow)}.`, 'Il costo è prenotato ora e addebitato al completamento.']} />
+              : <QuoteSummary state="unavailable" lines={[]} reason={q.blocked?.reason ?? 'Preventivo non disponibile'} />) : null}
+            {fail ? <Banner tone="warning">{fail}</Banner> : null}
+          </div>} />
+    </div>
   );
 }

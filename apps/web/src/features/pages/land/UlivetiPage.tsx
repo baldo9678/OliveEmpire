@@ -3,7 +3,7 @@ import { DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, Quanti
 import { Banner, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
-import type { PlotDto, PlotsResponse } from '../../land-api';
+import { plotLabel, type PlotDto, type PlotsResponse } from '../../land-api';
 import { useApi } from '../../session';
 import { PlotLink, TECH_LABEL, pct, purchasePath } from './shared';
 
@@ -48,7 +48,7 @@ export function UlivetiPage() {
             ]} onChange={(id, v) => (id === 'district' ? setDistrict(v) : setCultivar(v))} onReset={() => { setDistrict('all'); setCultivar('all'); }} resultCount={filtered.length} scopeLabel="terreni" />
             <DataTable<PlotDto> caption="Terreni dell’azienda" rows={filtered} rowId={(p) => p.id} state={filtered.length ? 'ready' : 'empty'} emptyMessage="Nessun terreno con questi filtri"
               columns={[
-                { key: 'plot', header: 'Terreno', render: (p) => <PlotLink id={p.id}>{p.sku}</PlotLink>, sortValue: (p) => p.sku },
+                { key: 'plot', header: 'Terreno', render: (p) => <PlotLink id={p.id}>{plotLabel(p)}</PlotLink>, sortValue: (p) => plotLabel(p) },
                 { key: 'district', header: 'Distretto', render: (p) => `${p.locality}`, sortValue: (p) => p.locality },
                 { key: 'cultivar', header: 'Cultivar · sistema', render: (p) => `${p.cultivar} · ${p.tech}`, sortValue: (p) => p.cultivar },
                 { key: 'ha', header: 'Ettari', align: 'right', render: (p) => <Quantity value={p.ha} unit="ha" />, sortValue: (p) => Number(p.ha) },

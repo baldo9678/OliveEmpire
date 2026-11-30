@@ -6,7 +6,7 @@ import {
   BalanceValidationError, NotApplicableParameterError, PendingParameterError, UnknownParameterError,
 } from './errors';
 import {
-  REQUIRED_SECTIONS, SUPPORTED_SCHEMA_VERSION, SUPPORTED_VERSION, balanceSchema, type BalanceDocument,
+  REQUIRED_SECTIONS, SUPPORTED_SCHEMA_VERSION, SUPPORTED_VERSION, HISTORICAL_VERSIONS, balanceSchema, type BalanceDocument,
 } from './schema';
 
 /**
@@ -77,10 +77,11 @@ export function legacySystems(systems: string): string[] {
 }
 
 /** Controlli semantici oltre lo schema (Master §1: unità, domini, monotonie, cardinalità livelli, riferimenti). */
-export function semanticIssues(doc: BalanceDocument): string[] {
+export function semanticIssues(doc: BalanceDocument, allowHistorical = false): string[] {
   const issues: string[] = [];
   const { meta } = doc;
-  if (meta.version !== SUPPORTED_VERSION) issues.push(`meta.version ${meta.version} non supportata (atteso ${SUPPORTED_VERSION})`);
+  const historical = allowHistorical && HISTORICAL_VERSIONS.includes(meta.version);
+  if (meta.version !== SUPPORTED_VERSION && !historical) issues.push(`meta.version ${meta.version} non supportata (atteso ${SUPPORTED_VERSION})`);
   if (meta.schema_version !== SUPPORTED_SCHEMA_VERSION) issues.push(`meta.schema_version ${meta.schema_version} non supportato (atteso ${SUPPORTED_SCHEMA_VERSION})`);
 
   // Pending: se il percorso esiste deve valere null (un valore calibrato va tolto da pending_notes con una nuova versione).
@@ -123,6 +124,20 @@ export function semanticIssues(doc: BalanceDocument): string[] {
     if (districts.has(d.district_id)) issues.push(`land.districts[${i}]: distretto duplicato ${d.district_id}`);
     districts.add(d.district_id);
     if (!cultivars[d.cultivar]) issues.push(`land.districts[${i}]: cultivar ${d.cultivar} assente`);
+  }
+  // Starter (§3, DEC-012, MIG-DISC-07): dalla 3.5.22.1 età per ogni tecnologia; le concessioni dal registro riferiscono combinazioni reali.
+  if (!historical) {
+    const ages = doc.land.starter_age_by_tech;
+    const grants = doc.land.starter_registry_grants;
+    if (!ages) issues.push('land.starter_age_by_tech: obbligatorio dalla 3.5.22.1');
+    if (!grants) issues.push('land.starter_registry_grants: obbligatorio dalla 3.5.22.1');
+    for (const t of techs) if (ages && !(t in ages)) issues.push(`land.starter_age_by_tech.${t}: età iniziale assente`);
+    for (const t of Object.keys(ages ?? {})) if (!techs.includes(t)) issues.push(`land.starter_age_by_tech.${t}: tecnologia assente`);
+    for (const [i, g] of (grants ?? []).entries()) {
+      const cv = cultivars[g.cultivar];
+      if (!cv) issues.push(`land.starter_registry_grants[${i}]: cultivar ${g.cultivar} assente`);
+      else if (!activeSystems(cv.systems).includes(g.tech)) issues.push(`land.starter_registry_grants[${i}]: sistema ${g.tech} non acquistabile per ${g.cultivar}`);
+    }
   }
   for (const t of Object.keys(doc.land.renewal_eur_ha)) if (!techs.includes(t)) issues.push(`land.renewal_eur_ha.${t}: tecnologia assente`);
   for (const c of Object.keys(doc.land.renewal_factor)) if (!cultivars[c]) issues.push(`land.renewal_factor.${c}: cultivar assente`);
@@ -191,7 +206,7 @@ export interface BalanceRegistry {
 }
 
 /** Valida un documento già interpretato e costruisce il registro. Errore esplicito al primo contratto violato. */
-export function createRegistry(raw: unknown, source = '(in memoria)', fileSha256 = ''): BalanceRegistry {
+export function createRegistry(raw: unknown, source = '(in memoria)', fileSha256 = '', options: { allowHistorical?: boolean } = {}): BalanceRegistry {
   if (!raw || typeof raw !== 'object') throw new BalanceValidationError(['documento non è un oggetto JSON']);
   const missing = REQUIRED_SECTIONS.filter((s) => !(s in (raw as Record<string, unknown>)));
   if (missing.length) throw new BalanceValidationError(missing.map((s) => `sezione obbligatoria assente: ${s}`));
@@ -200,7 +215,7 @@ export function createRegistry(raw: unknown, source = '(in memoria)', fileSha256
     throw new BalanceValidationError(parsed.error.issues.map((i) => `${i.path.join('.') || '(radice)'}: ${i.message}`));
   }
   const doc = raw as BalanceDocument; // conservare il documento originale (lo schema non toglie né aggiunge chiavi)
-  const issues = semanticIssues(doc);
+  const issues = semanticIssues(doc, options.allowHistorical === true);
   if (issues.length) throw new BalanceValidationError(issues);
 
   const canonical = canonicalJson(doc);

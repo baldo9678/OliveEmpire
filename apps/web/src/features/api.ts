@@ -46,10 +46,13 @@ export interface Dashboard {
   activities: { id: string; kind: string; state: string; startsAt: string; endsAt: string | null }[];
   alerts: NotificationRow[]; onboarding: OnboardingState; pendingParameters: number;
 }
-export interface StarterTechOption { tech: string; densityPerHa: number | null; plantsOnStarterArea: number | null; skus: string[] }
+export interface StarterTechOption {
+  tech: string; densityPerHa: number | null; plantsOnStarterArea: number | null; skus: string[];
+  kind: 'catalog_sku' | 'registry_grant'; initialAge: number;
+}
 export interface StarterDistrict { districtId: string; locality: string; cultivar: string; options: StarterTechOption[]; available: boolean; unavailableReason: string | null }
 export interface StarterCatalog {
   balanceVersion: string; starterCash: string; starterHa: number; countries: { code: string; districts: StarterDistrict[] }[];
-  landAssignment: { status: 'blocked'; reason: string };
+  landAssignment: { status: 'on_choice'; ha: number };
 }
 export interface WorldState { engine: string; serverNow: string; season: { number: number; startsAt: string; endsAt: string }; balanceVersion: string }

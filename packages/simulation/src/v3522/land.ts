@@ -149,3 +149,71 @@ export function quoteLand(reg: BalanceRegistry, i: LandQuoteInput): LandQuote {
   const cap = D(reg.param<number>('land.company_area_cap'));
   return { baseLot, countFactor, districtFactor, price, fee, total: price.plus(fee), saturationAfter, companyShareAfter, companyAreaCap: cap, withinCompanyAreaCap: companyShareAfter.lte(cap) };
 }
+
+// ------------------------------------------------------------------------------------------------ starter (DEC-012, MIG-DISC-07)
+export type StarterGrantKind = 'catalog_sku' | 'registry_grant';
+
+export interface StarterGrantPlan {
+  districtId: string; locality: string; cultivar: string; tech: Tech;
+  /** `land.starter_ha` */
+  ha: number;
+  /** `land.starter_age_by_tech[tech]` */
+  initialAge: number;
+  /** SKU esistente del catalogo (T e I). Nullo per la concessione dal registro (Arbequina S, Koroneiki S): non è uno SKU. */
+  sku: string | null;
+  kind: StarterGrantKind;
+  /** Solo informativo: ettari × prezzo base del catalogo. Nullo se non esiste uno SKU di riferimento. Non è un valore contabile. */
+  referenceValueEur: string | null;
+}
+
+/**
+ * Concessioni starter ammesse in onboarding: per ogni distretto e tecnologia attiva della sua cultivar, lo SKU esistente
+ * con superficie `starter_ha` ed età `starter_age_by_tech`, oppure la concessione dal registro elencata in
+ * `land.starter_registry_grants`. Nessuna età o superficie è scritta nel codice.
+ */
+export function starterGrantOptions(reg: BalanceRegistry): StarterGrantPlan[] {
+  const ha = reg.param<number>('land.starter_ha');
+  const ages = reg.document.land.starter_age_by_tech;
+  const grants = reg.document.land.starter_registry_grants;
+  // Snapshot storico 3.5.22: età e concessioni non erano decise, nessuna opzione starter (mai un'età inventata).
+  if (!ages || !grants) return [];
+  const catalog = landCatalog(reg);
+  const out: StarterGrantPlan[] = [];
+  for (const d of districts(reg)) {
+    for (const tech of activeSystems(reg.param<string>(`cultivars.${d.cultivar}.systems`)) as Tech[]) {
+      const age = ages[tech];
+      if (age === undefined) continue;
+      const sku = catalog.find((c) => c.purchasable && c.cultivar === d.cultivar && c.tech === tech && c.ha === ha && c.purchaseAge === age);
+      if (sku) {
+        out.push({ districtId: d.districtId, locality: d.locality, cultivar: d.cultivar, tech, ha, initialAge: age, sku: sku.sku, kind: 'catalog_sku',
+          referenceValueEur: roundCent(D(ha).times(sku.basePricePerHa)).toFixed(2) });
+      } else if (grants.some((g) => g.cultivar === d.cultivar && g.tech === tech)) {
+        out.push({ districtId: d.districtId, locality: d.locality, cultivar: d.cultivar, tech, ha, initialAge: age, sku: null, kind: 'registry_grant', referenceValueEur: null });
+      }
+    }
+  }
+  return out;
+}
+
+export function starterGrantPlan(reg: BalanceRegistry, districtId: string, cultivar: string, tech: string): StarterGrantPlan | undefined {
+  return starterGrantOptions(reg).find((o) => o.districtId === districtId && o.cultivar === cultivar && o.tech === tech);
+}
+
+// ------------------------------------------------------------------------------------------------ impianto irriguo (P0-02)
+export interface IrrigationInstallPlan {
+  ha: string;
+  /** `ha × agriculture.irrigation.installation_real_h_per_ha`: già in ore reali, nessuna ulteriore compressione temporale. */
+  durationRealH: string;
+  durationMs: number;
+  /** `ha × agriculture.irrigation.capex_eur_ha`, arrotondato al centesimo. */
+  capexEur: string;
+}
+
+export function irrigationInstallPlan(reg: BalanceRegistry, ha: DecimalLike): IrrigationInstallPlan {
+  const h = D(ha);
+  const hours = h.times(reg.param<number>('agriculture.irrigation.installation_real_h_per_ha'));
+  return {
+    ha: h.toFixed(4), durationRealH: hours.toFixed(4), durationMs: hours.times(3_600_000).round().toNumber(),
+    capexEur: roundCent(h.times(reg.param<number>('agriculture.irrigation.capex_eur_ha'))).toFixed(2),
+  };
+}

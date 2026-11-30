@@ -42,7 +42,7 @@ export function StarterPage() {
     <OnboardingChrome current="OE-041">
       <h1>Scegli il primo distretto e la cultivar</h1>
       <p>Il catalogo mostra solo combinazioni reali di distretto, cultivar e sistema con un appezzamento da {data.starterHa} ha. Liquidità iniziale: <strong>{formatMoney(data.starterCash)}</strong>.</p>
-      <Banner tone="warning" title="Assegnazione del terreno sospesa">{data.landAssignment.reason}</Banner>
+      <Banner tone="info" title="Terreno gratuito dal registro">L’appezzamento da {data.landAssignment.ha} ha viene assegnato gratuitamente con la tua scelta, una sola volta. Non costa liquidità e non conta come acquisto.</Banner>
       {fail ? <Banner tone="danger" title="Scelta non registrata">{fail}</Banner> : null}
 
       <div role="radiogroup" aria-label="Paese" className="oe-row">
@@ -79,7 +79,8 @@ export function StarterPage() {
                     <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Superficie starter</dt><dd style={{ margin: 0 }} className="oe-num">{data.starterHa} ha</dd></div>
                     <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Densità</dt><dd style={{ margin: 0 }} className="oe-num">{option.densityPerHa === null ? 'Non disponibile' : `${formatDecimal(String(option.densityPerHa))} piante/ha`}</dd></div>
                     <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Piante sull’area starter</dt><dd style={{ margin: 0 }} className="oe-num">{option.plantsOnStarterArea === null ? 'Non disponibile' : formatDecimal(String(option.plantsOnStarterArea))}</dd></div>
-                    <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Codice catalogo</dt><dd style={{ margin: 0 }}>{option.skus.join(', ')}</dd></div>
+                    <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Età iniziale dell’impianto</dt><dd style={{ margin: 0 }} className="oe-num">{option.initialAge} anni</dd></div>
+                    <div className="oe-row" style={{ justifyContent: 'space-between' }}><dt className="oe-meta">Origine</dt><dd style={{ margin: 0 }}>{option.kind === 'catalog_sku' ? `Codice catalogo ${option.skus.join(', ')}` : 'Concessione dal registro (non è un codice del catalogo)'}</dd></div>
                   </dl>) : <p className="oe-meta">Scegli il sistema di impianto per continuare.</p>}
                 <Button ref={trigger} disabledReason={!option ? 'Seleziona distretto, cultivar e sistema' : undefined} onClick={() => setConfirm(true)}>Conferma la scelta</Button>
               </div>
@@ -93,7 +94,7 @@ export function StarterPage() {
 
       <ConfirmDialog open={confirm} title="Confermare distretto e cultivar?" object={selected ? `${selected.locality} · ${selected.cultivar}` : undefined} submitting={busy}
         summary={<p>Registrerai {selected?.locality} con {selected?.cultivar} ({option ? (TECH[option.tech] ?? option.tech) : ''}) come scelta iniziale.</p>}
-        consequences="La scelta è definitiva e non potrà essere cambiata. Il terreno non viene assegnato adesso: l’assegnazione resta bloccata finché il proprietario non definisce l’età iniziale."
+        consequences="La scelta è definitiva e non potrà essere cambiata. Il terreno gratuito viene assegnato subito alla tua azienda, una sola volta."
         confirmLabel="Conferma scelta" onConfirm={() => void commit()} onCancel={() => setConfirm(false)} returnFocusRef={trigger} />
     </OnboardingChrome>
   );

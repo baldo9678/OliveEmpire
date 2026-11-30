@@ -6,6 +6,7 @@ import { many, maybeOne, one, withTx, type Queryable } from '../../db';
 import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { starterLandOptions } from './company';
+import { assignStarterLand } from './land';
 import type pg from 'pg';
 
 /**
@@ -13,10 +14,6 @@ import type pg from 'pg';
  * ogni grandezza deriva dal ledger, dal Balance registrato per il mondo o dall'orologio del server. Quello che
  * un modulo successivo deve ancora produrre (fido M08, XP M09, KPI di periodo) è `unavailable` con motivo, mai 0.
  */
-
-/** Motivo esposto quando l'appezzamento starter non può essere assegnato (DEC-012, M03). */
-export const STARTER_LAND_BLOCK_REASON =
-  'L’età iniziale del terreno starter non è definita da Master e Balance (DEC-012) e gli appezzamenti v3.5.22 arrivano con il modulo M03: la scelta viene registrata, il terreno non è ancora assegnato.';
 
 export type Unavailable = { status: 'unavailable'; reason: string };
 export type Available<T> = { status: 'available'; value: T };
@@ -66,7 +63,9 @@ export async function onboardingState(q: Queryable, worldId: string, companyId: 
 
 /**
  * Registra la scelta starter una sola volta (Master §3). Stessa scelta ripetuta = no-op idempotente;
- * scelta diversa dopo la prima = STARTER_ALREADY_CHOSEN. NON crea l'appezzamento (DEC-012).
+ * scelta diversa dopo la prima = STARTER_ALREADY_CHOSEN. Con la scelta, nella stessa transazione, viene assegnato
+ * l'appezzamento gratuito (DEC-012, MIG-DISC-07); una scelta già registrata ma senza terreno (stato M02 «blocked»)
+ * viene completata dalla stessa richiesta. Ripetizioni: nessun secondo terreno.
  */
 export async function recordStarterChoice(pool: pg.Pool, input: {
   worldId: string; companyId: string; userId: string; now: Date;
@@ -81,14 +80,19 @@ export async function recordStarterChoice(pool: pg.Pool, input: {
     if (cur.starter_land_status !== 'not_chosen') {
       const same = cur.starter_district_id === input.choice.districtId && cur.starter_cultivar === input.choice.cultivar && cur.starter_tech === input.choice.tech;
       if (!same) throw new DomainError('STARTER_ALREADY_CHOSEN', 'La scelta iniziale di distretto e cultivar è già stata registrata e non è modificabile');
+      if (cur.starter_land_status === 'choice_recorded_land_blocked') {
+        await assignStarterLand(tx, { companyId: input.companyId, now: input.now, actor: `user:${input.userId}` });
+        return { state: toState(await one<OnboardingRow>(tx, 'SELECT * FROM company_onboarding WHERE company_id = $1', [input.companyId])), created: false };
+      }
       return { state: toState(cur), created: false };
     }
     await tx.query(
       `UPDATE company_onboarding SET starter_district_id=$2, starter_cultivar=$3, starter_tech=$4, starter_chosen_at=$5,
               starter_land_status='choice_recorded_land_blocked' WHERE company_id=$1`,
       [input.companyId, input.choice.districtId, input.choice.cultivar, input.choice.tech, input.now]);
+    await assignStarterLand(tx, { companyId: input.companyId, now: input.now, actor: `user:${input.userId}` });
     await writeOutbox(tx, { worldId: input.worldId, companyId: input.companyId, type: 'STARTER_CHOICE_RECORDED', aggregateType: 'company',
-      aggregateId: input.companyId, payload: { ...input.choice, landStatus: 'blocked' }, actor: `user:${input.userId}` });
+      aggregateId: input.companyId, payload: { ...input.choice, landStatus: 'assigned' }, actor: `user:${input.userId}` });
     return { state: toState(await one<OnboardingRow>(tx, 'SELECT * FROM company_onboarding WHERE company_id = $1', [input.companyId])), created: true };
   });
 }
@@ -122,10 +126,16 @@ export async function setTutorialStep(pool: pg.Pool, input: { worldId: string; c
 
 // ---------------------------------------------------------------- catalogo starter
 
-export interface StarterTechOption { tech: string; densityPerHa: number | null; plantsOnStarterArea: number | null; skus: string[] }
+export interface StarterTechOption {
+  tech: string; densityPerHa: number | null; plantsOnStarterArea: number | null; skus: string[];
+  /** `catalog_sku`: SKU esistente; `registry_grant`: concessione dal registro, non uno SKU (MIG-DISC-07). */
+  kind: 'catalog_sku' | 'registry_grant';
+  /** Età iniziale dell'impianto (`land.starter_age_by_tech`, DEC-012). */
+  initialAge: number;
+}
 export interface StarterDistrict {
   districtId: string; locality: string; cultivar: string;
-  /** Opzioni starter reali (SKU del catalogo con superficie `land.starter_ha`). Vuoto = nessuna opzione. */
+  /** Opzioni starter ammesse (SKU del catalogo o concessione dal registro). Vuoto = nessuna opzione. */
   options: StarterTechOption[];
   available: boolean;
   unavailableReason: string | null;
@@ -135,7 +145,8 @@ export interface StarterCatalog {
   starterCash: string;
   starterHa: number;
   countries: { code: string; districts: StarterDistrict[] }[];
-  landAssignment: { status: 'blocked'; reason: string };
+  /** Il terreno è assegnato con la scelta: gratuito, una sola volta (DEC-012, MIG-DISC-07). */
+  landAssignment: { status: 'on_choice'; ha: number };
 }
 
 function tryParam<T>(reg: BalanceRegistry, path: string): T | null {
@@ -153,13 +164,13 @@ export function starterCatalog(w: WorldV3522): StarterCatalog {
     const systems = activeSystems(reg.param<string>(`cultivars.${d.cultivar}.systems`));
     const options: StarterTechOption[] = opts.map((o) => {
       const density = tryParam<number>(reg, `agriculture.tech.${o.tech}.density_ha`);
-      return { tech: o.tech, densityPerHa: density, plantsOnStarterArea: density === null ? null : D(density).times(starterHa).toNumber(), skus: o.skus };
+      return { tech: o.tech, densityPerHa: density, plantsOnStarterArea: density === null ? null : D(density).times(starterHa).toNumber(), skus: o.skus, kind: o.kind, initialAge: o.initialAge };
     });
     const available = options.length > 0;
     const row: StarterDistrict = {
       districtId: d.district_id, locality: d.localita, cultivar: d.cultivar, options, available,
       unavailableReason: available ? null
-        : `Il catalogo non contiene un appezzamento da ${starterHa} ha per ${d.cultivar} con i sistemi ${systems.join('/')} (MIG-DISC-07, decisione del proprietario in attesa).`,
+        : `Nessuna concessione starter prevista per ${d.cultivar} con i sistemi ${systems.join('/')} (Balance 3.5.22.1).`,
     };
     const code = d.district_id.slice(0, 2);
     countries.set(code, [...(countries.get(code) ?? []), row]);
@@ -167,7 +178,7 @@ export function starterCatalog(w: WorldV3522): StarterCatalog {
   return {
     balanceVersion: reg.version, starterCash: D(reg.param<number>('land.starter_cash')).toFixed(2), starterHa,
     countries: [...countries.entries()].map(([code, districts]) => ({ code, districts })),
-    landAssignment: { status: 'blocked', reason: STARTER_LAND_BLOCK_REASON },
+    landAssignment: { status: 'on_choice', ha: starterHa },
   };
 }
 

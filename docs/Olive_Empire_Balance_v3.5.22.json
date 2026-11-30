@@ -1,6 +1,6 @@
 {
   "meta": {
-    "version": "3.5.22",
+    "version": "3.5.22.1",
     "schema_version": 1,
     "currency": "EUR",
     "fraction_convention": "0.15 = 15%; legacy token suffix explicit; legacy table percent cells fractions",
@@ -18,10 +18,12 @@
       "No duplicate fixed mensa share; no separate manual treatment or irrigation contractor.",
       "Public launch blocked by pending fields and integration tests."
     ],
+    "release_notes": [
+      "3.5.22.1 (2026-11-30, owner approvals): DEC-012 starter land ages by technology (T 15, I 5, S 5 years, land.starter_ha unchanged); MIG-DISC-07 registry-only starter grant for Arbequina S and Koroneiki S (not catalog SKUs, not NPC purchases); P0-02 irrigation installation time 0.6 real hours per ha, no further time compression. Immutable successor of 3.5.22 (file sha256 6f145661763528aa23f4727c8ac67fdf69ba15f8154db3c293943c7e8ab9ed73); worlds that registered 3.5.22 keep that snapshot, effective at season boundary unless explicitly migrated."
+    ],
     "pending_policy": "Only affected action unavailable in prototype if missing required seed. Whole world public launch gated on completion. No missing value silently treated as zero.",
     "pending_notes": {
       "agriculture.climate.historical_daily_data": "Observed/reanalysis climate not fetched; synthetic seed usable in tests only.",
-      "agriculture.irrigation.installation_h": "Installation time not agreed.",
       "industry.pack_process_time_share": "Split fixed mass vs time-linked costs pending.",
       "industry.transfer_process_eur": "Direct bulk transfer cost pending; no CF/IM used.",
       "industry.silo.underground_preparation_eur_m2": "Predisposition separate cost not set.",
@@ -103,6 +105,21 @@
   "land": {
     "starter_cash": 250000,
     "starter_ha": 10,
+    "starter_age_by_tech": {
+      "T": 15,
+      "I": 5,
+      "S": 5
+    },
+    "starter_registry_grants": [
+      {
+        "cultivar": "Arbequina",
+        "tech": "S"
+      },
+      {
+        "cultivar": "Koroneiki",
+        "tech": "S"
+      }
+    ],
     "fee": 0.02,
     "price_count_coefficient": 0.06,
     "price_count_exponent": 2.5,
@@ -3157,7 +3174,7 @@
           "quota_share": 1
         }
       },
-      "installation_h": null
+      "installation_real_h_per_ha": 0.6
     },
     "biology": {
       "initial_health": 0.95,

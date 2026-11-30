@@ -1,5 +1,5 @@
-import { ACCOUNT, CHART_OF_ACCOUNTS_V3522 } from '@olive/simulation/v3522';
-import { activeSystems, type BalanceRegistry } from '@olive/balance/v3522';
+import { ACCOUNT, CHART_OF_ACCOUNTS_V3522, starterGrantOptions } from '@olive/simulation/v3522';
+import { type BalanceRegistry } from '@olive/balance/v3522';
 import { toMoneyString } from '@olive/simulation';
 import { DomainError } from '@olive/shared';
 import { maybeOne, one, withTx, type Tx } from '../../db';
@@ -12,9 +12,8 @@ import type pg from 'pg';
  * M01-d — Account minimo del motore 3.5.22: azienda unica per utente e mondo, piano dei conti v3.5.22,
  * liquidità iniziale `land.starter_cash` concessa una sola volta con scrittura idempotente (Master §3, §13).
  *
- * Terreno starter: il giocatore sceglie distretto e cultivar compatibili (UX OE-041) su SKU del catalogo con
- * superficie `land.starter_ha`. La creazione dell'appezzamento resta BLOCCATA: l'età iniziale dello starter non è
- * definita da Master/Balance (DEC-012) e i terreni v3.5.22 appartengono a M03. Qui si validano solo le opzioni.
+ * Terreno starter (DEC-012, MIG-DISC-07): il giocatore sceglie distretto, cultivar e sistema tra le opzioni ammesse
+ * (UX OE-041); l'appezzamento è assegnato con la scelta (`recordStarterChoice` → `assignStarterLand`). Qui si validano le opzioni.
  */
 
 export async function ensureChartOfAccountsV3522(tx: Tx, worldId: string, companyId: string): Promise<void> {
@@ -24,21 +23,16 @@ export async function ensureChartOfAccountsV3522(tx: Tx, worldId: string, compan
   }
 }
 
-export interface StarterLandOption { districtId: string; locality: string; cultivar: string; tech: string; skus: string[] }
+export interface StarterLandOption {
+  districtId: string; locality: string; cultivar: string; tech: string;
+  /** SKU esistente del catalogo; vuoto per la concessione dal registro (non è uno SKU). */
+  skus: string[]; kind: 'catalog_sku' | 'registry_grant'; initialAge: number; ha: number;
+}
 
-/** Opzioni starter compatibili: distretto → cultivar del distretto → sistemi acquistabili con SKU da `starter_ha`. */
+/** Opzioni starter ammesse (DEC-012, MIG-DISC-07): distretto → cultivar → sistema, con SKU esistente o concessione dal registro. */
 export function starterLandOptions(reg: BalanceRegistry): StarterLandOption[] {
-  const ha = reg.param<number>('land.starter_ha');
-  const catalog = reg.document.land.catalog;
-  const out: StarterLandOption[] = [];
-  for (const d of reg.document.land.districts) {
-    const systems = activeSystems(reg.param<string>(`cultivars.${d.cultivar}.systems`));
-    for (const tech of systems) {
-      const skus = catalog.filter((c) => c.cultivar === d.cultivar && c.tecnologia === tech && c.ha === ha).map((c) => c.sku);
-      if (skus.length) out.push({ districtId: d.district_id, locality: d.localita, cultivar: d.cultivar, tech, skus });
-    }
-  }
-  return out;
+  return starterGrantOptions(reg).map((o) => ({ districtId: o.districtId, locality: o.locality, cultivar: o.cultivar, tech: o.tech,
+    skus: o.sku ? [o.sku] : [], kind: o.kind, initialAge: o.initialAge, ha: o.ha }));
 }
 
 export interface CreateCompanyV3522Input {
@@ -53,7 +47,8 @@ export interface CompanyV3522Result {
   companyId: string;
   created: boolean;
   starterCash: string;
-  starterLand: { status: 'blocked'; reason: string; option: StarterLandOption | null };
+  /** La concessione effettiva avviene con la scelta starter (`recordStarterChoice`), in un'unica transazione. */
+  starterLand: { status: 'pending_choice'; option: StarterLandOption | null };
 }
 
 export async function createCompanyV3522(pool: pg.Pool, input: CreateCompanyV3522Input): Promise<CompanyV3522Result> {
@@ -86,8 +81,7 @@ export async function createCompanyV3522(pool: pg.Pool, input: CreateCompanyV352
     }
     return {
       companyId, created: !existing, starterCash,
-      starterLand: { status: 'blocked', option,
-        reason: 'Età iniziale del terreno starter non definita in Master/Balance (DEC-012); appezzamenti v3.5.22 in M03' },
+      starterLand: { status: 'pending_choice', option },
     };
   });
 }

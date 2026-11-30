@@ -96,7 +96,7 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
   app.get('/api/v1/onboarding', async (req) => {
     const { companyId } = await requireCompany(req);
     const state = await v3522.onboardingState(pool, worldId, companyId);
-    return { onboarding: state, nextRoute: nextRouteFor(true, state.nextStep), landAssignment: { status: 'blocked', reason: v3522.STARTER_LAND_BLOCK_REASON } };
+    return { onboarding: state, nextRoute: nextRouteFor(true, state.nextStep), landAssignment: await v3522.starterLandStatus(pool, companyId) };
   });
 
   app.post('/api/v1/onboarding/starter', async (req, reply) => {
@@ -105,7 +105,7 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const r = await v3522.recordStarterChoice(pool, { worldId, companyId, userId: user.id, now: clock.now(), choice });
     return reply.status(r.created ? 201 : 200).send({
       onboarding: r.state, nextRoute: nextRouteFor(true, r.state.nextStep),
-      landAssignment: { status: 'blocked', reason: v3522.STARTER_LAND_BLOCK_REASON },
+      landAssignment: await v3522.starterLandStatus(pool, companyId),
     });
   });
 
@@ -193,6 +193,23 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const { companyId } = await requireOnboarded(req);
     uuidOr404(req.params.id, 'Terreno');
     return v3522.agronomyFolder(pool, worldId, companyId, req.params.id, clock.now());
+  });
+
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/irrigation/quote', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    return { quote: await v3522.irrigationQuote(pool, worldId, companyId, req.params.id, clock.now()) };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/irrigation', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    const k = req.headers['idempotency-key'];
+    if (typeof k !== 'string' || k.length < 8 || k.length > 128) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED', 'Header Idempotency-Key obbligatorio');
+    const b = z.object({ expectedCapexEur: z.string().regex(/^\d+\.\d{2}$/).optional(), quoteToken: z.string().min(8).max(64).optional() }).parse(req.body ?? {});
+    const r = await v3522.installIrrigation(pool, { worldId, companyId, userId: user.id, plotId: req.params.id, idempotencyKey: k, now: clock.now(),
+      ...(b.expectedCapexEur ? { expectedCapexEur: b.expectedCapexEur } : {}), ...(b.quoteToken ? { expectedToken: b.quoteToken } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
   });
 
   app.get('/api/v1/agronomy/treatments', async (req) => {

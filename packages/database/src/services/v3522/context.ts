@@ -23,7 +23,7 @@ export async function registryForBalanceVersion(q: Queryable, balanceVersionId: 
   if (hit) return hit;
   const row = await one<{ config: unknown; config_hash: string; version: string }>(q,
     'SELECT config, config_hash, version FROM balance_versions WHERE id = $1', [balanceVersionId]);
-  const reg = createRegistry(row.config, `balance_versions:${row.version}`);
+  const reg = createRegistry(row.config, `balance_versions:${row.version}`, '', { allowHistorical: true });
   if (reg.hash !== row.config_hash) throw new Error(`Snapshot del Balance ${row.version} alterato: hash diverso da quello registrato`);
   cache.set(balanceVersionId, reg);
   return reg;

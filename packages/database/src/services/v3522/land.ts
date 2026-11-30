@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import {
   ACCOUNT, biologicalAge, districtById, districts, initialPlotState, landCatalog, matureKg, plantsPerHa, potentialKg, quoteLand, seasonPosition, skuById,
-  ageHealthBand, type LandQuote, type LandSku, type Tech,
+  ageHealthBand, starterGrantPlan, type LandQuote, type LandSku, type StarterGrantKind, type Tech,
 } from '@olive/simulation/v3522';
 import { D, toMoneyString } from '@olive/simulation';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -16,10 +16,8 @@ import type pg from 'pg';
  * M03-S01 — Terreni, acquisto NPC e stato agronomico persistente (Master §3).
  * Preventivo e conferma usano lo stesso calcolo (`computeQuote`); la conferma ricalcola sotto lock su:
  * azienda → riga del distretto → contatore SKU, poi paga e assegna il terreno nella stessa transazione.
- * Nessuna assegnazione starter: finché DEC-012/MIG-DISC-07 non sono approvate resta `STARTER_LAND_BLOCKED`.
+ * Concessione starter (DEC-012, MIG-DISC-07): gratuita, una sola volta, fuori dal catalogo commerciale e dai contatori d'acquisto.
  */
-
-export const LAND_BLOCK_REASON_STARTER = 'Età iniziale del terreno starter e eccezione Arbequina non approvate (DEC-012, MIG-DISC-07): assegnazione bloccata';
 const LAND_ENTRY = '1500';
 
 export interface QuoteConstraints {
@@ -158,14 +156,64 @@ export async function purchaseLand(pool: pg.Pool, i: PurchaseLandInput): Promise
   });
 }
 
-/** La concessione dello starter non è eseguibile: nessun terreno viene creato (DEC-012, MIG-DISC-07). */
-export async function assignStarterLand(_tx: Tx, _i: { companyId: string }): Promise<never> {
-  throw new DomainError('STARTER_LAND_BLOCKED', LAND_BLOCK_REASON_STARTER);
+export interface StarterGrantDto {
+  plotId: string; kind: StarterGrantKind; sku: string | null; districtId: string; cultivar: string; tech: string; ha: string; initialAge: number; seasonNo: number;
+  /** Valore contabile di apertura: concessione gratuita, costo storico nullo, nessuna scrittura di ledger (DEC-024, da confermare). */
+  bookValueEur: string;
+  /** Solo informativo (ettari × prezzo base dello SKU di riferimento); nullo per la concessione dal registro. Non è un valore contabile. */
+  referenceValueEur: string | null;
+}
+
+async function readGrant(q: Queryable, companyId: string): Promise<StarterGrantDto | null> {
+  const r = await maybeOne<{ plot_id: string; kind: StarterGrantKind; sku: string | null; district_id: string; cultivar: string; tech: string; ha: string; initial_age: number; season_no: number; book_value_eur: string; reference_value_eur: string | null }>(q,
+    'SELECT plot_id, kind, sku, district_id, cultivar, tech, ha::text, initial_age, season_no, book_value_eur::text, reference_value_eur::text FROM starter_grants WHERE company_id = $1', [companyId]);
+  return r ? { plotId: r.plot_id, kind: r.kind, sku: r.sku, districtId: r.district_id, cultivar: r.cultivar, tech: r.tech, ha: D(r.ha).toFixed(4), initialAge: r.initial_age, seasonNo: r.season_no,
+    bookValueEur: r.book_value_eur, referenceValueEur: r.reference_value_eur } : null;
+}
+
+/**
+ * Assegna l'appezzamento starter gratuito dalla scelta registrata in onboarding (DEC-012, MIG-DISC-07). Eseguita nella
+ * transazione del chiamante. Idempotente: la chiave naturale è l'azienda (starter_grants.company_id, indice unico sui
+ * terreni `starter_grant`), quindi una ripetizione o una corsa parallela non crea un secondo terreno.
+ * Nessuna scrittura di ledger (gratuito); concorre a superficie del distretto; non tocca i contatori d'acquisto NPC.
+ */
+export async function assignStarterLand(tx: Tx, i: { companyId: string; now: Date; actor: string }): Promise<{ created: boolean; grant: StarterGrantDto }> {
+  const ob = await maybeOne<{ world_id: string; starter_district_id: string | null; starter_cultivar: string | null; starter_tech: string | null; starter_land_status: string }>(tx,
+    'SELECT world_id, starter_district_id, starter_cultivar, starter_tech, starter_land_status FROM company_onboarding WHERE company_id = $1 FOR UPDATE', [i.companyId]);
+  if (!ob || ob.starter_land_status === 'not_chosen' || !ob.starter_district_id || !ob.starter_cultivar || !ob.starter_tech) {
+    throw new DomainError('FORBIDDEN', 'Scegliere prima distretto, cultivar e sistema iniziali');
+  }
+  const prev = await readGrant(tx, i.companyId);
+  if (prev) {
+    if (ob.starter_land_status !== 'assigned') await tx.query(`UPDATE company_onboarding SET starter_land_status = 'assigned' WHERE company_id = $1`, [i.companyId]);
+    return { created: false, grant: prev };
+  }
+  const w = await loadWorldV3522(tx, ob.world_id);
+  const plan = starterGrantPlan(w.reg, ob.starter_district_id, ob.starter_cultivar, ob.starter_tech);
+  if (!plan) throw new DomainError('VALIDATION_ERROR', 'Concessione starter non prevista per questa combinazione nel Balance del mondo');
+  await tx.query('INSERT INTO district_land_ledger(world_id, district_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [w.id, plan.districtId]);
+  await tx.query('SELECT 1 FROM district_land_ledger WHERE world_id = $1 AND district_id = $2 FOR UPDATE', [w.id, plan.districtId]);
+  const seasonNo = await currentSeasonNo(w, i.now);
+  const plot = await one<{ id: string }>(tx,
+    `INSERT INTO agri_plots(world_id, company_id, district_id, sku, cultivar, tech, purchase_age, ha, acquired_season_no, acquired_at, origin, purchase_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'starter_grant',NULL) RETURNING id`,
+    [w.id, i.companyId, plan.districtId, plan.sku, plan.cultivar, plan.tech, plan.initialAge, plan.ha, seasonNo, i.now]);
+  const st = initialPlotState(w.reg);
+  await tx.query('INSERT INTO agri_plot_state(plot_id, health, fertility, reserves, state_season_no) VALUES ($1,$2,$3,$4,$5)', [plot.id, st.health, st.fertility, st.reserves, seasonNo]);
+  await tx.query('UPDATE district_land_ledger SET controlled_ha = controlled_ha + $3, version = version + 1 WHERE world_id = $1 AND district_id = $2', [w.id, plan.districtId, plan.ha]);
+  await tx.query(
+    `INSERT INTO starter_grants(company_id, world_id, balance_version_id, district_id, cultivar, tech, ha, initial_age, kind, sku, plot_id, season_no, book_value_eur, reference_value_eur)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$13)`,
+    [i.companyId, w.id, w.balanceVersionId, plan.districtId, plan.cultivar, plan.tech, plan.ha, plan.initialAge, plan.kind, plan.sku, plot.id, seasonNo, plan.referenceValueEur]);
+  await tx.query(`UPDATE company_onboarding SET starter_land_status = 'assigned' WHERE company_id = $1`, [i.companyId]);
+  await writeOutbox(tx, { worldId: w.id, companyId: i.companyId, type: 'STARTER_LAND_GRANTED', aggregateType: 'agri_plot', aggregateId: plot.id,
+    payload: { districtId: plan.districtId, cultivar: plan.cultivar, tech: plan.tech, ha: plan.ha, initialAge: plan.initialAge, kind: plan.kind, sku: plan.sku }, actor: i.actor });
+  return { created: true, grant: (await readGrant(tx, i.companyId))! };
 }
 
 // ----------------------------------------------------------------------------------------------------- viste di lettura
 export interface PlotDto {
-  id: string; districtId: string; locality: string; sku: string; cultivar: string; tech: string; ha: string; plants: number;
+  id: string; districtId: string; locality: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number;
   purchaseAge: number; biologicalAge: number; origin: string; acquiredSeasonNo: number;
   health: string; fertility: string; reserves: string; stateSeasonNo: number;
   potentialKg: string; matureKg: string; potentialShare: string; ageHealthMultiplier: string;
@@ -174,7 +222,7 @@ export interface PlotDto {
 export async function listPlots(q: Queryable, worldId: string, companyId: string, now: Date, filter?: { districtId?: string; plotId?: string }): Promise<PlotDto[]> {
   const w = await loadWorldV3522(q, worldId);
   const season = await currentSeasonNo(w, now);
-  const rows = await many<{ id: string; district_id: string; sku: string; cultivar: string; tech: Tech; ha: string; purchase_age: number; origin: string; acquired_season_no: number;
+  const rows = await many<{ id: string; district_id: string; sku: string | null; cultivar: string; tech: Tech; ha: string; purchase_age: number; origin: string; acquired_season_no: number;
     health: string; fertility: string; reserves: string; state_season_no: number }>(q,
     `SELECT p.id, p.district_id, p.sku, p.cultivar, p.tech, p.ha::text, p.purchase_age, p.origin, p.acquired_season_no,
             s.health::text, s.fertility::text, s.reserves::text, s.state_season_no
@@ -247,13 +295,15 @@ export async function listPurchases(q: Queryable, companyId: string, limit = 50)
        FROM land_purchases WHERE company_id = $1 ORDER BY created_at DESC, id LIMIT $2`, [companyId, limit]);
 }
 
-/** Stato della concessione starter: la scelta è registrata (M02) ma il terreno non è assegnabile (DEC-012, MIG-DISC-07). */
-export async function starterLandStatus(q: Queryable, companyId: string): Promise<{ status: string; reason: string | null; choice: { districtId: string; cultivar: string; tech: string } | null }> {
+/** Stato della concessione starter: assegnata con la scelta in onboarding; `grant` descrive terreno e valorizzazione. */
+export async function starterLandStatus(q: Queryable, companyId: string): Promise<{ status: string; reason: string | null; choice: { districtId: string; cultivar: string; tech: string } | null; grant: StarterGrantDto | null }> {
   const r = await maybeOne<{ starter_land_status: string; starter_district_id: string | null; starter_cultivar: string | null; starter_tech: string | null }>(q,
     'SELECT starter_land_status, starter_district_id, starter_cultivar, starter_tech FROM company_onboarding WHERE company_id = $1', [companyId]);
-  if (!r) return { status: 'not_chosen', reason: null, choice: null };
+  if (!r) return { status: 'not_chosen', reason: null, choice: null, grant: null };
   return {
-    status: r.starter_land_status, reason: r.starter_land_status === 'assigned' ? null : LAND_BLOCK_REASON_STARTER,
+    status: r.starter_land_status,
+    reason: r.starter_land_status === 'choice_recorded_land_blocked' ? 'Scelta registrata ma terreno non ancora assegnato: ripeti la conferma della scelta iniziale.' : null,
     choice: r.starter_district_id ? { districtId: r.starter_district_id, cultivar: r.starter_cultivar!, tech: r.starter_tech! } : null,
+    grant: await readGrant(q, companyId),
   };
 }

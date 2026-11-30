@@ -55,14 +55,14 @@ describe('M02 — API 3.5.22', () => {
     }
   });
 
-  it('catalogo starter: dati reali dal Balance, Arbequina bloccata, terreno bloccato', async () => {
+  it('catalogo starter: dati reali dal Balance, Arbequina S da concessione dal registro, terreno assegnato con la scelta', async () => {
     const t = await register('Catalogo');
     const r = await app.inject({ method: 'GET', url: '/api/v1/catalog/starter', headers: auth(t.token) });
     expect(r.statusCode).toBe(200);
     const c = r.json() as v3522.StarterCatalog;
     expect(c.starterCash).toBe('250000.00');
     expect(c.starterHa).toBe(reg.param<number>('land.starter_ha'));
-    expect(c.landAssignment.status).toBe('blocked');
+    expect(c.landAssignment.status).toBe('on_choice');
     const districts = c.countries.flatMap((x) => x.districts);
     expect(districts).toHaveLength(reg.document.land.districts.length);
     expect(c.countries.map((x) => x.code).sort()).toEqual(['ES', 'GR', 'IT']);
@@ -71,9 +71,11 @@ describe('M02 — API 3.5.22', () => {
     const tOpt = noc.options.find((o) => o.tech === 'T')!;
     expect(tOpt.densityPerHa).toBe(reg.param<number>('agriculture.tech.T.density_ha'));
     expect(tOpt.plantsOnStarterArea).toBe(tOpt.densityPerHa! * c.starterHa);
+    expect(tOpt).toMatchObject({ kind: 'catalog_sku', initialAge: 15, skus: ['NOCELLARA-T-15-10'] });
+    // MIG-DISC-07 (approvata): Arbequina S è una concessione dal registro, età 5, non uno SKU del catalogo
     const arb = districts.filter((d) => d.cultivar === 'Arbequina');
     expect(arb.length).toBeGreaterThan(0);
-    expect(arb.every((d) => !d.available && d.unavailableReason?.includes('MIG-DISC-07'))).toBe(true);
+    expect(arb.every((d) => d.available && d.options.length === 1 && d.options[0]!.tech === 'S' && d.options[0]!.kind === 'registry_grant' && d.options[0]!.initialAge === 5 && d.options[0]!.skus.length === 0)).toBe(true);
   });
 
   it('guardie di onboarding e azienda unica con liquidità iniziale una sola volta', async () => {
@@ -125,9 +127,11 @@ describe('M02 — API 3.5.22', () => {
     const choice = { districtId: 'IT-NOCELLARA-01', cultivar: 'Nocellara', tech: 'T' };
     const s1 = await app.inject({ method: 'POST', url: '/api/v1/onboarding/starter', headers: auth(t.token), payload: choice });
     expect(s1.statusCode).toBe(201);
-    const b1 = s1.json() as { onboarding: { starterLandStatus: string; nextStep: string }; landAssignment: { status: string }; nextRoute: string };
-    expect(b1.onboarding.starterLandStatus).toBe('choice_recorded_land_blocked');
-    expect(b1.landAssignment.status).toBe('blocked');
+    const b1 = s1.json() as { onboarding: { starterLandStatus: string; nextStep: string }; landAssignment: { status: string; grant: { kind: string; sku: string; initialAge: number; ha: string } | null }; nextRoute: string };
+    // DEC-012 (approvata): la scelta assegna subito il terreno gratuito, SKU esistente, età iniziale T = 15
+    expect(b1.onboarding.starterLandStatus).toBe('assigned');
+    expect(b1.landAssignment.status).toBe('assigned');
+    expect(b1.landAssignment.grant).toMatchObject({ kind: 'catalog_sku', sku: 'NOCELLARA-T-15-10', initialAge: 15, ha: '10.0000' });
     expect(b1.nextRoute).toBe('/onboarding/tutorial');
     // stessa scelta: idempotente; scelta diversa: definitiva
     expect((await app.inject({ method: 'POST', url: '/api/v1/onboarding/starter', headers: auth(t.token), payload: choice })).statusCode).toBe(200);

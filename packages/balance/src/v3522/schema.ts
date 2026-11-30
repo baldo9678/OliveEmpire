@@ -6,7 +6,10 @@ import { z } from 'zod';
  * generica (oggetto, numeri finiti) e verranno tipizzate dalla slice che le adotta, senza cambiare il JSON.
  */
 
-export const SUPPORTED_VERSION = '3.5.22';
+/** 3.5.22.1: recepisce DEC-012, MIG-DISC-07 e P0-02 (approvazioni 2026-11-30). La 3.5.22 resta archiviata e immutabile. */
+export const SUPPORTED_VERSION = '3.5.22.1';
+/** Release precedenti, immutabili: caricabili solo come snapshot già registrato di un mondo esistente, mai come registro corrente. */
+export const HISTORICAL_VERSIONS: readonly string[] = ['3.5.22'];
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 export const REQUIRED_SECTIONS = [
@@ -75,6 +78,9 @@ export type District = z.infer<typeof districtSchema>;
 export const landSchema = z.looseObject({
   starter_cash: pos,
   starter_ha: pos,
+  // Assenti nello snapshot storico 3.5.22 (starter e installazione irrigua non erano ancora decisi); obbligatori dalla 3.5.22.1.
+  starter_age_by_tech: z.record(z.string(), z.number().int().positive()).optional(),
+  starter_registry_grants: z.array(z.strictObject({ cultivar: z.string(), tech: z.string() })).optional(),
   fee: fraction,
   price_count_coefficient: nonNeg,
   price_count_exponent: pos,
