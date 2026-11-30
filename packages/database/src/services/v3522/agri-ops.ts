@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
-  ACCOUNT, ATTACHMENT_OF, METHOD_INDEX, biologicalAge, carrierLitres, classifyHarvest, cropModel, ctEquivalentAttachment, ctTariffEurHa,
+  ACCOUNT, ATTACHMENT_OF, METHOD_INDEX, plotAge, carrierLitres, classifyHarvest, cropModel, ctEquivalentAttachment, ctTariffEurHa,
   cultivarHarvestWindows, cultivarOperationWindows, edfPlanWithExclusions, electricTeam, eventSpec, harvestCompatible, isTractor,
   machineHarvestPlan, manualTeam, mechanicalPruningOwn, nutrientCoverage, passDependents, passWorkHours, plantsPerHa, potentialKg,
   pruningFactor, pruningType, recommendedKgPerPlant, seasonPosition, selectivePruningOwn, speedFactor, teamHarvestPlan, timingFactor,
@@ -260,20 +260,23 @@ export async function cropNow(q: Queryable, w: WorldV3522, plotId: string, seaso
   const s = await maybeOne<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string; slot_done: number }>(q,
     'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text, slot_done FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2', [plotId, seasonNo]);
   if (!s || Number(s.wf_demand) <= 0 || Number(s.ws_demand) <= 0) return null;
-  const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null }>(q,
-    'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type FROM agri_plot_state WHERE plot_id = $1', [plotId]);
+  const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null; renewed_season_no: number | null; renewal_age: number | null }>(q,
+    'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1', [plotId]);
   const clim = await one<{ heat: string }>(q, 'SELECT heat::text FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [w.id, seasonNo, p.district_id]);
   const reg = w.reg; const pl = plants(reg, p);
   const apps = await many<{ sku: string; kg: string; timing: string }>(q, 'SELECT sku, kg::text, timing::text FROM agri_nutrient_applications WHERE plot_id = $1 AND season_no = $2', [plotId, seasonNo]);
   const n = (['CO01', 'CO02', 'CO03', 'CO04'] as const).map((sku) => nutrientCoverage(reg, sku, apps.filter((a) => a.sku === sku).map((a) => ({ kg: Number(a.kg), timing: Number(a.timing) })),
     pl * recommendedKgPerPlant(reg, p.cultivar, p.tech, sku), Number(s.early_water_mm))) as [number, number, number, number];
-  const age = biologicalAge(p.purchase_age, p.acquired_season_no, seasonNo);
+  const age = plotAge(p.purchase_age, p.acquired_season_no, seasonNo, { seasonNo: st.renewed_season_no, age: st.renewal_age });
   const pot = potentialKg(reg, { cultivar: p.cultivar, tech: p.tech, ha: p.ha, age }).toNumber();
   const since = st.last_pruning_season === null ? seasonNo - p.acquired_season_no + 2 : seasonNo - st.last_pruning_season;
   const input = { cultivar: p.cultivar, tech: p.tech, potentialKg: pot, n, wf: Number(s.wf_actual) / Number(s.wf_demand), ws: Number(s.ws_actual) / Number(s.ws_demand),
     heat: Number(clim.heat), disease: 0, hStart: Number(s.h_start), h: Number(st.health), f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
-  const crop = cropModel(reg, input);
-  return { input, crop, harvestedKg: Number(s.harvested_kg), harvestableKg: Math.max(0, crop.yieldKg - Number(s.harvested_kg)), plants: pl, potentialKg: pot };
+  const model = cropModel(reg, input);
+  // rinnovo nell'annata: le piante rimosse non producono altro, nessun frutto delle nuove piante nella stessa annata (Master §3)
+  const renewedNow = st.renewed_season_no === seasonNo;
+  const crop = renewedNow ? { ...model, yieldKg: Number(s.harvested_kg) } : model;
+  return { input, crop, harvestedKg: Number(s.harvested_kg), harvestableKg: Math.max(0, crop.yieldKg - Number(s.harvested_kg)), plants: pl, potentialKg: pot, renewedNow };
 }
 
 export async function harvestQuote(tx: Tx, worldId: string, companyId: string, req: HarvestRequest, now: Date): Promise<OperationQuote> {
@@ -441,29 +444,59 @@ async function releasePassHolds(tx: Tx, p: PassRow) {
   for (const l of (p.detail.lots as Array<{ lotId: string }> | undefined) ?? []) await releaseLotReservation(tx, p.company_id, l.lotId, PASS_SOURCE, p.id);
   await reduceOpReservation(tx, p.company_id, p.operation_id, p.cost_eur);
 }
-/** Fallimento: il passaggio e solo i dipendenti (stesso appezzamento e prodotto, successivi) sono bloccati; risorse rilasciate. */
-async function failPass(tx: Tx, p: PassRow, reason: string, at: Date) {
+/**
+ * Fallimento di un passaggio (DEC-029, verifica delle dipendenze reali). Sono bloccati solo i passaggi autorizzati che
+ * dipendono effettivamente dalla causa del fallimento, con riserve, lock e quota di cassa rilasciati:
+ *  - dose: i successivi dello stesso prodotto sullo stesso appezzamento (dose annua ripartita) — sempre;
+ *  - appezzamento (non più di proprietà): tutti i passaggi successivi su quell'appezzamento, di qualunque prodotto e
+ *    autorizzazione, perché nessuno potrebbe più essere eseguito;
+ *  - materiale (riserva persa): i passaggi le cui riserve insistono sugli stessi lotti e non sono più attive.
+ * Non sono dipendenti: passaggi di altri appezzamenti, altri prodotti sullo stesso appezzamento per cause di dose,
+ * passaggi che condividono solo trattore o attrezzo (il fallimento libera tempo, non lo consuma).
+ */
+export type FailureCause = 'plot' | 'material';
+async function failPass(tx: Tx, p: PassRow, reason: string, at: Date, cause: FailureCause) {
   await tx.query(`UPDATE agri_passes SET status = 'failed', block_reason = $2 WHERE id = $1`, [p.id, reason]);
   await releasePassHolds(tx, p);
-  const deps = await many<{ id: string }>(tx, `SELECT id FROM agri_passes WHERE operation_id = $1 AND plot_id = $2 AND product = $3 AND status = 'authorized' AND id <> $4 AND window_end >= (SELECT window_end FROM agri_passes WHERE id = $4)`,
-    [p.operation_id, p.plot_id, p.product, p.id]);
-  for (const d of deps) {
-    const dp = (await lockPass(tx, d.id))!;
-    await tx.query(`UPDATE agri_passes SET status = 'blocked', block_reason = $2 WHERE id = $1`, [d.id, `Dipende dal passaggio ${p.pass_id} fallito: ${reason}`]);
-    await releasePassHolds(tx, dp);
+  const ids = new Set((await many<{ id: string }>(tx, `SELECT id FROM agri_passes WHERE operation_id = $1 AND plot_id = $2 AND product = $3 AND status = 'authorized' AND id <> $4 AND window_end >= (SELECT window_end FROM agri_passes WHERE id = $4)`,
+    [p.operation_id, p.plot_id, p.product, p.id])).map((r) => r.id));
+  if (cause === 'plot') {
+    for (const r of await many<{ id: string }>(tx, `SELECT id FROM agri_passes WHERE company_id = $1 AND plot_id = $2 AND status = 'authorized' AND id <> $3`, [p.company_id, p.plot_id, p.id])) ids.add(r.id);
+  } else {
+    const lots = ((p.detail.lots as Array<{ lotId: string }> | undefined) ?? []).map((l) => l.lotId);
+    if (lots.length) {
+      for (const r of await many<{ id: string; detail: { lots?: Array<{ lotId: string }> } }>(tx, `SELECT id, detail FROM agri_passes WHERE company_id = $1 AND status = 'authorized' AND id <> $2`, [p.company_id, p.id])) {
+        const mine = (r.detail.lots ?? []).filter((l) => lots.includes(l.lotId));
+        for (const l of mine) {
+          const ok = await maybeOne<{ id: string }>(tx, `SELECT id FROM inventory_reservations WHERE lot_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [l.lotId, PASS_SOURCE, r.id]);
+          if (!ok) { ids.add(r.id); break; }
+        }
+      }
+    }
   }
-  await tx.query(`UPDATE agri_operations SET status = 'partially_blocked' WHERE id = $1`, [p.operation_id]);
-  await writeOutbox(tx, { worldId: p.world_id, companyId: p.company_id, type: 'AGRI_PASS_FAILED', aggregateType: 'agri_pass', aggregateId: p.id, payload: { reason, blockedDependents: deps.length, at: at.toISOString() }, actor: 'engine:3.5.22' });
+  const ops = new Set<string>([p.operation_id]);
+  for (const id of ids) {
+    const dp = (await lockPass(tx, id))!;
+    await tx.query(`UPDATE agri_passes SET status = 'blocked', block_reason = $2 WHERE id = $1`, [id, `Dipende dal passaggio ${p.pass_id} fallito (${cause === 'plot' ? 'appezzamento' : 'materiale'}): ${reason}`]);
+    await releasePassHolds(tx, dp);
+    ops.add(dp.operation_id);
+  }
+  for (const op of ops) {
+    const open = await one<{ n: string }>(tx, `SELECT count(*) FILTER (WHERE status IN ('authorized','running'))::text AS n FROM agri_passes WHERE operation_id = $1`, [op]);
+    await tx.query(`UPDATE agri_operations SET status = 'partially_blocked' WHERE id = $1`, [op]);
+    if (open.n === '0') await tx.query(`UPDATE cash_reservations SET state = 'released' WHERE source_type = $1 AND source_id = $2 AND state = 'active'`, [OP_CASH_SOURCE, op]);
+  }
+  await writeOutbox(tx, { worldId: p.world_id, companyId: p.company_id, type: 'AGRI_PASS_FAILED', aggregateType: 'agri_pass', aggregateId: p.id, payload: { reason, cause, blockedDependents: ids.size, at: at.toISOString() }, actor: 'engine:3.5.22' });
 }
 
 export async function startPass(tx: Tx, passId: string, at: Date): Promise<void> {
   const p = await lockPass(tx, passId);
   if (!p || p.status !== 'authorized') return;
   const owner = await maybeOne<{ company_id: string }>(tx, 'SELECT company_id FROM agri_plots WHERE id = $1', [p.plot_id]);
-  if (owner?.company_id !== p.company_id) return failPass(tx, p, 'Appezzamento non più di proprietà dell’azienda', at);
+  if (owner?.company_id !== p.company_id) return failPass(tx, p, 'Appezzamento non più di proprietà dell’azienda', at, 'plot');
   for (const l of (p.detail.lots as Array<{ lotId: string; qty: number }> | undefined) ?? []) {
     const r = await maybeOne<{ quantity: string }>(tx, `SELECT quantity::text FROM inventory_reservations WHERE lot_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [l.lotId, PASS_SOURCE, p.id]);
-    if (!r || Number(r.quantity) + 1e-6 < l.qty) return failPass(tx, p, 'Riserva di materiale non più disponibile', at);
+    if (!r || Number(r.quantity) + 1e-6 < l.qty) return failPass(tx, p, 'Riserva di materiale non più disponibile', at, 'material');
   }
   await tx.query(`UPDATE agri_passes SET status = 'running' WHERE id = $1`, [p.id]);
 }

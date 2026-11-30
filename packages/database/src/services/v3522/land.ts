@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import {
-  ACCOUNT, biologicalAge, districtById, districts, initialPlotState, landCatalog, matureKg, plantsPerHa, potentialKg, quoteLand, seasonPosition, skuById,
+  ACCOUNT, biologicalAge, plotAge, districtById, districts, initialPlotState, landCatalog, matureKg, plantsPerHa, potentialKg, quoteLand, seasonPosition, skuById,
   ageHealthBand, starterGrantPlan, type LandQuote, type LandSku, type StarterGrantKind, type Tech,
 } from '@olive/simulation/v3522';
 import { D, toMoneyString } from '@olive/simulation';
@@ -223,14 +223,14 @@ export async function listPlots(q: Queryable, worldId: string, companyId: string
   const w = await loadWorldV3522(q, worldId);
   const season = await currentSeasonNo(w, now);
   const rows = await many<{ id: string; district_id: string; sku: string | null; cultivar: string; tech: Tech; ha: string; purchase_age: number; origin: string; acquired_season_no: number;
-    health: string; fertility: string; reserves: string; state_season_no: number }>(q,
+    health: string; fertility: string; reserves: string; state_season_no: number; renewed_season_no: number | null; renewal_age: number | null }>(q,
     `SELECT p.id, p.district_id, p.sku, p.cultivar, p.tech, p.ha::text, p.purchase_age, p.origin, p.acquired_season_no,
-            s.health::text, s.fertility::text, s.reserves::text, s.state_season_no
+            s.health::text, s.fertility::text, s.reserves::text, s.state_season_no, s.renewed_season_no, s.renewal_age
        FROM agri_plots p JOIN agri_plot_state s ON s.plot_id = p.id
       WHERE p.world_id = $1 AND p.company_id = $2 AND ($3::text IS NULL OR p.district_id = $3) AND ($4::uuid IS NULL OR p.id = $4)
       ORDER BY p.acquired_at, p.id`, [worldId, companyId, filter?.districtId ?? null, filter?.plotId ?? null]);
   return rows.map((r) => {
-    const age = biologicalAge(r.purchase_age, r.acquired_season_no, season);
+    const age = plotAge(r.purchase_age, r.acquired_season_no, season, { seasonNo: r.renewed_season_no, age: r.renewal_age });
     const pot = potentialKg(w.reg, { cultivar: r.cultivar, tech: r.tech, ha: r.ha, age });
     const mature = matureKg(w.reg, { cultivar: r.cultivar, tech: r.tech, ha: r.ha });
     return {

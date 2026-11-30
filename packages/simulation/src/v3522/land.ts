@@ -64,6 +64,12 @@ export function ageCurve(reg: BalanceRegistry, tech: Tech): Array<{ x: number; y
   return reg.param<Array<[number, number]>>(`agriculture.tech.${tech}.age_curve`).map(([x, y]) => ({ x, y }));
 }
 
+/** Età con rinnovo (Master §3): dopo il rinnovo l'età riparte da `renewal_age_after` nell'annata del rinnovo. */
+export function plotAge(purchaseAge: number, acquiredSeasonNo: number, currentSeasonNo: number, renewal?: { seasonNo: number | null; age: number | null } | null): number {
+  if (renewal && renewal.seasonNo !== null && renewal.age !== null) return renewal.age + Math.max(0, currentSeasonNo - renewal.seasonNo);
+  return biologicalAge(purchaseAge, acquiredSeasonNo, currentSeasonNo);
+}
+
 /** Età biologica = età di acquisto + annate trascorse dall'acquisto (Master §3: distinta dal contatore di acquisto). */
 export function biologicalAge(purchaseAge: number, acquiredSeasonNo: number, currentSeasonNo: number): number {
   return purchaseAge + Math.max(0, currentSeasonNo - acquiredSeasonNo);

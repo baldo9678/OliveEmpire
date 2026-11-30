@@ -1,6 +1,6 @@
 {
   "meta": {
-    "version": "3.5.22.1",
+    "version": "3.5.22.2",
     "schema_version": 1,
     "currency": "EUR",
     "fraction_convention": "0.15 = 15%; legacy token suffix explicit; legacy table percent cells fractions",
@@ -19,7 +19,8 @@
       "Public launch blocked by pending fields and integration tests."
     ],
     "release_notes": [
-      "3.5.22.1 (2026-11-30, owner approvals): DEC-012 starter land ages by technology (T 15, I 5, S 5 years, land.starter_ha unchanged); MIG-DISC-07 registry-only starter grant for Arbequina S and Koroneiki S (not catalog SKUs, not NPC purchases); P0-02 irrigation installation time 0.6 real hours per ha, no further time compression. Immutable successor of 3.5.22 (file sha256 6f145661763528aa23f4727c8ac67fdf69ba15f8154db3c293943c7e8ab9ed73); worlds that registered 3.5.22 keep that snapshot, effective at season boundary unless explicitly migrated."
+      "3.5.22.1 (2026-11-30, owner approvals): DEC-012 starter land ages by technology (T 15, I 5, S 5 years, land.starter_ha unchanged); MIG-DISC-07 registry-only starter grant for Arbequina S and Koroneiki S (not catalog SKUs, not NPC purchases); P0-02 irrigation installation time 0.6 real hours per ha, no further time compression. Immutable successor of 3.5.22 (file sha256 6f145661763528aa23f4727c8ac67fdf69ba15f8154db3c293943c7e8ab9ed73); worlds that registered 3.5.22 keep that snapshot, effective at season boundary unless explicitly migrated.",
+      "3.5.22.2 (2026-11-30, owner approvals DEC-028 and P0-26): agriculture.phenology_offset_weights recovered from the original agronomic simulator (references/calibration/OE_agronomia_v3522/agri_jobs.py make_tasks, verified against calendario_lavorazioni.csv): phenology_offsets pair = (flowering offset, harvest offset) in real hours, windows shift entirely and are clipped to [0, season_real_h]; biological phases are not shifted (no source defines it). agriculture.cumulative_scheduler pending note closed: EDF scheduler recovered from agri_jobs.py schedule and adapted to the Master (one pass per product and plot, plot and resource locks, owned or contracted fleet only, failure blocks only dependent passes). No other value changed. Immutable successor of 3.5.22.1 (file sha256 c82ae912bf9345e0519ddb59332dd8d5d702eaa96c02b863e59cc556780b179d)."
     ],
     "pending_policy": "Only affected action unavailable in prototype if missing required seed. Whole world public launch gated on completion. No missing value silently treated as zero.",
     "pending_notes": {
@@ -46,8 +47,7 @@
       "market.contract_quote_expiry_h": "Quote TTL not set; backend validates current state at commit regardless.",
       "industry.wear.revision_life_recovery": "Recovery fraction not approved; disable structural revision until validated.",
       "consortium.contract_deadline_rules": "Deadline by product/season and exceptional board succession need explicit validated rules.",
-      "progression.p2p_anti_wash": "Benchmark and abuse threshold need calibration.",
-      "agriculture.cumulative_scheduler": "Prototype scheduler must be updated for multi-product sequential passes; master is authoritative."
+      "progression.p2p_anti_wash": "Benchmark and abuse threshold need calibration."
     },
     "provisional_values": {
       "progression.high_quality_threshold": "Q90 used as common quality-achievement seed; adjust independently after validation.",
@@ -3252,6 +3252,21 @@
       },
       "benchmark_fito_cost_eur_event": 43,
       "benchmark_annualized_pruning": "diagnostic_only_alternating_ordinary"
+    },
+    "phenology_offset_weights": {
+      "units": "[weight of flowering offset, weight of harvest offset]; shift = w0*offset_flowering + w1*offset_harvest real hours",
+      "passes": {"CO01": [0, 0], "CO02_A": [0.5, 0], "CO02_B": [1, 0], "CO03": [1, 0], "CO04_A": [0.7, 0.3], "CO04_B": [0.7, 0.3], "FT_1": [0.5, 0], "FT_2": [0, 0.5], "FT_3": [0, 0.5], "TR_1": [0, 0], "TR_2": [0, 0]},
+      "harvest": [0, 1],
+      "biological_phases": "not_shifted",
+      "clip": "season"
+    },
+    "cumulative_scheduler": {
+      "algorithm": "edf",
+      "preemption": "between_worked_portions",
+      "pass_unit": "product_per_plot",
+      "fleet": "assigned_owned_or_contracted_no_auto_add",
+      "failure": "block_dependent_passes_only",
+      "source": "OE_agronomia_v3522/agri_jobs.py schedule"
     },
     "phenology_offsets": {
       "Nocellara": [

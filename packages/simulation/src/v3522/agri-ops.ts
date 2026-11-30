@@ -55,12 +55,21 @@ export function shiftWindow(start: number, end: number, delta: number, seasonH: 
 
 /**
  * Pesi di traslazione delle finestre operative [peso fioritura, peso raccolta] (agri_jobs.py `make_tasks`).
- * Costanti strutturali del simulatore originale, non presenti nel Balance (proposta DEC-028 di riportarle nel registro).
+ * Valori recuperati dal simulatore originale, recepiti nel Balance 3.5.22.2 (DEC-028 approvata): restano qui solo come
+ * riferimento per gli snapshot storici che precedono la chiave e per il test di uguaglianza con il Balance.
  */
 export const RECOVERED_OFFSET_WEIGHTS: Readonly<Record<string, readonly [number, number]>> = {
   CO01: [0, 0], CO02_A: [0.5, 0], CO02_B: [1, 0], CO03: [1, 0], CO04_A: [0.7, 0.3], CO04_B: [0.7, 0.3],
   FT_1: [0.5, 0], FT_2: [0, 0.5], FT_3: [0, 0.5], TR_1: [0, 0], TR_2: [0, 0],
 };
+
+/**
+ * Pesi dal Balance (`agriculture.phenology_offset_weights.passes`, dalla 3.5.22.2, DEC-028). Gli snapshot storici
+ * 3.5.22/3.5.22.1, registrati prima della chiave, usano gli stessi valori recuperati dalla fonte (nessuna differenza).
+ */
+export function offsetWeights(reg: BalanceRegistry): Readonly<Record<string, readonly [number, number]>> {
+  return reg.optional<Record<string, [number, number]>>('agriculture.phenology_offset_weights.passes') ?? RECOVERED_OFFSET_WEIGHTS;
+}
 
 export type OpKind = 'fertilizer' | 'phytosanitary' | 'tillage';
 export interface OpWindow { passId: string; kind: OpKind; sku: string | null; annualShare: number; startH: number; endH: number }
@@ -69,8 +78,9 @@ export interface OpWindow { passId: string; kind: OpKind; sku: string | null; an
 export function cultivarOperationWindows(reg: BalanceRegistry, cultivar: string): OpWindow[] {
   const seasonH = reg.param<number>('clock.season_real_h');
   const { flowerH, harvestH } = cultivarOffsets(reg, cultivar);
+  const weights = offsetWeights(reg);
   const shift = (passId: string, a: number, b: number) => {
-    const w = RECOVERED_OFFSET_WEIGHTS[passId];
+    const w = weights[passId];
     if (!w) throw new Error(`Peso di traslazione non definito per ${passId}`);
     return shiftWindow(a, b, w[0] * flowerH + w[1] * harvestH, seasonH);
   };

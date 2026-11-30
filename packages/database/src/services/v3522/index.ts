@@ -9,6 +9,7 @@ import { completeIrrigationInstall } from './irrigation';
 import { deliverMaterial } from './agri-assets';
 import { completePass, harvestTick, startPass } from './agri-ops';
 import { agriSlotUpdate } from './agri-season';
+import { completeRenewal } from './agri-planning';
 
 export * from './context';
 export * from './world';
@@ -22,6 +23,7 @@ export * from './irrigation';
 export * from './agri-assets';
 export * from './agri-ops';
 export * from './agri-season';
+export * from './agri-planning';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
@@ -32,6 +34,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     AGRI_PASS_START: async ({ tx, event, logicalNow }) => { await startPass(tx, String(event.payload.passId), logicalNow); },
     AGRI_HARVEST_TICK: async ({ tx, event, logicalNow }) => { await harvestTick(tx, String(event.payload.passId), logicalNow); },
     AGRI_PASS_COMPLETE: async ({ tx, event, logicalNow }) => { await completePass(tx, String(event.payload.passId), logicalNow); },
+    AGRI_RENEWAL_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRenewal(tx, String(event.payload.renewalId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
 }

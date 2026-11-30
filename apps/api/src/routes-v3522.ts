@@ -325,12 +325,59 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     await requireOnboarded(req);
     return v3522.districtClimateView(pool, worldId, req.params.id, clock.now());
   });
+  // ------------------------------------------------------------------------------------------ M03-S06/S07/S08
+  const readTx = async <T,>(fn: (tx: Parameters<typeof v3522.treatmentQuote>[0]) => Promise<T>): Promise<T> => {
+    const client = await pool.connect();
+    try { await client.query('BEGIN'); return await fn(client as unknown as Parameters<typeof v3522.treatmentQuote>[0]); } finally { await client.query('ROLLBACK'); client.release(); }
+  };
+  app.post('/api/v1/agronomy/operations/compare', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const r = Treatment.parse((req.body as { request?: unknown })?.request);
+    return { alternatives: await readTx((tx) => v3522.compareTreatment(tx, worldId, companyId, r as v3522.TreatmentRequest, clock.now())) };
+  });
+  app.get('/api/v1/agronomy/agenda', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const q = z.object({ districtId: z.string().max(40).optional() }).parse(req.query);
+    return v3522.agriAgenda(pool, worldId, companyId, clock.now(), q.districtId);
+  });
+  app.get('/api/v1/agronomy/agenda/premium', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return v3522.premiumCalendar(pool, worldId, companyId, clock.now());
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/history', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    return v3522.plotHistory(pool, worldId, companyId, req.params.id);
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/renewal/quote', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    return { quote: await readTx((tx) => v3522.renewalQuote(tx, worldId, companyId, req.params.id, clock.now())) };
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/renewal', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    const b = z.object({ expectedCostEur: Money.optional() }).parse(req.body ?? {});
+    const r = await v3522.startRenewal(pool, { worldId, companyId, userId: user.id, plotId: req.params.id, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedCostEur ? { expectedCostEur: b.expectedCostEur } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  app.get('/api/v1/agronomy/harvest/fresh', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return v3522.freshHarvest(pool, companyId, clock.now());
+  });
+  app.post('/api/v1/agronomy/harvest/deliveries', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const b = z.object({ destination: z.string().min(2).max(40), lotIds: z.array(Uuid).min(1).max(200) }).parse(req.body);
+    return v3522.deliverFreshLots(pool, { companyId, destination: b.destination, lotIds: b.lotIds, now: clock.now() });
+  });
+
   app.get('/api/v1/agronomy/phytosanitary', async (req) => {
     const { companyId } = await requireOnboarded(req);
     const reg = (await world()).reg;
     const prot = await pool.query(`SELECT p.plot_id, p.sku, p.efficacy::text, p.protected_until, p.applied_at FROM agri_protections p JOIN agri_plots a ON a.id = p.plot_id WHERE a.company_id = $1 ORDER BY p.applied_at DESC LIMIT 100`, [companyId]);
     return {
-      status: 'inactive', reason: 'Patologie non attive: rischio regionale, suscettibilità per cultivar, incubazione e associazione evento → prodotto non definiti nelle fonti (parametri mancanti)',
+      status: 'inactive', reason: 'Patologie non attive: rischio regionale, suscettibilità per cultivar, incubazione e associazione evento → prodotto non definiti nelle fonti (parametri mancanti, vedi docs/M03_Fitopatie_Parametri.md). I trattamenti fitosanitari registrano la protezione ma oggi NON hanno effetti sulla produzione.',
+      productionEffect: 'none',
       events: reg.param<Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>>('agriculture.disease_events').map((e) => ({ ...e, status: 'not_active' })),
       products: Object.entries(reg.param<Record<string, { eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>>('agriculture.phytosanitary')).map(([sku, f]) => ({ sku, ...f })),
       protections: prot.rows.map((r) => ({ plotId: r.plot_id, sku: r.sku, efficacy: r.efficacy, protectedUntil: r.protected_until.toISOString(), appliedAt: r.applied_at.toISOString(), active: r.protected_until.getTime() > clock.now().getTime() })),

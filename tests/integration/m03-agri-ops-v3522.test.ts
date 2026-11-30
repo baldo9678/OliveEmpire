@@ -233,6 +233,8 @@ describe('M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, ir
     expect(mine(plotB2, 'CO04_B')).toMatchObject({ status: 'blocked' });
     expect(mine(plotB2, 'CO04_B').block_reason).toMatch(/Dipende dal passaggio CO04_A/);
     expect([mine(b.plotId, 'CO04_A').status, mine(b.plotId, 'CO04_B').status]).toEqual(['completed', 'completed']);
+    // causa «appezzamento»: anche i passaggi di altre autorizzazioni sullo stesso appezzamento sono dipendenti; i passaggi
+    // che condividono solo trattore e attrezzo con quello fallito restano indipendenti (completati)
     expect((await one<{ status: string }>(pool, 'SELECT status FROM agri_operations WHERE id = $1', [op])).status).toBe('partially_blocked');
     expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM inventory_reservations WHERE company_id = $1 AND state = 'active'`, [b.companyId])).n).toBe('0');
     expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM cash_reservations WHERE company_id = $1 AND state = 'active'`, [b.companyId])).n).toBe('0');

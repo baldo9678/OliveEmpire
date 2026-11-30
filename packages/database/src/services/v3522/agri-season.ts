@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
-  ACCOUNT, RECOVERED_EARLY_WATER_MONTHS, biologicalAge, climateSeed, cropModel, droughtClass, etShapeSlots, eventSpec, healthNext, irrigationPolicy,
+  ACCOUNT, RECOVERED_EARLY_WATER_MONTHS, plotAge, climateSeed, cropModel, droughtClass, etShapeSlots, eventSpec, healthNext, irrigationPolicy,
   normalQuotaMm, nutrientCoverage, plantsPerHa, potentialKg, pruningFactor, recommendedKgPerPlant, reservesNext, residualHeat, seasonBounds,
   seasonPosition, seededRng, seedMeanRainSlots, slotMonth, slotRealH, slotsPerSeason, syntheticSeasonClimate, waterNeedMm, waterPhase, waterStep,
   type DistrictSeasonClimate, type PruningIntensity, type Tech,
@@ -218,20 +218,21 @@ export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: numbe
       'SELECT cultivar, tech, ha::text, district_id, purchase_age, acquired_season_no FROM agri_plots WHERE id = $1', [r.plot_id]);
     const s = await one<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string }>(tx,
       'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2 FOR UPDATE', [r.plot_id, seasonNo]);
-    const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null }>(tx,
-      'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type FROM agri_plot_state WHERE plot_id = $1 FOR UPDATE', [r.plot_id]);
+    const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null; renewed_season_no: number | null; renewal_age: number | null }>(tx,
+      'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1 FOR UPDATE', [r.plot_id]);
     const cl = await one<{ heat: string }>(tx, 'SELECT heat::text FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [worldId, seasonNo, p.district_id]);
     const pl = Math.round(Number(p.ha) * plantsPerHa(reg, p.tech));
     const apps = await many<{ sku: string; kg: string; timing: string }>(tx, 'SELECT sku, kg::text, timing::text FROM agri_nutrient_applications WHERE plot_id = $1 AND season_no = $2', [r.plot_id, seasonNo]);
     const n = (['CO01', 'CO02', 'CO03', 'CO04'] as const).map((sku) => nutrientCoverage(reg, sku, apps.filter((a) => a.sku === sku).map((a) => ({ kg: Number(a.kg), timing: Number(a.timing) })),
       pl * recommendedKgPerPlant(reg, p.cultivar, p.tech, sku), Number(s.early_water_mm))) as [number, number, number, number];
-    const age = biologicalAge(p.purchase_age, p.acquired_season_no, seasonNo);
+    const age = plotAge(p.purchase_age, p.acquired_season_no, seasonNo, { seasonNo: st.renewed_season_no, age: st.renewal_age });
     const pot = potentialKg(reg, { cultivar: p.cultivar, tech: p.tech, ha: p.ha, age }).toNumber();
     const since = st.last_pruning_season === null ? seasonNo - p.acquired_season_no + 2 : seasonNo - st.last_pruning_season;
     const input = { cultivar: p.cultivar, tech: p.tech, potentialKg: pot, n, wf: Number(s.wf_demand) > 0 ? Number(s.wf_actual) / Number(s.wf_demand) : 1,
       ws: Number(s.ws_demand) > 0 ? Number(s.ws_actual) / Number(s.ws_demand) : 1, heat: Number(cl.heat), disease: 0, hStart: Number(s.h_start), h: Number(st.health),
       f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
-    const crop = cropModel(reg, input);
+    const model = cropModel(reg, input);
+    const crop = st.renewed_season_no === seasonNo ? { ...model, yieldKg: Number(s.harvested_kg) } : model;
     const hNext = healthNext(reg, input);
     const rNext = reservesNext(reg, input, hNext, crop.yieldKg);
     const lost = Math.max(0, crop.yieldKg - Number(s.harvested_kg));
