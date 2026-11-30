@@ -1,0 +1,55 @@
+PASS non autenticato -> /login?next=/finanza /login?next=%2Ffinanza
+PASS API dashboard senza sessione = 401 401
+PASS registrazione 201
+PASS senza azienda: /dashboard -> /onboarding/azienda 
+PASS senza azienda: /onboarding/distretto -> /onboarding/azienda 
+PASS azienda creata 201
+PASS starter non scelto: /dashboard -> /onboarding/distretto 
+PASS starter scelto 201
+PASS tutorial pendente: /dashboard -> /onboarding/tutorial 
+PASS salta tutorial -> /dashboard 
+PASS onboarding concluso: /onboarding/azienda -> /dashboard 
+PASS autenticato: /login -> /dashboard 
+PASS un solo <main> 
+PASS un solo <header> banner e navigazioni nominate 
+PASS primo Tab = skip link Vai al contenuto principale
+PASS skip link porta al main 
+PASS sidebar: 9 sezioni + profilo ['Dashboard', 'Uliveti', 'Stabilimenti', 'Magazzino', 'Mercato', 'Commerciale', 'Finanza', 'Ricerca & Sviluppo', 'Consorzio', 'Profilo aziendale']
+PASS breadcrumb descrittivo 
+PASS refresh preserva /uliveti/mappa 
+PASS back -> /uliveti 
+PASS aria-current sulla sezione attiva 
+PASS route sconosciuta = Pagina non trovata (nessun redirect arbitrario) 
+PASS route con parametro: contesto mancante -> stato esplicito, nessun oggetto scelto a caso 
+PASS nessun pulsante finto: pagine segnaposto senza <button> operativi nel main 0
+PASS nessun overflow orizzontale /dashboard @ 360px 0
+PASS nessun overflow orizzontale /uliveti @ 360px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 360px 0
+PASS nessun overflow orizzontale /dashboard @ 390px 0
+PASS nessun overflow orizzontale /uliveti @ 390px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 390px 0
+PASS nessun overflow orizzontale /dashboard @ 768px 0
+PASS nessun overflow orizzontale /uliveti @ 768px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 768px 0
+PASS nessun overflow orizzontale /dashboard @ 1024px 0
+PASS nessun overflow orizzontale /uliveti @ 1024px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 1024px 0
+PASS nessun overflow orizzontale /dashboard @ 1280px 0
+PASS nessun overflow orizzontale /uliveti @ 1280px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 1280px 0
+PASS nessun overflow orizzontale /dashboard @ 1536px 0
+PASS nessun overflow orizzontale /uliveti @ 1536px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 1536px 0
+PASS nessun overflow orizzontale /dashboard @ 1920px 0
+PASS nessun overflow orizzontale /uliveti @ 1920px 0
+PASS nessun overflow orizzontale /finanza/bilancio @ 1920px 0
+PASS zoom 200% (viewport 640px) senza overflow 
+PASS zoom 200% (viewport 720px) senza overflow 
+PASS mobile: sidebar nascosta, nav inferiore visibile 
+PASS mobile: stesse destinazioni del desktop ['Dashboard', 'Uliveti', 'Stabilimenti', 'Magazzino', 'Mercato', 'Commerciale', 'Finanza', 'Ricerca & Sviluppo', 'Consorzio', 'Profilo aziendale']
+PASS mobile: ESC chiude il menu e il focus torna a «Altro» 
+PASS mobile: voce di menu naviga e chiude il drawer 
+PASS mobile: target touch >= 44x44 0
+PASS sessione assente: /mercato -> login con next /login?next=%2Fmercato
+
+53/53 controlli superati

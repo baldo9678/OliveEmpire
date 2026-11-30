@@ -72,6 +72,7 @@ export async function createCompanyV3522(pool: pg.Pool, input: CreateCompanyV352
     if (!existing) {
       await tx.query(`INSERT INTO company_members(company_id, user_id, role) VALUES ($1,$2,'owner')`, [companyId, input.userId]);
       await ensureChartOfAccountsV3522(tx, input.worldId, companyId);
+      await tx.query('INSERT INTO company_onboarding(company_id, world_id) VALUES ($1,$2) ON CONFLICT (company_id) DO NOTHING', [companyId, input.worldId]);
     }
     const starterCash = toMoneyString(w.reg.param<number>('land.starter_cash'));
     const posted = await postEntry(tx, {
@@ -89,4 +90,12 @@ export async function createCompanyV3522(pool: pg.Pool, input: CreateCompanyV352
         reason: 'Età iniziale del terreno starter non definita in Master/Balance (DEC-012); appezzamenti v3.5.22 in M03' },
     };
   });
+}
+
+/** Azienda del giocatore nel mondo 3.5.22 (la sede non è una regione legacy). */
+export async function companyForUser3522(q: import('../../db').Queryable, worldId: string, userId: string): Promise<string | null> {
+  const r = await maybeOne<{ id: string }>(q,
+    `SELECT c.id FROM companies c JOIN company_members m ON m.company_id = c.id
+      WHERE c.world_id = $1 AND m.user_id = $2 ORDER BY c.is_initial DESC, c.created_at LIMIT 1`, [worldId, userId]);
+  return r?.id ?? null;
 }

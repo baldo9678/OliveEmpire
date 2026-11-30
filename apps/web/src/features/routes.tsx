@@ -1,0 +1,40 @@
+import { useEffect } from 'react';
+import { resolveGuard, type SessionFacts } from '../routes/guards';
+import { screenForPath } from '../routes/navigation';
+import { useRouter } from '../routes/router';
+import { ErrorState, LoadingState } from '../ui/components';
+import { AuthPage } from './pages/AuthPage';
+import { CompanyPage } from './pages/CompanyPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { PlaceholderPage } from './pages/PlaceholderPage';
+import { ShellLayout } from './pages/ShellLayout';
+import { StarterPage } from './pages/StarterPage';
+import { TutorialPage } from './pages/TutorialPage';
+import { useSession } from './session';
+
+/** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
+export function Routes() {
+  const { path, search, navigate } = useRouter();
+  const { status, me, error, refresh } = useSession();
+  const facts: SessionFacts = { authenticated: status === 'authenticated', hasCompany: !!me?.company, nextStep: me?.onboarding?.nextStep ?? null };
+  const guard = status === 'loading' || status === 'error' ? null : resolveGuard(facts, path, search);
+  const redirect = guard && 'redirect' in guard ? guard.redirect : null;
+  useEffect(() => { if (redirect && redirect !== path + search) navigate(redirect, { replace: true }); }, [redirect, path, search, navigate]);
+
+  if (status === 'loading') return <div style={{ padding: 24 }}><LoadingState label="Verifico la sessione" /></div>;
+  if (status === 'error') return <div style={{ padding: 24 }}><ErrorState message={error ?? 'Server non raggiungibile'} onRetry={() => void refresh()} /></div>;
+  if (redirect) return <div style={{ padding: 24 }}><LoadingState label="Reindirizzamento" /></div>;
+
+  const p = path.replace(/\/+$/, '') || '/';
+  if (p === '/login') return <AuthPage />;
+  if (p === '/onboarding/azienda') return <CompanyPage />;
+  if (p === '/onboarding/distretto') return <StarterPage />;
+  if (p === '/onboarding/tutorial') return <TutorialPage />;
+  const screen = screenForPath(p);
+  return (
+    <ShellLayout>
+      {() => (screen?.id === 'OE-001' ? <DashboardPage /> : screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />)}
+    </ShellLayout>
+  );
+}

@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
-  assertWorldsOnCurrentBalance, CODE_ENGINE_VERSION, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
+  assertWorldsOnCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
   schedulerStats, withTx, worldState, type Pool,
   tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, contextualGuide, seasonHandlers, simulationHandlers,
 } from '@olive/database';
@@ -20,6 +20,7 @@ import { OutboxHub } from './outbox-hub';
 import { registerFarmRoutes } from './routes-farm';
 import { registerIndustryRoutes } from './routes-industry';
 import { registerCommerceRoutes } from './routes-commerce';
+import { registerV3522Routes } from './routes-v3522';
 
 export const SESSION_COOKIE = 'oe_session';
 /** Header con cui il client chiede di operare nel proprio tutorial isolato (v3.5.1 §11). */
@@ -56,8 +57,8 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
   await assertWorldsOnCurrentBalance(pool);
   const world = await getWorldByName(pool, config.defaultWorldName);
   if (!world) throw new Error(`Mondo "${config.defaultWorldName}" inesistente: eseguire pnpm db:seed`);
-  if (world.engine_version !== CODE_ENGINE_VERSION) {
-    throw new Error(`Il mondo "${world.name}" appartiene al motore ${world.engine_version}: questa API serve solo il motore ${CODE_ENGINE_VERSION}`);
+  if (world.engine_version !== config.engine) {
+    throw new Error(`Il mondo "${world.name}" appartiene al motore ${world.engine_version}: questa API serve solo il motore ${config.engine}`);
   }
   const worldId = world.id;
   /**
@@ -140,7 +141,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
   app.get('/api/v1/health', async () => {
     const now = clock.now();
     await pool.query('SELECT 1');
-    return { status: 'ok', serverNow: now.toISOString(), scheduler: await schedulerStats(pool, now) };
+    return { status: 'ok', engine: config.engine, serverNow: now.toISOString(), scheduler: await schedulerStats(pool, now) };
   });
 
   // ------------------------------------------------------------------ auth
@@ -166,6 +167,12 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };
   });
+
+  // Motore 3.5.22 (M02): rotte proprie; nessuna rotta legacy (agricoltura, industria, mercato, tutorial legacy, live) è registrata.
+  if (config.engine === '3.5.22') {
+    registerV3522Routes(app, { pool, clock, worldId, requireUser });
+    return { app, hub, worldId };
+  }
 
   app.get('/api/v1/me', async (req) => {
     const user = requireUser(req);

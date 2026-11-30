@@ -6,6 +6,8 @@ export interface ApiConfig {
   cookieSecure: boolean;
   defaultWorldName: string;
   production: boolean;
+  /** Motore servito da questo processo: un'API serve un solo motore (M01-a). */
+  engine: 'legacy' | '3.5.22';
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -21,5 +23,6 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     cookieSecure: production,
     defaultWorldName: env.DEFAULT_WORLD_NAME || 'Mediterraneo I',
     production,
+    engine: env.API_ENGINE === '3.5.22' ? '3.5.22' : 'legacy',
   };
 }

@@ -114,8 +114,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Dashboard. Panoramica aziendale con cassa €284.500, fido separato, patrimonio netto, fatturato, utile e livello 14. Mostra XP 180.000/196.000 verso livello 15, annata 18 e fase corrente. Due colonne: interventi da gestire e attività in corso con countdown reali; avvisi liquidità, spazio, scadenze. Banner fotografico mediterraneo. Non richiedere interventi manuali per manutenzione ordinaria o spedizioni già autorizzate. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-002",
@@ -1957,8 +1957,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Login e registrazione. Schermata accesso Olive Empire con fotografia panoramica oliveto mediterraneo, logo e form email/password, Accedi e Crea account. Nessuna promessa di guadagno reale, nessun social login o provider inventato. Layout essenziale, senza sidebar prima dell'accesso. Il flusso di autenticazione è proposta UX, non regola economica. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-040",
@@ -1994,8 +1994,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Creazione azienda. Wizard essenziale con nome azienda, anteprima logo neutro, capitale iniziale €250.000 e terreno gratuito 10 ha. Pulsante Continua verso scelta distretto. Mostra regole annata 7 giorni reali, nessuna classe professionale vincolante o bonus iniziale extra. Non introdurre selezione avatar o premi di registrazione non definiti. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-041",
@@ -2039,8 +2039,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Scelta primo distretto e cultivar. Wizard con paesi Italia/Spagna/Grecia, lista distretti e cultivar, opzioni compatibili con starter 10 ha e catalogo. Evidenzia Castelvetrano Nocellara T, 150 piante/ha, 1.500 piante su 10 ha. Mostra capitale €250.000 e terreno gratuito; età iniziale non specificata nel mockup se non verificata. Non offrire combinazioni fuori catalogo né assegnare irrigazione gratuita. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-042",
@@ -2079,8 +2079,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Tutorial interattivo. Una sola schermata dashboard con overlay tutorial: primo intervento agricolo. Evidenzia selezione appezzamento locale, dosaggio kg/pianta, preventivo e conferma; step successivo consultazione cassa e mercato. Pulsanti Avanti/Salta tutorial, senza premi o produzione gratuita. Tutorial è guida UX, nessuna meccanica aggiuntiva. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-043",
@@ -2114,8 +2114,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Dashboard mobile. Un solo schermo smartphone verticale. Header compatto logo, cassa €284.500, annata18, fase, notifiche; KPI fido, patrimonio, utile, livello14 e XP. Card avvisi e attività con countdown, navigazione inferiore Dashboard/Uliveti/Stabilimenti/Mercato/Altro. Niente sidebar desktop, nessun mosaico o cornice telefono. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-044",
@@ -2145,8 +2145,8 @@
       "known_gate_refs_from_navigation": [],
       "mockup_prompt_reference": "Schermata: Navigazione mobile. Un solo schermo smartphone verticale con menu Altro aperto sopra interfaccia neutra. Voci Dashboard, Uliveti, Stabilimenti, Magazzino, Mercato, Commerciale, Finanza, Ricerca & Sviluppo, Consorzio, Profilo. Header cassa e annata, icone coerenti, area touch ampia. Nessuna funzionalità esclusiva mobile o nuove macroaree. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
-      "implementation_status": "not_implemented",
-      "test_status": "not_run"
+      "implementation_status": "implemented_pending_verification",
+      "test_status": "partial_executed"
     },
     {
       "id": "OE-045",

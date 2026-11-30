@@ -13,6 +13,15 @@ export default defineConfig({
         },
       },
       {
+        // M02: logica e componenti dell'interfaccia 3.5.22 (guardie, navigazione, Design System), senza browser né database.
+        esbuild: { jsx: 'automatic' },
+        test: {
+          name: 'web',
+          include: ['apps/web/tests/**/*.test.{ts,tsx}'],
+          environment: 'node',
+        },
+      },
+      {
         test: {
           name: 'integration',
           include: ['tests/integration/**/*.test.ts'],
