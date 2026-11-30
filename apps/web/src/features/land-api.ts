@@ -38,14 +38,18 @@ export interface Blocker { key: string; reason: string }
 export interface AgronomyFolder {
   plot: PlotDto;
   biology: { initialHealth: number; healthFloor: number; initialFertility: number; fertilityFloor: number; initialReserves: number };
-  sections: { water: { status: 'unavailable'; reason: string }; forecast: { status: 'unavailable'; reason: string }; treatments: { status: 'blocked' | 'empty'; blockers: Blocker[]; passes: number } };
+  sections: {
+    water: Availability<{ seasonNo: number; soilWaterMm: string; rainMm: string; irrigationMm: string; etMm: string; overflowMm: string; floweringCoverage: string | null; summerCoverage: string | null; waterCostEur: string; provenance: string }>;
+    forecast: Availability<{ yieldKg: string; harvestedKg: string; harvestableKg: string; weightG: string; potentialKg: string; note: string }>;
+    treatments: { status: 'available' | 'empty'; blockers: Blocker[]; passes: number };
+  };
   irrigation: IrrigationDto;
   history: Array<{ type: string; at: string; label: string }>;
   compatibleActions: Array<{ key: string; label: string; enabled: boolean; reason: string | null }>;
 }
 export interface PassRef { passId: string; sku: string; annualShare: string; startH: number; endH: number; referenceKg: string; referenceMaterialEur: string }
 export interface TreatmentsOverview {
-  scheduler: { status: 'blocked'; blockers: Blocker[] }; quote: { status: 'unavailable'; reason: string };
+  scheduler: { status: 'available'; note: string }; quote: { status: 'available'; endpoint: string };
   plots: Array<{ plotId: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRef[] }>;
   products: Array<{ sku: string; eurKgList: string }>;
   phytosanitary: Array<{ id: string; eurKg: string; doseKgHa: string; protectionH: number; efficacy: string }>;
@@ -54,7 +58,7 @@ export interface MachineDto {
   id: string; asset: string; tier: string; capexEur: string; lifeYears: number; powerCv: number | null; tractorMin: string | null;
   hourlyEur: Availability<string>; capacityPerWorkH: Availability<string>; tank: Availability<number> | null; maintenanceAnnualEur: string;
 }
-export interface MachinePark { catalog: MachineDto[]; owned: unknown[]; purchase: { status: 'unavailable'; reason: string }; maintenanceAssetFraction: string }
+export interface MachinePark { catalog: MachineDto[]; owned: Array<{ id: string; machineId: string; asset: string; tier: string | null; districtId: string; capexEur: string; bookValueEur: string; depreciatedEur: string; lifeAnnate: number }>; purchase: { status: 'available'; endpoint: string }; maintenanceAssetFraction: string }
 
 export interface IrrigationDto { status: 'none' | 'installing' | 'installed'; capexEur: string | null; durationRealH: string | null; startedAt: string | null; readyAt: string | null; installedAt: string | null }
 export interface IrrigationQuote {

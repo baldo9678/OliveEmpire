@@ -14,6 +14,7 @@ import { TutorialPage } from './pages/TutorialPage';
 import { DistrictMapPage } from './pages/land/DistrictMapPage';
 import { LandPurchasePage } from './pages/land/LandPurchasePage';
 import { MachinesPage } from './pages/land/MachinesPage';
+import { ClimatePage, PhytoPage } from './pages/land/AgriOps';
 import { PlotFolderPage } from './pages/land/PlotFolderPage';
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
@@ -47,6 +48,8 @@ export function Routes() {
           case 'OE-011': return <LandPurchasePage />;
           case 'OE-012': return <PlotFolderPage />;
           case 'OE-014': return <MachinesPage />;
+          case 'OE-048': return <ClimatePage />;
+          case 'OE-051': return <PhytoPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;
         }
       }}

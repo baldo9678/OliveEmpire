@@ -3,10 +3,12 @@ import { AuditTimeline, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, L
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { useRouter } from '../../../routes/router';
-import { plotLabel, type AgronomyFolder, type IrrigationQuote, type PassRef, type TreatmentsOverview } from '../../land-api';
+import { plotLabel, type AgronomyFolder, type IrrigationQuote } from '../../land-api';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 import { TECH_LABEL, pct } from './shared';
+import { HarvestDialog, IrrigationPolicyDialog, PruningDialog, TreatmentDialog } from './AgriOps';
+import { Link } from '../../../routes/router';
 
 const PASS_H = (h: number) => `${h} h`;
 
@@ -16,6 +18,7 @@ export function PlotFolderPage() {
   const plotId = path.split('/').filter(Boolean)[2] ?? '';
   const { data, error, loading, reload } = useApi<AgronomyFolder>(plotId ? `/agronomy/plots/${encodeURIComponent(plotId)}` : null);
   const [treatments, setTreatments] = useState(false);
+  const [dialog, setDialog] = useState<null | 'pruning' | 'harvest' | 'policy'>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (!plotId) return <EmptyState title="Terreno non indicato" kind="no_data" cta={{ label: 'Torna agli uliveti', href: '/uliveti' }} />;
   if (error && !data) return error.status === 404
@@ -39,67 +42,47 @@ export function PlotFolderPage() {
         <KPI label="Potenziale teorico" value={{ status: 'available', value: <Quantity value={plot.potentialKg} unit="kg" /> }} period={`${pct(plot.potentialShare, 0)} del potenziale a maturità (${formatDecimal(plot.matureKg)} kg)`} />
       </section>
       <Banner tone="info" title="Potenziale e stato non sono una previsione di raccolto">
-        Il potenziale è il denominatore biologico (ettari × resa × curva d’età). Salute, fertilità e riserve restano quelle conservate: le variazioni stagionali richiedono il clima, non ancora disponibile.
+        Il potenziale è il denominatore biologico (ettari × resa × curva d’età). Salute, fertilità e riserve si aggiornano a fine annata con clima, acqua, concimi e potatura; senza serie climatica restano invariate.
       </Banner>
       <div className="oe-grid oe-grid--2">
         <Card title="Acqua e irrigazione">
           <div className="oe-stack">
             <IrrigationStatus folder={data} onChanged={reload} />
-            <LockedAction label="Bilancio idrico" kind="parameter" reason={sections.water.reason} />
+            {sections.water.status === 'available'
+              ? <p>Riserva {formatDecimal(sections.water.value.soilWaterMm)} mm · pioggia {formatDecimal(sections.water.value.rainMm)} mm · irrigazione {formatDecimal(sections.water.value.irrigationMm)} mm · ET {formatDecimal(sections.water.value.etMm)} mm · spesa <Money value={sections.water.value.waterCostEur} /> <span className="oe-meta">({sections.water.value.provenance})</span></p>
+              : <LockedAction label="Bilancio idrico" kind="parameter" reason={sections.water.reason} />}
+            <div className="oe-row"><Link to={`/uliveti/terreni/${plot.id}/clima`}>Clima e bilancio idrico</Link><Link to={`/uliveti/terreni/${plot.id}/salute`}>Diagnostica fitosanitaria</Link></div>
           </div>
         </Card>
-        <Card title="Previsione di raccolto"><LockedAction label="Previsione" kind="parameter" reason={sections.forecast.reason} /></Card>
+        <Card title="Previsione di raccolto">
+          {sections.forecast.status === 'available'
+            ? <div className="oe-stack"><p>Stima <Quantity value={sections.forecast.value.yieldKg} unit="kg" />, raccolti <Quantity value={sections.forecast.value.harvestedKg} unit="kg" />, raccoglibili <Quantity value={sections.forecast.value.harvestableKg} unit="kg" /> · peso medio {formatDecimal(sections.forecast.value.weightG)} g</p><p className="oe-meta">{sections.forecast.value.note}</p></div>
+            : <LockedAction label="Previsione" kind="parameter" reason={sections.forecast.reason} />}
+        </Card>
       </div>
       <Card title="Trattamenti">
         <div className="oe-stack">
-          {sections.treatments.blockers.length ? <p>Programmazione cumulativa bloccata — {sections.treatments.blockers.map((b) => `${b.key}: ${b.reason}`).join('; ')}</p> : <p>Nessun passaggio programmato.</p>}
-          <div><Button ref={trigger} variant="secondary" onClick={() => setTreatments(true)}>Apri trattamenti cumulativi</Button></div>
+          <p>{sections.treatments.passes ? `${sections.treatments.passes} passaggi registrati per questo terreno.` : 'Nessun passaggio programmato.'}</p>
+          <div className="oe-row">
+            <Button ref={trigger} variant="secondary" onClick={() => setTreatments(true)}>Trattamenti cumulativi</Button>
+            <Button variant="secondary" onClick={() => setDialog('pruning')}>{plot.tech === 'T' ? 'Potatura selettiva' : 'Potatura meccanica'}</Button>
+            <Button variant="secondary" onClick={() => setDialog('harvest')}>Raccolta</Button>
+            {data.irrigation.status === 'installed' ? <Button variant="secondary" onClick={() => setDialog('policy')}>Politica irrigua</Button> : null}
+          </div>
         </div>
       </Card>
       <Card title="Azioni compatibili">
-        <div className="oe-stack">{data.compatibleActions.filter((a) => a.key !== 'irrigation').map((a) => <LockedAction key={a.key} label={a.label} kind={a.key === 'treatments' ? 'parameter' : 'not_implemented'} reason={a.reason ?? 'Non disponibile'} />)}</div>
+        <div className="oe-stack">{data.compatibleActions.filter((a) => !a.enabled).map((a) => <LockedAction key={a.key} label={a.label} kind={a.key === 'treatments' ? 'parameter' : 'not_implemented'} reason={a.reason ?? 'Non disponibile'} />)}</div>
       </Card>
       <Card title="Storico">
         <AuditTimeline events={data.history.map((h, i) => ({ id: `${h.type}-${i}`, at: h.at, description: h.label }))} emptyMessage="Nessun evento registrato per questo terreno" />
       </Card>
-      <TreatmentsDialog open={treatments} plotId={plot.id} onClose={() => setTreatments(false)} returnFocusRef={trigger} />
+      <TreatmentDialog open={treatments} plot={{ id: plot.id, districtId: plot.districtId, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }} onClose={() => setTreatments(false)} onDone={reload} returnFocusRef={trigger} />
+      <PruningDialog open={dialog === 'pruning'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
+      <HarvestDialog open={dialog === 'harvest'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }}
+        enabled={!!data.compatibleActions.find((a) => a.key === 'harvest')?.enabled} reason={data.compatibleActions.find((a) => a.key === 'harvest')?.reason ?? null} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
+      <IrrigationPolicyDialog open={dialog === 'policy'} plotId={plot.id} label={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
     </div>
-  );
-}
-
-/** OE-013 — Trattamenti cumulativi (dialogo). Riferimenti dal Balance; preventivo e autorizzazione bloccati da P0-26 con motivo. */
-function TreatmentsDialog({ open, plotId, onClose, returnFocusRef }: { open: boolean; plotId: string; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
-  const { data, error, loading, reload } = useApi<TreatmentsOverview>(open ? '/agronomy/treatments' : null);
-  const plot = data?.plots.find((p) => p.plotId === plotId) ?? null;
-  const blocker = data?.scheduler.blockers[0] ?? null;
-  const reason = blocker ? `${blocker.key}: ${blocker.reason}` : 'Programmazione non disponibile';
-  return (
-    <ConfirmDialog open={open} title="Trattamenti cumulativi" object={plot ? `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha · ${formatDecimal(String(plot.plants))} piante` : undefined}
-      confirmLabel="Autorizza catena" confirmDisabledReason={reason} cancelLabel="Chiudi" onConfirm={onClose} onCancel={onClose} returnFocusRef={returnFocusRef}
-      summary={
-        <div className="oe-stack">
-          {error && !data ? <ErrorState message={error.message} onRetry={reload} /> : null}
-          {loading && !data ? <LoadingState label="Carico i trattamenti" /> : null}
-          {data ? (
-            <>
-              <Banner tone="warning" title="Programmazione cumulativa bloccata">Preventivo e autorizzazione restano non disponibili. Sotto trovi i riferimenti del Balance: non sono un preventivo.</Banner>
-              <QuoteSummary state="unavailable" lines={[]} reason={data.quote.reason} />
-              {plot && plot.passes.length ? (
-                <DataTable<PassRef> caption="Passaggi di concimazione di riferimento" rows={plot.passes} rowId={(p) => p.passId}
-                  columns={[
-                    { key: 'p', header: 'Passaggio', render: (p) => p.passId },
-                    { key: 'sku', header: 'Prodotto', render: (p) => p.sku },
-                    { key: 'sh', header: 'Quota annua', align: 'right', render: (p) => pct(p.annualShare, 0) },
-                    { key: 'w', header: 'Finestra (ore dell’annata)', render: (p) => `${PASS_H(p.startH)}–${PASS_H(p.endH)}` },
-                    { key: 'kg', header: 'Quantità di riferimento', align: 'right', render: (p) => <Quantity value={p.referenceKg} unit="kg" /> },
-                    { key: 'eur', header: 'Materiale a listino', align: 'right', render: (p) => <Money value={p.referenceMaterialEur} /> },
-                  ]} />
-              ) : <EmptyState title="Nessun profilo di concimazione" kind="no_data" message="Per questa cultivar/tecnologia il Balance non ha un profilo." />}
-              <p className="oe-meta">Fitofarmaci in catalogo: {data.phytosanitary.map((f) => `${f.id} (€ ${formatDecimal(f.eurKg, 2)}/kg)`).join(' · ')}. Sconti quantità, mezzi propri/contoterzista e scorte arrivano con le tranche successive.</p>
-            </>
-          ) : null}
-        </div>
-      } />
   );
 }
 

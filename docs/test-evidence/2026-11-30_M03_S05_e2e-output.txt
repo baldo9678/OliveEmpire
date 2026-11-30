@@ -1,0 +1,59 @@
+shot desktop-01-starter-scelta
+PASS desktop: OE-041 età iniziale T 15 anni mostrata
+shot desktop-02-starter-conferma
+PASS desktop: OE-002 terreno starter assegnato (DEC-012)
+shot desktop-03-uliveti-starter
+PASS desktop: OE-012 cartella con bilancio idrico non calcolabile (P0-01)
+PASS desktop: OE-012 senza overflow orizzontale
+shot desktop-04-cartella
+PASS desktop: OE-046 durata 6 h per 10 ha
+shot desktop-05-irrigazione-preventivo
+PASS desktop: OE-046 installazione avviata con costo prenotato
+shot desktop-06-irrigazione-in-corso
+PASS desktop: OE-013 preventivo EDF con blocco materiali dichiarato
+shot desktop-07-trattamenti-preventivo
+PASS desktop: OE-049 preventivo potatura CT 7.000 €
+shot desktop-08-potatura-preventivo
+PASS desktop: OE-049 fuori finestra: passaggio escluso con motivo e conferma disabilitata
+PASS desktop: OE-015 raccolta bloccata con motivo P0-01
+shot desktop-09-raccolta-bloccata
+PASS desktop: OE-048 provenienza seed sintetico dichiarata, nessuna pioggia futura
+shot desktop-10-clima
+PASS desktop: OE-051 patologie non attive con motivo
+shot desktop-11-diagnostica
+shot desktop-12-acquisto-mezzo
+PASS desktop: OE-014 mezzo acquistato e posseduto
+PASS desktop: OE-052 preventivo materiali con sconto e motivi (minimi, credito)
+shot desktop-13-materiali
+PASS desktop: OE-052 ordine registrato con consegna
+PASS desktop: nessun errore JavaScript
+shot mobile-01-starter-scelta
+PASS mobile: OE-041 età iniziale T 15 anni mostrata
+shot mobile-02-starter-conferma
+PASS mobile: OE-002 terreno starter assegnato (DEC-012)
+shot mobile-03-uliveti-starter
+PASS mobile: OE-012 cartella con bilancio idrico non calcolabile (P0-01)
+PASS mobile: OE-012 senza overflow orizzontale
+shot mobile-04-cartella
+PASS mobile: OE-046 durata 6 h per 10 ha
+shot mobile-05-irrigazione-preventivo
+PASS mobile: OE-046 installazione avviata con costo prenotato
+shot mobile-06-irrigazione-in-corso
+PASS mobile: OE-013 preventivo EDF con blocco materiali dichiarato
+shot mobile-07-trattamenti-preventivo
+PASS mobile: OE-049 preventivo potatura CT 7.000 €
+shot mobile-08-potatura-preventivo
+PASS mobile: OE-049 fuori finestra: passaggio escluso con motivo e conferma disabilitata
+PASS mobile: OE-015 raccolta bloccata con motivo P0-01
+shot mobile-09-raccolta-bloccata
+PASS mobile: OE-048 provenienza seed sintetico dichiarata, nessuna pioggia futura
+shot mobile-10-clima
+PASS mobile: OE-051 patologie non attive con motivo
+shot mobile-11-diagnostica
+shot mobile-12-acquisto-mezzo
+PASS mobile: OE-014 mezzo acquistato e posseduto
+PASS mobile: OE-052 preventivo materiali con sconto e motivi (minimi, credito)
+shot mobile-13-materiali
+PASS mobile: OE-052 ordine registrato con consegna
+PASS mobile: nessun errore JavaScript
+RISULTATO 32/32

@@ -1,0 +1,347 @@
+import { useRef, useState } from 'react';
+import { ConfirmDialog, DataTable, EmptyState, ErrorState, FormField, KPI, LoadingState, LockedAction, Money, Quantity, QuoteSummary, StatusLabel } from '../../../ui/components';
+import { Banner, Button, Card } from '../../../ui/primitives';
+import { formatDecimal } from '../../../ui/format';
+import { useRouter } from '../../../routes/router';
+import { ApiError, post, request } from '../../api';
+import { useApi, useSession } from '../../session';
+import { TECH_LABEL, pct } from './shared';
+
+/**
+ * M03-S03/S04/S05 — Dialoghi e pagine operative (OE-013, 015, 045, 047, 048, 049, 050, 051, 052).
+ * Il client non calcola: preventivi, vincoli, motivi di blocco ed esiti arrivano dal server. Nessun commit all'apertura:
+ * preventivo → conferma → commit idempotente → esito. Stesso componente su desktop e mobile (OE-045).
+ */
+const fmtUtc = (iso: string): string => new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC';
+const newKey = (p: string): string => `${p}-${crypto.randomUUID()}`;
+
+export interface OwnedMachine { id: string; machineId: string; asset: string; tier: string | null; districtId: string; capexEur: string; bookValueEur: string; depreciatedEur: string; lifeAnnate: number }
+interface PlannedPass { key: string; plotId: string; passId: string; kind: string; sku: string | null; materialKg: number; workH: number; durationH: number; costEur: string; status: 'planned' | 'excluded'; reason: string | null; segments: Array<{ from: string; to: string }>; detail: Record<string, unknown> }
+interface OperationQuote { kind: string; passes: PlannedPass[]; totalCostEur: string; materials: Array<{ sku: string; requiredKg: number; availableKg: number; ok: boolean }>; warnings: string[]; blocked: { code: string; reason: string } | null; quoteToken: string }
+
+const PASS_LABEL: Record<string, string> = { CO01: 'CO01 organico', CO02_A: 'CO02 minerale (1° passaggio)', CO02_B: 'CO02 minerale (2°)', CO03: 'CO03 fioritura', CO04_A: 'CO04 accrescimento (1°)', CO04_B: 'CO04 accrescimento (2°)',
+  FT_1: 'Fitosanitario 1', FT_2: 'Fitosanitario 2', FT_3: 'Fitosanitario 3', TR_1: 'Trinciatura 1', TR_2: 'Trinciatura 2', PRUNE: 'Potatura', HARVEST_TABLE: 'Raccolta mensa', HARVEST_OIL: 'Raccolta olio' };
+
+/** Dialogo generico di autorizzazione: preventivo del server, passaggi EDF, esclusioni con motivo, conferma esplicita del parziale. */
+function OperationDialog({ open, title, object, kind, request: req, form, onClose, onDone, returnFocusRef }: {
+  open: boolean; title: string; object: string; kind: 'treatment' | 'pruning' | 'harvest'; request: Record<string, unknown> | null; form: React.ReactNode;
+  onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>;
+}) {
+  const { refresh } = useSession();
+  const [quote, setQuote] = useState<OperationQuote | null>(null);
+  const [qErr, setQErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [partial, setPartial] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const keyRef = useRef<{ intent: string; key: string } | null>(null);
+  async function doQuote() {
+    if (!req) return;
+    setBusy(true); setQErr(null); setDone(null);
+    try { setQuote((await post<{ quote: OperationQuote }>('/agronomy/operations/quote', { kind, request: req })).quote); }
+    catch (e) { setQuote(null); setQErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } finally { setBusy(false); }
+  }
+  async function commit() {
+    if (!quote || !req) return;
+    const intent = `${kind}|${quote.quoteToken}|${partial}`;
+    if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey(kind) };
+    setBusy(true);
+    try {
+      await post('/agronomy/operations', { kind, request: req, quoteToken: quote.quoteToken, acceptPartial: partial }, { 'Idempotency-Key': keyRef.current.key });
+      await refresh(); setDone('Autorizzazione registrata: i passaggi partono nelle loro finestre, anche offline.'); setQuote(null); onDone();
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === 'QUOTE_EXPIRED') { keyRef.current = null; setQErr('Il preventivo è cambiato: ricalcolalo e conferma di nuovo.'); setQuote(null); }
+      else setQErr(err?.message ?? 'Autorizzazione non riuscita');
+    } finally { setBusy(false); }
+  }
+  const excluded = quote?.passes.filter((p) => p.status === 'excluded') ?? [];
+  const disabled = !quote ? 'Calcola prima il preventivo' : quote.blocked ? quote.blocked.reason : excluded.length && !partial ? 'Alcuni passaggi sono esclusi: conferma l’autorizzazione parziale' : undefined;
+  return (
+    <ConfirmDialog open={open} title={title} object={object} submitting={busy} confirmLabel="Autorizza" confirmDisabledReason={disabled} cancelLabel="Chiudi"
+      onConfirm={() => void commit()} onCancel={() => { setQuote(null); setQErr(null); setDone(null); onClose(); }} returnFocusRef={returnFocusRef}
+      summary={
+        <div className="oe-stack">
+          {form}
+          <div><Button variant="secondary" onClick={() => { if (req && !busy) void doQuote(); }}>Calcola preventivo</Button></div>
+          {qErr ? <Banner tone="warning" title="Preventivo non disponibile">{qErr}</Banner> : null}
+          {done ? <Banner tone="success" title="Autorizzato">{done}</Banner> : null}
+          {quote ? (
+            <>
+              <QuoteSummary state={quote.blocked ? 'unavailable' : 'ready'} reason={quote.blocked?.reason} balanceVersion="Balance del mondo"
+                lines={[{ label: 'Costo lavorazioni (prenotato ora, addebitato all’esecuzione)', amount: quote.totalCostEur },
+                  ...quote.materials.map((m) => ({ label: `${m.sku} dal deposito (disponibile ${formatDecimal(String(Math.round(m.availableKg)))} kg)`, quantity: String(Math.round(m.requiredKg)), unit: 'kg' }))]}
+                warnings={quote.warnings} />
+              <DataTable<PlannedPass> caption="Passaggi pianificati (EDF)" rows={quote.passes} rowId={(p) => p.key}
+                columns={[
+                  { key: 'p', header: 'Passaggio', render: (p) => PASS_LABEL[p.passId] ?? p.passId },
+                  { key: 's', header: 'Stato', render: (p) => p.status === 'planned' ? <StatusLabel state="ready" label="Pianificato" /> : <StatusLabel state="locked" label="Escluso" reason={p.reason ?? ''} /> },
+                  { key: 't', header: 'Esecuzione', render: (p) => p.segments.length ? `${fmtUtc(p.segments[0]!.from)} → ${fmtUtc(p.segments[p.segments.length - 1]!.to)}` : (p.reason ?? '—') },
+                  { key: 'q', header: 'Materiale', align: 'right', render: (p) => p.materialKg ? <Quantity value={String(Math.round(p.materialKg))} unit="kg" /> : '—' },
+                  { key: 'h', header: 'Ore operative', align: 'right', render: (p) => formatDecimal(p.workH.toFixed(2)) },
+                  { key: 'c', header: 'Costo', align: 'right', render: (p) => <Money value={p.costEur} /> },
+                ]} />
+              {excluded.length ? (
+                <label className="oe-row"><input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} /> Autorizza solo i passaggi pianificabili ({excluded.length} esclusi con motivo)</label>
+              ) : null}
+            </>
+          ) : null}
+        </div>} />
+  );
+}
+
+function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }> }) {
+  return (
+    <label className="oe-field"><span className="oe-field__label">{label}</span>
+      <select className="oe-input" value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+    </label>
+  );
+}
+const machineOpts = (ms: OwnedMachine[], pred: (m: OwnedMachine) => boolean) => [{ value: '', label: '— nessuno —' }, ...ms.filter(pred).map((m) => ({ value: m.id, label: `${m.machineId} · ${m.id.slice(0, 8)}` }))];
+
+// ------------------------------------------------------------------------------------------------ OE-013 trattamenti
+export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
+  const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
+  const [mode, setMode] = useState<'own' | 'ct'>('ct');
+  const [tier, setTier] = useState('M');
+  const [sel, setSel] = useState<Record<string, boolean>>({ CO01: true });
+  const [dose, setDose] = useState('1');
+  const [ft, setFt] = useState('FT01');
+  const [tr, setTr] = useState(''); const [co, setCo] = useState(''); const [fi, setFi] = useState(''); const [tc, setTc] = useState('');
+  const passes = Object.entries(sel).filter(([, v]) => v).map(([k]) => (k.startsWith('FT') ? { passId: k, sku: ft } : k.startsWith('CO') ? { passId: k, doseFraction: Number(dose) } : { passId: k }));
+  const pairs = (att: string) => (tr && att ? [{ tractorId: tr, attachmentId: att }] : undefined);
+  const req = passes.length ? { districtId: plot.districtId, plotIds: [plot.id], mode, ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
+  return (
+    <OperationDialog open={open} title="Trattamenti cumulativi" object={plot.label} kind="treatment" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+      form={
+        <div className="oe-stack">
+          <fieldset className="oe-stack"><legend>Passaggi (un passaggio per prodotto e appezzamento)</legend>
+            <div className="oe-grid oe-grid--2">{Object.keys(PASS_LABEL).filter((k) => /^(CO|FT|TR)/.test(k)).map((k) => (
+              <label key={k} className="oe-row"><input type="checkbox" checked={!!sel[k]} onChange={(e) => setSel({ ...sel, [k]: e.target.checked })} /> {PASS_LABEL[k]}</label>))}</div>
+          </fieldset>
+          <div className="oe-grid oe-grid--2">
+            <FormField label="Dose concimi rispetto alla raccomandazione" value={dose} onChange={setDose} unit="× dose kg/pianta" inputMode="decimal" help="1 = dose del profilo cultivar/tecnologia; massimo 2" />
+            <Select label="Fitofarmaco" value={ft} onChange={setFt} options={[{ value: 'FT01', label: 'FT01 fungicida' }, { value: 'FT02', label: 'FT02 mosca' }, { value: 'FT03', label: 'FT03 BIO' }]} />
+            <Select label="Esecuzione" value={mode} onChange={(v) => setMode(v as 'own' | 'ct')} options={[{ value: 'ct', label: 'Contoterzista' }, { value: 'own', label: 'Mezzi propri' }]} />
+            {mode === 'ct' ? <Select label="Servizio CT" value={tier} onChange={setTier} options={[{ value: 'S', label: 'Economico (S)' }, { value: 'M', label: 'Ordinario (M)' }, { value: 'L', label: 'Rapido (L)' }]} /> : null}
+          </div>
+          {mode === 'own' ? (
+            owned.length ? <div className="oe-grid oe-grid--2">
+              <Select label="Trattore" value={tr} onChange={setTr} options={machineOpts(owned, (m) => m.asset.startsWith('Trattore'))} />
+              <Select label="Spandiconcime" value={co} onChange={setCo} options={machineOpts(owned, (m) => m.asset === 'concime')} />
+              <Select label="Atomizzatore" value={fi} onChange={setFi} options={machineOpts(owned, (m) => m.asset === 'fito')} />
+              <Select label="Trincia" value={tc} onChange={setTc} options={machineOpts(owned, (m) => m.asset === 'trincia')} />
+            </div> : <LockedAction label="Mezzi propri" kind="resource" reason="Nessun mezzo proprio in questo distretto: acquistalo dal parco macchine o usa il contoterzista." remedyHref="/uliveti/mezzi" remedyLabel="Parco macchine" />
+          ) : null}
+        </div>} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-049 / OE-050 potatura
+export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
+  const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
+  const low = plot.tech !== 'T';
+  const [intensity, setIntensity] = useState('ordinary');
+  const [mode, setMode] = useState<'own' | 'ct'>('ct');
+  const [tr, setTr] = useState(''); const [tl, setTl] = useState(''); const [pr, setPr] = useState('');
+  const kits = owned.filter((m) => m.asset === 'kit_potatura_selettiva').map((m) => m.id);
+  const req = { districtId: plot.districtId, plotIds: [plot.id], intensity, mode, ...(mode === 'own' ? (low ? { tractorId: tr || undefined, prunerId: pr || undefined } : { kitIds: kits, tractorId: tr || undefined, trailerId: tl || undefined }) : {}) };
+  return (
+    <OperationDialog open={open} title={low ? 'Potatura meccanica su chioma bassa' : 'Potatura selettiva'} object={plot.label} kind="pruning" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+      form={
+        <div className="oe-stack">
+          <p className="oe-meta">{low ? 'Chioma bassa I/S: potatrice compatibile o servizio CT; la riforma strutturale resta distinta.' : 'Tradizionale: squadra con strumenti manuali; trattore e rimorchio solo per i residui (smaltimento astratto).'} Cooldown biennale per appezzamento.</p>
+          <div className="oe-grid oe-grid--2">
+            <Select label="Intensità" value={intensity} onChange={setIntensity} options={[{ value: 'light', label: 'Leggera' }, { value: 'ordinary', label: 'Ordinaria' }, { value: 'intense', label: 'Intensa' }, { value: 'reform', label: 'Riforma' }]} />
+            <Select label="Esecuzione" value={mode} onChange={(v) => setMode(v as 'own' | 'ct')} options={[{ value: 'ct', label: 'Contoterzista' }, { value: 'own', label: low ? 'Potatrice propria' : `Squadra propria (${kits.length} kit)` }]} />
+            {mode === 'own' ? <Select label="Trattore" value={tr} onChange={setTr} options={machineOpts(owned, (m) => m.asset.startsWith('Trattore'))} /> : null}
+            {mode === 'own' && !low ? <Select label="Rimorchio residui" value={tl} onChange={setTl} options={machineOpts(owned, (m) => m.asset === 'rimorchio')} /> : null}
+            {mode === 'own' && low ? <Select label="Potatrice" value={pr} onChange={setPr} options={machineOpts(owned, (m) => m.asset === 'potatrice_bassa')} /> : null}
+          </div>
+        </div>} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-015 raccolta
+export function HarvestDialog({ open, plot, enabled, reason, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
+  const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
+  const [method, setMethod] = useState('manual');
+  const [dest, setDest] = useState('oil');
+  const [mode, setMode] = useState<'own' | 'ct'>('own');
+  const [workers, setWorkers] = useState('10'); const [ops, setOps] = useState('2'); const [helpers, setHelpers] = useState('1'); const [rented, setRented] = useState('2');
+  const toolIds = owned.filter((m) => m.asset === 'abbacchiatore').map((m) => m.id);
+  const machineIds = owned.filter((m) => m.asset === (method === 'shaker' ? 'scuotitore' : 'scavallante')).map((m) => m.id);
+  const req = enabled ? { districtId: plot.districtId, plotIds: [plot.id], method, destination: dest, mode,
+    ...(method === 'manual' ? { workers: Number(workers) } : method === 'electric' ? { operators: Number(ops), helpers: Number(helpers), rentedTools: Number(rented), ownToolIds: toolIds } : mode === 'own' ? { machineIds } : {}) } : null;
+  return (
+    <OperationDialog open={open} title="Raccolta" object={plot.label} kind="harvest" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+      form={enabled ? (
+        <div className="oe-stack">
+          <div className="oe-grid oe-grid--2">
+            <Select label="Tecnica" value={method} onChange={setMethod} options={[{ value: 'manual', label: 'Manuale selettiva' }, { value: 'electric', label: 'Abbacchiatori' }, { value: 'shaker', label: 'Scuotitore (T/I)' }, { value: 'overrow', label: 'Scavallante (S)' }]} />
+            <Select label="Destinazione" value={dest} onChange={setDest} options={[{ value: 'oil', label: 'Olio' }, { value: 'table', label: 'Mensa (classificata per calibro)' }]} />
+            {method === 'shaker' || method === 'overrow' ? <Select label="Esecuzione" value={mode} onChange={(v) => setMode(v as 'own' | 'ct')} options={[{ value: 'ct', label: 'Contoterzista (€/ha)' }, { value: 'own', label: `Macchina propria (${machineIds.length})` }]} /> : null}
+            {method === 'manual' ? <FormField label="Operai" value={workers} onChange={setWorkers} inputMode="numeric" unit="persone" help="Oltre 1 addetto per ettaro la produttività marginale cala (congestione)" /> : null}
+            {method === 'electric' ? <>
+              <FormField label="Operatori abbacchiatore" value={ops} onChange={setOps} inputMode="numeric" />
+              <FormField label="Aiuti (reti e cassette)" value={helpers} onChange={setHelpers} inputMode="numeric" />
+              <FormField label="Abbacchiatori a noleggio" value={rented} onChange={setRented} inputMode="numeric" help={`Propri nel distretto: ${toolIds.length}`} />
+            </> : null}
+          </div>
+          <p className="oe-meta">Il raccolto resta in campo in attesa di conferimento o trasformazione e la qualità decade nel tempo. Nessuna vendita garantita.</p>
+        </div>
+      ) : <LockedAction label="Raccolta" kind="parameter" reason={reason ?? 'Non disponibile'} />} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-047 politica irrigua
+interface PolicyView { installed: boolean; installStatus: string; policy: string; budgetEurSeason: string; policies: Array<{ key: string; triggerMm: number; targetMm: number; quotaShare: number }>; eurPerMmHa: number; needMm: number; ordinaryQuotaMm: number;
+  season: { quotaMm: string | null; irrigationMm: string; waterCostEur: string; soilWaterMm: string } | null; climate: { status: string; reason: string | null; provenance: string | null }; depreciation: { lifeAnnate: number; maintenanceFraction: number } | null }
+export function IrrigationPolicyDialog({ open, plotId, label, onClose, onDone, returnFocusRef }: { open: boolean; plotId: string; label: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const v = useApi<PolicyView>(open ? `/agronomy/plots/${encodeURIComponent(plotId)}/irrigation/policy` : null);
+  const [policy, setPolicy] = useState<string | null>(null);
+  const [budget, setBudget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const d = v.data;
+  const pol = policy ?? d?.policy ?? 'none'; const bud = budget ?? d?.budgetEurSeason ?? '0';
+  async function save() {
+    setBusy(true); setMsg(null);
+    try { await request('PUT', `/agronomy/plots/${encodeURIComponent(plotId)}/irrigation/policy`, { policy: pol, budgetEurSeason: bud }); setMsg('Politica salvata.'); v.reload(); onDone(); }
+    catch (e) { setMsg(e instanceof ApiError ? e.message : 'Salvataggio non riuscito'); } finally { setBusy(false); }
+  }
+  return (
+    <ConfirmDialog open={open} title="Politica irrigua e budget" object={label} confirmLabel="Salva politica" submitting={busy} cancelLabel="Chiudi" onConfirm={() => void save()} onCancel={onClose} returnFocusRef={returnFocusRef}
+      confirmDisabledReason={!d ? 'Caricamento' : !d.installed ? 'Serve un impianto irriguo installato: nessuna irrigazione senza impianto' : undefined}
+      summary={
+        <div className="oe-stack">
+          {v.error && !d ? <ErrorState message={v.error.message} onRetry={v.reload} /> : null}
+          {v.loading && !d ? <LoadingState label="Carico la politica" /> : null}
+          {d ? <>
+            {d.climate.status !== 'available' ? <Banner tone="warning" title="Irrigazione automatica non eseguibile">{d.climate.reason}</Banner> : <Banner tone="info" title="Provenienza del clima">{d.climate.provenance}</Banner>}
+            <div className="oe-grid oe-grid--2">
+              <Select label="Politica" value={pol} onChange={setPolicy} options={d.policies.map((p) => ({ value: p.key, label: `${p.key} · avvio sotto ${p.triggerMm} mm, obiettivo ${p.targetMm} mm, quota ${Math.round(p.quotaShare * 100)}%` }))} />
+              <FormField label="Budget per annata" value={bud} onChange={setBudget} unit="€" inputMode="decimal" help={`Acqua e funzionamento: € ${formatDecimal(String(d.eurPerMmHa), 2)} per mm·ha`} />
+            </div>
+            <section className="oe-grid oe-grid--kpi">
+              <KPI label="Fabbisogno cultivar" value={{ status: 'available', value: `${d.needMm} mm` }} />
+              <KPI label="Quota ordinaria" value={{ status: 'available', value: `${formatDecimal(d.ordinaryQuotaMm.toFixed(0))} mm` }} period="prima dei fattori di siccità e di politica" />
+              <KPI label="Irrigato nell’annata" value={d.season ? { status: 'available', value: `${formatDecimal(Number(d.season.irrigationMm).toFixed(1))} mm` } : { status: 'unavailable', reason: 'Nessun bilancio idrico nell’annata' }} />
+              <KPI label="Spesa acqua" value={d.season ? { status: 'available', value: <Money value={d.season.waterCostEur} /> } : { status: 'unavailable', reason: 'Nessun bilancio idrico nell’annata' }} />
+            </section>
+            {d.depreciation ? <p className="oe-meta">Impianto: ammortamento su {d.depreciation.lifeAnnate} annate, manutenzione {pct(String(d.depreciation.maintenanceFraction), 0)} del costo per annata.</p> : null}
+            {msg ? <Banner tone="info">{msg}</Banner> : null}
+          </> : null}
+        </div>} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-052 materiali
+export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { open: boolean; districts: string[]; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const { refresh } = useSession();
+  const [districtSel, setDistrict] = useState<string | null>(null);
+  const district = districtSel ?? districts[0] ?? '';
+  const [sku, setSku] = useState('CO01'); const [qty, setQty] = useState('1000'); const [tier, setTier] = useState('regionale');
+  const stock = useApi<{ stock: Array<{ sku: string; availableKg: number; reservedKg: number }>; orders: Array<{ id: string; sku: string; qtyKg: string; status: string; deliverAt: string; totalEur: string }>; suppliers: Array<{ tier: string; price_factor: number; delivery_h: number }> }>(open && district ? `/agronomy/materials?districtId=${encodeURIComponent(district)}` : null, [district]);
+  const [q, setQ] = useState<{ totalEur: string; discount: number; discountReason: string | null; deliveryRealH: number; minimumReason: string; creditReason: string } | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const keyRef = useRef<{ intent: string; key: string } | null>(null);
+  const body = { districtId: district, sku, qtyKg: Number(qty), supplierTier: tier };
+  async function quote() { setMsg(null); try { setQ((await post<{ quote: typeof q }>('/agronomy/materials/quote', body)).quote); } catch (e) { setQ(null); setMsg(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
+  async function buy() {
+    if (!q) return;
+    const intent = JSON.stringify(body) + q.totalEur; if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey('material') };
+    setBusy(true);
+    try { await post('/agronomy/materials/orders', { ...body, expectedTotalEur: q.totalEur }, { 'Idempotency-Key': keyRef.current.key }); await refresh(); setMsg(`Ordine registrato: consegna nel deposito del distretto tra ${q.deliveryRealH} h reali.`); setQ(null); stock.reload(); }
+    catch (e) { setMsg(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
+  }
+  return (
+    <ConfirmDialog open={open} title="Acquisto concimi e fitofarmaci" object={district} confirmLabel="Acquista" submitting={busy} cancelLabel="Chiudi" onConfirm={() => void buy()} onCancel={onClose} returnFocusRef={returnFocusRef}
+      confirmDisabledReason={q ? undefined : 'Calcola prima il preventivo'}
+      summary={
+        <div className="oe-stack">
+          {districts.length ? null : <EmptyState title="Nessun distretto" kind="no_data" message="Serve un appezzamento per avere un deposito di distretto." />}
+          <div className="oe-grid oe-grid--2">
+            <Select label="Distretto" value={district} onChange={(v) => { setDistrict(v); setQ(null); }} options={districts.map((d) => ({ value: d, label: d }))} />
+            <Select label="Prodotto" value={sku} onChange={(v) => { setSku(v); setQ(null); }} options={['CO01', 'CO02', 'CO03', 'CO04', 'FT01', 'FT02', 'FT03'].map((s) => ({ value: s, label: s }))} />
+            <FormField label="Quantità" value={qty} onChange={(v) => { setQty(v); setQ(null); }} unit="kg" inputMode="decimal" />
+            <Select label="Fornitore" value={tier} onChange={(v) => { setTier(v); setQ(null); }} options={(stock.data?.suppliers ?? []).map((s) => ({ value: s.tier, label: `${s.tier} · fattore ${s.price_factor} · consegna ${formatDecimal(s.delivery_h.toFixed(2))} h` }))} />
+          </div>
+          <div><Button variant="secondary" onClick={() => void quote()}>Calcola preventivo</Button></div>
+          {q ? <QuoteSummary state="ready" lines={[{ label: `${sku} × ${qty} kg`, amount: q.totalEur }]} warnings={[q.discountReason ?? `Sconto quantità ${pct(String(q.discount), 1)}`, q.minimumReason, q.creditReason]} /> : null}
+          {msg ? <Banner tone="info">{msg}</Banner> : null}
+          {stock.data ? <DataTable caption="Giacenze del deposito" rows={stock.data.stock} rowId={(s) => s.sku} emptyMessage="Deposito vuoto"
+            columns={[{ key: 's', header: 'Prodotto', render: (s) => s.sku }, { key: 'a', header: 'Disponibile', align: 'right', render: (s) => <Quantity value={String(Math.round(s.availableKg))} unit="kg" /> }, { key: 'r', header: 'Riservato', align: 'right', render: (s) => <Quantity value={String(Math.round(s.reservedKg))} unit="kg" /> }]} /> : null}
+        </div>} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-048 clima
+export function ClimatePage() {
+  const { path } = useRouter();
+  const plotId = path.split('/').filter(Boolean)[2] ?? '';
+  const folder = useApi<{ plot: { districtId: string; locality: string; cultivar: string; tech: string }; sections: { water: { status: string; reason?: string; value?: Record<string, string | null> } } }>(plotId ? `/agronomy/plots/${encodeURIComponent(plotId)}` : null);
+  const district = folder.data?.plot.districtId;
+  const c = useApi<{ mode: string; status: string; reason: string | null; provenance: string | null; seed: { meanMm: number; sdMm: number; note: string }; rainToDateMm: number[]; droughtClass: number | null; heat: number | null; elapsedSlots: number; slotRealH: number; seasonNo: number }>(district ? `/agronomy/districts/${encodeURIComponent(district)}/climate` : null, [district]);
+  if (folder.error && !folder.data) return <ErrorState message={folder.error.message} onRetry={folder.reload} />;
+  if (!folder.data || (!c.data && !c.error)) return <LoadingState label="Carico clima e bilancio idrico" />;
+  const d = c.data; const w = folder.data.sections.water;
+  const max = Math.max(1, ...(d?.rainToDateMm ?? [1]));
+  const DROUGHT = ['normale', 'secca', 'siccità', 'estrema'];
+  return (
+    <div className="oe-stack">
+      <div className="oe-page-head"><div><h1>Clima e bilancio idrico</h1><p className="oe-meta">{folder.data.plot.locality} ({district}) · annata {d?.seasonNo}</p></div>
+        {d?.status === 'available' ? <StatusLabel state="ready" label={d.provenance ?? ''} /> : <StatusLabel state="unavailable" label="Clima non disponibile" />}</div>
+      {d?.status !== 'available' ? <Banner tone="warning" title="Serie climatica non disponibile">{d?.reason ?? c.error?.message}</Banner> : null}
+      {d?.mode === 'synthetic_test' ? <Banner tone="warning" title="Dati sintetici di test">Questa realizzazione climatica è sintetica e serve a verificare le formule: non è un’osservazione.</Banner> : null}
+      <section className="oe-grid oe-grid--kpi">
+        <KPI label="Pioggia media del seed" value={{ status: 'available', value: `${d?.seed.meanMm ?? '—'} mm` }} period={d?.seed.note} />
+        <KPI label="Regime dell’annata" value={d?.droughtClass === null || d?.droughtClass === undefined ? { status: 'unavailable', reason: 'Nessuna realizzazione climatica' } : { status: 'available', value: DROUGHT[d.droughtClass] ?? '—' }} period="determina la quota irrigua regionale" />
+        <KPI label="Riserva idrica del suolo" value={w.status === 'available' ? { status: 'available', value: `${w.value?.soilWaterMm} mm` } : { status: 'unavailable', reason: w.reason ?? '' }} />
+        <KPI label="Copertura estiva ET" value={w.status === 'available' && w.value?.summerCoverage ? { status: 'available', value: pct(w.value.summerCoverage, 0) } : { status: 'unavailable', reason: 'Estate non ancora iniziata o clima assente' }} />
+      </section>
+      <Card title="Pioggia per sottointervallo (solo periodi trascorsi)">
+        {d && d.rainToDateMm.length ? (
+          <div role="img" aria-label={`Pioggia di ${d.rainToDateMm.length} sottointervalli trascorsi`} style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 120 }}>
+            {d.rainToDateMm.map((r, i) => <div key={i} title={`${r.toFixed(1)} mm`} style={{ width: 8, height: `${(r / max) * 100}%`, background: 'var(--oe-action)' }} />)}
+          </div>) : <EmptyState title="Nessun dato" kind="no_data" message="Nessun sottointervallo trascorso o clima non disponibile. La pioggia futura non viene mai mostrata." />}
+      </Card>
+      {w.status === 'available' && w.value ? (
+        <Card title="Bilancio dell’annata (mm)">
+          <DataTable caption="Bilancio idrico" rows={[w.value]} rowId={() => 'b'} columns={[
+            { key: 'r', header: 'Pioggia', align: 'right', render: (x) => x.rainMm }, { key: 'i', header: 'Irrigazione', align: 'right', render: (x) => x.irrigationMm },
+            { key: 'e', header: 'ET effettiva', align: 'right', render: (x) => x.etMm }, { key: 'o', header: 'Drenaggio', align: 'right', render: (x) => x.overflowMm }, { key: 's', header: 'Riserva', align: 'right', render: (x) => x.soilWaterMm }]} />
+        </Card>) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-051 diagnostica
+export function PhytoPage() {
+  const { path } = useRouter();
+  const plotId = path.split('/').filter(Boolean)[2] ?? '';
+  const d = useApi<{ status: string; reason: string; events: Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>; products: Array<{ sku: string; eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>; protections: Array<{ plotId: string; sku: string; efficacy: string; protectedUntil: string; active: boolean }> }>('/agronomy/phytosanitary');
+  const f = useApi<{ plot: { health: string; locality: string; cultivar: string; tech: string } }>(plotId ? `/agronomy/plots/${encodeURIComponent(plotId)}` : null);
+  if (d.error && !d.data) return <ErrorState message={d.error.message} onRetry={d.reload} />;
+  if (!d.data) return <LoadingState label="Carico la diagnostica" />;
+  const mine = d.data.protections.filter((p) => p.plotId === plotId);
+  return (
+    <div className="oe-stack">
+      <div className="oe-page-head"><div><h1>Diagnostica fitosanitaria</h1><p className="oe-meta">{f.data ? `${f.data.plot.locality} · ${f.data.plot.cultivar} ${TECH_LABEL[f.data.plot.tech] ?? f.data.plot.tech} · salute ${pct(f.data.plot.health, 0)}` : ''}</p></div><StatusLabel state="locked" label="Patologie non attive" /></div>
+      <Banner tone="warning" title="Motore patologico non attivo">{d.data.reason}</Banner>
+      <Card title="Rischi registrati nel Balance (non attivi)">
+        <DataTable caption="Eventi" rows={d.data.events} rowId={(e) => e.event} columns={[
+          { key: 'e', header: 'Evento', render: (e) => e.event }, { key: 'p', header: 'Probabilità annua di base', align: 'right', render: (e) => pct(String(e.annual_probability), 1) },
+          { key: 'l', header: 'Perdita potenziale', align: 'right', render: (e) => (e.loss_range ? `${pct(String(e.loss_range[0]), 0)}–${pct(String(e.loss_range[1]), 0)}` : 'pluriennale grave') },
+          { key: 's', header: 'Stato', render: () => <StatusLabel state="locked" label="Non attivo" /> }]} />
+      </Card>
+      <Card title="Protezioni applicate a questo terreno">
+        {mine.length ? <DataTable caption="Protezioni" rows={mine} rowId={(p) => `${p.sku}-${p.protectedUntil}`} columns={[
+          { key: 's', header: 'Prodotto', render: (p) => p.sku }, { key: 'e', header: 'Efficacia', align: 'right', render: (p) => pct(p.efficacy, 0) },
+          { key: 'u', header: 'Protetto fino a', render: (p) => fmtUtc(p.protectedUntil) }, { key: 'a', header: 'Stato', render: (p) => <StatusLabel state={p.active ? 'ready' : 'completed'} label={p.active ? 'Attiva' : 'Scaduta'} /> }]} />
+          : <EmptyState title="Nessuna protezione" kind="no_data" message="Nessun trattamento fitosanitario eseguito: puoi autorizzarlo dai trattamenti cumulativi della cartella." cta={{ label: 'Apri la cartella', href: `/uliveti/terreni/${plotId}` }} />}
+      </Card>
+    </div>
+  );
+}
