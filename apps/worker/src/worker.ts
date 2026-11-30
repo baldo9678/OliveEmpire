@@ -1,5 +1,6 @@
 import { closeExpiredTutorials, drainDue, ensureRecurringForAllWorlds, seasonHandlers, simulationHandlers, type HandlerRegistry, type Pool } from '@olive/database';
 import type { Clock } from '@olive/simulation';
+import { CODE_ENGINE_VERSION } from '@olive/database';
 
 /** Registro degli handler di dominio. Le milestone successive aggiungono i propri tipi qui. */
 export function defaultHandlers(): HandlerRegistry {
@@ -13,6 +14,8 @@ export interface WorkerOptions {
   pollMs: number;
   leaseSeconds: number;
   handlers?: HandlerRegistry;
+  /** Versione di motore dei mondi elaborati (M01-a). Default: motore del codice in esecuzione. */
+  engineVersion?: string;
   log?: (m: string) => void;
 }
 
@@ -26,7 +29,14 @@ export class Worker {
   private readonly handlers: HandlerRegistry;
   constructor(private readonly opts: WorkerOptions) {
     this.handlers = opts.handlers ?? defaultHandlers();
+    this.engine = opts.engineVersion ?? CODE_ENGINE_VERSION;
+    // Gli handler di questo pacchetto implementano solo il motore del codice: mai applicarli ad altri motori.
+    if (this.engine !== CODE_ENGINE_VERSION && !opts.handlers) {
+      throw new Error(`Worker con handler del motore ${CODE_ENGINE_VERSION} non può elaborare mondi del motore ${this.engine}`);
+    }
   }
+
+  private readonly engine: string;
 
   private lastEnsure = 0;
 
@@ -34,8 +44,8 @@ export class Worker {
     // Catene periodiche sempre presenti (dopo un crash o per mondi appena creati).
     const now = this.opts.clock.now().getTime();
     if (now - this.lastEnsure >= 60_000 || this.lastEnsure === 0) {
-      await ensureRecurringForAllWorlds(this.opts.pool, this.opts.clock.now());
-      await closeExpiredTutorials(this.opts.pool, this.opts.clock.now()); // stesso clock delle API che creano le sessioni
+      await ensureRecurringForAllWorlds(this.opts.pool, this.opts.clock.now(), this.engine);
+      await closeExpiredTutorials(this.opts.pool, this.opts.clock.now(), this.engine); // stesso clock delle API che creano le sessioni
       this.lastEnsure = now;
     }
     const { processed, results } = await drainDue(this.opts.pool, this.handlers, {
@@ -43,6 +53,7 @@ export class Worker {
       now: this.opts.clock.now(),
       leaseSeconds: this.opts.leaseSeconds,
       maxEvents: 500,
+      engineVersion: this.engine,
     });
     if (processed > 0) this.opts.log?.(`[worker ${this.opts.workerId}] ${processed} eventi: ${JSON.stringify(results)}`);
     return processed;

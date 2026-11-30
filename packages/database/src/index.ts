@@ -1,5 +1,6 @@
 export * from './db';
 export * from './migrate';
+export * from './guards';
 export * from './seed';
 export * from './services/outbox';
 export * from './services/scheduler';
@@ -49,3 +50,4 @@ export * from './services/land-reserve';
 export * from './services/structural-market';
 export * from './services/shipments';
 export * from './services/land-market';
+export * from './services/balance-v3522';

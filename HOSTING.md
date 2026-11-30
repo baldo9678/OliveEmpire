@@ -19,5 +19,6 @@ La demo a turni gira su un indirizzo fisso, per esempio `https://oliveempire.onr
 
 - La partita resta salvata nel database Neon: si riprende da dove la si è lasciata, anche dopo giorni.
 - Dopo 15 minuti senza visite il sito si addormenta: la prima apertura successiva attende circa un minuto.
-- Ogni aggiornamento del codice su GitHub viene pubblicato da solo. Se cambia il catalogo di bilanciamento la partita di prova riparte da zero.
+- Ogni aggiornamento del codice su `main` viene pubblicato da solo. La partita non riparte da zero quando cambia il catalogo: dal M01-a (migrazione v3.5.22) l'aggiornamento del catalogo dei mondi non avviene più all'avvio e richiede il comando esplicito `pnpm demo -- --upgrade-worlds`; senza, la demo si ferma con un messaggio.
+- Salvaguardia M01-a: se il codice pubblicato contiene migrazioni SQL non ancora applicate, la demo le applica a Neon solo se su Render è impostata la variabile `OLIVE_DB_AUTHORIZED` uguale al nome del database Neon (es. `neondb`); altrimenti si ferma senza modificare il database. Fare prima il backup (branch Neon), poi impostare la variabile, poi rimuoverla dopo l'avvio.
 - Il mondo e il tempo di gioco sono condivisi: chi apre il sito e preme «Avanza» fa avanzare il tempo per tutti. È una demo di prova, non un server pubblico.

@@ -12,12 +12,13 @@ interface WorldRow {
   balance_version_id: string;
   initial_capital: string;
   tax_rate: string;
+  engine_version: string;
 }
 
 export async function getWorldByName(q: Queryable, name: string): Promise<WorldRow | null> {
   return maybeOne<WorldRow>(
     q,
-    `SELECT w.id, w.name, w.status, w.epoch_at, b.version, w.balance_version_id, w.initial_capital, w.tax_rate
+    `SELECT w.id, w.name, w.status, w.epoch_at, b.version, w.balance_version_id, w.initial_capital, w.tax_rate, w.engine_version
        FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.name = $1`,
     [name],
   );
@@ -26,7 +27,7 @@ export async function getWorldByName(q: Queryable, name: string): Promise<WorldR
 export async function getWorld(q: Queryable, id: string): Promise<WorldRow> {
   const w = await maybeOne<WorldRow>(
     q,
-    `SELECT w.id, w.name, w.status, w.epoch_at, b.version, w.balance_version_id, w.initial_capital, w.tax_rate
+    `SELECT w.id, w.name, w.status, w.epoch_at, b.version, w.balance_version_id, w.initial_capital, w.tax_rate, w.engine_version
        FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1`,
     [id],
   );

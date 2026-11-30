@@ -1,0 +1,158 @@
+import { z } from 'zod';
+
+/**
+ * Contratto di schema del Balance v3.5.22 (Master §1, schema_version 1). Lo schema descrive forma, tipi e domini;
+ * NON contiene valori di gioco. Le sezioni non ancora consumate dal motore v3.5.22 sono validate in forma
+ * generica (oggetto, numeri finiti) e verranno tipizzate dalla slice che le adotta, senza cambiare il JSON.
+ */
+
+export const SUPPORTED_VERSION = '3.5.22';
+export const SUPPORTED_SCHEMA_VERSION = 1;
+
+export const REQUIRED_SECTIONS = [
+  'meta', 'clock', 'land', 'cultivars', 'agriculture', 'industry', 'property', 'mensa', 'oil', 'packaging',
+  'market', 'commercial', 'logistics', 'research', 'management', 'finance', 'progression', 'consortium', 'account',
+] as const;
+export type SectionName = (typeof REQUIRED_SECTIONS)[number];
+
+const num = z.number().refine(Number.isFinite, 'numero non finito');
+const pos = num.refine((n) => n > 0, 'deve essere > 0');
+const nonNeg = num.refine((n) => n >= 0, 'deve essere ≥ 0');
+const fraction = num.refine((n) => n >= 0 && n <= 1, 'frazione fuori da [0,1]');
+const intPos = z.number().int().positive();
+
+export const metaSchema = z.looseObject({
+  version: z.string(),
+  schema_version: z.number().int(),
+  currency: z.literal('EUR'),
+  status: z.string(),
+  units: z.string(),
+  patch_policy: z.string(),
+  pending_policy: z.string(),
+  pending_notes: z.record(z.string(), z.string().min(1)),
+  provisional_values: z.record(z.string(), z.string()),
+  implementation_choices: z.array(z.string()),
+});
+
+export const clockSchema = z.looseObject({
+  season_real_h: pos,
+  biological_days: intPos,
+  production_tick_min: pos,
+  weather_tick_h: pos,
+  agriculture_tick_h: pos,
+  market_update_h: pos,
+  npc_decision_h: pos,
+  agri_work_h_day: pos,
+  harvest_work_h_day: pos,
+  industrial_campaign_h: pos,
+  industrial_campaign_shift_by_level: z.array(pos),
+  industrial_regular_shift_by_level: z.array(pos),
+  premium_schedule_days: pos,
+  empty_return_weekday: z.enum(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']),
+  empty_return_utc_hour: z.number().int().min(0).max(23).nullable(),
+});
+
+export const techLetterSchema = z.enum(['T', 'I', 'S']);
+
+export const landCatalogEntrySchema = z.strictObject({
+  sku: z.string().regex(/^[A-Z]+-[TIS]-\d+-\d+$/),
+  cultivar: z.string(),
+  tecnologia: techLetterSchema,
+  eta_acquisto: z.number().int().nonnegative(),
+  ha: pos,
+  prezzo_base_eur_ha: pos,
+});
+export type LandCatalogEntry = z.infer<typeof landCatalogEntrySchema>;
+
+export const districtSchema = z.strictObject({
+  district_id: z.string().regex(/^[A-Z]{2}-[A-Z]+-\d{2}$/),
+  localita: z.string().min(1),
+  cultivar: z.string(),
+  ha_totali: pos,
+});
+export type District = z.infer<typeof districtSchema>;
+
+export const landSchema = z.looseObject({
+  starter_cash: pos,
+  starter_ha: pos,
+  fee: fraction,
+  price_count_coefficient: nonNeg,
+  price_count_exponent: pos,
+  district_coefficient: nonNeg,
+  district_free_threshold: nonNeg,
+  company_area_cap: fraction,
+  direct_crop_cap: fraction,
+  catalog: z.array(landCatalogEntrySchema).min(1),
+  districts: z.array(districtSchema).min(1),
+  renewal_eur_ha: z.record(z.string(), pos),
+  renewal_factor: z.record(z.string(), pos),
+  renewal_recommended_age: z.record(z.string(), z.unknown()),
+});
+
+export const cultivarSchema = z.strictObject({
+  country: z.string().length(2),
+  /** Sistemi acquistabili, eventuale nota legacy tra parentesi: "S (I legacy)". */
+  systems: z.string().regex(/^[TIS]+( \([TIS] legacy\))?$/),
+  yield_T_kg_ha: pos,
+  oil_mass_fraction: fraction,
+  fresh_table_eur_kg: pos.nullable(),
+  fresh_oil_eur_kg: pos,
+  fruit_ref_g: pos,
+  q_table: num.nullable(),
+  q_oil: num,
+});
+export type Cultivar = z.infer<typeof cultivarSchema>;
+
+const ageCurve = z.array(z.tuple([nonNeg, nonNeg])).min(2);
+export const techProfileSchema = z.looseObject({ density_ha: pos, yield_factor: pos, drought_factor: pos, age_curve: ageCurve });
+
+export const machineFamilySchema = z.strictObject({
+  entry_eur: pos,
+  nominal_capacity: z.array(pos),
+  capacity_unit: z.enum(['kg/work_h', 'L/work_h', 'kg/batch']),
+  area_m2: z.array(pos).nullable(),
+  area_anchors: z.record(z.string().regex(/^\d+$/), pos).nullable(),
+  process_eur_per_input: z.array(pos).nullable(),
+  reference_process_eur: pos.nullable(),
+  life_work_h: pos,
+  maintenance_fraction: fraction,
+});
+export type MachineFamily = z.infer<typeof machineFamilySchema>;
+
+export const industrySchema = z.looseObject({
+  level_count: intPos,
+  upgrade_growth: nonNeg,
+  upgrade_duration_real_h: z.array(nonNeg),
+  price_count_coefficient: nonNeg,
+  price_count_exponent: pos,
+  secondary_cost_factor: z.array(pos),
+  machines: z.record(z.string().regex(/^[A-Z]{2}$/), machineFamilySchema),
+  silo: z.looseObject({ tanks_per_block: intPos, capacity_t_each: z.array(pos), cumulative_eur: z.array(pos) }),
+});
+
+export const financeSchema = z.looseObject({ tax_rate: fraction, tax_loss_carry_annate: intPos });
+
+const genericSection = z.record(z.string(), z.unknown());
+
+export const balanceSchema = z.looseObject({
+  meta: metaSchema,
+  clock: clockSchema,
+  land: landSchema,
+  cultivars: z.record(z.string(), cultivarSchema),
+  agriculture: z.looseObject({ tech: z.record(techLetterSchema, techProfileSchema) }),
+  industry: industrySchema,
+  property: genericSection,
+  mensa: genericSection,
+  oil: genericSection,
+  packaging: genericSection,
+  market: genericSection,
+  commercial: genericSection,
+  logistics: genericSection,
+  research: genericSection,
+  management: genericSection,
+  finance: financeSchema,
+  progression: genericSection,
+  consortium: genericSection,
+  account: genericSection,
+});
+export type BalanceDocument = z.infer<typeof balanceSchema>;

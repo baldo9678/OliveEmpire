@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import EmbeddedPostgres from 'embedded-postgres';
 import { buildApp, configFromEnv } from '@olive/api';
-import { createPool, drainDue, ensureWorld, migrate, requeueOrphanedEvents, seasonHandlers, simulationHandlers, upgradeWorldsToCurrentBalance } from '@olive/database';
+import { assertMayResetSchema, assertWorldsOnCurrentBalance, createPool, drainDue, ensureWorld, migrate, migrationStatus, requeueOrphanedEvents, seasonHandlers, simulationHandlers, upgradeWorldsToCurrentBalance } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
 import { BALANCE_VERSION, balanceConfigHash } from '@olive/balance';
 
@@ -54,9 +54,11 @@ await assertPortFree(PORT);
 
 const CATALOG_FILE = join(DATA, 'catalog.json');
 let reset = process.argv.includes('--reset');
+// M01-a: l'aggiornamento del catalogo dei mondi è esplicito (flag), mai automatico all'avvio.
+const upgradeWorlds = process.argv.includes('--upgrade-worlds');
 if (!EXTERNAL_DB) {
-// v3.5.1: nessun reset dei progressi. Un catalogo cambiato non cancella la partita: all'avvio il mondo viene
-// aggiornato alla nuova versione (upgradeWorldsToCurrentBalance). Si riparte da zero solo con --reset esplicito.
+// v3.5.1: nessun reset dei progressi. Un catalogo cambiato non cancella la partita; dal M01-a il mondo passa alla
+// nuova versione solo con --upgrade-worlds (upgradeWorldsToCurrentBalance). Si riparte da zero solo con --reset esplicito.
 if (reset && existsSync(DATA)) {
   await stopStalePostgres(join(DATA, 'pg'));
   rmSync(DATA, { recursive: true, force: true });
@@ -80,6 +82,8 @@ if (EXTERNAL_DB) {
   pool = createPool(EXTERNAL_DB, 5, DEMO_POOL);
   await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
   if (reset) {
+    // M01-a: su un database esterno il reset richiede OLIVE_DB_AUTHORIZED e OLIVE_DB_RESET_AUTHORIZED.
+    assertMayResetSchema(EXTERNAL_DB);
     console.log('[demo] Ripartenza richiesta esplicitamente (--reset): la partita di prova riparte da zero.');
     await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await pool.query('CREATE TABLE demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
@@ -102,7 +106,16 @@ if (EXTERNAL_DB) {
   pool = createPool(`postgres://postgres:demo@127.0.0.1:${PG_PORT}/olive_demo`, 5, DEMO_POOL);
   await pool.query('CREATE TABLE IF NOT EXISTS demo_meta (key text PRIMARY KEY, value jsonb NOT NULL)');
 }
-await migrate(pool, () => undefined);
+// M01-a: si migra solo se ci sono migrazioni in sospeso; su un database esterno serve OLIVE_DB_AUTHORIZED
+// (la guardia di migrate() rifiuta altrimenti, con un messaggio che nomina il database).
+{
+  const st = await migrationStatus(pool);
+  if (st.modified.length) throw new Error(`[demo] Migrazioni applicate modificate: ${st.modified.join(', ')}`);
+  if (st.pending.length) {
+    console.log(`[demo] Migrazioni in sospeso: ${st.pending.join(', ')}`);
+    await migrate(pool, (m) => console.log(`[demo] ${m}`));
+  }
+}
 // Una sola demo per database: gli eventi rimasti «in esecuzione» sono di una simulazione interrotta (riavvio di
 // Render, sospensione, chiusura brusca). Il loro lease scade solo a un istante di gioco futuro: tornano subito in coda,
 // altrimenti fermano le barriere (chiusura/apertura dell'annata) e il tempo sembra bloccato.
@@ -119,8 +132,10 @@ const savedDb = (await pool.query<{ value: { now: string; epoch: string } }>(`SE
 const saved = savedDb ?? (!EXTERNAL_DB && existsSync(CLOCK_FILE) ? JSON.parse(readFileSync(CLOCK_FILE, 'utf8')) as { now: string; epoch: string } : null);
 const worldEpoch = saved ? new Date(saved.epoch) : epoch;
 await ensureWorld(pool, { name: WORLD, epochAt: worldEpoch, seed: `demo-${worldEpoch.toISOString().slice(0, 10)}`, now: worldEpoch, clockMode: 'virtual' });
-// Catalogo cambiato dopo un aggiornamento del codice: il mondo esistente passa alla nuova versione, partita conservata.
-await upgradeWorldsToCurrentBalance(pool, (m) => console.log(`[demo] ${m}`));
+// Catalogo cambiato dopo un aggiornamento del codice: con --upgrade-worlds il mondo passa alla nuova versione, partita conservata;
+// senza flag l'avvio si ferma con un messaggio esplicito (M01-a).
+if (upgradeWorlds) await upgradeWorldsToCurrentBalance(pool, (m) => console.log(`[demo] ${m}`));
+await assertWorldsOnCurrentBalance(pool);
 const clock = new VirtualClock(saved ? new Date(saved.now) : new Date(worldEpoch.getTime() + 60_000), { allowVirtual: true });
 const saveClock = async () => {
   await pool.query(`INSERT INTO demo_meta(key, value) VALUES ('clock', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,

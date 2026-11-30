@@ -2,7 +2,8 @@
 
 Simulatore imprenditoriale multiplayer persistente della filiera olivicola mediterranea.
 Specifica autorevole: `Olive_Empire_Manuale_Claude_v1.2.md` (progetto "olive empire").
-Stato di avanzamento, decisioni e test: [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+Migrazione in corso alla v3.5.22: fonti normative `docs/Olive_Empire_Master_v3.5.22.md` e `docs/Olive_Empire_Balance_v3.5.22.json`; stato persistente in [`docs/Implementation_Status.md`](docs/Implementation_Status.md).
+Storico dello sviluppo legacy (fino a v3.5.5 D2, non normativo): [`archive/legacy/Legacy_PROJECT_STATUS.md`](archive/legacy/Legacy_PROJECT_STATUS.md).
 
 ## Architettura (manuale §19)
 

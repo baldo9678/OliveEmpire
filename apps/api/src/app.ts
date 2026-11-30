@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
-  assertWorldsOnCurrentBalance, upgradeWorldsToCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
+  assertWorldsOnCurrentBalance, CODE_ENGINE_VERSION, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
   schedulerStats, withTx, worldState, type Pool,
   tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, contextualGuide, seasonHandlers, simulationHandlers,
 } from '@olive/database';
@@ -51,10 +51,14 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
   const { pool, clock, config } = deps;
   const app = Fastify({ logger: config.production ? { level: 'info' } : false, trustProxy: true });
 
-  await upgradeWorldsToCurrentBalance(pool, (m) => console.log(`[api] ${m}`));
+  // M01-a: nessun aggiornamento automatico del catalogo dei mondi all'avvio (solo `pnpm db:upgrade-worlds`).
+  // Se un mondo legacy è su un catalogo diverso dal codice, l'avvio si ferma con un messaggio esplicito.
   await assertWorldsOnCurrentBalance(pool);
   const world = await getWorldByName(pool, config.defaultWorldName);
   if (!world) throw new Error(`Mondo "${config.defaultWorldName}" inesistente: eseguire pnpm db:seed`);
+  if (world.engine_version !== CODE_ENGINE_VERSION) {
+    throw new Error(`Il mondo "${world.name}" appartiene al motore ${world.engine_version}: questa API serve solo il motore ${CODE_ENGINE_VERSION}`);
+  }
   const worldId = world.id;
   /**
    * Scope della richiesta (v3.5.1 §11): mondo pubblico, oppure il mondo isolato del tutorial dell'utente con

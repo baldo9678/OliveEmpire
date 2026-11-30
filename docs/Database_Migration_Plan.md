@@ -1,6 +1,6 @@
 # Database Migration Plan — Olive Empire v3.5.22
 
-Data: 2026-11-30 · Stato: **proposta, in attesa di approvazione**. Nessuna operazione è stata eseguita sui database esistenti (Neon/Render). Nessun DROP, reset o upgrade.
+Data: 2026-11-30 · Stato: **strategia A approvata dal proprietario il 2026-11-30**; salvaguardie §1.4 implementate (M01-a). Nessuna operazione è stata eseguita sui database esistenti (Neon/Render). Nessun DROP, reset o upgrade.
 
 ## 1. Strategia di backup (M-02)
 
@@ -25,10 +25,13 @@ Data: 2026-11-30 · Stato: **proposta, in attesa di approvazione**. Nessuna oper
 ### 1.3 Drill eseguito in questa sessione
 Su PostgreSQL 16 isolato, dopo l'intera suite (schema 0028 popolato dai test): `pg_dump -Fc` (2,4 MB) → `pg_restore --exit-on-error` in `olive_restore`: **OK**, 100 tabelle, impronta md5 dei conteggi per tabella identica sorgente/ripristino, `schema_migrations` = 28. Il drill valida la procedura sullo schema, **non** sostituisce il backup di Neon.
 
-### 1.4 Salvaguardie da introdurre prima della prima migrazione nuova (slice M01)
-- Rimuovere `upgradeWorldsToCurrentBalance` dall'avvio di worker e demo (MIG-047); l'upgrade diventa comando amministrativo esplicito.
-- Guardia nei test: rifiutare `TEST_DATABASE_URL` con host diverso da localhost/127.0.0.1 o nome DB senza suffisso `_test`.
-- Verificare/impostare su Render il branch di deploy = `main` e lasciare `migration-v3.5.22` non collegato.
+### 1.4 Salvaguardie (implementate in M01-a, 2026-11-30)
+- `upgradeWorldsToCurrentBalance` rimosso dall'avvio di API, worker e demo; comando esplicito `pnpm db:upgrade-worlds` (demo: `--upgrade-worlds`). Tocca solo mondi `legacy`.
+- `migrate()`, `resetSchema()`, `db:seed`, `db:upgrade-worlds`: database locale ammesso; database remoto solo con `OLIVE_DB_AUTHORIZED=<nome db>` (reset anche `OLIVE_DB_RESET_AUTHORIZED`). Il controllo avviene prima di aprire la connessione.
+- Demo: migra solo se ci sono migrazioni in sospeso (`migrationStatus`), con la stessa guardia.
+- Test: `TEST_DATABASE_URL` solo locale, nome `*_test`, diverso da `DATABASE_URL`; nessuna deroga.
+- `pnpm db:status`: stato migrazioni e motori dei mondi in sola lettura.
+- Da fare a cura del proprietario: verificare su Render che il branch di deploy sia `main` e che `migration-v3.5.22` non sia collegato.
 
 ## 2. Due strategie a confronto (gate dati)
 
@@ -53,13 +56,13 @@ Richiede, oltre al backup:
 | Job, aste, ordini P2P, prenotazioni conferimento | Destino da definire caso per caso (completare, annullare con storno, congelare) | alta |
 Procedura: dry run su copia, riconciliazione cassa / attivo-passivo / stock per unità / riserve / obbligazioni, test di restore e cutover, nessun upgrade globale prima dei test. Stima: almeno un modulo di lavoro dedicato e molte decisioni di design non coperte dal Master.
 
-### Raccomandazione
-Opzione **A**. Rivalutare B solo se emergono utenti reali con partite da preservare. Decisione riservata al proprietario.
+### Decisione
+Opzione **A**, approvata dal proprietario il 2026-11-30 (DEC-002). Rivalutare B solo se emergono utenti reali con partite da preservare.
 
 ## 3. Piano tecnico per l'opzione A
 
-1. **0029_engine_version** (additiva): `worlds.engine_version text NOT NULL DEFAULT 'legacy'`; indice su `scheduled_events(world_id)` già presente da verificare. Il worker v3.5.22 elabora solo mondi `3.5.22`; il worker legacy (se ancora in esecuzione) solo `legacy`.
-2. **Snapshot del balance**: inserimento in `balance_versions` del JSON v3.5.22 integrale + hash; le funzioni leggono dallo snapshot del mondo, non da costanti.
+1. **0029_engine_version** (additiva, applicata in M01-a): `worlds.engine_version text NOT NULL DEFAULT 'legacy'` con formato controllato e trigger di immutabilità. Il worker legacy elabora solo mondi `legacy` (claim, lease, orfani, catene periodiche, tutorial); i futuri handler v3.5.22 solo mondi `3.5.22`. Verificata anche su una copia popolata di un DB a 0028.
+2. **Snapshot del balance** (funzione pronta in M00: `registerBalanceVersion`): inserimento idempotente in `balance_versions` del JSON v3.5.22 integrale + hash canonico; stessa versione con hash diverso rifiutata. Il collegamento a un mondo avverrà nel bootstrap v3.5.22 (M01).
 3. **Nuove tabelle per slice** (additive, mai modifiche a 0001–0028): edifici a livelli, famiglie macchine, silos a blocchi, clienti/CRM, aste, ricerca, manager, consorzi, vacanza. Le tabelle legacy incompatibili restano, non usate dai mondi v3.5.22; rimozione (DROP) solo in una release futura approvata, dopo verifica delle dipendenze.
 4. **Seed**: nuovo comando di inizializzazione mondo v3.5.22 separato da `db:seed` legacy; dati sintetici marcati.
 5. **Nessun reset** del DB esistente; il nuovo DB riceve migrate completo 0001→0029+.

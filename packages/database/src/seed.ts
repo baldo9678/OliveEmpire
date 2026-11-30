@@ -1,4 +1,5 @@
 import * as B from '@olive/balance';
+import { CODE_ENGINE_VERSION, assertMayWriteSchema, poolConnectionString } from './guards';
 import { balanceConfigHash, balanceSnapshot } from '@olive/balance';
 import { D, isValidEpoch, roundCent } from '@olive/simulation';
 import type pg from 'pg';
@@ -158,8 +159,14 @@ export async function ensureWorld(pool: pg.Pool, input: EnsureWorldInput): Promi
   if (!isValidEpoch(input.epochAt)) throw new Error('La epoch del mondo deve essere lunedì 00:00 UTC');
   const bv = await seedCatalog(pool);
   return withTx(pool, async (tx) => {
-    const existing = await maybeOne<{ id: string }>(tx, 'SELECT id FROM worlds WHERE name = $1', [input.name]);
-    if (existing) return existing.id;
+    const existing = await maybeOne<{ id: string; engine_version: string }>(tx, 'SELECT id, engine_version FROM worlds WHERE name = $1', [input.name]);
+    if (existing) {
+      // M01-a: il codice legacy non adotta mai un mondo di un'altra versione di motore.
+      if (existing.engine_version !== CODE_ENGINE_VERSION) {
+        throw new Error(`Il mondo "${input.name}" appartiene al motore ${existing.engine_version}, non a ${CODE_ENGINE_VERSION}`);
+      }
+      return existing.id;
+    }
     const { id: worldId } = await one<{ id: string }>(
       tx,
       `INSERT INTO worlds(name, epoch_at, tax_rate, balance_version_id, seed, clock_mode, initial_capital, starter_kit, kind, owner_user_id)
@@ -202,9 +209,13 @@ const CATALOG_KEYS: Record<string, string> = {
  * un mondo già aggiornato non viene toccato. Cassa, ledger, scorte e lavorazioni non cambiano.
  */
 export async function upgradeWorldsToCurrentBalance(pool: pg.Pool, log: (m: string) => void = () => undefined): Promise<number> {
+  // M01-a: operazione esplicita (CLI `db:upgrade-worlds`, flag della demo), mai all'avvio; su database remoti
+  // richiede OLIVE_DB_AUTHORIZED. Tocca solo i mondi del motore legacy: i mondi v3.5.22 hanno il proprio Balance.
+  assertMayWriteSchema(poolConnectionString(pool), 'Aggiornamento del catalogo dei mondi');
   const bv = await seedCatalog(pool);
   const worlds = await pool.query<{ id: string; name: string; version: string; bv: string }>(
-    `SELECT w.id, w.name, b.version, w.balance_version_id AS bv FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.balance_version_id <> $1`, [bv]);
+    `SELECT w.id, w.name, b.version, w.balance_version_id AS bv FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id
+      WHERE w.balance_version_id <> $1 AND w.engine_version = $2`, [bv, CODE_ENGINE_VERSION]);
   for (const w of worlds.rows) {
     await withTx(pool, async (tx) => {
       const locked = await one<{ bv: string }>(tx, 'SELECT balance_version_id AS bv FROM worlds WHERE id = $1 FOR UPDATE', [w.id]);
@@ -249,12 +260,13 @@ export async function upgradeWorldsToCurrentBalance(pool: pg.Pool, log: (m: stri
  */
 export async function assertWorldsOnCurrentBalance(pool: pg.Pool): Promise<void> {
   const r = await pool.query<{ name: string; version: string }>(
-    `SELECT w.name, b.version FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.status = 'active' AND b.version <> $1`,
-    [B.BALANCE_VERSION],
+    `SELECT w.name, b.version FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id
+      WHERE w.status = 'active' AND b.version <> $1 AND w.engine_version = $2`,
+    [B.BALANCE_VERSION, CODE_ENGINE_VERSION],
   );
   if (r.rows.length) {
     throw new Error(`Mondi su versione di bilanciamento diversa da ${B.BALANCE_VERSION}: ${r.rows.map((x) => `${x.name} (${x.version})`).join(', ')}. ` +
-      'Esegui upgradeWorldsToCurrentBalance (avvio di API, worker e demo) per aggiornarli senza reset.');
+      'Aggiornamento esplicito: `pnpm db:upgrade-worlds` (o `pnpm demo -- --upgrade-worlds`); non avviene più all\'avvio.');
   }
 }
 

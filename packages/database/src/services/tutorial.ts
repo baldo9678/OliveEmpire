@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { CODE_ENGINE_VERSION } from '../guards';
 import { DomainError } from '@olive/shared';
 import { isValidEpoch, seasonAt } from '@olive/simulation';
 import type pg from 'pg';
@@ -45,10 +46,11 @@ export async function activeTutorial(q: Queryable, userId: string, realNow: Date
  * Chiusura delle sessioni scadute (worker, ogni minuto): mondo chiuso ed eventi in attesa annullati, così un
  * sandbox abbandonato non resta con catene di eventi. I dati restano per audit; nessun effetto pubblico.
  */
-export async function closeExpiredTutorials(pool: pg.Pool, realNow: Date) {
+export async function closeExpiredTutorials(pool: pg.Pool, realNow: Date, engineVersion: string = CODE_ENGINE_VERSION) {
   return withTx(pool, async (tx) => {
     const s = await many<{ id: string; world_id: string }>(tx, `UPDATE tutorial_sessions SET status = 'closed', closed_at = $1
-      WHERE status = 'active' AND expires_at <= $1 RETURNING id, world_id`, [realNow]);
+      WHERE status = 'active' AND expires_at <= $1
+        AND world_id IN (SELECT id FROM worlds WHERE engine_version = $2) RETURNING id, world_id`, [realNow, engineVersion]);
     for (const x of s) {
       await tx.query(`UPDATE worlds SET status = 'closed' WHERE id = $1 AND kind = 'tutorial'`, [x.world_id]);
       await tx.query(`UPDATE scheduled_events SET status = 'cancelled' WHERE world_id = $1 AND status = 'pending'`, [x.world_id]);

@@ -8,12 +8,21 @@ Data: 2026-11-30 · Stato: **proposta**. Complementa `Development_Roadmap.md` (s
 - Loader unico del Balance JSON; vietate nuove costanti economiche in TS.
 - Migrazioni SQL solo additive (≥ 0029). Test di invariante legacy preservati; test normativi sostituiti con riferimento al paragrafo del Master.
 
-## Gate G0 — approvazioni (bloccante)
-1. Piano e classificazioni della matrice.
-2. Strategia dati: A (nuovo mondo isolato, raccomandata) o B.
-3. Backup Neon eseguito e restore verificato (procedura in `Database_Migration_Plan.md` §1.2).
-4. Tag di baseline sul commit `a479169` e verifica del branch di deploy Render.
-5. Spostamento di `PROJECT_STATUS.md` in `archive/legacy/Legacy_PROJECT_STATUS.md` (riferimento citato da CLAUDE.md, oggi inesistente).
+## Gate G0 — approvazioni (stato al 2026-11-30)
+1. Piano e classificazioni della matrice: **approvati**.
+2. Strategia dati: **A approvata** (nuovo mondo isolato; nessuna conversione dei salvataggi demo).
+3. Backup Neon e verifica Render: **in carico al proprietario**, non ancora confermati.
+4. Tag di baseline `legacy-baseline-v3.5.5-D2` su `a479169`: **approvato**, creazione a cura del proprietario.
+5. Archiviazione di `PROJECT_STATUS.md` in `archive/legacy/Legacy_PROJECT_STATUS.md`: **eseguita**.
+
+Ordine approvato: M01-a, poi M00 — entrambe completate il 2026-11-30 (`Implementation_Status.md`).
+
+## Sostituzione progressiva del catalogo legacy (M00)
+- Due punti d'ingresso separati: `@olive/balance` (catalogo TS legacy, solo mondi `engine_version = 'legacy'`) e `@olive/balance/v3522` (registro JSON, solo mondi `3.5.22`). Nessuno dei due riesporta l'altro; nessun servizio legge entrambi per la stessa entità.
+- Censimento: `docs/Balance_Legacy_Consumers.csv` (`pnpm m00:census`): 64 file di produzione (M01 11, M02 3, M03 15, M04 9, M05 3, M06 8, M07 4, M08 5, M09 1, M12 5), 20 test, 3 script.
+- Regola per slice: la slice del modulo introduce servizi v3.5.22 che leggono solo `balance().param()/optional()` (o lo snapshot del mondo) e sono registrati per `engine_version = '3.5.22'`; il file legacy corrispondente resta invariato finché serve i mondi legacy. La rimozione del codice legacy è una decisione successiva (REMOVE), dopo verifica delle dipendenze.
+- Vietato: copiare valori del JSON in costanti, usare `document` per aggirare i pending, sostituire null con zero, attivare un servizio v3.5.22 su un mondo legacy o viceversa.
+- Pending: un'azione che dipende da un percorso in `blockers()` resta non disponibile con motivo esplicito; il lancio pubblico resta bloccato finché i 26 pending sono aperti.
 
 ## M00 — Contratto (1 sessione)
 - Validatore del Balance v3.5.22: schema Zod, unità, null pending, cardinalità livelli, riferimenti SKU; hash stabile (riuso `stableStringify`).

@@ -1,4 +1,5 @@
 import type { EventType } from '@olive/balance';
+import { CODE_ENGINE_VERSION } from '../guards';
 import { arriveShipment } from './shipments';
 import type pg from 'pg';
 import { many, maybeOne, withTx, type Queryable, type Tx } from '../db';
@@ -51,8 +52,9 @@ export async function ensureRecurringEvents(q: Queryable, worldId: string, now: 
   }
 }
 
-export async function ensureRecurringForAllWorlds(pool: pg.Pool, now: Date): Promise<void> {
-  const worlds = await many<{ id: string }>(pool, `SELECT id FROM worlds WHERE status = 'active' AND kind = 'public'`);
+export async function ensureRecurringForAllWorlds(pool: pg.Pool, now: Date, engineVersion: string = CODE_ENGINE_VERSION): Promise<void> {
+  // M01-a: solo i mondi della versione di motore del processo.
+  const worlds = await many<{ id: string }>(pool, `SELECT id FROM worlds WHERE status = 'active' AND kind = 'public' AND engine_version = $1`, [engineVersion]);
   for (const w of worlds) await withTx(pool, (tx) => ensureRecurringEvents(tx, w.id, now));
 }
 

@@ -1,9 +1,12 @@
 import { mondayUtcOnOrBefore, systemClock } from '@olive/simulation';
 import { createPool } from '../db';
 import { ensureWorld, seedCatalog } from '../seed';
+import { assertMayWriteSchema } from '../guards';
 import { loadEnv, requireEnv } from './env';
 
 loadEnv();
+// M01-a: seed su database remoto solo con OLIVE_DB_AUTHORIZED=<nome database>.
+assertMayWriteSchema(requireEnv('DATABASE_URL'), 'Seed');
 const pool = createPool(requireEnv('DATABASE_URL'), 2);
 async function main() {
   const bv = await seedCatalog(pool);

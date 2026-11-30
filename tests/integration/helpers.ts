@@ -1,6 +1,6 @@
 import { buildApp, configFromEnv } from '@olive/api';
 import type { BuiltApp } from '@olive/api/src/app';
-import { createPool, ensureWorld, migrate, resetSchema, type Pool } from '@olive/database';
+import { assertTestDatabase, createPool, ensureWorld, migrate, resetSchema, type Pool } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:5432/olive_test';
@@ -12,6 +12,7 @@ export async function freshDatabase(
   epochIso = '2026-11-23T00:00:00.000Z',
   opts: { recurring?: boolean; now?: Date; regions?: string[] | 'all'; starterKit?: boolean } = {},
 ): Promise<{ pool: Pool; worldId: string; epoch: Date }> {
+  assertTestDatabase(TEST_DB); // M01-a: anche se il file gira senza global-setup
   const pool = createPool(TEST_DB, 10);
   await resetSchema(pool);
   await migrate(pool, () => undefined);
