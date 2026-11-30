@@ -68,7 +68,10 @@ export const RECOVERED_OFFSET_WEIGHTS: Readonly<Record<string, readonly [number,
  * 3.5.22/3.5.22.1, registrati prima della chiave, usano gli stessi valori recuperati dalla fonte (nessuna differenza).
  */
 export function offsetWeights(reg: BalanceRegistry): Readonly<Record<string, readonly [number, number]>> {
-  return reg.optional<Record<string, [number, number]>>('agriculture.phenology_offset_weights.passes') ?? RECOVERED_OFFSET_WEIGHTS;
+  // La chiave non esiste negli snapshot precedenti: `optional` la tratterebbe come parametro sconosciuto.
+  const agri = (reg.document as { agriculture?: { phenology_offset_weights?: unknown } }).agriculture;
+  if (!agri || agri.phenology_offset_weights === undefined) return RECOVERED_OFFSET_WEIGHTS;
+  return reg.param<Record<string, [number, number]>>('agriculture.phenology_offset_weights.passes');
 }
 
 export type OpKind = 'fertilizer' | 'phytosanitary' | 'tillage';

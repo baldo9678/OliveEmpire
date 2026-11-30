@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.1 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `506db4fb1293ddf27b1e27790163177c1c67f98a6e269c7add094181e266239f` |
-| sha256 del file | `c82ae912bf9345e0519ddb59332dd8d5d702eaa96c02b863e59cc556780b179d` |
+| meta.version / schema_version | 3.5.22.2 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `432c8215070892ccc5e19e525e7565621ca003647aa6b43ede35ce2fb837d792` |
+| sha256 del file | `2f754fc70290d8718c8159290ac78cb036831fc6b6d4f9391c78aa8f0c8abafe` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 25 (22 presenti come null, 3 assenti) |
+| Parametri pending (bloccanti) | 24 (22 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -41,7 +41,6 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 22 | `industry.wear.revision_life_recovery` | null | Recovery fraction not approved; disable structural revision until validated. |
 | 23 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
 | 24 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
-| 25 | `agriculture.cumulative_scheduler` | assente | Prototype scheduler must be updated for multi-product sequential passes; master is authoritative. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

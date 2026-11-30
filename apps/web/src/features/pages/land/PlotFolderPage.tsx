@@ -8,6 +8,7 @@ import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 import { TECH_LABEL, pct } from './shared';
 import { HarvestDialog, IrrigationPolicyDialog, PruningDialog, TreatmentDialog } from './AgriOps';
+import { DeliveryDialog, RenewalDialog } from './AgriPlanning';
 import { Link } from '../../../routes/router';
 
 const PASS_H = (h: number) => `${h} h`;
@@ -18,7 +19,7 @@ export function PlotFolderPage() {
   const plotId = path.split('/').filter(Boolean)[2] ?? '';
   const { data, error, loading, reload } = useApi<AgronomyFolder>(plotId ? `/agronomy/plots/${encodeURIComponent(plotId)}` : null);
   const [treatments, setTreatments] = useState(false);
-  const [dialog, setDialog] = useState<null | 'pruning' | 'harvest' | 'policy'>(null);
+  const [dialog, setDialog] = useState<null | 'pruning' | 'harvest' | 'policy' | 'renewal' | 'delivery'>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (!plotId) return <EmptyState title="Terreno non indicato" kind="no_data" cta={{ label: 'Torna agli uliveti', href: '/uliveti' }} />;
   if (error && !data) return error.status === 404
@@ -68,6 +69,9 @@ export function PlotFolderPage() {
             <Button variant="secondary" onClick={() => setDialog('pruning')}>{plot.tech === 'T' ? 'Potatura selettiva' : 'Potatura meccanica'}</Button>
             <Button variant="secondary" onClick={() => setDialog('harvest')}>Raccolta</Button>
             {data.irrigation.status === 'installed' ? <Button variant="secondary" onClick={() => setDialog('policy')}>Politica irrigua</Button> : null}
+            <Button variant="secondary" onClick={() => setDialog('delivery')}>Conferimento</Button>
+            {plot.tech !== 'T' ? <Button variant="secondary" onClick={() => setDialog('renewal')}>Rinnovo impianto</Button> : null}
+            <Link to={`/uliveti/terreni/${plot.id}/storico`}>Storico e calibri</Link>
           </div>
         </div>
       </Card>
@@ -81,6 +85,8 @@ export function PlotFolderPage() {
       <PruningDialog open={dialog === 'pruning'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
       <HarvestDialog open={dialog === 'harvest'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }}
         enabled={!!data.compatibleActions.find((a) => a.key === 'harvest')?.enabled} reason={data.compatibleActions.find((a) => a.key === 'harvest')?.reason ?? null} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
+      <RenewalDialog open={dialog === 'renewal'} plotId={plot.id} label={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
+      <DeliveryDialog open={dialog === 'delivery'} onClose={() => setDialog(null)} returnFocusRef={trigger} />
       <IrrigationPolicyDialog open={dialog === 'policy'} plotId={plot.id} label={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
     </div>
   );

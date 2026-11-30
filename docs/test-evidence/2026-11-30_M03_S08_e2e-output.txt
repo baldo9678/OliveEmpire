@@ -1,0 +1,53 @@
+shot desktop-01-starter-scelta
+PASS desktop: OE-041 età iniziale T 15 anni mostrata
+shot desktop-02-starter-conferma
+PASS desktop: OE-056 rinnovo non offerto a impianto tradizionale
+PASS desktop: OE-013 avviso trattamenti FT senza effetto produttivo
+PASS desktop: OE-053 confronto con tre servizi CT
+shot desktop-01-confronto-ct
+PASS desktop: OE-057 destinazioni non attive con motivo (M04/M06)
+PASS desktop: OE-057 conferma disabilitata senza destinazioni
+shot desktop-02-conferimento
+PASS desktop: OE-055 storico con gruppi di calibro e stato vuoto motivato (P0-01)
+PASS desktop: OE-055 senza overflow orizzontale
+shot desktop-03-storico
+PASS desktop: OE-054 agenda: annata e stato vuoto passaggi
+shot desktop-04-agenda-passaggi
+PASS desktop: OE-054 finestre dell'annata (CO, FT, TR, potatura, raccolta)
+PASS desktop: OE-054 senza overflow orizzontale
+shot desktop-05-agenda-finestre
+PASS desktop: OE-097 politica irrigua dall'agenda
+shot desktop-06-agenda-irrigazione
+PASS desktop: OE-097 trattamenti dall'agenda (stesso componente)
+shot desktop-07-agenda-trattamento
+PASS desktop: OE-095 Premium non attivo con motivo M10, orizzonte 14 giorni
+PASS desktop: OE-095 senza overflow orizzontale
+shot desktop-08-premium
+PASS desktop: nessun errore JavaScript
+shot mobile-01-starter-scelta
+PASS mobile: OE-041 età iniziale T 15 anni mostrata
+shot mobile-02-starter-conferma
+PASS mobile: OE-056 rinnovo non offerto a impianto tradizionale
+PASS mobile: OE-013 avviso trattamenti FT senza effetto produttivo
+PASS mobile: OE-053 confronto con tre servizi CT
+shot mobile-01-confronto-ct
+PASS mobile: OE-057 destinazioni non attive con motivo (M04/M06)
+PASS mobile: OE-057 conferma disabilitata senza destinazioni
+shot mobile-02-conferimento
+PASS mobile: OE-055 storico con gruppi di calibro e stato vuoto motivato (P0-01)
+PASS mobile: OE-055 senza overflow orizzontale
+shot mobile-03-storico
+PASS mobile: OE-054 agenda: annata e stato vuoto passaggi
+shot mobile-04-agenda-passaggi
+PASS mobile: OE-054 finestre dell'annata (CO, FT, TR, potatura, raccolta)
+PASS mobile: OE-054 senza overflow orizzontale
+shot mobile-05-agenda-finestre
+PASS mobile: OE-097 politica irrigua dall'agenda
+shot mobile-06-agenda-irrigazione
+PASS mobile: OE-097 trattamenti dall'agenda (stesso componente)
+shot mobile-07-agenda-trattamento
+PASS mobile: OE-095 Premium non attivo con motivo M10, orizzonte 14 giorni
+PASS mobile: OE-095 senza overflow orizzontale
+shot mobile-08-premium
+PASS mobile: nessun errore JavaScript
+RISULTATO 32/32

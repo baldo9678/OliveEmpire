@@ -5,6 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { useRouter } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
 import { useApi, useSession } from '../../session';
+import { CompareOwnCt } from './AgriPlanning';
 import { TECH_LABEL, pct } from './shared';
 
 /**
@@ -133,6 +134,8 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef }:
               <Select label="Trincia" value={tc} onChange={setTc} options={machineOpts(owned, (m) => m.asset === 'trincia')} />
             </div> : <LockedAction label="Mezzi propri" kind="resource" reason="Nessun mezzo proprio in questo distretto: acquistalo dal parco macchine o usa il contoterzista." remedyHref="/uliveti/mezzi" remedyLabel="Parco macchine" />
           ) : null}
+          {Object.keys(sel).some((k) => sel[k] && k.startsWith('FT')) ? <Banner tone="warning">I trattamenti fitosanitari NON hanno effetti sulla produzione: le fitopatie sono disattivate finché mancano i parametri (DEC-035). Il costo viene comunque sostenuto.</Banner> : null}
+          <CompareOwnCt request={req ? { ...req, mode: 'ct', ctTier: tier } : null} />
         </div>} />
   );
 }

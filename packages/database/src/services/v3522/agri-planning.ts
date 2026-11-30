@@ -191,7 +191,8 @@ export async function freshHarvest(q: Queryable, companyId: string, now: Date) {
   const lots = await many<{ id: string; category_code: string; cultivar_code: string; harvest_season: number; quantity: string; book_value: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; attributes: { plotId?: string; method?: string; destination?: string }; district_code: string }>(q,
     `SELECT l.id, l.category_code, l.cultivar_code, l.harvest_season, l.quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.decay_per_hour::text, l.attributes, s.district_code
        FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.company_id = $1 AND l.product_code = 'FRESH_OLIVES' AND l.status = 'available' AND s.type = 'field_buffer' ORDER BY l.produced_at`, [companyId]);
-  const byDistrict = [...new Set(lots.map((l) => l.district_code))];
+  const districts = [...new Set(lots.map((l) => l.district_code))];
+  const byDistrict = districts.length ? districts : ['*']; // senza lotti: disponibilità generale della destinazione, con il suo motivo
   const dest = await Promise.all([...destinations.values()].map(async (d) => ({ key: d.key, label: d.label, module: d.module,
     byDistrict: Object.fromEntries(await Promise.all(byDistrict.map(async (x) => [x, await d.availability(q, companyId, x)]))) })));
   return {
