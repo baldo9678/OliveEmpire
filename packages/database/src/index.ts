@@ -51,3 +51,4 @@ export * from './services/structural-market';
 export * from './services/shipments';
 export * from './services/land-market';
 export * from './services/balance-v3522';
+export * as v3522 from './services/v3522';

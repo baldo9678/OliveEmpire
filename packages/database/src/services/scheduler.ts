@@ -8,7 +8,7 @@ export interface ScheduledEventRow {
   id: string;
   world_id: string;
   company_id: string | null;
-  type: EventType;
+  type: EventType | (string & {});
   execute_at: Date;
   priority: number;
   is_barrier: boolean;
@@ -24,25 +24,32 @@ export interface ScheduledEventRow {
 export interface ScheduleInput {
   worldId: string;
   companyId?: string | null;
-  type: EventType;
+  type: EventType | (string & {});
   executeAt: Date;
   payload?: Record<string, unknown>;
   /** Chiave univoca per mondo: schedulare due volte lo stesso fatto è un no-op. */
   idempotencyKey: string;
   maxAttempts?: number;
+  /**
+   * Ordine e barriera espliciti (motore v3.5.22: `eventSpec` di @olive/simulation/v3522). Senza, si usano
+   * priorità e barriere del catalogo legacy. Non mescolare i due schemi nello stesso mondo.
+   */
+  priority?: number;
+  isBarrier?: boolean;
 }
 
 /** Programma un evento. Idempotente su (world_id, idempotency_key). Restituisce l'id. */
 export async function scheduleEvent(q: Queryable, e: ScheduleInput): Promise<string> {
-  const priority = eventPriorities[e.type];
+  const priority = e.priority ?? eventPriorities[e.type as EventType];
   if (priority === undefined) throw new Error(`Tipo evento sconosciuto: ${e.type}`);
+  const isBarrier = e.isBarrier ?? barrierEventTypes.includes(e.type as EventType);
   const inserted = await maybeOne<{ id: string }>(
     q,
     `INSERT INTO scheduled_events(world_id, company_id, type, execute_at, priority, is_barrier, payload, idempotency_key, max_attempts)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (world_id, idempotency_key) DO NOTHING
      RETURNING id`,
-    [e.worldId, e.companyId ?? null, e.type, e.executeAt, priority, barrierEventTypes.includes(e.type),
+    [e.worldId, e.companyId ?? null, e.type, e.executeAt, priority, isBarrier,
      JSON.stringify(e.payload ?? {}), e.idempotencyKey, e.maxAttempts ?? 5],
   );
   if (inserted) return inserted.id;
@@ -62,7 +69,7 @@ export interface HandlerContext {
   workerId: string;
 }
 export type EventHandler = (ctx: HandlerContext) => Promise<void>;
-export type HandlerRegistry = Partial<Record<EventType, EventHandler>>;
+export type HandlerRegistry = Partial<Record<EventType | (string & {}), EventHandler>>;
 
 /**
  * Riprende i lease scaduti (worker crashato o bloccato). Gli eventi tornano pending

@@ -1,0 +1,42 @@
+/**
+ * M01-c — Tipi di evento dello scheduler v3.5.22 (Master §2) e loro ordine a parità di istante.
+ * I ranghi sono un ordinamento strutturale, non parametri di gioco: a stessa data si completano output,
+ * spedizioni e pagamenti già dovuti; poi si chiude l'annata; si apre la nuova; infine le nuove partenze.
+ * Ordinamento stabile (execute_at, priority, id), garantito dallo scheduler condiviso.
+ */
+export const EVENT_ORDER_V3522 = {
+  // 1. Completamenti e output già maturati
+  OPERATION_OUTPUT_TICK: 100,
+  OPERATION_COMPLETE: 110,
+  FERMENTATION_COMPLETE: 120,
+  CONTAINER_RETURN: 130,
+  CONTRACT_DELIVERY: 140,
+  // 2. Pagamenti dovuti
+  INVOICE_DUE: 150,
+  LOAN_PAYMENT: 160,
+  AUCTION_CLOSE: 170,
+  // 3. Aggiornamenti di stato del mondo
+  WEATHER_UPDATE: 175,
+  AGRICULTURE_UPDATE: 180,
+  MARKET_PRICE_UPDATE: 185,
+  NPC_DEMAND_UPDATE: 190,
+  NPC_DECISION: 195,
+  // 4. Confine d'annata (barriere)
+  SEASON_CLOSE: 200,
+  SEASON_OPEN: 300,
+  // 5. Nuove partenze
+  VACATION_START: 350,
+  VACATION_END: 360,
+  SCHEDULED_START: 400,
+} as const;
+
+export type EventTypeV3522 = keyof typeof EVENT_ORDER_V3522;
+
+/** Barriere: nessun evento successivo parte prima che chiusura/apertura dell'annata siano concluse. */
+export const BARRIER_EVENTS_V3522: readonly EventTypeV3522[] = ['SEASON_CLOSE', 'SEASON_OPEN'];
+
+export function eventSpec(type: EventTypeV3522): { priority: number; isBarrier: boolean } {
+  const priority = EVENT_ORDER_V3522[type];
+  if (priority === undefined) throw new Error(`Tipo evento v3.5.22 sconosciuto: ${type}`);
+  return { priority, isBarrier: BARRIER_EVENTS_V3522.includes(type) };
+}

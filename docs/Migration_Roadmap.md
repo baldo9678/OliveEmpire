@@ -38,6 +38,8 @@ Ordine approvato: M01-a, poi M00 — entrambe completate il 2026-11-30 (`Impleme
 | M01-d Account, ledger, inventario, starter | `auth.ts`, `ledger.ts`, `inventory.ts`, `idempotency.ts`, `outbox.ts`, `context.ts` | Nuove causali (WIP, retail da riscuotere), unità di stoccaggio, inizializzazione mondo v3.5.22, starter dal registro (250.000 €, 10 ha) | MIG-001, 002, 011, 024 |
 Uscita: replay tick e retry senza duplicazioni; quantità non negative; accessi tra aziende negati; snapshot validato; test legacy di invariante ancora verdi.
 
+Stato al 2026-11-30: M01-a completata; fondamenta 3.5.22 implementate e testate (`packages/simulation/src/v3522`, `packages/database/src/services/v3522`, migrazione 0030). Aperti: DEC-011 (offset), DEC-012 (età starter), MIG-DISC-07 (starter Arbequina), pending P0-20/P0-26. Riuso: scheduler, ledger (`postEntry`, `reconcile`, trigger), outbox, idempotenza, prenotazioni di cassa, tabelle lotti/movimenti/lineage, auth.
+
 ## M02 — Shell e Design System
 Riuso: `IsoMap.tsx` (PixiJS), `lib/api.ts`, `lib/live.ts`, `format.ts`, sprite esistenti. Nuovo: router con nove root da `Navigation.json`, 26 componenti, token centralizzati, tutorial riallineato (MIG-007, 008, 045).
 

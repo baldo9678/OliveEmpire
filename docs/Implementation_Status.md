@@ -4,21 +4,22 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 
 ## Handoff (aggiornare a fine sessione)
 
-- Modulo prossimo: in attesa di approvazione. Proposta: M01-b/M01-c (tempo e scheduler §2 sul motore 3.5.22, bootstrap di un mondo v3.5.22 su DB isolato con snapshot `balance_versions`), poi M01-d.
-- Ultime slice completate: M01-a (salvaguardie ambienti, engine_version) e M00 (registro Balance v3.5.22, validatore, mapping, censimento). Nessuna regola di gioco v3.5.22 è attiva: nessun mondo `3.5.22` esiste e nessun servizio legacy legge il nuovo registro.
-- Repository/branch/commit: `baldo9678/OliveEmpire`, branch `migration-v3.5.22`; codice legacy di partenza `a479169`; commit di questa sessione nel Registro sessioni.
-- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run` → 421/422 al primo giro (unico fallito: timeout a 30 s di `demo-advance.test.ts`, ambientale, invariato dal baseline), 3/3 in ripetizione con `--testTimeout=180000` → 422/422. Dettaglio: `docs/test-evidence/2026-11-30_M01a_M00.md`.
-- Mockup: non consultati (fase non UI).
-- Blocchi: backup Neon e verifica del branch di deploy Render non ancora confermati dal proprietario (non considerarli eseguiti); tag `legacy-baseline-v3.5.5-D2` a cura del proprietario; 26 `meta.pending_notes` aperti; DEC-008 e DEC-009 da confermare.
-- Avvertenza operativa: dopo un futuro merge su `main`, la demo Render troverà la migrazione 0029 in sospeso e si fermerà senza toccare Neon finché non si imposta `OLIVE_DB_AUTHORIZED=<nome database Neon>` (dopo il backup). Comportamento voluto (HOSTING.md).
-- Report: `docs/Legacy_Code_Audit.md`, `docs/Migration_Matrix.csv`, `docs/Migration_Roadmap.md`, `docs/Database_Migration_Plan.md`, `docs/Balance_Validation_Report.md`, `docs/Balance_Legacy_Consumers.csv`.
+- Modulo prossimo: M02 — Design System, shell e onboarding (non avviato: attende autorizzazione). In alternativa, su decisione del proprietario, chiusura dei punti aperti M01 (DEC-011, DEC-012, MIG-DISC-07).
+- Ultima slice completata: M01 fondamenta del motore 3.5.22 (tempo, compressione, calendario fenologico, finestre operative, scheduler e tick, recupero offline, prenotazioni, contabilità, invarianti di inventario, integrazione con il Balance). Precedenti: M00, M01-a.
+- Stato di attivazione: esiste un motore 3.5.22 eseguibile su database isolato (mondo, annate, azienda, job generici). Nessuna meccanica di dominio (terreni, colture, industria, mercato) è attiva: i tipi di job reali arrivano con M03/M04. Il worker 3.5.22 si avvia solo con `WORKER_ENGINE=3.5.22`.
+- Repository/branch/commit: `baldo9678/OliveEmpire`, branch `migration-v3.5.22`; commit nel Registro sessioni.
+- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run` → 461/462 al primo giro (timeout ambientale `demo-advance.test.ts`), 3/3 in ripetizione → 462/462. Dettaglio: `docs/test-evidence/2026-11-30_M01_engine.md`; classificazione legacy: `docs/Legacy_Test_Classification.md`.
+- Mockup: non consultati.
+- Neon: branch di sicurezza `legacy-backup-v355` creato dal proprietario; backup indipendente rinviato; database di produzione non usato né modificato.
+- Blocchi M01: DEC-011 (semantica offset fenologici), DEC-012 (età del terreno starter), MIG-DISC-07 (nessuno starter da 10 ha nei distretti Arbequina); parametri pending con impatto M01: P0-20 `clock.empty_return_utc_hour`, P0-26 `agriculture.cumulative_scheduler`, P0-01 serie climatiche storiche.
+- Avvertenza operativa: dopo un futuro merge su `main`, la demo Render troverà le migrazioni 0029–0030 in sospeso e si fermerà senza toccare Neon finché non si imposta `OLIVE_DB_AUTHORIZED` (dopo backup). La 0030 richiede l'estensione `btree_gist` (disponibile su Neon).
 
 ## Stato dei moduli
 
 | Modulo | Perimetro | OE-ID primari | Stato | Evidenze |
 |---|---|---:|---|---|
 | M00 | Ricognizione repository e contratto | 0 | in_corso | Slice contratto Balance completata e testata (`packages/balance/src/v3522/`, `pnpm m00:validate`, 24 test); aperti DEC-008, DEC-009 |
-| M01 | Fondazioni server, tempo, ledger, inventario e account minimo | 0 | in_corso | M01-a salvaguardie completata e testata (migrazione 0029, `guards.ts`, 20 test); M01-b…d da fare |
+| M01 | Fondazioni server, tempo, ledger, inventario e account minimo | 0 | implementato_da_testare | M01-a e fondamenta 3.5.22 implementate e testate (migrazioni 0029–0030, `simulation/src/v3522`, `database/src/services/v3522`, 60 test nuovi); non `verified` per DEC-011, DEC-012, MIG-DISC-07 e pending P0-20/P0-26 |
 | M02 | Design System, shell e onboarding | 7 | da_verificare | — |
 | M03 | Agricoltura | 22 | da_verificare | — |
 | M04 | Immobili, industria, olio e ricette | 23 | da_verificare | — |
@@ -194,6 +195,10 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | MIG-DISC-04 | Balance v3.5.22, null non pending | aperto | 90 percorsi null non elencati in `pending_notes` trattati come «non applicabili» (es. `agriculture.machines[20].hourly_eur`, `commercial.client_needs[…]`): conferma per slice (DEC-009). Elenco in `Balance_Validation_Report.md` |
 | MIG-DISC-05 | Balance v3.5.22, provisional_values | aperto | `progression.phase_VA_allocation`, `account.counterparty_guard` descrivono regole senza percorso numerico: avvertenze non bloccanti |
 | MIG-DISC-06 | Test legacy | aperto | `demo-advance.test.ts` supera il timeout di 30 s su 2 vCPU (34–37 s); asserzioni invariate, nessuna modifica fatta |
+| MIG-DISC-07 | Balance v3.5.22, starter | aperto | Nessuno SKU da `land.starter_ha` (10 ha) per Arbequina (solo S 25/50 ha): i 4 distretti ES-ARBEQUINA-01…04 non offrono starter. Possibile scelta voluta o lacuna del catalogo: decisione del proprietario |
+| MIG-DISC-08 | Master §2 / Balance offset | aperto | `phenology_offsets` è una coppia per cultivar senza semantica documentata; adottata [Δinizio, Δfine] su fasi e finestre di raccolta, finestre operative non traslate (DEC-011) |
+| MIG-DISC-09 | Master §3 / UX OE-041 | aperto | Età iniziale del terreno starter non definita («età iniziale non specificata»): creazione dell'appezzamento starter bloccata (DEC-012) |
+| MIG-DISC-10 | Finestre oltre fine annata | aperto | Con offset positivi alcune finestre superano `season_real_h` (es. raccolta olio Coratina, Tsounati): segnalate, non troncate né riportate. Comportamento di raccolta oltre il confine da definire in M03 |
 
 ## Stati e regole di aggiornamento
 
@@ -208,6 +213,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | — | Baseline documentale | — | — | Nessun test software eseguito | Nessuna modifica alle meccaniche | M00 |
 | 2026-11-30 | M-02 + M-01 audit | MIG-001…049 | 5 report in `docs/`; codice `a479169` invariato | typecheck OK; vitest 378/378 legacy (1 timeout ambientale ripetuto con esito positivo); restore drill pg_dump/pg_restore OK | Nessuna modifica a codice, DB, meccaniche; attesa approvazione G0 | M00 + M01-a |
 | 2026-11-30 | M01-a salvaguardie + M00 Balance | MIG-005, 006, 044, 047, 048; FC-0001 (parziale) | `guards.ts`, migrazione 0029, scheduler/worker/API/demo, `packages/balance/src/v3522/`, `balance-v3522.ts`, script `m00:*`, 4 file di test; vedi commit di sessione | typecheck OK; vitest 421/422 + ripetizione 3/3 → 422/422; migrazione progressiva su DB 0028 popolato con ledger e stock invariati; demo avviata | DEC-002…007 approvate o applicate; DEC-008, DEC-009 da confermare | Approvazione prossima slice M01 |
+| 2026-11-30 | M01 fondamenta motore 3.5.22 | MIG-001…004, 011, 024, 049; FC-0001, FC-0003…0006 | migrazione 0030, `packages/simulation/src/v3522/`, `packages/database/src/services/v3522/`, estensione `scheduleEvent`, worker `WORKER_ENGINE`; 2 file di test; vedi commit di sessione | typecheck OK; vitest 461/462 + ripetizione 3/3 → 462/462 | DEC-011…015; MIG-DISC-07…10 | M02 (su autorizzazione) |
 
 ## Registro decisioni
 
@@ -223,3 +229,8 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | DEC-008 | 2026-11-30 | Mapping categorie fondiarie §3: confronto prima per età poi per superficie, parità verso l'inferiore | Master §3 (ordine non specificato) | Da confermare | Usato solo per lettura storica / eventuale opzione B |
 | DEC-009 | 2026-11-30 | I 90 null non elencati in `pending_notes` sono «non applicabili» (`optional()` → null, `param()` → errore) | Master §1 | Da confermare per slice | Un dato mancante va aggiunto ai pending con una nuova versione del Balance |
 | DEC-010 | 2026-11-30 | `packages/simulation/q.ts` (script di debug non referenziato) candidato REMOVE | Censimento M00 | Da approvare | Nessuna cancellazione eseguita |
+| DEC-011 | 2026-11-30 | Offset fenologici come [Δinizio, Δfine] su fasi e finestre di raccolta; fitosanitari, lavorazioni e passaggi di concimazione non traslati | Master §2 (semantica non specificata) | Da confermare | Isolato in `applyOffset`/`cultivarCalendar` |
+| DEC-012 | 2026-11-30 | Terreno starter: validazione delle opzioni distretto/cultivar/sistema con SKU da `land.starter_ha`; creazione bloccata finché non è definita l'età iniziale | Master §3, UX OE-041 | Da decidere (età) | Liquidità iniziale concessa; terreno no |
+| DEC-013 | 2026-11-30 | Ranghi di priorità degli eventi v3.5.22 (output < completamenti < pagamenti < aggiornamenti < chiusura < apertura < vacanza < partenze); barriere solo chiusura/apertura annata | Master §2 | Scelta implementativa, da confermare | `EVENT_ORDER_V3522`; vacanza collocata dopo l'apertura (non specificato) |
+| DEC-014 | 2026-11-30 | Prenotazioni di cassa v3.5.22 solo su liquidità propria: il fido legacy non è usato, quello v3.5.22 arriva con M08 | Master §13; regola «nessun fallback legacy» | Applicata | Nessun credito disponibile nel motore 3.5.22 fino a M08 |
+| DEC-015 | 2026-11-30 | Aziende 3.5.22 senza regione legacy (`headquarters_region_id` nullable, obbligatoria per mondi legacy via trigger); sedi su distretti in M04 | Migrazione 0030 | Applicata | Vincolo legacy invariato per i mondi legacy |

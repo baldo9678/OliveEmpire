@@ -63,9 +63,10 @@ Opzione **A**, approvata dal proprietario il 2026-11-30 (DEC-002). Rivalutare B 
 
 1. **0029_engine_version** (additiva, applicata in M01-a): `worlds.engine_version text NOT NULL DEFAULT 'legacy'` con formato controllato e trigger di immutabilità. Il worker legacy elabora solo mondi `legacy` (claim, lease, orfani, catene periodiche, tutorial); i futuri handler v3.5.22 solo mondi `3.5.22`. Verificata anche su una copia popolata di un DB a 0028.
 2. **Snapshot del balance** (funzione pronta in M00: `registerBalanceVersion`): inserimento idempotente in `balance_versions` del JSON v3.5.22 integrale + hash canonico; stessa versione con hash diverso rifiutata. Il collegamento a un mondo avverrà nel bootstrap v3.5.22 (M01).
-3. **Nuove tabelle per slice** (additive, mai modifiche a 0001–0028): edifici a livelli, famiglie macchine, silos a blocchi, clienti/CRM, aste, ricerca, manager, consorzi, vacanza. Le tabelle legacy incompatibili restano, non usate dai mondi v3.5.22; rimozione (DROP) solo in una release futura approvata, dopo verifica delle dipendenze.
-4. **Seed**: nuovo comando di inizializzazione mondo v3.5.22 separato da `db:seed` legacy; dati sintetici marcati.
-5. **Nessun reset** del DB esistente; il nuovo DB riceve migrate completo 0001→0029+.
+3. **0030_v3522_foundations** (applicata in M01, additiva): `resource_bookings` (EXCLUDE con `btree_gist`: nessuna sovrapposizione per risorsa), `inventory_reservations` (riservato del lotto = somma riserve attive, per trigger), `engine_jobs`/`engine_job_ticks` (tick immutabili), regione di sede facoltativa solo per i mondi 3.5.22 (trigger). Le tabelle 3.5.22 rifiutano righe di mondi legacy.
+4. **Nuove tabelle per slice** (additive, mai modifiche a 0001–0028): edifici a livelli, famiglie macchine, silos a blocchi, clienti/CRM, aste, ricerca, manager, consorzi, vacanza. Le tabelle legacy incompatibili restano, non usate dai mondi v3.5.22; rimozione (DROP) solo in una release futura approvata, dopo verifica delle dipendenze.
+5. **Seed**: nuovo comando di inizializzazione mondo v3.5.22 separato da `db:seed` legacy; dati sintetici marcati.
+6. **Nessun reset** del DB esistente; il nuovo DB riceve migrate completo 0001→0029+.
 
 ## 4. Test necessari
 - Checksum migrazioni 0001–0028 invariati (il runner fallisce se modificati).
