@@ -1,0 +1,46 @@
+﻿id,modulo,area,baseline_dichiarata,target,strategia_proposta,criterio_audit_test,legacy_righe,stato
+MIG-001,M01,Auth e scope,"scrypt, sessioni hash, API protette",Preservare auth e isolamento aziende,KEEP,Accesso incrociato negato; sessioni e replay,34–73,da_verificare_repository
+MIG-002,M01,Ledger,"Partita doppia, trigger deferred, ledger immutabile",Preservare primitive; nuove causali e riconciliazioni,REFACTOR,"Quadratura, storni, stock e cassa",40–48,da_verificare_repository
+MIG-003,M01,Scheduler,"Lease, retry, barriere, outbox",Preservare worker; aggiornare eventi e priorità §2,REFACTOR,"Crash, due worker, replay e confine annata",49–64,da_verificare_repository
+MIG-004,M01,Clock,"168h, clock virtuale",Compressione unica e turni operativi §2,REFACTOR,"Conversione una volta, ultimo tick parziale",52–54; 611–619,da_verificare_repository
+MIG-005,M01,Catalogo,"TS versionati 2.24.0, upgrade automatico mondi","JSON normativo unico, snapshot e validazione §1",REWRITE,"Hash, schema, null bloccanti, nessun fallback legacy",202–206; 313–317,da_verificare_repository
+MIG-006,M01,Database e migrazioni,"SQL pg, migrazioni fino a 0028",Conservare storico; migrazioni additive o nuovo DB isolato,REFACTOR,"Backup restore, checksum, FK, rollback",202–206; 953–959,da_verificare_repository
+MIG-007,M02,Shell e UI,"Topbar, PixiJS, React e responsive","Nove root, profilo, componenti comuni",REFACTOR,"Route, focus, back, mobile, nessuna duplicazione",369–379,da_verificare_repository
+MIG-008,M02,Tutorial,"Sandbox con stesso motore, 36 lezioni",Aggiornare fixture e lezioni alla v3.5.22,REFACTOR,Nessun effetto sul mondo pubblico,261–279,da_verificare_repository
+MIG-009,M03,Catalogo terreni,"420 categorie, 48 distretti","100 SKU, combinazioni e contatori §3",REFACTOR,"SKU univoci, mapping età/superficie, cap",202–206,da_verificare_repository
+MIG-010,M03,Mercato fondiario,"Registro finito, coorti, pool starter","Offerta NPC illimitata, denominatore nominale, cap aziendale",REWRITE,"Acquisti concorrenti, prezzo post acquisto, contatori",202–206,da_verificare_repository
+MIG-011,M03,Starter,"10 ha, cassa, magazzino storico e pool","Dotazione esatta del nuovo registro, niente pool speciale",REFACTOR,Una sola dotazione; no magazzino legacy salvo fonte,598–609; 206,da_verificare_repository
+MIG-012,M03,Rinnovo,"Servizio rinnovo, storico",Rinnovo I/S e identità del lotto §3,REFACTOR,Contatore storico invariato e nessuna duplicazione,206,da_verificare_repository
+MIG-013,M03,Clima e acqua,Pioggia regionale e irrigazione a volume,Bilancio idrico e politica automatica §4,REWRITE,"Clima distrettuale, budget, siccità, nessun CT irriguo",94–101; 814–831,da_verificare_repository
+MIG-014,M03,Nutrizione,"Dose equivalente tradizionale, saturazione","Dosi specifiche, sei passaggi, risposta e finestre §4–5",REWRITE,"Kg per pianta, eccesso e passaggi sequenziali",623–642,da_verificare_repository
+MIG-015,M03,Fitofarmaci,Curve e dosi legacy,Prodotti e protezioni del registro,REFACTOR,"Dose, compatibilità, finestra, stock",638–642,da_verificare_repository
+MIG-016,M03,Mezzi,Parco condiviso tra regioni,"Risorse per distretto, attrezzi compatibili, CT",REFACTOR,"Lock mezzi e distretto, no doppio uso",472–513,da_verificare_repository
+MIG-017,M03,Raccolta e potatura,"Squadre e capacità legacy, cassoni","Turni compressi, metodi e trasferimento automatico §5–7",REWRITE,"Bilancio massa e costi, finestre, niente buffer gestito",611–619; 833–852,da_verificare_repository
+MIG-018,M04,Immobili,Fabbricati a m² e potenza,"Tre edifici obbligatori, livelli, affitto e SAL",REWRITE,"Capacità, espansione, no mix affitto/proprietà",110–139,da_verificare_repository
+MIG-019,M04,Macchinari,"60 linee di catalogo, acquisto singoli ancora attivo","Famiglie e 10 livelli, slot e area §6",REWRITE,"Upgrade, costi cumulativi, code parallele",202–206,da_verificare_repository
+MIG-020,M04,Silos,"Fusti DO, PRFV SV",Blocchi di sei silos neutri e cinque metodi,REWRITE,"Riempimento automatico, campagne e masse",359–366,da_verificare_repository
+MIG-021,M04,Ricette,Ordini sequenziali e output reale,"Ricette §7, pipeline CA CF→ST, WIP",REFACTOR,"Rese, bilancio massa, no doppio costo",329–337,da_verificare_repository
+MIG-022,M04,Olio e blend,"Blend ponderato stessa classe, API","Chimica, aging, vincoli e ricette blend §8",REWRITE,"Classificazione, perdita, lineage, no ricorsione",213–214,da_verificare_repository
+MIG-023,M04,Usura,"Condizione e vita W, ripristino","Manutenzione automatica, fine vita e sostituzione §16",REFACTOR,"Diritto monouso, niente reset vita o XP",213–214,da_verificare_repository
+MIG-024,M05,Inventario,"Lotti, movimenti, lineage, capacità per peso","Preservare primitive; pallet, silos, inox, contenitori",REFACTOR,"Riserve, FEFO, massa, no stock negativo",132; 804,da_verificare_repository
+MIG-025,M05,Packaging,Formati e cartoni legacy,"10 SKU, BOM, sconti e pallet §7",REWRITE,Consumo una volta e slot output,515–596,da_verificare_repository
+MIG-026,M05,Trasporto,"Spedizioni persistenti, autocarro proprio","Solo esternalizzato, buyer pays, tariffe nuove",REFACTOR,"Transito, arrivo idempotente, no autocarro",213,da_verificare_repository
+MIG-027,M05,Fusti e IBC,Contenitori lavorazione e vendita,"Autonomi esterni impliciti, travaso e reso",REWRITE,"Proprietà, costo una volta, reso vuoti",399–405,da_verificare_repository
+MIG-028,M06,NPC fresco e fornitori,"Mercato strutturale con flag, rete produttori","Pool personali, prezzi e disponibilità §9",REWRITE,"Indipendenza giocatori, no rigenerazione a refresh",212; 282–288,da_verificare_repository
+MIG-029,M06,P2P,"Book prezzo-tempo, matching, scadenze","Offerta scelta manualmente, parziale, senza scadenza",REWRITE,"Scelta non migliore prezzo, riserve e concorrenza",751–757,da_verificare_repository
+MIG-030,M06,Aste asset,"Usato con seriale, ritiro NPC","Aste 24h, riserva bid, commissione §11",REWRITE,"Rilancio, release, chiusura, storico",214,da_verificare_repository
+MIG-031,M07,CRM e campagne,"Marchi, rete, notorietà e segmenti","Catalogo commerciale, clienti personali e acquisizione §10",REWRITE,"Conversione, churn e budget non condivisi",767–780,da_verificare_repository
+MIG-032,M07,B2B,Accettazione atomica e consegne parziali,"Coda prioritaria, allocazione, partenza automatica completa",REWRITE,"Riordino, compatibilità, no produzione forzata",774–780,da_verificare_repository
+MIG-033,M07,Retail,Non attestato centro vendita separato,Centro vendita diretta e stock trasferito,MISSING,"Stockout, incasso senza doppio ricavo",29–30; 767–798,da_verificare_repository
+MIG-034,M07,Certificazioni,BIO e DOP già presenti,Adeguare alle regole e parametri vigenti; verificare commerciali,REFACTOR,"Compatibilità lotto, scadenza, nessuna duplicazione",177–179; 685–698,da_verificare_repository
+MIG-035,M08,Credito,"Rating, fido e prestiti esistenti","Tassi, LTV, DSCR e fido rotativo §13",REFACTOR,"Cap aggregato, erogazione finalizzata, rata e incasso",221; 721–739,da_verificare_repository
+MIG-036,M08,Fiscalità,"20%, riporto perdite 5 annate","Aliquota dal nuovo Balance, chiusura e storico",REFACTOR,"Imposta, perdite, nessuna riscrittura storico",700–717,da_verificare_repository
+MIG-037,M08,Crisi,"Osservazione/difficoltà, ristrutturazione",Stati e piano rientro §13,REFACTOR,"Scadenza, grace, piano e nessun debito cancellato",733–747,da_verificare_repository
+MIG-038,M09,XP e achievement,Traguardi una tantum,"VA realizzato, 50 livelli e cinque rami §14",REWRITE,"No XP da CAPEX, storni, premi unici",222,da_verificare_repository
+MIG-039,M09,Ricerca,Implementazione completa non attestata,"Sette aree, centro ricerca, rate e pause §15",AUDIT,Nessun beneficio prima del completamento,28–30; 1071,da_verificare_repository
+MIG-040,M09,Management,Motore puro C-level e amministrazione,"HQ, cinque ruoli, mitigazione esclusiva §15",REFACTOR,No doppio sconto; un manager per ruolo,205,da_verificare_repository
+MIG-041,M10,Consorzio,Esplicitamente futuro,"Adesione, fondo, aste e commesse §12",MISSING,"Garanzie, riserve, all-or-nothing, riparto",1071,da_verificare_repository
+MIG-042,M11,Premium,"Calendario 14 giorni, guardia server",Base e Premium secondo §17,REFACTOR,Automazioni Base e scadenza abbonamento,782–786,da_verificare_repository
+MIG-043,M11,Vacanza e inattività,Non attestate,"Congelamento aziendale, rientro, eliminazione §17",AUDIT,Nessuna alterazione diritti terzi; timer e writeoff,1026–1071,da_verificare_repository
+MIG-044,M12,Demo e QA,"pnpm demo, Render/Neon, test storici","Conservare demo separata, nuovi gate v3.5.22",REFACTOR,Clock virtuale vietato in prod; smoke e simulazioni,433–449; 951,da_verificare_repository
+MIG-045,M12,Asset grafici,Manifest 269 codici e sprite parziali,"Audit compatibilità e nuovi mockup, non dati runtime",REFACTOR,"Fallback espliciti, codice univoco, no meccaniche da sprite",304–311,da_verificare_repository

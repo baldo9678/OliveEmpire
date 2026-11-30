@@ -1,0 +1,2815 @@
+{
+  "meta": {
+    "project": "Olive Empire",
+    "schema_version": 1,
+    "ux_version": "1.0",
+    "engine_version": "3.5.22",
+    "status": "proposed_navigation_not_runtime_tested",
+    "source": "UX_Master.md",
+    "source_sha256": "547c2584faef29467b22fb52adcf8bfa8f9ce03442f30ba79abc58656ba39091",
+    "notes": [
+      "Route, query e ID di azione sono proposte frontend, non API esistenti.",
+      "Il Master motore e il Balance prevalgono su meccaniche e parametri.",
+      "I riferimenti alle immagini sono convenzioni di naming, non prova di disponibilità.",
+      "Il registro UX originale è conservato; i dettagli locali e le viste condivise non aggiungono meccaniche."
+    ]
+  },
+  "shell": {
+    "sidebar": [
+      {
+        "order": 1,
+        "label": "Dashboard",
+        "icon": "layout-dashboard",
+        "target": "OE-001",
+        "tabs": [
+          {
+            "label": "Panoramica",
+            "target": "OE-001"
+          },
+          {
+            "label": "Attività e notifiche",
+            "target": "dashboard.attivita"
+          }
+        ]
+      },
+      {
+        "order": 2,
+        "label": "Uliveti",
+        "icon": "trees",
+        "target": "OE-002",
+        "tabs": [
+          {
+            "label": "I miei terreni",
+            "target": "OE-002"
+          },
+          {
+            "label": "Parco macchine",
+            "target": "OE-014"
+          },
+          {
+            "label": "Magazzino agricolo",
+            "target": "agri.materiali"
+          },
+          {
+            "label": "Calendario lavorazioni",
+            "target": "OE-054"
+          },
+          {
+            "label": "Mappa e acquisto terreni",
+            "target": "OE-010"
+          }
+        ]
+      },
+      {
+        "order": 3,
+        "label": "Stabilimenti",
+        "icon": "factory",
+        "target": "OE-003",
+        "tabs": [
+          {
+            "label": "Le mie sedi",
+            "target": "OE-003"
+          },
+          {
+            "label": "Macchinari e layout",
+            "target": "OE-017"
+          },
+          {
+            "label": "Produzione e lavorazioni",
+            "target": "industry.produzione"
+          },
+          {
+            "label": "Silos e maturazione",
+            "target": "OE-019"
+          },
+          {
+            "label": "Cisterne e blend",
+            "target": "OE-020"
+          },
+          {
+            "label": "Uffici",
+            "target": "industry.uffici"
+          }
+        ]
+      },
+      {
+        "order": 4,
+        "label": "Magazzino",
+        "icon": "warehouse",
+        "target": "OE-004",
+        "tabs": [
+          {
+            "label": "Panoramica",
+            "target": "OE-004"
+          },
+          {
+            "label": "Prodotti finiti",
+            "target": "stock.finiti"
+          },
+          {
+            "label": "Packaging",
+            "target": "stock.packaging"
+          },
+          {
+            "label": "Semilavorati e sfuso",
+            "target": "stock.sfuso"
+          },
+          {
+            "label": "Contenitori",
+            "target": "OE-080"
+          },
+          {
+            "label": "Merci in transito",
+            "target": "OE-079"
+          }
+        ]
+      },
+      {
+        "order": 5,
+        "label": "Mercato",
+        "icon": "shopping-cart",
+        "target": "OE-005",
+        "tabs": [
+          {
+            "label": "Fornitori NPC",
+            "target": "market.npc"
+          },
+          {
+            "label": "Marketplace P2P",
+            "target": "OE-023"
+          },
+          {
+            "label": "Aste degli asset",
+            "target": "OE-024"
+          },
+          {
+            "label": "Le mie inserzioni",
+            "target": "market.inserzioni"
+          }
+        ]
+      },
+      {
+        "order": 6,
+        "label": "Commerciale",
+        "icon": "chart-no-axes-combined",
+        "target": "OE-006",
+        "tabs": [
+          {
+            "label": "Catalogo prodotti",
+            "target": "OE-025"
+          },
+          {
+            "label": "Clienti e prospect",
+            "target": "OE-027"
+          },
+          {
+            "label": "Campagne marketing",
+            "target": "OE-026"
+          },
+          {
+            "label": "Commesse B2B",
+            "target": "OE-028"
+          },
+          {
+            "label": "Centro vendita diretta",
+            "target": "OE-029"
+          }
+        ]
+      },
+      {
+        "order": 7,
+        "label": "Finanza",
+        "icon": "landmark",
+        "target": "OE-007",
+        "tabs": [
+          {
+            "label": "Panoramica",
+            "target": "OE-007"
+          },
+          {
+            "label": "Bilancio",
+            "target": "OE-031"
+          },
+          {
+            "label": "Previsione liquidità e fido",
+            "target": "OE-089"
+          },
+          {
+            "label": "Finanziamenti",
+            "target": "finance.prestiti"
+          },
+          {
+            "label": "Fornitori",
+            "target": "OE-081"
+          },
+          {
+            "label": "Fiscalità",
+            "target": "finance.fisco"
+          }
+        ]
+      },
+      {
+        "order": 8,
+        "label": "Ricerca & Sviluppo",
+        "icon": "flask-conical",
+        "target": "OE-008",
+        "tabs": [
+          {
+            "label": "Centro di ricerca",
+            "target": "OE-008"
+          },
+          {
+            "label": "Albero tecnologico",
+            "target": "OE-033"
+          },
+          {
+            "label": "Ricerche in corso",
+            "target": "research.progetti"
+          }
+        ]
+      },
+      {
+        "order": 9,
+        "label": "Consorzio",
+        "icon": "users",
+        "target": "OE-009",
+        "tabs": [
+          {
+            "label": "Il mio consorzio",
+            "target": "OE-009"
+          },
+          {
+            "label": "Soci e consiglio",
+            "target": "consortium.soci"
+          },
+          {
+            "label": "Fondo cassa",
+            "target": "consortium.fondo"
+          },
+          {
+            "label": "Aste collettive",
+            "target": "OE-034"
+          },
+          {
+            "label": "Commesse e conferimenti",
+            "target": "consortium.commesse"
+          },
+          {
+            "label": "Licenze e specialisti",
+            "target": "OE-036"
+          }
+        ]
+      }
+    ],
+    "profile": {
+      "target": "OE-038",
+      "tabs": [
+        {
+          "label": "Profilo aziendale",
+          "target": "OE-038"
+        },
+        {
+          "label": "Sedi e HQ",
+          "target": "company.sedi"
+        },
+        {
+          "label": "Management",
+          "target": "OE-032"
+        },
+        {
+          "label": "Livelli e achievement",
+          "target": "OE-037"
+        },
+        {
+          "label": "Account e abbonamento",
+          "target": "company.account"
+        },
+        {
+          "label": "Modalità vacanza",
+          "target": "company.vacanza"
+        }
+      ]
+    },
+    "header": [
+      "logo",
+      "cash_available",
+      "season",
+      "phase",
+      "server_clock",
+      "notifications",
+      "profile"
+    ],
+    "mobile": {
+      "drawer_uses_sidebar": true,
+      "duplicate_routes": false
+    },
+    "default_authenticated": "OE-001",
+    "default_unauthenticated": "OE-039"
+  },
+  "routing_policy": {
+    "route_parameters": "ID runtime stabili, validati dal server; nessun ID demo",
+    "scope": {
+      "agriculture": "districtId",
+      "industry": "siteId",
+      "inventory": "siteId opzionale per vista consolidata",
+      "finance": "company",
+      "commercial": "company con filtri contestuali"
+    },
+    "missing_context": "Aprire selettore autorizzato oppure tornare alla lista canonica; non scegliere automaticamente un oggetto arbitrario.",
+    "dialogs": "Aprire nel contesto della route ospitante; deep link con ID e contesto validati. Una sola istanza del componente; nessun commit all apertura.",
+    "embedded_states": "Derivati dallo stato autorevole, non destinazioni economiche autonome.",
+    "back": "Ripristinare route, filtri, selezione e scroll. Chiudere dialogo prima del commit senza effetti.",
+    "refresh": "Ricaricare dati server e stato del job; non ripetere mutazioni.",
+    "auth": "Autenticazione, onboarding incompleto e permessi verificati server-side.",
+    "notification_links": "Usare target canonico e ID oggetto; se non più disponibile mostrare motivo e lista sicura.",
+    "guards": "I gate di livello, ruolo, proprietà, disponibilità e parametri nulli sono valutati dal backend; la UI mostra motivo e rimedio.",
+    "pending_parameters_source": "Balance.meta.pending_notes",
+    "commit": "Preventivo server, conferma, commit atomico idempotente, esito. Nessuna mutazione al cambio route."
+  },
+  "screens": [
+    {
+      "id": "OE-001",
+      "label": "Dashboard",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Dashboard",
+      "contract": "Panoramica consolidata; aprire alert e lavori pertinenti",
+      "source": "Master § 2, 14, 18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-001.png",
+      "root": "OE-001",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/dashboard",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-002",
+      "label": "Uliveti",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Uliveti",
+      "contract": "Selezionare distretto e appezzamenti; aprire dettaglio",
+      "source": "Master § 3–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-002.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-003",
+      "label": "Stabilimenti",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Stabilimenti",
+      "contract": "Selezionare sede; aprire edificio e dotazioni",
+      "source": "Master § 6–7, 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-003.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-004",
+      "label": "Magazzino",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Magazzino",
+      "contract": "Filtrare sede, lotto e disponibilità; navigare alle ubicazioni",
+      "source": "Master § 7–8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-004.png",
+      "root": "OE-004",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/magazzino",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-005",
+      "label": "Mercato",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Mercato",
+      "contract": "Selezionare NPC, P2P o aste",
+      "source": "Master § 9,11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-005.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/mercato",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-006",
+      "label": "Commerciale",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Commerciale",
+      "contract": "Navigare catalogo, CRM, campagne, ordini e retail",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-006.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-007",
+      "label": "Finanza",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Finanza",
+      "contract": "Consultare ledger, credito e previsione",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-007.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/finanza",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-008",
+      "label": "Ricerca & Sviluppo",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Ricerca & Sviluppo",
+      "contract": "Consultare centro, tecnologie, progetti",
+      "source": "Master § 15; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-008.png",
+      "root": "OE-008",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/ricerca",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-009",
+      "label": "Consorzio",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Menu Consorzio",
+      "contract": "Consultare adesione, soci, fondo, aste e commesse",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-009.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/consorzio",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-010",
+      "label": "Mappa dei distretti",
+      "parent": "OE-002",
+      "kind": "tab",
+      "access": "Mappa distretti",
+      "contract": "Selezionare distretto e accedere al catalogo",
+      "source": "Master § 3; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-010.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/mappa",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-011",
+      "label": "Acquisto terreni",
+      "parent": "OE-010",
+      "kind": "pagina",
+      "access": "Acquista terreno",
+      "contract": "Selezionare SKU e distretto; preventivo e acquisto atomico",
+      "source": "Master § 3; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-011.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/acquisto",
+      "required_path_params": [],
+      "required_context": [
+        "districtId"
+      ]
+    },
+    {
+      "id": "OE-012",
+      "label": "Cartella agronomica",
+      "parent": "OE-002",
+      "kind": "dettaglio",
+      "access": "Riga appezzamento",
+      "contract": "Consultare stato; aprire azioni compatibili",
+      "source": "Master § 4–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-012.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/terreni/:plotId",
+      "required_path_params": [
+        "plotId"
+      ],
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-013",
+      "label": "Trattamenti cumulativi",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Configura trattamenti / selezione cumulativa da 02",
+      "contract": "Autorizzare sequenza di passaggi con preventivo",
+      "source": "Master § 4–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-013.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "districtId",
+        "plotIds"
+      ]
+    },
+    {
+      "id": "OE-014",
+      "label": "Parco macchine agricolo",
+      "parent": "OE-002",
+      "kind": "tab",
+      "access": "Parco macchine",
+      "contract": "Consultare mezzi per distretto; acquisto, compatibilità, stato",
+      "source": "Master § 5,16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-014.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/mezzi",
+      "required_path_params": [],
+      "required_context": [
+        "districtId"
+      ]
+    },
+    {
+      "id": "OE-015",
+      "label": "Raccolta",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Configura raccolta",
+      "contract": "Autorizzare metodo, risorse, quantità, destinazione",
+      "source": "Master § 2,5,7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-015.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "districtId",
+        "plotIds"
+      ]
+    },
+    {
+      "id": "OE-016",
+      "label": "Acquisto e ampliamento stabilimenti",
+      "parent": "OE-003",
+      "kind": "pagina",
+      "access": "Nuova sede / amplia",
+      "contract": "Selezionare complesso o edificio di proprietà",
+      "source": "Master § 6,13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-016.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/immobili",
+      "required_path_params": [],
+      "required_context": []
+    },
+    {
+      "id": "OE-017",
+      "label": "Layout interno stabilimento",
+      "parent": "OE-003",
+      "kind": "tab",
+      "access": "Layout produzione",
+      "contract": "Consultare superficie, slot, risorse e upgrade",
+      "source": "Master § 6; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-017.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/layout",
+      "required_path_params": [
+        "siteId"
+      ],
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-018",
+      "label": "Acquisto e upgrade macchinari",
+      "parent": "OE-017",
+      "kind": "dialogo",
+      "access": "Acquista / migliora macchina",
+      "contract": "Preventivo e autorizzazione compatibile con slot e livello",
+      "source": "Master § 6,16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-018.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-017",
+      "path": null,
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-019",
+      "label": "Silos e maturazione",
+      "parent": "OE-003",
+      "kind": "tab",
+      "access": "Silos e maturazione",
+      "contract": "Consultare blocchi, campagne, lotti e metodi",
+      "source": "Master § 6–7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-019.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/silos",
+      "required_path_params": [
+        "siteId"
+      ],
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-020",
+      "label": "Cisterne e conservazione",
+      "parent": "OE-003",
+      "kind": "tab",
+      "access": "Cisterne inox",
+      "contract": "Consultare olio per lotto, capacità, analisi e travaso",
+      "source": "Master § 6–8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-020.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/cisterne",
+      "required_path_params": [
+        "siteId"
+      ],
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-021",
+      "label": "Laboratorio blend",
+      "parent": "OE-020",
+      "kind": "dialogo",
+      "access": "Crea blend",
+      "contract": "Anteprima chimica, resa, compatibilità, costo; conferma",
+      "source": "Master § 8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-021.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-020",
+      "path": null,
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-022",
+      "label": "Configurazione confezionamento",
+      "parent": "OE-003",
+      "kind": "dialogo",
+      "access": "Confeziona lotto",
+      "contract": "Selezionare SKU, quantità, catena, spazio e materiali",
+      "source": "Master § 7–8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-022.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-003",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-023",
+      "label": "Marketplace P2P",
+      "parent": "OE-005",
+      "kind": "tab",
+      "access": "Marketplace P2P",
+      "contract": "Filtrare e scegliere specifica offerta manualmente",
+      "source": "Master § 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-023.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/mercato/p2p",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-024",
+      "label": "Aste degli asset",
+      "parent": "OE-005",
+      "kind": "tab",
+      "access": "Aste degli asset",
+      "contract": "Consultare aste, proprie offerte e asset eleggibili",
+      "source": "Master § 11,16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-024.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/mercato/aste",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-025",
+      "label": "Catalogo commerciale",
+      "parent": "OE-006",
+      "kind": "tab",
+      "access": "Catalogo prodotti",
+      "contract": "Attivare referenze compatibili e prezzi/canali",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-025.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/catalogo",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-026",
+      "label": "Campagne marketing",
+      "parent": "OE-006",
+      "kind": "tab",
+      "access": "Campagne marketing",
+      "contract": "Configurare budget, pubblico e campagna",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-026.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/campagne",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-027",
+      "label": "CRM e agenti",
+      "parent": "OE-006",
+      "kind": "tab",
+      "access": "Clienti e prospect",
+      "contract": "Consultare clienti, lead, agenti e capacità uffici",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-027.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/crm",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-028",
+      "label": "Commesse B2B e priorità",
+      "parent": "OE-006",
+      "kind": "tab",
+      "access": "Commesse B2B",
+      "contract": "Accettare offerte; ordinare coda; vedere copertura e spedizione",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-028.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/commesse",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-029",
+      "label": "Centro vendita diretta",
+      "parent": "OE-006",
+      "kind": "tab",
+      "access": "Centro vendita diretta",
+      "contract": "Gestire edificio, stock, prezzi, budget e incassi",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-029.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/retail",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-030",
+      "label": "Richiesta finanziamenti e fido",
+      "parent": "OE-007",
+      "kind": "dialogo",
+      "access": "Richiedi credito / acquisto finanziato",
+      "contract": "Preventivo, limiti, quota propria, firma",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-030.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-007",
+      "path": null,
+      "required_context": []
+    },
+    {
+      "id": "OE-031",
+      "label": "Bilancio aziendale",
+      "parent": "OE-007",
+      "kind": "tab",
+      "access": "Bilancio",
+      "contract": "Consultare stato patrimoniale, conto economico e movimenti",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-031.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/finanza/bilancio",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-032",
+      "label": "Management",
+      "parent": "OE-038",
+      "kind": "tab",
+      "access": "Management",
+      "contract": "Consultare cinque ruoli, contratti, convenienza",
+      "source": "Master § 15; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-032.png",
+      "root": "OE-038",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/azienda/management",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-033",
+      "label": "Albero delle tecnologie",
+      "parent": "OE-008",
+      "kind": "tab",
+      "access": "Albero tecnologico",
+      "contract": "Selezionare area e prossimo livello ammissibile",
+      "source": "Master § 15; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-033.png",
+      "root": "OE-008",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/ricerca/tecnologie",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-034",
+      "label": "Aste consortili",
+      "parent": "OE-009",
+      "kind": "tab",
+      "access": "Aste commesse",
+      "contract": "Consultare gare; consiglieri offrono sconto e vincolano fondo",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-034.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/consorzio/aste",
+      "required_path_params": [],
+      "mutation_gate": "server_consorcio_role_and_eligibility"
+    },
+    {
+      "id": "OE-035",
+      "label": "Conferimento commesse consortili",
+      "parent": "OE-009",
+      "kind": "dettaglio",
+      "access": "Commessa aggiudicata",
+      "contract": "Conferimenti volontari poi vincolanti; monitor copertura",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-035.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/consorzio/commesse/:contractId",
+      "required_path_params": [
+        "contractId"
+      ],
+      "required_context": [
+        "contractId"
+      ]
+    },
+    {
+      "id": "OE-036",
+      "label": "Licenze e specialisti",
+      "parent": "OE-009",
+      "kind": "tab",
+      "access": "Licenze e specialisti",
+      "contract": "Consultare due categorie, aste, slot, scadenze",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-036.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/consorzio/licenze-specialisti",
+      "required_path_params": [],
+      "mutation_gate": "server_consorcio_role_and_eligibility"
+    },
+    {
+      "id": "OE-037",
+      "label": "Progressione e achievement",
+      "parent": "OE-038",
+      "kind": "tab",
+      "access": "Progressione",
+      "contract": "Consultare XP, livelli, unlock e achievement",
+      "source": "Master § 14; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-037.png",
+      "root": "OE-038",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/azienda/progressione",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-038",
+      "label": "Profilo e modalità vacanza",
+      "parent": null,
+      "kind": "pagina",
+      "access": "Profilo header",
+      "contract": "Profilo aziendale, HQ, account e accesso vacanza",
+      "source": "Master § 17; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-038.png",
+      "root": "OE-038",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/azienda",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-039",
+      "label": "Login e registrazione",
+      "parent": null,
+      "kind": "pubblica",
+      "access": "Accesso non autenticato",
+      "contract": "Autenticazione e registrazione; nessuna economia client",
+      "source": "Master § 18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-039.png",
+      "root": "OE-039",
+      "shell": "public",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/login",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-040",
+      "label": "Creazione azienda",
+      "parent": "OE-039",
+      "kind": "onboarding",
+      "access": "Primo accesso autenticato",
+      "contract": "Creare azienda unica",
+      "source": "Master § 3,18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-040.png",
+      "root": "OE-039",
+      "shell": "onboarding",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/onboarding/azienda",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-041",
+      "label": "Scelta primo distretto e cultivar",
+      "parent": "OE-040",
+      "kind": "onboarding",
+      "access": "Prosegui creazione",
+      "contract": "Scegliere distretto/cultivar starter compatibili",
+      "source": "Master § 3; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-041.png",
+      "root": "OE-039",
+      "shell": "onboarding",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/onboarding/distretto",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-042",
+      "label": "Tutorial interattivo",
+      "parent": "OE-041",
+      "kind": "onboarding",
+      "access": "Starter confermato",
+      "contract": "Tutorial guidato, nessun premio extra non previsto",
+      "source": "Master § 3–5,18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-042.png",
+      "root": "OE-039",
+      "shell": "onboarding",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/onboarding/tutorial",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-043",
+      "label": "Dashboard mobile",
+      "parent": "OE-001",
+      "kind": "mobile",
+      "access": "Stessa route Dashboard",
+      "contract": "Layout responsivo della 01",
+      "source": "Master § 2,18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-043.png",
+      "root": "OE-001",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-001",
+      "path": null
+    },
+    {
+      "id": "OE-044",
+      "label": "Navigazione mobile",
+      "parent": "OE-001",
+      "kind": "mobile",
+      "access": "Apri navigazione mobile",
+      "contract": "Stesse destinazioni e permessi del menu desktop",
+      "source": "Master § 18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-044.png",
+      "root": "OE-001",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-001",
+      "path": null
+    },
+    {
+      "id": "OE-045",
+      "label": "Gestione operativa mobile",
+      "parent": "OE-012",
+      "kind": "mobile",
+      "access": "Apri dettaglio terreno su mobile",
+      "contract": "Stesso flusso operativo di 12/13",
+      "source": "Master § 5,18; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-045.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-012",
+      "path": null
+    },
+    {
+      "id": "OE-046",
+      "label": "Installazione impianto irriguo",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Installa impianto irriguo",
+      "contract": "Preventivo; bloccare conferma se manca durata calibrata",
+      "source": "Master § 4, 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-046.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "plotId"
+      ],
+      "pending_gate_refs": [
+        "agriculture.irrigation.installation_h"
+      ]
+    },
+    {
+      "id": "OE-047",
+      "label": "Politica irrigua e budget",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Politica irrigua",
+      "contract": "Selezionare policy e budget; impianto proprio richiesto",
+      "source": "Master § 4; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-047.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-048",
+      "label": "Clima e bilancio idrico distrettuale",
+      "parent": "OE-012",
+      "kind": "dettaglio",
+      "access": "Clima e acqua",
+      "contract": "Consultare bilancio idrico distrettuale e natura sintetica seed",
+      "source": "Master § 4; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-048.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/terreni/:plotId/clima",
+      "required_path_params": [
+        "plotId"
+      ],
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-049",
+      "label": "Configurazione potatura selettiva",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Potatura selettiva",
+      "contract": "Intensità, cooldown, squadra/CT, residui astratti",
+      "source": "Master § 4–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-049.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-050",
+      "label": "Potatura meccanica su chioma bassa",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Potatura meccanica",
+      "contract": "Solo chioma compatibile; preventivo con attrezzo o CT",
+      "source": "Master § 5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-050.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-051",
+      "label": "Diagnostica fitosanitaria",
+      "parent": "OE-012",
+      "kind": "dettaglio",
+      "access": "Salute e patologie",
+      "contract": "Consultare rischi e protezione; configurare intervento 13",
+      "source": "Master § 4–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-051.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/terreni/:plotId/salute",
+      "required_path_params": [
+        "plotId"
+      ],
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-052",
+      "label": "Acquisto concimi e fitofarmaci",
+      "parent": "OE-014",
+      "kind": "dialogo",
+      "access": "Acquista materiali agricoli / link Mercato",
+      "contract": "Acquisto concimi e fitofarmaci nel deposito del distretto",
+      "source": "Master § 5, 9; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-052.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-014",
+      "path": null,
+      "required_context": [
+        "districtId"
+      ]
+    },
+    {
+      "id": "OE-053",
+      "label": "Preventivo mezzi propri o contoterzista",
+      "parent": "OE-013",
+      "kind": "stato",
+      "access": "Confronta preventivo",
+      "contract": "Confronto proprio/CT su risorse, tempo, costo; nessuna terza modalità",
+      "source": "Master § 5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-053.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-013",
+      "path": null,
+      "required_context": [
+        "districtId",
+        "plotIds"
+      ]
+    },
+    {
+      "id": "OE-054",
+      "label": "Agenda dei passaggi agricoli",
+      "parent": "OE-002",
+      "kind": "tab",
+      "access": "Calendario lavorazioni",
+      "contract": "Consultare finestre e passaggi autorizzati",
+      "source": "Master § 2, 5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-054.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/calendario",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-055",
+      "label": "Storico agronomico e calibri",
+      "parent": "OE-012",
+      "kind": "tab",
+      "access": "Storico agronomico",
+      "contract": "Consultare rese, qualità, distribuzione calibri",
+      "source": "Master § 3–4; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-055.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/terreni/:plotId/storico",
+      "required_path_params": [
+        "plotId"
+      ],
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-056",
+      "label": "Rinnovo uliveto intensivo",
+      "parent": "OE-012",
+      "kind": "dialogo",
+      "access": "Rinnova uliveto",
+      "contract": "Preventivo e conseguenze biologiche senza riacquisto terreno",
+      "source": "Master § 3, 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-056.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-012",
+      "path": null,
+      "required_context": [
+        "plotId"
+      ]
+    },
+    {
+      "id": "OE-057",
+      "label": "Conferimento raccolto proprio",
+      "parent": "OE-015",
+      "kind": "dialogo",
+      "access": "Destinazione raccolto",
+      "contract": "Autorizzare vendita o conferimento compatibile; coda automatica",
+      "source": "Master § 5, 7, 9; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-057.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-015",
+      "path": null,
+      "required_context": [
+        "districtId",
+        "plotIds"
+      ]
+    },
+    {
+      "id": "OE-058",
+      "label": "Affitto complesso industriale",
+      "parent": "OE-016",
+      "kind": "dialogo",
+      "access": "Affitta complesso",
+      "contract": "Tre edifici stesso livello; canone, deposito, durata",
+      "source": "Master § 6; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-058.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-016",
+      "path": null,
+      "required_context": []
+    },
+    {
+      "id": "OE-059",
+      "label": "Ampliamento indipendente del magazzino",
+      "parent": "OE-016",
+      "kind": "dialogo",
+      "access": "Amplia magazzino",
+      "contract": "Solo proprietà; differenza costo e capacità dopo completamento",
+      "source": "Master § 6; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-059.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-016",
+      "path": null,
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-060",
+      "label": "Costruzione nuova sede e SAL",
+      "parent": "OE-016",
+      "kind": "dialogo",
+      "access": "Costruisci sede",
+      "contract": "Configurare edifici minimi; SAL e finanziamento finalizzato",
+      "source": "Master § 6, 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-060.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-016",
+      "path": null,
+      "required_context": []
+    },
+    {
+      "id": "OE-061",
+      "label": "Coda automatica olive fresche",
+      "parent": "OE-003",
+      "kind": "tab",
+      "access": "Ricezione olive fresche",
+      "contract": "Consultare coda, ETA e destinazioni; nessun deposito fresco",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-061.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/ricezione",
+      "required_path_params": [
+        "siteId"
+      ],
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-062",
+      "label": "Esito crivellatura e smistamento",
+      "parent": "OE-061",
+      "kind": "dettaglio",
+      "access": "Esito lavorazione",
+      "contract": "Consultare massa per calibro, olio, scarto e lineage",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-062.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/ricezione/:jobId/esito",
+      "required_path_params": [
+        "siteId",
+        "jobId"
+      ],
+      "required_context": [
+        "siteId",
+        "jobId"
+      ]
+    },
+    {
+      "id": "OE-063",
+      "label": "Avvio cumulativo maturazione",
+      "parent": "OE-019",
+      "kind": "dialogo",
+      "access": "Avvia maturazione cumulativa",
+      "contract": "Selezionare numero silos compatibili e metodo; costo e resa",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-063.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-019",
+      "path": null,
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-064",
+      "label": "Catena trasformazioni secondarie",
+      "parent": "OE-003",
+      "kind": "dialogo",
+      "access": "Trasforma semilavorato",
+      "contract": "Configurare percorso ricetta e riserve in una conferma",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-064.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-003",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-065",
+      "label": "Pipeline Californiana e sterilizzazione",
+      "parent": "OE-022",
+      "kind": "stato",
+      "access": "Ricetta CA",
+      "contract": "Visualizzare pipeline CF→ST; vietare vendita WIP",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-065.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-022",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-066",
+      "label": "Analisi chimica lotto olio",
+      "parent": "OE-020",
+      "kind": "dettaglio",
+      "access": "Analisi lotto",
+      "contract": "Consultare chimica, Q, classe, evoluzione",
+      "source": "Master § 8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-066.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/cisterne/lotti/:lotId/analisi",
+      "required_path_params": [
+        "siteId",
+        "lotId"
+      ],
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-067",
+      "label": "Travaso sfuso da silo o inox",
+      "parent": "OE-020",
+      "kind": "dialogo",
+      "access": "Travaso / link da silo 19",
+      "contract": "Selezionare contenitore e quantità; no CF/IM; costo mancante blocca",
+      "source": "Master § 7–8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-067.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-020",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ],
+      "pending_gate_refs": [
+        "industry.transfer_process_eur"
+      ]
+    },
+    {
+      "id": "OE-068",
+      "label": "Acquisto packaging e sconti volume",
+      "parent": "OE-004",
+      "kind": "dialogo",
+      "access": "Acquista packaging / link Mercato",
+      "contract": "Preventivo SKU, quantità, sconto e spazio",
+      "source": "Master § 7, 9; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-068.png",
+      "root": "OE-004",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-004",
+      "path": null,
+      "required_context": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-069",
+      "label": "Dettaglio distinta base pallet",
+      "parent": "OE-022",
+      "kind": "dettaglio",
+      "access": "Dettaglio costi",
+      "contract": "Distinta materiali e pallet, costi storici e riserve",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-069.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_detail",
+      "host": "OE-022",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-070",
+      "label": "Blocco produzione per spazio insufficiente",
+      "parent": "OE-022",
+      "kind": "stato",
+      "access": "Output senza spazio",
+      "contract": "Mostrare deficit e rimedi; nessun output fantasma",
+      "source": "Master § 6–7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-070.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-022",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-071",
+      "label": "Scadenze e declassamento lotti",
+      "parent": "OE-004",
+      "kind": "dettaglio",
+      "access": "Scadenze lotti",
+      "contract": "Qualità, classe, scadenza, disponibilità e svalutazione",
+      "source": "Master § 7–8; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-071.png",
+      "root": "OE-004",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/magazzino/lotti/:lotId/scadenze",
+      "required_path_params": [
+        "lotId"
+      ],
+      "required_context": [
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-072",
+      "label": "Manutenzione automatica e fine vita",
+      "parent": "OE-017",
+      "kind": "dettaglio",
+      "access": "Condizione e vita",
+      "contract": "Manutenzione automatica; distinguere vita strutturale",
+      "source": "Master § 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-072.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/stabilimenti/:siteId/asset/:assetId/condizione",
+      "required_path_params": [
+        "siteId",
+        "assetId"
+      ],
+      "required_context": [
+        "siteId",
+        "assetId"
+      ]
+    },
+    {
+      "id": "OE-073",
+      "label": "Sostituzione asset a fine vita",
+      "parent": "OE-072",
+      "kind": "dialogo",
+      "access": "Sostituisci asset dismesso",
+      "contract": "Diritto monouso equivalente; blocco se dati necessari nulli",
+      "source": "Master § 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-073.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-072",
+      "path": null,
+      "required_context": [
+        "assetId"
+      ],
+      "pending_gate_refs": [
+        "industry.wear.replacement_install_h"
+      ]
+    },
+    {
+      "id": "OE-074",
+      "label": "Acquisto olive NPC in campagna",
+      "parent": "OE-005",
+      "kind": "dialogo",
+      "access": "Offerta NPC fresco",
+      "contract": "Acquisto locale in finestra; cap e destinazione verificati",
+      "source": "Master § 7, 9; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-074.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-005",
+      "path": null,
+      "required_context": [
+        "districtId",
+        "offerId",
+        "siteId"
+      ]
+    },
+    {
+      "id": "OE-075",
+      "label": "Pubblica inserzione P2P",
+      "parent": "OE-023",
+      "kind": "dialogo",
+      "access": "Pubblica inserzione / link da lotto",
+      "contract": "Quantità e prezzo; riserva e ritiro residuo",
+      "source": "Master § 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-075.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-023",
+      "path": null,
+      "required_context": [
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-076",
+      "label": "Conferma acquisto parziale P2P",
+      "parent": "OE-023",
+      "kind": "dialogo",
+      "access": "Acquista offerta",
+      "contract": "Quantità parziale compatibile, costo totale, spazio",
+      "source": "Master § 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-076.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-023",
+      "path": null,
+      "required_context": [
+        "offerId"
+      ]
+    },
+    {
+      "id": "OE-077",
+      "label": "Pubblicazione asta asset",
+      "parent": "OE-024",
+      "kind": "dialogo",
+      "access": "Metti asset all’asta",
+      "contract": "Verifica eleggibilità, prezzo iniziale, commissione",
+      "source": "Master § 11, 16; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-077.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-024",
+      "path": null,
+      "required_context": [
+        "assetId"
+      ]
+    },
+    {
+      "id": "OE-078",
+      "label": "Rilancio asta e liquidità vincolata",
+      "parent": "OE-024",
+      "kind": "dialogo",
+      "access": "Rilancia",
+      "contract": "Riserve atomiche, minimo rialzo e scadenza",
+      "source": "Master § 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-078.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-024",
+      "path": null,
+      "required_context": [
+        "auctionId"
+      ]
+    },
+    {
+      "id": "OE-079",
+      "label": "Spedizioni e merce in transito",
+      "parent": "OE-004",
+      "kind": "tab",
+      "access": "Merci in transito",
+      "contract": "Consultare spedizioni, stato e destinazione riservata",
+      "source": "Master § 7, 9, 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-079.png",
+      "root": "OE-004",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/magazzino/transito",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-080",
+      "label": "Reso contenitori vuoti",
+      "parent": "OE-004",
+      "kind": "dettaglio",
+      "access": "Contenitori / resi",
+      "contract": "Mostrare pieni/vuoti e ritorni previsti; non forzare orario mancante",
+      "source": "Master § 7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-080.png",
+      "root": "OE-004",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/magazzino/contenitori",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-081",
+      "label": "Credito fornitori e scadenze",
+      "parent": "OE-007",
+      "kind": "tab",
+      "access": "Fornitori",
+      "contract": "Consultare score, debiti e scadenze; link da preventivo acquisto",
+      "source": "Master § 9, 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-081.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/finanza/fornitori",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-082",
+      "label": "Fiere e scelta stand",
+      "parent": "OE-026",
+      "kind": "dialogo",
+      "access": "Fiere",
+      "contract": "Selezionare stand compatibile e budget",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-082.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-026",
+      "path": null,
+      "required_context": []
+    },
+    {
+      "id": "OE-083",
+      "label": "Certificazioni BIO e DOP",
+      "parent": "OE-025",
+      "kind": "dettaglio",
+      "access": "BIO / DOP",
+      "contract": "Verificare conversione, conformità e origine; blend escluso DOP",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-083.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/catalogo/certificazioni/bio-dop",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-084",
+      "label": "Certificazioni commerciali astratte",
+      "parent": "OE-025",
+      "kind": "dettaglio",
+      "access": "Certificazioni commerciali",
+      "contract": "Mostrare requisiti astratti definiti dal registro, non inventare standard",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-084.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/commerciale/catalogo/certificazioni/commerciali",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-085",
+      "label": "Accettazione offerta B2B",
+      "parent": "OE-028",
+      "kind": "dialogo",
+      "access": "Apri offerta B2B",
+      "contract": "Accetta/rifiuta con vincoli, quantità, scadenza, penalità",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-085.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-028",
+      "path": null,
+      "required_context": [
+        "offerId"
+      ]
+    },
+    {
+      "id": "OE-086",
+      "label": "Trasferimento stock al centro vendita",
+      "parent": "OE-029",
+      "kind": "dialogo",
+      "access": "Trasferisci stock",
+      "contract": "Trasferimento fisico manuale con riserva e capacità",
+      "source": "Master § 10; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-086.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-029",
+      "path": null,
+      "required_context": [
+        "siteId",
+        "lotId"
+      ]
+    },
+    {
+      "id": "OE-087",
+      "label": "Incasso vendita diretta e stockout",
+      "parent": "OE-029",
+      "kind": "stato",
+      "access": "Incassa / stockout",
+      "contract": "Riscuotere credito già guadagnato, mostrare stockout",
+      "source": "Master § 10, 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-087.png",
+      "root": "OE-006",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-029",
+      "path": null
+    },
+    {
+      "id": "OE-088",
+      "label": "Piano ammortamento finanziamento",
+      "parent": "OE-007",
+      "kind": "dettaglio",
+      "access": "Apri finanziamento",
+      "contract": "Piano ammortamento e rimborso anticipato",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-088.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/finanza/finanziamenti/:loanId",
+      "required_path_params": [
+        "loanId"
+      ],
+      "required_context": [
+        "loanId"
+      ]
+    },
+    {
+      "id": "OE-089",
+      "label": "Previsione liquidità e fido",
+      "parent": "OE-007",
+      "kind": "tab",
+      "access": "Previsione liquidità e fido",
+      "contract": "Flussi contrattuali, disponibilità e saturazione",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-089.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/finanza/previsione",
+      "required_path_params": []
+    },
+    {
+      "id": "OE-090",
+      "label": "Insolvenza e piano di rientro",
+      "parent": "OE-007",
+      "kind": "stato",
+      "access": "Tensione / insolvenza",
+      "contract": "Stato, grace, piano di rientro; niente nuovo credito in ristrutturazione",
+      "source": "Master § 13; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-090.png",
+      "root": "OE-007",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-007",
+      "path": null
+    },
+    {
+      "id": "OE-091",
+      "label": "Assunzione manager e convenienza",
+      "parent": "OE-032",
+      "kind": "dialogo",
+      "access": "Assumi manager",
+      "contract": "Confronto netto incrementale, contratto e gate HQ",
+      "source": "Master § 15; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-091.png",
+      "root": "OE-038",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-032",
+      "path": null,
+      "required_context": [
+        "role"
+      ]
+    },
+    {
+      "id": "OE-092",
+      "label": "Avvio ricerca e pagamento per annata",
+      "parent": "OE-033",
+      "kind": "dialogo",
+      "access": "Avvia ricerca",
+      "contract": "Costo per annata, slot, durata, pausa e retrofit",
+      "source": "Master § 15; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-092.png",
+      "root": "OE-008",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-033",
+      "path": null,
+      "required_context": [
+        "researchArea"
+      ]
+    },
+    {
+      "id": "OE-093",
+      "label": "Fondo consortile e donazione",
+      "parent": "OE-009",
+      "kind": "dialogo",
+      "access": "Dona al fondo",
+      "contract": "Fondo libero/vincolato; donazione irreversibile",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-093.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "dialog",
+      "host": "OE-009",
+      "path": null
+    },
+    {
+      "id": "OE-094",
+      "label": "Commessa consortile fallita",
+      "parent": "OE-035",
+      "kind": "stato",
+      "access": "Commessa fallita",
+      "contract": "Garanzia persa, riserve liberate, zero consegna parziale",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-094.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-035",
+      "path": null,
+      "required_context": [
+        "contractId"
+      ]
+    },
+    {
+      "id": "OE-095",
+      "label": "Calendario avanzato Premium",
+      "parent": "OE-054",
+      "kind": "tab",
+      "access": "Pianificazione avanzata",
+      "contract": "Premium: programma entro orizzonte; nessun vantaggio economico diretto",
+      "source": "Master § 2, 17; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-095.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "route",
+      "path": "/uliveti/calendario/premium",
+      "required_path_params": [],
+      "ui_gate": "premium_entitlement_server"
+    },
+    {
+      "id": "OE-096",
+      "label": "Rientro dalla modalità vacanza",
+      "parent": "OE-038",
+      "kind": "stato",
+      "access": "Rientro vacanza",
+      "contract": "Mostrare perdita alimentari e ripresa; non duplicare inventario",
+      "source": "Master § 17; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-096.png",
+      "root": "OE-038",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "embedded_state",
+      "host": "OE-038",
+      "path": null
+    },
+    {
+      "id": "OE-097",
+      "label": "Mobile — irrigazione e trattamenti",
+      "parent": "OE-047",
+      "kind": "mobile",
+      "access": "Irrigazione su mobile",
+      "contract": "Riutilizzare policy e trattamenti 47/13",
+      "source": "Master § 4–5; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-097.png",
+      "root": "OE-002",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-047",
+      "path": null
+    },
+    {
+      "id": "OE-098",
+      "label": "Mobile — produzione e saturazione",
+      "parent": "OE-003",
+      "kind": "mobile",
+      "access": "Produzione su mobile",
+      "contract": "Riutilizzare code, capacità e blocchi 61/70",
+      "source": "Master § 6–7; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-098.png",
+      "root": "OE-003",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-061",
+      "path": null
+    },
+    {
+      "id": "OE-099",
+      "label": "Mobile — acquisto marketplace",
+      "parent": "OE-076",
+      "kind": "mobile",
+      "access": "Acquisto P2P su mobile",
+      "contract": "Stesso preventivo e conferma 76",
+      "source": "Master § 11; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-099.png",
+      "root": "OE-005",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-076",
+      "path": null
+    },
+    {
+      "id": "OE-100",
+      "label": "Mobile — commessa consortile e garanzia",
+      "parent": "OE-035",
+      "kind": "mobile",
+      "access": "Commessa consortile su mobile",
+      "contract": "Stesse garanzie e conferimenti 34/35/93",
+      "source": "Master § 12; corrispondenti sezioni Balance v3.5.22.",
+      "mockup": "references/ux/OE-100.png",
+      "root": "OE-009",
+      "shell": "authenticated",
+      "status": "specified_not_implemented",
+      "presentation": "responsive_variant",
+      "host": "OE-035",
+      "path": null
+    }
+  ],
+  "shared_views": [
+    {
+      "id": "dashboard.attivita",
+      "reference": "OE-001",
+      "path": "/dashboard/attivita",
+      "label": "Attività e notifiche",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "agri.materiali",
+      "reference": "OE-014",
+      "path": "/uliveti/materiali",
+      "label": "Magazzino agricolo",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "industry.produzione",
+      "reference": "OE-003",
+      "path": "/stabilimenti/:siteId/produzione",
+      "label": "Produzione e lavorazioni",
+      "scope": "site",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "industry.uffici",
+      "reference": "OE-003",
+      "path": "/stabilimenti/:siteId/uffici",
+      "label": "Uffici",
+      "scope": "site",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": [
+        "siteId"
+      ]
+    },
+    {
+      "id": "stock.finiti",
+      "reference": "OE-004",
+      "path": "/magazzino/finiti",
+      "label": "Prodotti finiti",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "stock.packaging",
+      "reference": "OE-004",
+      "path": "/magazzino/packaging",
+      "label": "Packaging",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "stock.sfuso",
+      "reference": "OE-004",
+      "path": "/magazzino/sfuso",
+      "label": "Semilavorati e sfuso",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "market.npc",
+      "reference": "OE-005",
+      "path": "/mercato/npc",
+      "label": "Fornitori NPC",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "market.inserzioni",
+      "reference": "OE-023",
+      "path": "/mercato/inserzioni",
+      "label": "Le mie inserzioni",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "finance.prestiti",
+      "reference": "OE-007",
+      "path": "/finanza/finanziamenti",
+      "label": "Finanziamenti",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "finance.fisco",
+      "reference": "OE-031",
+      "path": "/finanza/fiscalita",
+      "label": "Fiscalità",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "research.progetti",
+      "reference": "OE-008",
+      "path": "/ricerca/progetti",
+      "label": "Ricerche in corso",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "consortium.soci",
+      "reference": "OE-009",
+      "path": "/consorzio/soci",
+      "label": "Soci e consiglio",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "consortium.fondo",
+      "reference": "OE-009",
+      "path": "/consorzio/fondo",
+      "label": "Fondo cassa",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "consortium.commesse",
+      "reference": "OE-009",
+      "path": "/consorzio/commesse",
+      "label": "Commesse e conferimenti",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "company.sedi",
+      "reference": "OE-038",
+      "path": "/azienda/sedi",
+      "label": "Sedi e HQ",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "company.account",
+      "reference": "OE-038",
+      "path": "/azienda/account",
+      "label": "Account e abbonamento",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    },
+    {
+      "id": "company.vacanza",
+      "reference": "OE-038",
+      "path": "/azienda/vacanza",
+      "label": "Modalità vacanza",
+      "scope": "company_or_context",
+      "status": "specified_not_implemented",
+      "presentation": "shared_view",
+      "required_path_params": []
+    }
+  ],
+  "cross_links": [
+    {
+      "origin": "OE-001",
+      "target": "OE-012",
+      "label": "Avviso terreno",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-054",
+      "label": "Finestra agronomica",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-061",
+      "label": "Stato lavorazione",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-028",
+      "label": "Commessa B2B",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-088",
+      "label": "Rata finanziamento",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-035",
+      "label": "Commessa consortile",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-001",
+      "target": "OE-037",
+      "label": "Progressione",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-002",
+      "target": "OE-013",
+      "label": "Selezione cumulativa",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-002",
+      "target": "OE-011",
+      "label": "Acquista terreno",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-014",
+      "target": "OE-052",
+      "label": "Acquista materiali",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-005",
+      "target": "OE-052",
+      "label": "Concimi e fitofarmaci",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-005",
+      "target": "OE-068",
+      "label": "Packaging",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-005",
+      "target": "OE-011",
+      "label": "Terreni",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-005",
+      "target": "OE-018",
+      "label": "Macchinari industriali",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-003",
+      "target": "OE-059",
+      "label": "Amplia magazzino",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-059",
+      "label": "Amplia magazzino",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-019",
+      "label": "Ubicazione silo",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-020",
+      "label": "Ubicazione inox",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-022",
+      "label": "Confeziona lotto",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-067",
+      "label": "Travaso",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-019",
+      "target": "OE-067",
+      "label": "Travaso",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-075",
+      "label": "Vendi lotto",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-004",
+      "target": "OE-086",
+      "label": "Trasferisci a retail",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-017",
+      "target": "OE-077",
+      "label": "Vendi asset",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-014",
+      "target": "OE-077",
+      "label": "Vendi asset agricolo",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-072",
+      "target": "OE-077",
+      "label": "Vendi asset se eleggibile",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-016",
+      "target": "OE-030",
+      "label": "Finanziamento immobiliare",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-018",
+      "target": "OE-030",
+      "label": "Finanziamento strumentale",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-011",
+      "target": "OE-030",
+      "label": "Finanziamento terreno",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-005",
+      "target": "OE-081",
+      "label": "Credito fornitori",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-051",
+      "target": "OE-013",
+      "label": "Configura trattamento",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-038",
+      "target": "OE-016",
+      "label": "Gestione sedi e uffici",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-035",
+      "target": "OE-093",
+      "label": "Fondo consortile",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-022",
+      "target": "OE-070",
+      "label": "Spazio insufficiente",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-070",
+      "target": "OE-059",
+      "label": "Valuta ampliamento",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    },
+    {
+      "origin": "OE-029",
+      "target": "OE-087",
+      "label": "Incasso e stockout",
+      "context": "Passare gli ID effettivi richiesti dalla destinazione; se assenti aprire selettore."
+    }
+  ],
+  "context_actions": [
+    {
+      "id": "agri.buy_equipment",
+      "host": "OE-014",
+      "label": "Acquisto mezzi agricoli",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "agri.replace_equipment",
+      "host": "OE-014",
+      "label": "Rinnovo/sostituzione mezzi agricoli",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "agri.till",
+      "host": "OE-013",
+      "label": "Lavorazione terreno e trinciatura",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.buy_silos",
+      "host": "OE-019",
+      "label": "Acquisto e upgrade blocchi silos",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.buy_tanks",
+      "host": "OE-020",
+      "label": "Acquisto e upgrade cisterne",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.filter_oil",
+      "host": "OE-020",
+      "label": "Filtrazione olio",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.reverse_transfer",
+      "host": "OE-067",
+      "label": "Travaso inverso compatibile",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.dispose_stock",
+      "host": "OE-004",
+      "label": "Scarto autorizzato",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.dispose_asset",
+      "host": "OE-072",
+      "label": "Dismissione asset con vincoli",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.expand_production",
+      "host": "OE-016",
+      "label": "Ampliamento produzione",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.expand_office",
+      "host": "OE-016",
+      "label": "Ampliamento ufficio",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "industry.sell_site",
+      "host": "OE-016",
+      "label": "Vendita sede con verifica obblighi",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "stock.lineage",
+      "host": "OE-004",
+      "label": "Dettaglio lineage lotto",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "market.edit_listing",
+      "host": "OE-023",
+      "label": "Modifica prezzo inserzione",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "market.withdraw_listing",
+      "host": "OE-023",
+      "label": "Ritiro residuo inserzione",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "market.auction_result",
+      "host": "OE-024",
+      "label": "Esito asta con o senza offerte",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "commercial.edit_reference",
+      "host": "OE-025",
+      "label": "Modifica/disattiva referenza",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "commercial.customer_detail",
+      "host": "OE-027",
+      "label": "Dettaglio cliente e prospect",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "commercial.agent_detail",
+      "host": "OE-027",
+      "label": "Configurazione agenti",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "commercial.retail_settings",
+      "host": "OE-029",
+      "label": "Prezzi e budget retail",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "commercial.retail_return",
+      "host": "OE-029",
+      "label": "Ritorno stock al magazzino",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "finance.early_repayment",
+      "host": "OE-088",
+      "label": "Rimborso anticipato",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "finance.ledger_detail",
+      "host": "OE-031",
+      "label": "Dettaglio movimenti e riconciliazione",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "finance.supplier_invoice",
+      "host": "OE-081",
+      "label": "Dettaglio fattura fornitore",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "research.center",
+      "host": "OE-008",
+      "label": "Acquisto/upgrade centro ricerca",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "research.retrofit",
+      "host": "OE-008",
+      "label": "Attivazione fisica retrofit",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "management.contract_exit",
+      "host": "OE-032",
+      "label": "Uscita contrattuale manager",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "consortium.create_join_leave",
+      "host": "OE-009",
+      "label": "Crea/entra/esci dal consorzio",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "consortium.board",
+      "host": "OE-009",
+      "label": "Gestione consiglio ordinaria",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "consortium.fund_log",
+      "host": "OE-093",
+      "label": "Storico fondo e quote",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "progression.reward_history",
+      "host": "OE-037",
+      "label": "Storico premi e unlock",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "account.vacation_activate",
+      "host": "OE-038",
+      "label": "Attiva vacanza e verifica obblighi",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "account.subscription",
+      "host": "OE-038",
+      "label": "Gestione abbonamento",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    },
+    {
+      "id": "account.inactivity",
+      "host": "OE-038",
+      "label": "Avvisi inattività",
+      "implementation": "shared_context_component",
+      "status": "to_validate_against_engine"
+    }
+  ],
+  "onboarding": {
+    "sequence": [
+      "OE-039",
+      "OE-040",
+      "OE-041",
+      "OE-042",
+      "OE-001"
+    ],
+    "tutorial_skippable": true,
+    "starter_granted_once_server": true
+  },
+  "validation": {
+    "status": "static_validated_only",
+    "notes": [
+      "Copertura ID e riferimenti verificati.",
+      "Copertura atomica delle funzionalità, mockup finali e test runtime ancora da verificare."
+    ],
+    "counts": {
+      "screens": 100,
+      "sidebar": 9,
+      "presentations": {
+        "route": 53,
+        "dialog": 32,
+        "responsive_variant": 7,
+        "embedded_state": 7,
+        "embedded_detail": 1
+      },
+      "shared_views": 18,
+      "cross_links": 36,
+      "context_actions": 34
+    }
+  }
+}
