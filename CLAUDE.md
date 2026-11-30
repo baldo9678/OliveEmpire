@@ -1,0 +1,32 @@
+# Olive Empire — istruzioni permanenti per Claude Code
+
+Versione documento 1.1 — migrazione legacy · motore v3.5.22 · UX v1.0. Queste istruzioni disciplinano il lavoro, non introducono regole di gioco.
+
+## Fonti e precedenza
+- `docs/Olive_Empire_Master_v3.5.22.md`: autorità sulle meccaniche e sui vincoli.
+- `docs/Olive_Empire_Balance_v3.5.22.json`: unica autorità sui parametri numerici. Leggere a runtime; vietati valori economici duplicati, hardcoded o ricavati dai mockup. Rispettare unità, versione e snapshot.
+- `docs/UX_Master.md`, `docs/Navigation.json`, `docs/UX_Registry.json`, `docs/Design_System.md`: contratti UX proposti, routing, schermate, componenti. `docs/Functional_Coverage.csv`: checklist di copertura e criteri di accettazione, non evidenza di test eseguiti.
+- `references/ux/OE-001.png` … `OE-100.png`: riferimenti visivi statici, subordinati alle fonti precedenti. `public/assets/`: asset runtime catalogati per codice; mai usare il mockup intero come sfondo applicativo.
+- `docs/Development_Roadmap.md`: sequenza di implementazione; `docs/Implementation_Status.md`: stato persistente. In caso di conflitto fermare solo la parte interessata e registrare la discrepanza; non cambiare arbitrariamente le meccaniche. Non modificare fonti normative senza approvazione esplicita.
+
+## Gate obbligatorio per repository esistente
+Baseline dichiarata: v3.5.5 D2 + v3.5.9 P0, catalogo 2.24.0, SQL 0028. Prima di implementare leggere `docs/Migration_Master.md` e le righe pertinenti di `docs/Migration_Matrix.csv`. `archive/legacy/Legacy_PROJECT_STATUS.md` è evidenza storica, mai fonte normativa. Non sovrascrivere sorgenti, migrazioni applicate, test, dati o configurazioni; non ricominciare da zero automaticamente. M-02 backup e M-01 audit precedono M00. Audit in sola lettura salvo report; attendere approvazione del piano e scelta nuovo mondo isolato vs migrazione salvataggi. Vietato reset, deploy o upgrade automatico del DB esistente. Riutilizzare lo stack effettivo se compatibile; niente migrazione ORM gratuita. I test legacy dichiarati non sono verifiche della nuova release.
+
+## Contesto: leggere solo ciò che serve
+All'inizio leggere questo file e la sezione Handoff dello stato; esaminare `git status --short`, struttura del repository e test pertinenti. Individuare il modulo e una sola slice dalla roadmap; iniziare dal gate M-02/M-01 se non ancora approvato. Cercare i capitoli pertinenti del Master per intestazione, leggere i soli intervalli necessari; estrarre dal JSON le chiavi pertinenti con script/jq, filtrare Navigation e Registry per ID e Coverage per FC-ID. Non caricare integralmente Master, Balance, registro, prompt o CSV nel contesto per abitudine. Non aprire tutte le immagini, né generare contact sheet dei 100 mockup. Aprire normalmente 1–3 immagini per slice; al massimo 4 salvo necessità motivata. Non importa quante immagini sono sul disco: conta quante vengono lette dal modello. Se il file manca o il nome è ambiguo, registrarlo e usare il contratto UX; non indovinare l'immagine corretta. Non usare dati demo in produzione.
+
+## Architettura e integrità
+Stack di riferimento del Master §18: React/TypeScript, PixiJS per scena isometrica 2.5D, Node/Fastify, PostgreSQL, Drizzle, Zod, Decimal per denaro. Verificare codice esistente prima di introdurre dipendenze o riscritture. Server autoritativo UTC, tick deterministici, job persistenti, delta operativo, lock transazionali, idempotency key, outbox, snapshot balance_version. Distinguere ore reali, operative simulate e annate; conversione una sola volta. Recupero offline senza ripetere tick contabilizzati. Ledger a partita coerente, riserve e quantità non negative; controllare autorizzazione, proprietà e scope lato server. Nessun commit al cambio route o al solo aprire una finestra. Preview server, conferma, commit atomico idempotente, esito; ricalcolare preventivo obsoleto. Nessuna produzione forzata o automatismo fuori dalle autorizzazioni del Master. Parametri sospesi: consultare `meta.pending_notes`; non usare zero o fallback inventati. Bloccare la sola azione dipendente nel prototipo, mantenere gate di lancio pubblico. Seed sintetici e provvisori esplicitamente marcati.
+
+## Frontend
+Un solo shell autenticato; nove root da Navigation, profilo separato; route canoniche, tab, dialoghi, stati e responsive secondo registry. Non creare 100 pagine indipendenti. Stesso componente per accessi incrociati e mobile; ID runtime e scope validati; ritorno preserva filtri e selezione. Riutilizzare i 26 componenti del Design System; token centralizzati. Tutte le azioni mostrano stato, vincoli e motivo di blocco; costi/tempi/quantità se pertinenti e disponibili. Loading, empty, error, retry, locked, focus, accessibilità e responsive. Non creare pulsanti finti in funzionalità dichiarate operative. Fixture ammesse solo in ambiente esplicitamente demo.
+
+## Ciclo per slice
+1. Individuare Mxx/slice, dipendenze, OE-ID, FC-ID, regole e chiavi Balance. Verificare eventuali gate.
+2. Definire cambiamenti minimi e test di accettazione; implementare verticale (dati, dominio, API, UI se prevista) riusando codice esistente. Non espandere il perimetro senza motivo.
+3. Eseguire test pertinenti e regressioni; verificare ledger, massa/stock, concorrenza, permessi, snapshot dove applicabili. Non dichiarare test superati se non eseguiti.
+4. Aggiornare `Implementation_Status.md` (handoff, prove, problemi, prossima slice) e le righe FC/UX effettivamente interessate, preservando criteri e fonti. Per modifiche ai registri, aggiornare solo campi di stato/test, non contratti senza approvazione. Non segnare un mockup auditato se non visto. Conservare output dei test o percorso riproducibile.
+5. Mostrare diff e riepilogo verificabile; non cancellare lavoro utente, non resettare database o pubblicare/deployare senza autorizzazione. Commit locale solo secondo workflow autorizzato; non includere segreti. Prima di cambiare sessione salvare handoff. Se contesto alto, fermarsi a fine slice e ripartire con una nuova sessione sullo stesso repository, senza reinviare tutti i file.
+
+## Definition of done
+Codice reale e integrato, fonte individuata, nessun parametro inventato, test applicabili eseguiti con esito documentato, errori e concorrenza gestiti, navigazione corretta, audit visivo quando applicabile. Una slice può essere implementata con gate espliciti, ma non è `verified` se mancano prove o calibrazioni necessarie. Il prototipo non equivale al lancio pubblico. Il completamento documentale non è completamento del gioco.
