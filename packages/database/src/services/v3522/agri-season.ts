@@ -232,7 +232,8 @@ export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: numbe
       ws: Number(s.ws_demand) > 0 ? Number(s.ws_actual) / Number(s.ws_demand) : 1, heat: Number(cl.heat), disease: 0, hStart: Number(s.h_start), h: Number(st.health),
       f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
     const model = cropModel(reg, input);
-    const crop = st.renewed_season_no === seasonNo ? { ...model, yieldKg: Number(s.harvested_kg) } : model;
+    // la massa già raccolta non si «disfa»: lo stress successivo alla raccolta riduce solo i frutti rimasti sulla pianta
+    const crop = st.renewed_season_no === seasonNo ? { ...model, yieldKg: Number(s.harvested_kg) } : { ...model, yieldKg: Math.max(model.yieldKg, Number(s.harvested_kg)) };
     const hNext = healthNext(reg, input);
     const rNext = reservesNext(reg, input, hNext, crop.yieldKg);
     const lost = Math.max(0, crop.yieldKg - Number(s.harvested_kg));
