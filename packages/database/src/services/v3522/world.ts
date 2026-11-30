@@ -7,6 +7,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent, type HandlerRegistry } from '../scheduler';
 import { registerBalanceVersion } from '../balance-v3522';
 import { loadWorldV3522 } from './context';
+import { onSeasonCloseAgri, onSeasonOpenAgri } from './agri-season';
 import type pg from 'pg';
 
 /**
@@ -19,6 +20,8 @@ export interface CreateWorldV3522Input {
   seed: string;
   clockMode?: 'real' | 'virtual';
   registry?: BalanceRegistry;
+  /** Clima (M03-S04): `synthetic_test` ammesso solo con orologio virtuale (vincolo DB), `historical` richiede un dataset validato. */
+  climateMode?: 'none' | 'synthetic_test' | 'historical';
 }
 
 export async function createWorldV3522(pool: pg.Pool, input: CreateWorldV3522Input): Promise<string> {
@@ -37,10 +40,10 @@ export async function createWorldV3522(pool: pg.Pool, input: CreateWorldV3522Inp
     // l'inserimento fallisce in modo esplicito invece di creare un mondo incoerente.
     const clock = clockModel(reg);
     const { id } = await one<{ id: string }>(tx,
-      `INSERT INTO worlds(name, epoch_at, season_seconds, initial_capital, tax_rate, balance_version_id, seed, clock_mode, starter_kit, kind, engine_version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'public',$9) RETURNING id`,
+      `INSERT INTO worlds(name, epoch_at, season_seconds, initial_capital, tax_rate, balance_version_id, seed, clock_mode, starter_kit, kind, engine_version, climate_mode)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'public',$9,$10) RETURNING id`,
       [input.name, input.epochAt, clock.seasonSeconds, toMoneyString(reg.param<number>('land.starter_cash')),
-       reg.param<number>('finance.tax_rate'), bvId, input.seed, input.clockMode ?? 'real', V3522_ENGINE_VERSION]);
+       reg.param<number>('finance.tax_rate'), bvId, input.seed, input.clockMode ?? 'real', V3522_ENGINE_VERSION, input.climateMode ?? 'none']);
     await openSeasonV3522(tx, id, 1, input.epochAt, 'world-bootstrap');
     return id;
   });
@@ -58,6 +61,7 @@ export async function openSeasonV3522(tx: Tx, worldId: string, seasonNo: number,
     `INSERT INTO seasons(world_id, season_no, starts_at, ends_at, status, opened_at) VALUES ($1,$2,$3,$4,'open',$5)
      ON CONFLICT (world_id, season_no) DO NOTHING RETURNING id`, [worldId, seasonNo, startsAt, endsAt, logicalNow]);
   if (!inserted) return false;
+  await onSeasonOpenAgri(tx, worldId, seasonNo, startsAt);
   await scheduleEvent(tx, { worldId, type: 'SEASON_CLOSE', ...eventSpec('SEASON_CLOSE'), executeAt: endsAt, payload: { seasonNo }, idempotencyKey: `season-close:${seasonNo}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_OPENED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`,
     payload: { seasonNo, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }, actor });
@@ -74,6 +78,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   if (!s) throw new Error(`Annata ${seasonNo} inesistente`);
   if (new Date(s.ends_at).getTime() !== logicalNow.getTime()) throw new Error(`Chiusura annata ${seasonNo} a istante logico errato`);
   if (s.status === 'closed') return false;
+  await onSeasonCloseAgri(tx, worldId, seasonNo, logicalNow);
   await tx.query(`UPDATE seasons SET status = 'closed', closed_at = $3 WHERE world_id = $1 AND season_no = $2`, [worldId, seasonNo, logicalNow]);
   await scheduleEvent(tx, { worldId, type: 'SEASON_OPEN', ...eventSpec('SEASON_OPEN'), executeAt: logicalNow, payload: { seasonNo: seasonNo + 1 }, idempotencyKey: `season-open:${seasonNo + 1}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_CLOSED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`, payload: { seasonNo }, actor });

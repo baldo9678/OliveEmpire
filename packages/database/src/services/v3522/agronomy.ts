@@ -6,11 +6,14 @@ import { many, maybeOne, type Queryable } from '../../db';
 import { loadWorldV3522 } from './context';
 import { listPlots, type PlotDto } from './land';
 import { irrigationForPlot, irrigationQuote, type IrrigationDto } from './irrigation';
+import { cropNow } from './agri-ops';
+import { worldClimateMode } from './agri-season';
+import { seasonPosition } from '@olive/simulation/v3522';
 
 /**
- * M03-S02 — Base del motore agronomico: cartella del terreno, trattamenti cumulativi e parco macchine.
- * Solo lettura e guardie: la programmazione cumulativa multiprodotto resta BLOCCATA da P0-26
- * (`agriculture.cumulative_scheduler`) e clima/bilancio idrico da P0-01. L'installazione irrigua è sbloccata (P0-02 approvato).
+ * M03 — Cartella del terreno, trattamenti cumulativi e parco macchine (letture). Lo scheduler cumulativo (P0-26) è
+ * implementato su autorizzazione del proprietario (agri-ops.ts); clima e bilancio idrico dipendono dalla modalità
+ * climatica del mondo (P0-01 aperto: senza serie validata non sono calcolabili). Installazione irrigua sbloccata (P0-02).
  * Nessun valore ricavato da mockup; null del Balance = «non disponibile», mai zero (Master §1).
  */
 
@@ -31,9 +34,9 @@ export interface AgronomyFolder {
   plot: PlotDto;
   biology: { initialHealth: number; healthFloor: number; initialFertility: number; fertilityFloor: number; initialReserves: number };
   sections: {
-    water: Availability<never>;
-    forecast: Availability<never>;
-    treatments: { status: 'blocked' | 'empty'; blockers: Blocker[]; passes: number };
+    water: Availability<{ seasonNo: number; soilWaterMm: string; rainMm: string; irrigationMm: string; etMm: string; overflowMm: string; floweringCoverage: string | null; summerCoverage: string | null; waterCostEur: string; provenance: string }>;
+    forecast: Availability<{ yieldKg: string; harvestedKg: string; harvestableKg: string; weightG: string; potentialKg: string; note: string }>;
+    treatments: { status: 'available' | 'empty'; blockers: Blocker[]; passes: number };
   };
   /** Impianto irriguo del terreno (P0-02 approvato): installazione e stato. */
   irrigation: IrrigationDto;
@@ -57,20 +60,36 @@ export async function agronomyFolder(q: Queryable, worldId: string, companyId: s
   const grant = await maybeOne<{ created_at: Date; initial_age: number; kind: string; sku: string | null }>(q, 'SELECT created_at, initial_age, kind, sku FROM starter_grants WHERE plot_id = $1', [plotId]);
   if (grant) history.push({ type: 'starter_grant', at: grant.created_at.toISOString(), label: `Concessione starter gratuita (${grant.kind === 'catalog_sku' ? `SKU ${grant.sku}` : 'dal registro, non uno SKU'}), età iniziale ${grant.initial_age} anni` });
   if (irrigation.status !== 'none') history.push({ type: 'irrigation', at: irrigation.installedAt ?? irrigation.startedAt!, label: irrigation.status === 'installed' ? `Impianto irriguo installato (€ ${irrigation.capexEur})` : `Installazione impianto irriguo in corso, fine prevista ${irrigation.readyAt}` });
+  const season = seasonPosition(w.clock, w.epoch, now).season;
+  const mode = await worldClimateMode(q, worldId);
+  const sr = await maybeOne<{ soil_water_mm: string; rain_mm: string; irrigation_mm: string; et_mm: string; overflow_mm: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; water_cost_eur: string }>(q,
+    'SELECT soil_water_mm::text, rain_mm::text, irrigation_mm::text, et_mm::text, overflow_mm::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, water_cost_eur::text FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2', [plotId, season]);
+  const provenance = mode === 'synthetic_test' ? 'Clima SINTETICO DI TEST — non osservato' : 'Serie storica validata';
+  const climateReason = clim[0] ? `${clim[0].reason} (${clim[0].key})` : 'Serie climatica non disponibile';
+  const water: AgronomyFolder['sections']['water'] = mode !== 'none' && sr ? { status: 'available', value: {
+    seasonNo: season, soilWaterMm: D(sr.soil_water_mm).toFixed(1), rainMm: D(sr.rain_mm).toFixed(1), irrigationMm: D(sr.irrigation_mm).toFixed(1), etMm: D(sr.et_mm).toFixed(1), overflowMm: D(sr.overflow_mm).toFixed(1),
+    floweringCoverage: Number(sr.wf_demand) > 0 ? D(sr.wf_actual).div(sr.wf_demand).toFixed(3) : null, summerCoverage: Number(sr.ws_demand) > 0 ? D(sr.ws_actual).div(sr.ws_demand).toFixed(3) : null,
+    waterCostEur: sr.water_cost_eur, provenance } }
+    : unavailable(mode === 'none' ? `Bilancio idrico non calcolabile: ${climateReason}` : 'Bilancio idrico: nessun sottointervallo ancora concluso in questa annata');
+  const cr = mode !== 'none' ? await cropNow(q, w, plotId, season) : null;
+  const forecast: AgronomyFolder['sections']['forecast'] = cr ? { status: 'available', value: { yieldKg: cr.crop.yieldKg.toFixed(0), harvestedKg: cr.harvestedKg.toFixed(0), harvestableKg: cr.harvestableKg.toFixed(0),
+    weightG: cr.crop.weightG.toFixed(2), potentialKg: cr.potentialKg.toFixed(0), note: `Stima allo stato attuale (${provenance.toLowerCase()}); estate e raccolta non ancora concluse, patologie non attive` } }
+    : unavailable(mode === 'none' ? `Previsione di raccolto non calcolabile: ${climateReason}` : 'Previsione disponibile dopo fioritura e inizio estate (bilancio idrico di fase)');
   return {
     plot,
     biology: { initialHealth: bio('initial_health'), healthFloor: bio('health_floor'), initialFertility: bio('initial_fertility'), fertilityFloor: bio('fertility_floor'), initialReserves: bio('initial_reserves') },
     sections: {
-      water: unavailable(clim[0] ? `Bilancio idrico non calcolabile: ${clim[0].reason} (${clim[0].key})` : 'Bilancio idrico non disponibile in questa tranche'),
-      forecast: unavailable(clim[0] ? `Previsione di raccolto non calcolabile: ${clim[0].reason} (${clim[0].key})` : 'Previsione non disponibile'),
-      treatments: { status: Number(passes?.n ?? 0) > 0 ? 'blocked' : 'empty', blockers: sched, passes: Number(passes?.n ?? 0) },
+      water, forecast,
+      treatments: { status: Number(passes?.n ?? 0) > 0 ? 'available' : 'empty', blockers: [], passes: Number(passes?.n ?? 0) },
     },
     irrigation,
     history,
     compatibleActions: [
-      { key: 'treatments', label: 'Trattamenti cumulativi', enabled: false, reason: sched[0] ? `${sched[0].key}: ${sched[0].reason}` : null },
-      { key: 'harvest', label: 'Raccolta', enabled: false, reason: 'Raccolta in M03-S03 (non ancora implementata)' },
+      { key: 'treatments', label: 'Trattamenti cumulativi', enabled: true, reason: null },
+      { key: 'pruning', label: 'Potatura', enabled: true, reason: null },
+      { key: 'harvest', label: 'Raccolta', enabled: mode !== 'none', reason: mode === 'none' ? `Raccolto non calcolabile senza serie climatica: ${climateReason}` : null },
       { key: 'irrigation', label: 'Impianto irriguo', enabled: irrQuote.blocked === null, reason: irrQuote.blocked?.reason ?? null },
+      { key: 'irrigation_policy', label: 'Politica irrigua', enabled: irrigation.status === 'installed', reason: irrigation.status === 'installed' ? null : 'Richiede un impianto irriguo installato' },
     ],
   };
 }
@@ -83,9 +102,8 @@ export interface PassRefDto {
 }
 
 export interface TreatmentsOverview {
-  scheduler: { status: 'blocked'; blockers: Blocker[] };
-  /** Preventivo/autorizzazione: richiedono scheduler (P0-26), mezzi (parco) e CT; non disponibili in questa tranche. */
-  quote: { status: 'unavailable'; reason: string };
+  scheduler: { status: 'available'; note: string };
+  quote: { status: 'available'; endpoint: string };
   plots: Array<{ plotId: string; sku: string | null; cultivar: string; tech: string; ha: string; plants: number; kgPerPlantProfile: Record<string, number> | null; passes: PassRefDto[] }>;
   products: Array<{ sku: string; eurKgList: string }>;
   phytosanitary: Array<{ id: string; eurKg: string; doseKgHa: string; protectionH: number; efficacy: string }>;
@@ -99,10 +117,9 @@ export async function treatmentsOverview(q: Queryable, worldId: string, companyI
   const profiles = reg.param<Array<Record<string, number | string>>>('agriculture.profiles');
   const price = reg.param<Record<string, number>>('agriculture.fertilizer_eur_kg');
   const phyto = reg.param<Record<string, { eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>>('agriculture.phytosanitary');
-  const blockers = blockersFor(reg, [SCHEDULER_KEY]);
   return {
-    scheduler: { status: 'blocked', blockers },
-    quote: { status: 'unavailable', reason: blockers[0] ? `Programmazione cumulativa bloccata da ${blockers[0].key}: ${blockers[0].reason}` : 'Preventivo non disponibile in questa tranche' },
+    scheduler: { status: 'available', note: 'Scheduler EDF implementato su autorizzazione del proprietario (P0-26); chiusura formale della nota pending nel Balance da approvare' },
+    quote: { status: 'available', endpoint: '/api/v1/agronomy/operations/quote' },
     plots: plots.map((p) => {
       const prof = profiles.find((x) => x.cultivar === p.cultivar && x.tech === p.tech) ?? null;
       const kgPlant = prof ? { CO01: Number(prof.CO01), CO02: Number(prof.CO02), CO03: Number(prof.CO03), CO04: Number(prof.CO04) } : null;
@@ -119,13 +136,6 @@ export async function treatmentsOverview(q: Queryable, worldId: string, companyI
   };
 }
 
-/** Programmazione di una catena di passaggi: bloccata finché P0-26 non è risolto. Non scrive nulla. */
-export async function requestTreatmentChain(q: Queryable, worldId: string): Promise<never> {
-  const w = await loadWorldV3522(q, worldId);
-  const b = blockersFor(w.reg, [SCHEDULER_KEY]);
-  throw new DomainError('PARAMETER_PENDING', `Trattamenti cumulativi bloccati: ${b.map((x) => `${x.key} (${x.reason})`).join('; ') || SCHEDULER_KEY}`, { blockers: b });
-}
-
 // ----------------------------------------------------------------------------------------------------- parco macchine
 export interface MachineDto {
   id: string; asset: string; tier: string; capexEur: string; lifeYears: number; powerCv: number | null; tractorMin: string | null;
@@ -135,7 +145,7 @@ export interface MachineDto {
 export interface MachinePark {
   catalog: MachineDto[];
   owned: Array<never>;
-  purchase: { status: 'unavailable'; reason: string };
+  purchase: { status: 'available'; endpoint: string };
   maintenanceAssetFraction: string;
 }
 
@@ -148,9 +158,9 @@ export function machinePark(reg: BalanceRegistry): MachinePark {
     const isTractor = m.asset.toLowerCase().startsWith('trattore');
     return {
       id: m.id, asset: m.asset, tier: m.tier, capexEur: toMoneyString(m.capex), lifeYears: m.life_years, powerCv: m.power_cv ?? null, tractorMin: m.tractor_min === '-' ? null : m.tractor_min,
-      hourlyEur: m.hourly_eur === null ? unavailable('Costo orario null nel Balance (DEC-009): da definire') : { status: 'available', value: toMoneyString(m.hourly_eur) },
+      hourlyEur: m.hourly_eur === null ? unavailable(m.asset === 'abbacchiatore' ? 'Non applicabile: attrezzo di squadra, costo giornaliero in agriculture.harvest (8 € proprio, 25 € noleggio)' : 'Costo orario null nel Balance') : { status: 'available', value: toMoneyString(m.hourly_eur) },
       capacityPerWorkH: m.capacity_per_work_h === null
-        ? unavailable(isTractor ? 'Non applicabile: il trattore fornisce trazione, non ha capacità propria (DEC-009, da confermare)' : 'Capacità null nel Balance (DEC-009): da definire')
+        ? unavailable(isTractor ? 'Non applicabile: il trattore fornisce trazione, la portata è dell’attrezzo' : m.asset === 'abbacchiatore' ? 'Non applicabile: produttività per carico in agriculture.harvest (kg/operatore/giornata)' : 'Capacità null nel Balance')
         : { status: 'available', value: `${m.capacity_per_work_h} ${m.unit ?? ''}`.trim() },
       tank: m.tank === null ? null : { status: 'available', value: m.tank },
       maintenanceAnnualEur: toMoneyString(D(m.capex).times(frac)),
@@ -158,7 +168,7 @@ export function machinePark(reg: BalanceRegistry): MachinePark {
   });
   return {
     catalog, owned: [],
-    purchase: { status: 'unavailable', reason: 'L\'acquisto di mezzi e attrezzi arriva con la prossima tranche agronomica (M03-S06); nessun mezzo è posseduto da alcuna azienda' },
+    purchase: { status: 'available', endpoint: '/api/v1/agronomy/machines/purchase' },
     maintenanceAssetFraction: String(frac),
   };
 }

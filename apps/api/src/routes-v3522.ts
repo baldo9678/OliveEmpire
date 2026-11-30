@@ -3,6 +3,7 @@ import { DomainError, type UserDto } from '@olive/shared';
 import type { Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition } from '@olive/simulation/v3522';
 
 /**
  * M02 — Rotte del motore 3.5.22 (shell, dashboard, onboarding). Il server è autoritativo: la UI non calcola
@@ -217,13 +218,122 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     return v3522.treatmentsOverview(pool, worldId, companyId, clock.now());
   });
 
-  app.post('/api/v1/agronomy/treatments', async (req) => {
-    await requireOnboarded(req);
-    return v3522.requestTreatmentChain(pool, worldId);
+  app.get('/api/v1/agronomy/machines', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const park = v3522.machinePark((await world()).reg);
+    return { ...park, owned: await v3522.ownedMachines(pool, companyId), view: await v3522.machinesView(pool, worldId, companyId) };
   });
 
-  app.get('/api/v1/agronomy/machines', async (req) => {
+  // ------------------------------------------------------------------------------------------ M03-S03/S04/S05
+  const idem = (req: FastifyRequest) => {
+    const k = req.headers['idempotency-key'];
+    if (typeof k !== 'string' || k.length < 8 || k.length > 128) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED', 'Header Idempotency-Key obbligatorio');
+    return k;
+  };
+  const Uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
+  const Money = z.string().regex(/^\d+\.\d{2}$/);
+  const Tier = z.enum(['S', 'M', 'L']);
+  const Pair = z.object({ tractorId: Uuid, attachmentId: Uuid });
+  const Treatment = z.object({
+    districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), mode: z.enum(['own', 'ct']), ctTier: Tier.optional(),
+    fleet: z.object({ concime: z.array(Pair).max(10).optional(), fito: z.array(Pair).max(10).optional(), trincia: z.array(Pair).max(10).optional() }).optional(),
+    passes: z.array(z.object({ passId: z.string().min(3).max(12), sku: z.string().max(8).optional(), doseFraction: z.number().min(0).max(2).optional() })).min(1).max(20),
+  });
+  const Pruning = z.object({ districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), intensity: z.enum(['light', 'ordinary', 'intense', 'reform']), mode: z.enum(['own', 'ct']),
+    kitIds: z.array(Uuid).max(20).optional(), tractorId: Uuid.optional(), trailerId: Uuid.optional(), prunerId: Uuid.optional() });
+  const Harvest = z.object({ districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), method: z.enum(['manual', 'electric', 'shaker', 'overrow']), destination: z.enum(['table', 'oil']),
+    mode: z.enum(['own', 'ct']), workers: z.number().int().min(0).max(500).optional(), operators: z.number().int().min(0).max(500).optional(), helpers: z.number().int().min(0).max(500).optional(),
+    rentedTools: z.number().int().min(0).max(500).optional(), ownToolIds: z.array(Uuid).max(100).optional(), machineIds: z.array(Uuid).max(20).optional() });
+  const OpBody = z.object({ kind: z.enum(['treatment', 'pruning', 'harvest']), request: z.unknown(), quoteToken: z.string().min(8).max(64).optional(), acceptPartial: z.boolean().optional() });
+  const parseReq = (kind: 'treatment' | 'pruning' | 'harvest', r: unknown) => (kind === 'treatment' ? Treatment : kind === 'pruning' ? Pruning : Harvest).parse(r);
+
+  app.post('/api/v1/agronomy/machines/purchase', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    const b = z.object({ districtId: z.string().min(3).max(40), machineId: z.string().min(3).max(60), expectedCapexEur: Money.optional() }).parse(req.body);
+    const r = await v3522.buyMachine(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, machineId: b.machineId, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedCapexEur ? { expectedCapexEur: b.expectedCapexEur } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+
+  app.get('/api/v1/agronomy/materials', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const q = z.object({ districtId: z.string().max(40).optional() }).parse(req.query);
+    const reg = (await world()).reg;
+    return { ...(await v3522.materialStock(pool, companyId, q.districtId)), suppliers: reg.param<unknown[]>('market.supplier_tiers'), skus: v3522.MATERIAL_SKUS };
+  });
+  const MaterialBody = z.object({ districtId: z.string().min(3).max(40), sku: z.string().min(4).max(8), qtyKg: z.number().positive().max(10_000_000), supplierTier: z.string().min(3).max(20), expectedTotalEur: Money.optional() });
+  app.post('/api/v1/agronomy/materials/quote', async (req) => {
     await requireOnboarded(req);
-    return v3522.machinePark((await world()).reg);
+    const b = MaterialBody.parse(req.body);
+    return { quote: v3522.materialQuoteDto((await world()).reg, b.sku, b.qtyKg, b.supplierTier) };
+  });
+  app.post('/api/v1/agronomy/materials/orders', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    const b = MaterialBody.parse(req.body);
+    const r = await v3522.orderMaterial(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, sku: b.sku, qtyKg: b.qtyKg, supplierTier: b.supplierTier, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+
+  app.post('/api/v1/agronomy/operations/quote', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const b = OpBody.parse(req.body);
+    const r = parseReq(b.kind, b.request);
+    // preventivo: lettura in transazione annullata, nessun commit (Master §5 «preview server»)
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const tx = client as unknown as Parameters<typeof v3522.treatmentQuote>[0];
+      const quote = b.kind === 'treatment' ? await v3522.treatmentQuote(tx, worldId, companyId, r as v3522.TreatmentRequest, clock.now())
+        : b.kind === 'pruning' ? await v3522.pruningQuote(tx, worldId, companyId, r as v3522.PruningRequest, clock.now())
+        : await v3522.harvestQuote(tx, worldId, companyId, r as v3522.HarvestRequest, clock.now());
+      return { quote };
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  });
+  app.post('/api/v1/agronomy/operations', async (req, reply) => {
+    const { user, companyId } = await requireOnboarded(req);
+    const b = OpBody.parse(req.body);
+    const r = await v3522.authorizeOperation(pool, b.kind, parseReq(b.kind, b.request) as v3522.TreatmentRequest, { worldId, companyId, userId: user.id, idempotencyKey: idem(req), now: clock.now(),
+      ...(b.quoteToken ? { quoteToken: b.quoteToken } : {}), ...(b.acceptPartial ? { acceptPartial: true } : {}) });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  app.get('/api/v1/agronomy/operations', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    return { operations: await v3522.listOperations(pool, companyId) };
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/windows', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    const w = await world();
+    const p = await pool.query('SELECT cultivar FROM agri_plots WHERE id = $1 AND company_id = $2', [req.params.id, companyId]);
+    if (!p.rowCount) throw new DomainError('NOT_FOUND', 'Terreno inesistente');
+    const sp = seasonPosition(w.clock, w.epoch, clock.now());
+    return { seasonNo: sp.season, elapsedH: sp.elapsedH.toNumber(), startsAt: sp.startsAt.toISOString(), operations: cultivarOperationWindows(w.reg, p.rows[0].cultivar), harvest: cultivarHarvestWindows(w.reg, p.rows[0].cultivar),
+      pruning: w.reg.param<[number, number]>('agriculture.pruning.window_h') };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/irrigation/policy', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    return v3522.irrigationPolicyView(pool, worldId, companyId, req.params.id, clock.now());
+  });
+  app.put<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/irrigation/policy', async (req) => {
+    const { user, companyId } = await requireOnboarded(req);
+    uuidOr404(req.params.id, 'Terreno');
+    const b = z.object({ policy: z.enum(['none', 'saving', 'balanced', 'quality']), budgetEurSeason: z.string().regex(/^\d+(\.\d{1,2})?$/) }).parse(req.body);
+    return v3522.setIrrigationPolicy(pool, { worldId, companyId, userId: user.id, plotId: req.params.id, policy: b.policy, budgetEurSeason: b.budgetEurSeason });
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/agronomy/districts/:id/climate', async (req) => {
+    await requireOnboarded(req);
+    return v3522.districtClimateView(pool, worldId, req.params.id, clock.now());
+  });
+  app.get('/api/v1/agronomy/phytosanitary', async (req) => {
+    const { companyId } = await requireOnboarded(req);
+    const reg = (await world()).reg;
+    const prot = await pool.query(`SELECT p.plot_id, p.sku, p.efficacy::text, p.protected_until, p.applied_at FROM agri_protections p JOIN agri_plots a ON a.id = p.plot_id WHERE a.company_id = $1 ORDER BY p.applied_at DESC LIMIT 100`, [companyId]);
+    return {
+      status: 'inactive', reason: 'Patologie non attive: rischio regionale, suscettibilità per cultivar, incubazione e associazione evento → prodotto non definiti nelle fonti (parametri mancanti)',
+      events: reg.param<Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>>('agriculture.disease_events').map((e) => ({ ...e, status: 'not_active' })),
+      products: Object.entries(reg.param<Record<string, { eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>>('agriculture.phytosanitary')).map(([sku, f]) => ({ sku, ...f })),
+      protections: prot.rows.map((r) => ({ plotId: r.plot_id, sku: r.sku, efficacy: r.efficacy, protectedUntil: r.protected_until.toISOString(), appliedAt: r.applied_at.toISOString(), active: r.protected_until.getTime() > clock.now().getTime() })),
+    };
   });
 }

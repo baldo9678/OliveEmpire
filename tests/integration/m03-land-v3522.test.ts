@@ -312,9 +312,11 @@ describe('M03-S02 — cartella, trattamenti e parco macchine: blocchi espliciti'
     expect(f.sections.water.reason).not.toMatch(/installation_h/); // P0-02 risolto (DEC-012/P0-02): resta solo il blocco climatico P0-01
     expect(f.sections.forecast.status).toBe('unavailable');
     expect(f.sections.forecast.reason).toMatch(/historical_daily_data/);
-    expect(f.sections.treatments.blockers.map((b) => b.key)).toEqual(['agriculture.cumulative_scheduler']);
-    // P0-02 risolto: l'impianto irriguo è l'unica azione abilitata; trattamenti (P0-26) e raccolta (M03-S03) restano bloccati con motivo
-    expect(f.compatibleActions.filter((a) => a.key !== 'irrigation').every((a) => a.enabled === false && !!a.reason)).toBe(true);
+    // P0-26 implementato su autorizzazione del proprietario (M03-S03/S05): nessun blocco dello scheduler
+    expect(f.sections.treatments.blockers).toEqual([]);
+    // mondo senza serie climatica (P0-01): raccolta e politica irrigua non abilitate, con motivo; trattamenti, potatura e impianto sì
+    expect(f.compatibleActions.filter((a) => !['irrigation', 'treatments', 'pruning'].includes(a.key)).every((a) => a.enabled === false && !!a.reason)).toBe(true);
+    expect(f.compatibleActions.find((a) => a.key === 'harvest')!.reason).toMatch(/historical_daily_data/);
     expect(f.compatibleActions.find((a) => a.key === 'irrigation')).toMatchObject({ enabled: true, reason: null });
     expect(f.history.length).toBeGreaterThanOrEqual(1);
     expect(f.biology.initialHealth).toBe(reg.param<number>('agriculture.biology.initial_health'));
@@ -330,35 +332,32 @@ describe('M03-S02 — cartella, trattamenti e parco macchine: blocchi espliciti'
     expect(JSON.stringify(bl.plots)).not.toContain(plotId); // b vede solo il proprio starter, mai il terreno di a
   });
 
-  it('trattamenti cumulativi: riferimenti dal Balance, programmazione bloccata da P0-26 (PARAMETER_PENDING), nessuna riga scritta', async () => {
+  it('trattamenti cumulativi: riferimenti dal Balance, scheduler disponibile (P0-26 implementato), nessuna riga scritta dalla sola lettura', async () => {
     const p = await player('Trattamenti');
     await buy(p, { districtId: DISTRICT, sku: SKU });
     const t = (await app.inject({ method: 'GET', url: '/api/v1/agronomy/treatments', headers: auth(p.token) })).json() as {
-      scheduler: { status: string; blockers: Array<{ key: string }> }; quote: { status: string; reason: string };
+      scheduler: { status: string }; quote: { status: string };
       plots: Array<{ plants: number; kgPerPlantProfile: Record<string, number>; passes: Array<{ passId: string; referenceKg: string; referenceMaterialEur: string }> }>;
       products: Array<{ sku: string }>;
     };
-    expect(t.scheduler).toMatchObject({ status: 'blocked', blockers: [{ key: 'agriculture.cumulative_scheduler' }] });
-    expect(t.quote.status).toBe('unavailable');
+    expect(t.scheduler.status).toBe('available');
+    expect(t.quote.status).toBe('available');
     expect(t.products.map((x) => x.sku)).toEqual(['CO01', 'CO02', 'CO03', 'CO04']);
     const pl = t.plots[0]!;
     expect(pl.passes).toHaveLength(6);
     const co01 = pl.passes.find((x) => x.passId === 'CO01')!;
     expect(Number(co01.referenceKg)).toBe(Math.round(pl.plants * pl.kgPerPlantProfile.CO01!));
-    const r = await app.inject({ method: 'POST', url: '/api/v1/agronomy/treatments', headers: auth(p.token), payload: {} });
-    expect(r.statusCode).toBe(409);
-    expect(r.json()).toMatchObject({ error: { code: 'PARAMETER_PENDING' } });
     expect((await one<{ n: string }>(pool, 'SELECT count(*)::text AS n FROM agri_passes WHERE company_id = $1', [p.companyId])).n).toBe('0');
   });
 
-  it('parco macchine: 21 mezzi dal Balance, null mostrati come non disponibili (mai zero), acquisto non disponibile, nessun mezzo posseduto', async () => {
+  it('parco macchine: 21 mezzi dal Balance, null non applicabili mostrati come non disponibili (mai zero), acquisto disponibile, nessun mezzo posseduto', async () => {
     const p = await player('Macchine');
     const m = (await app.inject({ method: 'GET', url: '/api/v1/agronomy/machines', headers: auth(p.token) })).json() as {
       catalog: Array<{ id: string; hourlyEur: { status: string; value?: string }; capacityPerWorkH: { status: string; reason?: string } }>; owned: unknown[]; purchase: { status: string };
     };
     expect(m.catalog).toHaveLength(21);
     expect(m.owned).toEqual([]);
-    expect(m.purchase.status).toBe('unavailable');
+    expect(m.purchase.status).toBe('available');
     const abb = m.catalog.find((x) => x.id === 'AG-ABBACCHIATORE-STD')!;
     expect(abb.hourlyEur.status).toBe('unavailable');
     expect(abb.capacityPerWorkH.status).toBe('unavailable');
