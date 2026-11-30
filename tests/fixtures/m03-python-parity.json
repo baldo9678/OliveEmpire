@@ -1,0 +1,3862 @@
+{
+ "source": "references/calibration/OE_agronomia_v3522 (agri_jobs.py, motore.py)",
+ "constants": {
+  "CLOCK": 52.142857142857146,
+  "WORK": 17.380952380952383,
+  "HARVEST": 34.761904761904766
+ },
+ "windows": {
+  "Nocellara": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     18.0,
+     42.0
+    ],
+    [
+     "CO02_B",
+     56,
+     68
+    ],
+    [
+     "CO03",
+     30,
+     36
+    ],
+    [
+     "CO04_A",
+     62.0,
+     82.0
+    ],
+    [
+     "CO04_B",
+     84.0,
+     96.0
+    ],
+    [
+     "FT_1",
+     22.0,
+     34.0
+    ],
+    [
+     "FT_2",
+     80.0,
+     92.0
+    ],
+    [
+     "FT_3",
+     100.0,
+     112.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    120,
+    168
+   ],
+   "harvest_table": [
+    96,
+    134
+   ]
+  },
+  "Cerignola": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     16.5,
+     40.5
+    ],
+    [
+     "CO02_B",
+     53,
+     65
+    ],
+    [
+     "CO03",
+     27,
+     33
+    ],
+    [
+     "CO04_A",
+     58.7,
+     78.7
+    ],
+    [
+     "CO04_B",
+     80.7,
+     92.7
+    ],
+    [
+     "FT_1",
+     20.5,
+     32.5
+    ],
+    [
+     "FT_2",
+     78.0,
+     90.0
+    ],
+    [
+     "FT_3",
+     98.0,
+     110.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    116,
+    164
+   ],
+   "harvest_table": [
+    92,
+    130
+   ]
+  },
+  "Coratina": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     20.0,
+     44.0
+    ],
+    [
+     "CO02_B",
+     60,
+     72
+    ],
+    [
+     "CO03",
+     34,
+     40
+    ],
+    [
+     "CO04_A",
+     67.2,
+     87.2
+    ],
+    [
+     "CO04_B",
+     89.2,
+     101.2
+    ],
+    [
+     "FT_1",
+     24.0,
+     36.0
+    ],
+    [
+     "FT_2",
+     84.0,
+     96.0
+    ],
+    [
+     "FT_3",
+     104.0,
+     116.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    128,
+    168
+   ],
+   "harvest_table": null
+  },
+  "Leccino": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     16.0,
+     40.0
+    ],
+    [
+     "CO02_B",
+     52,
+     64
+    ],
+    [
+     "CO03",
+     26,
+     32
+    ],
+    [
+     "CO04_A",
+     57.4,
+     77.4
+    ],
+    [
+     "CO04_B",
+     79.4,
+     91.4
+    ],
+    [
+     "FT_1",
+     20.0,
+     32.0
+    ],
+    [
+     "FT_2",
+     77.0,
+     89.0
+    ],
+    [
+     "FT_3",
+     97.0,
+     109.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    114,
+    162
+   ],
+   "harvest_table": null
+  },
+  "Picual": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     18.0,
+     42.0
+    ],
+    [
+     "CO02_B",
+     56,
+     68
+    ],
+    [
+     "CO03",
+     30,
+     36
+    ],
+    [
+     "CO04_A",
+     63.2,
+     83.2
+    ],
+    [
+     "CO04_B",
+     85.2,
+     97.2
+    ],
+    [
+     "FT_1",
+     22.0,
+     34.0
+    ],
+    [
+     "FT_2",
+     82.0,
+     94.0
+    ],
+    [
+     "FT_3",
+     102.0,
+     114.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    124,
+    168
+   ],
+   "harvest_table": null
+  },
+  "Arbequina": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     15.5,
+     39.5
+    ],
+    [
+     "CO02_B",
+     51,
+     63
+    ],
+    [
+     "CO03",
+     25,
+     31
+    ],
+    [
+     "CO04_A",
+     56.1,
+     76.1
+    ],
+    [
+     "CO04_B",
+     78.1,
+     90.1
+    ],
+    [
+     "FT_1",
+     19.5,
+     31.5
+    ],
+    [
+     "FT_2",
+     76.0,
+     88.0
+    ],
+    [
+     "FT_3",
+     96.0,
+     108.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    112,
+    160
+   ],
+   "harvest_table": null
+  },
+  "Hojiblanca": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     19.5,
+     43.5
+    ],
+    [
+     "CO02_B",
+     59,
+     71
+    ],
+    [
+     "CO03",
+     33,
+     39
+    ],
+    [
+     "CO04_A",
+     65.9,
+     85.9
+    ],
+    [
+     "CO04_B",
+     87.9,
+     99.9
+    ],
+    [
+     "FT_1",
+     23.5,
+     35.5
+    ],
+    [
+     "FT_2",
+     83.0,
+     95.0
+    ],
+    [
+     "FT_3",
+     103.0,
+     115.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    126,
+    168
+   ],
+   "harvest_table": [
+    102,
+    140
+   ]
+  },
+  "Manzanilla": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     16.5,
+     40.5
+    ],
+    [
+     "CO02_B",
+     53,
+     65
+    ],
+    [
+     "CO03",
+     27,
+     33
+    ],
+    [
+     "CO04_A",
+     58.1,
+     78.1
+    ],
+    [
+     "CO04_B",
+     80.1,
+     92.1
+    ],
+    [
+     "FT_1",
+     20.5,
+     32.5
+    ],
+    [
+     "FT_2",
+     77.0,
+     89.0
+    ],
+    [
+     "FT_3",
+     97.0,
+     109.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    114,
+    162
+   ],
+   "harvest_table": [
+    90,
+    128
+   ]
+  },
+  "Koroneiki": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     19.0,
+     43.0
+    ],
+    [
+     "CO02_B",
+     58,
+     70
+    ],
+    [
+     "CO03",
+     32,
+     38
+    ],
+    [
+     "CO04_A",
+     64.9,
+     84.9
+    ],
+    [
+     "CO04_B",
+     86.9,
+     98.9
+    ],
+    [
+     "FT_1",
+     23.0,
+     35.0
+    ],
+    [
+     "FT_2",
+     82.5,
+     94.5
+    ],
+    [
+     "FT_3",
+     102.5,
+     114.5
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    125,
+    168
+   ],
+   "harvest_table": null
+  },
+  "Tsounati": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     19.5,
+     43.5
+    ],
+    [
+     "CO02_B",
+     59,
+     71
+    ],
+    [
+     "CO03",
+     33,
+     39
+    ],
+    [
+     "CO04_A",
+     66.5,
+     86.5
+    ],
+    [
+     "CO04_B",
+     88.5,
+     100.5
+    ],
+    [
+     "FT_1",
+     23.5,
+     35.5
+    ],
+    [
+     "FT_2",
+     84.0,
+     96.0
+    ],
+    [
+     "FT_3",
+     104.0,
+     116.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    128,
+    168
+   ],
+   "harvest_table": null
+  },
+  "Kalamon": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     18.5,
+     42.5
+    ],
+    [
+     "CO02_B",
+     57,
+     69
+    ],
+    [
+     "CO03",
+     31,
+     37
+    ],
+    [
+     "CO04_A",
+     64.5,
+     84.5
+    ],
+    [
+     "CO04_B",
+     86.5,
+     98.5
+    ],
+    [
+     "FT_1",
+     22.5,
+     34.5
+    ],
+    [
+     "FT_2",
+     83.0,
+     95.0
+    ],
+    [
+     "FT_3",
+     103.0,
+     115.0
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    126,
+    168
+   ],
+   "harvest_table": [
+    102,
+    140
+   ]
+  },
+  "Chalkidiki": {
+   "tasks": [
+    [
+     "CO01",
+     0,
+     24
+    ],
+    [
+     "CO02_A",
+     16.5,
+     40.5
+    ],
+    [
+     "CO02_B",
+     53,
+     65
+    ],
+    [
+     "CO03",
+     27,
+     33
+    ],
+    [
+     "CO04_A",
+     58.4,
+     78.4
+    ],
+    [
+     "CO04_B",
+     80.4,
+     92.4
+    ],
+    [
+     "FT_1",
+     20.5,
+     32.5
+    ],
+    [
+     "FT_2",
+     77.5,
+     89.5
+    ],
+    [
+     "FT_3",
+     97.5,
+     109.5
+    ],
+    [
+     "TR_1",
+     6,
+     36
+    ],
+    [
+     "TR_2",
+     56,
+     80
+    ]
+   ],
+   "harvest_oil": [
+    115,
+    163
+   ],
+   "harvest_table": [
+    91,
+    129
+   ]
+  }
+ },
+ "task_hours": [
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 38.0
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 38.3
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 39.8
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 38.5
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 38.8
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 40.3
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 39.0
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 39.0
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 40.8
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 27.28571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 27.58571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 29.08571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 27.78571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 28.08571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 29.58571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 28.28571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 28.28571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 30.08571428571429
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 23.22727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 23.52727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 25.02727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 23.72727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 24.02727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 25.52727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 24.22727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 24.22727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 26.02727272727273
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 15.5
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 15.5
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 16.1
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 16.0
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 16.0
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 16.6
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 16.5
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 16.5
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 16.95
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 11.214285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 11.214285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 11.814285714285713
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 11.714285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 11.714285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 12.314285714285713
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 12.214285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 12.214285714285714
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 12.664285714285713
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 9.590909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 9.590909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.190909090909091
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.090909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.090909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.690909090909091
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.590909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.590909090909092
+  },
+  {
+   "kind": "concime",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 11.040909090909091
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 9.875
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 9.875
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.175
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.375
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.375
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.675
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.875
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.875
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.875
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 7.196428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 7.196428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 7.496428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 7.696428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 7.696428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 7.996428571428572
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 8.196428571428573
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 8.196428571428573
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 8.196428571428573
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 6.1818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 6.1818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 6.481818181818182
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 6.6818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 6.6818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 6.981818181818182
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 7.1818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 7.1818181818181825
+  },
+  {
+   "kind": "concime",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 7.1818181818181825
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 54.07142857142858
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 54.471428571428575
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 56.471428571428575
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 54.57142857142858
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 54.971428571428575
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 56.971428571428575
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 55.07142857142858
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 55.07142857142858
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 57.471428571428575
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 45.142857142857146
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 45.542857142857144
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 47.542857142857144
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 45.642857142857146
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 46.042857142857144
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 48.042857142857144
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 46.142857142857146
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 46.142857142857146
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 48.542857142857144
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 40.182539682539684
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 40.58253968253968
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 42.58253968253968
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 40.682539682539684
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 41.08253968253968
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 43.08253968253968
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 41.182539682539684
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 41.182539682539684
+  },
+  {
+   "kind": "fito",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 43.58253968253968
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 25.5
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 25.5
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 26.3
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 26.0
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 26.0
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 26.8
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 26.5
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 26.5
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 27.1
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 21.333333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 21.333333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 22.133333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 21.833333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 21.833333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 22.633333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 22.333333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 22.333333333333336
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 22.933333333333337
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 19.018518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 19.018518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 19.818518518518516
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 19.518518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 19.518518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 20.318518518518516
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 20.018518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 20.018518518518515
+  },
+  {
+   "kind": "fito",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 20.618518518518517
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 13.0
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 13.0
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 13.4
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 13.5
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 13.5
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 13.9
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 14.0
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 14.0
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 14.0
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.916666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.916666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 11.316666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 11.416666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 11.416666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 11.816666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 11.916666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 11.916666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 11.916666666666668
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 9.759259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 9.759259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.159259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.259259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.259259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.659259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 10.759259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 10.759259259259258
+  },
+  {
+   "kind": "fito",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 10.759259259259258
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 63.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 63.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 63.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 63.5
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 63.5
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 63.5
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 64.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 64.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 64.0
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 48.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 48.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 48.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 49.07692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 49.07692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 49.07692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 49.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 49.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 49.57692307692307
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 39.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 39.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 39.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 40.0625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 40.0625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 40.0625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 40.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 40.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 0,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 40.5625
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 31.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 31.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 31.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 32.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 32.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 32.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 32.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 32.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 32.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 24.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 24.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 24.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 25.038461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 25.038461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 25.038461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 25.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 25.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 25.538461538461537
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 20.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 20.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 20.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 20.53125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 20.53125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 20.53125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 21.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 21.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 1,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 21.03125
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 19.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 19.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 19.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 19.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 19.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 19.75
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 20.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 20.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "T",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 20.25
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 14.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 14.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 14.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 15.423076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 15.423076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 15.423076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 15.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 15.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "I",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 15.923076923076923
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 12.21875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 12.21875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 1,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 12.21875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 12.71875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 12.71875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 2,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 12.71875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 0,
+   "ha": 37.5,
+   "hours": 13.21875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 950,
+   "ha": 37.5,
+   "hours": 13.21875
+  },
+  {
+   "kind": "trincia",
+   "tier": 2,
+   "tech": "S",
+   "fleet": 3,
+   "material": 5000,
+   "ha": 37.5,
+   "hours": 13.21875
+  }
+ ],
+ "schedule": [
+  {
+   "ha": 250,
+   "tech": "T",
+   "dose": [
+    300,
+    180,
+    60,
+    180
+   ],
+   "fito": 3,
+   "tier": 1,
+   "fleet": 3,
+   "cultivar": "Nocellara",
+   "tasks": [
+    {
+     "name": "CO01",
+     "kind": "concime",
+     "start": 0,
+     "end": 24,
+     "ha": 250,
+     "material": 75000,
+     "duration": 2.153698630136986
+    },
+    {
+     "name": "CO02_A",
+     "kind": "concime",
+     "start": 18.0,
+     "end": 42.0,
+     "ha": 250,
+     "material": 31499.999999999996,
+     "duration": 2.0328767123287665
+    },
+    {
+     "name": "CO02_B",
+     "kind": "concime",
+     "start": 56,
+     "end": 68,
+     "ha": 250,
+     "material": 13500.0,
+     "duration": 1.9810958904109586
+    },
+    {
+     "name": "CO03",
+     "kind": "concime",
+     "start": 30,
+     "end": 36,
+     "ha": 250,
+     "material": 15000,
+     "duration": 1.9810958904109586
+    },
+    {
+     "name": "CO04_A",
+     "kind": "concime",
+     "start": 62.0,
+     "end": 82.0,
+     "ha": 250,
+     "material": 18000.0,
+     "duration": 1.98972602739726
+    },
+    {
+     "name": "CO04_B",
+     "kind": "concime",
+     "start": 84.0,
+     "end": 96.0,
+     "ha": 250,
+     "material": 27000.0,
+     "duration": 2.015616438356164
+    },
+    {
+     "name": "FT_1",
+     "kind": "fito",
+     "start": 22.0,
+     "end": 34.0,
+     "ha": 250,
+     "material": 150000,
+     "duration": 3.788949771689497
+    },
+    {
+     "name": "FT_2",
+     "kind": "fito",
+     "start": 80.0,
+     "end": 92.0,
+     "ha": 250,
+     "material": 150000,
+     "duration": 3.788949771689497
+    },
+    {
+     "name": "FT_3",
+     "kind": "fito",
+     "start": 100.0,
+     "end": 112.0,
+     "ha": 250,
+     "material": 150000,
+     "duration": 3.788949771689497
+    },
+    {
+     "name": "TR_1",
+     "kind": "trincia",
+     "start": 6,
+     "end": 36,
+     "ha": 250,
+     "material": 0,
+     "duration": 4.024200913242009
+    },
+    {
+     "name": "TR_2",
+     "kind": "trincia",
+     "start": 56,
+     "end": 80,
+     "ha": 250,
+     "material": 0,
+     "duration": 4.024200913242009
+    }
+   ],
+   "ok": true,
+   "log": [
+    [
+     "CO01",
+     0,
+     2.153698630136986
+    ],
+    [
+     "TR_1",
+     6,
+     10.024200913242009
+    ],
+    [
+     "CO02_A",
+     18.0,
+     20.032876712328765
+    ],
+    [
+     "FT_1",
+     22.0,
+     25.788949771689495
+    ],
+    [
+     "CO03",
+     30,
+     31.98109589041096
+    ],
+    [
+     "CO02_B",
+     56,
+     57.981095890410955
+    ],
+    [
+     "TR_2",
+     57.981095890410955,
+     62.0
+    ],
+    [
+     "TR_2",
+     62.0,
+     62.00529680365297
+    ],
+    [
+     "CO04_A",
+     62.00529680365297,
+     63.99502283105023
+    ],
+    [
+     "FT_2",
+     80.0,
+     83.7889497716895
+    ],
+    [
+     "CO04_B",
+     84.0,
+     86.01561643835616
+    ],
+    [
+     "FT_3",
+     100.0,
+     103.7889497716895
+    ]
+   ]
+  },
+  {
+   "ha": 120,
+   "tech": "I",
+   "dose": [
+    240,
+    160,
+    40,
+    120
+   ],
+   "fito": 2,
+   "tier": 2,
+   "fleet": 1,
+   "cultivar": "Coratina",
+   "tasks": [
+    {
+     "name": "CO01",
+     "kind": "concime",
+     "start": 0,
+     "end": 24,
+     "ha": 120,
+     "material": 28800,
+     "duration": 1.3824657534246576
+    },
+    {
+     "name": "CO02_A",
+     "kind": "concime",
+     "start": 20.0,
+     "end": 44.0,
+     "ha": 120,
+     "material": 13440.0,
+     "duration": 1.3134246575342465
+    },
+    {
+     "name": "CO02_B",
+     "kind": "concime",
+     "start": 60,
+     "end": 72,
+     "ha": 120,
+     "material": 5760.0,
+     "duration": 1.278904109589041
+    },
+    {
+     "name": "CO03",
+     "kind": "concime",
+     "start": 34,
+     "end": 40,
+     "ha": 120,
+     "material": 4800,
+     "duration": 1.278904109589041
+    },
+    {
+     "name": "CO04_A",
+     "kind": "concime",
+     "start": 67.2,
+     "end": 87.2,
+     "ha": 120,
+     "material": 5760.0,
+     "duration": 1.278904109589041
+    },
+    {
+     "name": "CO04_B",
+     "kind": "concime",
+     "start": 89.2,
+     "end": 101.2,
+     "ha": 120,
+     "material": 8640.0,
+     "duration": 1.2961643835616439
+    },
+    {
+     "name": "FT_1",
+     "kind": "fito",
+     "start": 24.0,
+     "end": 36.0,
+     "ha": 120,
+     "material": 54000,
+     "duration": 2.245753424657534
+    },
+    {
+     "name": "FT_2",
+     "kind": "fito",
+     "start": 84.0,
+     "end": 96.0,
+     "ha": 120,
+     "material": 54000,
+     "duration": 2.245753424657534
+    },
+    {
+     "name": "TR_1",
+     "kind": "trincia",
+     "start": 6,
+     "end": 36,
+     "ha": 120,
+     "material": 0,
+     "duration": 2.684193888303477
+    },
+    {
+     "name": "TR_2",
+     "kind": "trincia",
+     "start": 56,
+     "end": 80,
+     "ha": 120,
+     "material": 0,
+     "duration": 2.684193888303477
+    }
+   ],
+   "ok": true,
+   "log": [
+    [
+     "CO01",
+     0,
+     1.3824657534246576
+    ],
+    [
+     "TR_1",
+     6,
+     8.684193888303477
+    ],
+    [
+     "CO02_A",
+     20.0,
+     21.313424657534245
+    ],
+    [
+     "FT_1",
+     24.0,
+     26.245753424657533
+    ],
+    [
+     "CO03",
+     34,
+     35.27890410958904
+    ],
+    [
+     "TR_2",
+     56,
+     58.684193888303476
+    ],
+    [
+     "CO02_B",
+     60,
+     61.27890410958904
+    ],
+    [
+     "CO04_A",
+     67.2,
+     68.47890410958904
+    ],
+    [
+     "FT_2",
+     84.0,
+     86.24575342465754
+    ],
+    [
+     "CO04_B",
+     89.2,
+     90.49616438356165
+    ]
+   ]
+  },
+  {
+   "ha": 400,
+   "tech": "T",
+   "dose": [
+    300,
+    180,
+    60,
+    180
+   ],
+   "fito": 3,
+   "tier": 0,
+   "fleet": 1,
+   "cultivar": "Cerignola",
+   "tasks": [
+    {
+     "name": "CO01",
+     "kind": "concime",
+     "start": 0,
+     "end": 24,
+     "ha": 400,
+     "material": 120000,
+     "duration": 25.622876712328765
+    },
+    {
+     "name": "CO02_A",
+     "kind": "concime",
+     "start": 16.5,
+     "end": 40.5,
+     "ha": 400,
+     "material": 50400.0,
+     "duration": 24.121232876712327
+    },
+    {
+     "name": "CO02_B",
+     "kind": "concime",
+     "start": 53,
+     "end": 65,
+     "ha": 400,
+     "material": 21600.0,
+     "duration": 23.499863013698626
+    },
+    {
+     "name": "CO03",
+     "kind": "concime",
+     "start": 27,
+     "end": 33,
+     "ha": 400,
+     "material": 24000,
+     "duration": 23.551643835616435
+    },
+    {
+     "name": "CO04_A",
+     "kind": "concime",
+     "start": 58.7,
+     "end": 78.7,
+     "ha": 400,
+     "material": 28800.0,
+     "duration": 23.65520547945205
+    },
+    {
+     "name": "CO04_B",
+     "kind": "concime",
+     "start": 80.7,
+     "end": 92.7,
+     "ha": 400,
+     "material": 43200.0,
+     "duration": 23.965890410958902
+    },
+    {
+     "name": "FT_1",
+     "kind": "fito",
+     "start": 20.5,
+     "end": 32.5,
+     "ha": 400,
+     "material": 240000,
+     "duration": 39.79808219178082
+    },
+    {
+     "name": "FT_2",
+     "kind": "fito",
+     "start": 78.0,
+     "end": 90.0,
+     "ha": 400,
+     "material": 240000,
+     "duration": 39.79808219178082
+    },
+    {
+     "name": "FT_3",
+     "kind": "fito",
+     "start": 98.0,
+     "end": 110.0,
+     "ha": 400,
+     "material": 240000,
+     "duration": 39.79808219178082
+    },
+    {
+     "name": "TR_1",
+     "kind": "trincia",
+     "start": 6,
+     "end": 36,
+     "ha": 400,
+     "material": 0,
+     "duration": 38.38493150684931
+    },
+    {
+     "name": "TR_2",
+     "kind": "trincia",
+     "start": 56,
+     "end": 80,
+     "ha": 400,
+     "material": 0,
+     "duration": 38.38493150684931
+    }
+   ],
+   "ok": false,
+   "log": [
+    [
+     "CO01",
+     0,
+     6
+    ],
+    [
+     "CO01",
+     6,
+     16.5
+    ],
+    [
+     "CO01",
+     16.5,
+     20.5
+    ],
+    [
+     "CO01",
+     20.5,
+     24.0
+    ]
+   ]
+  },
+  {
+   "ha": 60,
+   "tech": "S",
+   "dose": [
+    288,
+    192,
+    64,
+    160
+   ],
+   "fito": 3,
+   "tier": 1,
+   "fleet": 1,
+   "cultivar": "Arbequina",
+   "tasks": [
+    {
+     "name": "CO01",
+     "kind": "concime",
+     "start": 0,
+     "end": 24,
+     "ha": 60,
+     "material": 17280,
+     "duration": 1.012341220423412
+    },
+    {
+     "name": "CO02_A",
+     "kind": "concime",
+     "start": 15.5,
+     "end": 39.5,
+     "ha": 60,
+     "material": 8063.999999999999,
+     "duration": 0.9346699875466996
+    },
+    {
+     "name": "CO02_B",
+     "kind": "concime",
+     "start": 51,
+     "end": 63,
+     "ha": 60,
+     "material": 3456.0,
+     "duration": 0.8915193026151929
+    },
+    {
+     "name": "CO03",
+     "kind": "concime",
+     "start": 25,
+     "end": 31,
+     "ha": 60,
+     "material": 3840,
+     "duration": 0.8915193026151929
+    },
+    {
+     "name": "CO04_A",
+     "kind": "concime",
+     "start": 56.1,
+     "end": 76.1,
+     "ha": 60,
+     "material": 3840.0,
+     "duration": 0.8915193026151929
+    },
+    {
+     "name": "CO04_B",
+     "kind": "concime",
+     "start": 78.1,
+     "end": 90.1,
+     "ha": 60,
+     "material": 5760.0,
+     "duration": 0.9087795765877956
+    },
+    {
+     "name": "FT_1",
+     "kind": "fito",
+     "start": 19.5,
+     "end": 31.5,
+     "ha": 60,
+     "material": 21000,
+     "duration": 1.9636225266362244
+    },
+    {
+     "name": "FT_2",
+     "kind": "fito",
+     "start": 76.0,
+     "end": 88.0,
+     "ha": 60,
+     "material": 21000,
+     "duration": 1.9636225266362244
+    },
+    {
+     "name": "FT_3",
+     "kind": "fito",
+     "start": 96.0,
+     "end": 108.0,
+     "ha": 60,
+     "material": 21000,
+     "duration": 1.9636225266362244
+    },
+    {
+     "name": "TR_1",
+     "kind": "trincia",
+     "start": 6,
+     "end": 36,
+     "ha": 60,
+     "material": 0,
+     "duration": 1.826712328767123
+    },
+    {
+     "name": "TR_2",
+     "kind": "trincia",
+     "start": 56,
+     "end": 80,
+     "ha": 60,
+     "material": 0,
+     "duration": 1.826712328767123
+    }
+   ],
+   "ok": true,
+   "log": [
+    [
+     "CO01",
+     0,
+     1.012341220423412
+    ],
+    [
+     "TR_1",
+     6,
+     7.8267123287671225
+    ],
+    [
+     "CO02_A",
+     15.5,
+     16.434669987546698
+    ],
+    [
+     "FT_1",
+     19.5,
+     21.463622526636225
+    ],
+    [
+     "CO03",
+     25,
+     25.891519302615194
+    ],
+    [
+     "CO02_B",
+     51,
+     51.891519302615194
+    ],
+    [
+     "TR_2",
+     56,
+     56.1
+    ],
+    [
+     "CO04_A",
+     56.1,
+     56.991519302615195
+    ],
+    [
+     "TR_2",
+     56.991519302615195,
+     58.71823163138232
+    ],
+    [
+     "FT_2",
+     76.0,
+     77.96362252663623
+    ],
+    [
+     "CO04_B",
+     78.1,
+     79.00877957658778
+    ],
+    [
+     "FT_3",
+     96.0,
+     97.96362252663623
+    ]
+   ]
+  }
+ ],
+ "grouped_fertilizer": {
+  "material_kg": 4200.0,
+  "work_hours_total": 6.5285714285714285,
+  "duration_real_h": 0.3756164383561643,
+  "application_eur": 202.38571428571427
+ },
+ "operations": [
+  {
+   "ha": 50,
+   "tech": "T",
+   "mode": "proprio_M",
+   "table": true,
+   "fito": 3,
+   "dose": [
+    300.0,
+    180.0,
+    60.0,
+    180.0
+   ],
+   "cultivar": "Nocellara",
+   "app_eur_ha": 215.05666666666667,
+   "prune_eur_ha": 539.375,
+   "fleet": 1,
+   "prune_teams": 2
+  },
+  {
+   "ha": 50,
+   "tech": "T",
+   "mode": "CT_ordinario",
+   "table": true,
+   "fito": 3,
+   "dose": [
+    300.0,
+    180.0,
+    60.0,
+    180.0
+   ],
+   "cultivar": "Nocellara",
+   "app_eur_ha": 830.0,
+   "prune_eur_ha": 700,
+   "fleet": 0,
+   "prune_teams": 2
+  },
+  {
+   "ha": 50,
+   "tech": "I",
+   "mode": "proprio_L",
+   "table": false,
+   "fito": 2,
+   "dose": [
+    240.0,
+    160.0,
+    40.0,
+    120.0
+   ],
+   "cultivar": "Coratina",
+   "app_eur_ha": 120.96227594627595,
+   "prune_eur_ha": 30.357142857142858,
+   "fleet": 1,
+   "prune_teams": 0
+  },
+  {
+   "ha": 10,
+   "tech": "S",
+   "mode": "proprio_M",
+   "table": false,
+   "fito": 3,
+   "dose": [
+    288.0,
+    192.0,
+    64.0,
+    160.0
+   ],
+   "cultivar": "Arbequina",
+   "app_eur_ha": 154.38146464646462,
+   "prune_eur_ha": 280,
+   "fleet": 1,
+   "prune_teams": 0
+  }
+ ],
+ "timing": [
+  [
+   12,
+   0,
+   24,
+   1.0
+  ],
+  [
+   18,
+   0,
+   24,
+   1.0
+  ],
+  [
+   24,
+   0,
+   24,
+   0.85
+  ],
+  [
+   36,
+   0,
+   24,
+   0.6
+  ],
+  [
+   60,
+   0,
+   24,
+   0.25
+  ],
+  [
+   5,
+   2,
+   8,
+   1.0
+  ]
+ ],
+ "dose_response": [
+  [
+   0,
+   0.0
+  ],
+  [
+   0.1,
+   0.13999999999999999
+  ],
+  [
+   0.25,
+   0.35
+  ],
+  [
+   0.6,
+   0.73
+  ],
+  [
+   1,
+   1.0
+  ],
+  [
+   1.2,
+   1.0
+  ],
+  [
+   1.4,
+   0.9400000000000001
+  ],
+  [
+   1.75,
+   0.8
+  ],
+  [
+   2,
+   0.7
+  ],
+  [
+   3,
+   0.7
+  ]
+ ],
+ "normal_quota": [
+  {
+   "district": "IT-NOCELLARA-01",
+   "need": 500.0,
+   "quota_mm": 289.8194444444444
+  },
+  {
+   "district": "IT-NOCELLARA-01",
+   "need": 650.0,
+   "quota_mm": 423.9583333333334
+  },
+  {
+   "district": "IT-NOCELLARA-01",
+   "need": 700.0,
+   "quota_mm": 467.27083333333326
+  },
+  {
+   "district": "ES-ARBEQUINA-01",
+   "need": 500.0,
+   "quota_mm": 337.6805555555556
+  },
+  {
+   "district": "ES-ARBEQUINA-01",
+   "need": 650.0,
+   "quota_mm": 478.38888888888886
+  },
+  {
+   "district": "ES-ARBEQUINA-01",
+   "need": 700.0,
+   "quota_mm": 527.2777777777778
+  },
+  {
+   "district": "GR-KORONEIKI-01",
+   "need": 500.0,
+   "quota_mm": 245.23611111111111
+  },
+  {
+   "district": "GR-KORONEIKI-01",
+   "need": 650.0,
+   "quota_mm": 373.9777777777777
+  },
+  {
+   "district": "GR-KORONEIKI-01",
+   "need": 700.0,
+   "quota_mm": 432.57777777777784
+  },
+  {
+   "district": "IT-CORATINA-01",
+   "need": 500.0,
+   "quota_mm": 286.1361111111112
+  },
+  {
+   "district": "IT-CORATINA-01",
+   "need": 650.0,
+   "quota_mm": 419.5666666666667
+  },
+  {
+   "district": "IT-CORATINA-01",
+   "need": 700.0,
+   "quota_mm": 462.8791666666668
+  }
+ ]
+}

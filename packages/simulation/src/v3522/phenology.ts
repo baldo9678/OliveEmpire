@@ -6,10 +6,11 @@ import { D, type Decimal, type DecimalLike } from '../money';
  * Le finestre sono intervalli [inizio, fine) in ore reali dall'inizio dell'annata (`balance.agriculture.phenology`),
  * corrette per cultivar con `balance.agriculture.phenology_offsets`.
  *
- * Interpretazione degli offset (DEC-011, da confermare): il registro fornisce per cultivar una coppia
- * [Δinizio, Δfine] in ore reali; si applica Δinizio all'inizio e Δfine alla fine di ogni fase fenologica e
- * finestra di raccolta. Le finestre operative (fitosanitari, lavorazioni del suolo, passaggi di concimazione)
- * non vengono traslate. L'interpretazione è isolata in `applyOffset` e verificata dai test.
+ * Offset (DEC-011, semantica recuperata dal simulatore originale, vedi `docs/M03_Recupero_Calibrazioni.md`): la coppia
+ * `phenology_offsets[cultivar]` è (offset fioritura, offset raccolta) in ore reali. Le finestre di raccolta traslano
+ * interamente dell'offset raccolta e sono troncate a [0, season_real_h] (nessun riporto all'annata successiva).
+ * Le sei fasi biologiche non sono traslate: il simulatore originale non le definisce (decisione aperta, DEC-028).
+ * Le finestre operative per cultivar sono in `agri-ops.ts` (`cultivarOperationWindows`).
  */
 
 export const PHENOLOGY_PHASES = ['rest', 'vegetative', 'flower', 'set', 'growth', 'mature'] as const;
@@ -24,12 +25,12 @@ export interface Window {
 
 export interface CultivarCalendar {
   cultivar: string;
-  offset: { startH: number; endH: number };
+  offset: { flowerH: number; harvestH: number };
   phases: Record<PhenologyPhase, Window>;
   /** Finestra mensa solo se la cultivar ha un uso mensa nel registro (q_table non null). */
   harvest: { table: Window | null; oil: Window };
-  /** Finestre che oltrepassano la fine dell'annata (Master §2: nessun trasferimento artificiale alla successiva). */
-  crossesSeasonEnd: string[];
+  /** Finestre troncate alla fine dell'annata (Master §2: nessun trasferimento artificiale alla successiva). */
+  truncatedAtSeasonEnd: string[];
 }
 
 function pair(v: unknown, path: string): [number, number] {
@@ -43,32 +44,26 @@ function window(start: DecimalLike, end: DecimalLike, path: string): Window {
   return w;
 }
 
-export function applyOffset(base: [number, number], offset: { startH: number; endH: number }, path: string): Window {
-  return window(D(base[0]).plus(offset.startH), D(base[1]).plus(offset.endH), path);
-}
 
 export function cultivarCalendar(reg: BalanceRegistry, cultivar: string): CultivarCalendar {
   if (reg.optional(`cultivars.${cultivar}`) === null) throw new Error(`Cultivar ${cultivar} inesistente`);
-  const [os, oe] = pair(reg.param(`agriculture.phenology_offsets.${cultivar}`), `phenology_offsets.${cultivar}`);
-  const offset = { startH: os, endH: oe };
+  const [flowerH, harvestH] = pair(reg.param(`agriculture.phenology_offsets.${cultivar}`), `phenology_offsets.${cultivar}`);
   const seasonH = reg.param<number>('clock.season_real_h');
   const phases = {} as Record<PhenologyPhase, Window>;
-  const crosses: string[] = [];
   for (const p of PHENOLOGY_PHASES) {
     const path = `agriculture.phenology.${p}_h`;
-    phases[p] = applyOffset(pair(reg.param(path), path), offset, path);
-    if (phases[p].endH.gt(seasonH)) crosses.push(p);
+    const [a, b] = pair(reg.param(path), path);
+    phases[p] = window(a, b, path);
   }
-  const oilPath = 'agriculture.phenology.harvest_oil_h';
-  const oil = applyOffset(pair(reg.param(oilPath), oilPath), offset, oilPath);
-  if (oil.endH.gt(seasonH)) crosses.push('harvest_oil');
-  let table: Window | null = null;
-  if (reg.optional(`cultivars.${cultivar}.q_table`) !== null) {
-    const tablePath = 'agriculture.phenology.harvest_table_h';
-    table = applyOffset(pair(reg.param(tablePath), tablePath), offset, tablePath);
-    if (table.endH.gt(seasonH)) crosses.push('harvest_table');
-  }
-  return { cultivar, offset, phases, harvest: { table, oil }, crossesSeasonEnd: crosses };
+  const truncated: string[] = [];
+  const shifted = (path: string, name: string): Window => {
+    const [a, b] = pair(reg.param(path), path);
+    if (b + harvestH > seasonH) truncated.push(name);
+    return window(Math.max(0, a + harvestH), Math.min(seasonH, b + harvestH), path);
+  };
+  const oil = shifted('agriculture.phenology.harvest_oil_h', 'harvest_oil');
+  const table = reg.optional(`cultivars.${cultivar}.q_table`) !== null ? shifted('agriculture.phenology.harvest_table_h', 'harvest_table') : null;
+  return { cultivar, offset: { flowerH, harvestH }, phases, harvest: { table, oil }, truncatedAtSeasonEnd: truncated };
 }
 
 /** Fase fenologica alla data (ore reali dall'inizio annata). Fuori da ogni fase: 'rest'. */

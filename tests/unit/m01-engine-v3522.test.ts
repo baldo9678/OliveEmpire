@@ -81,31 +81,31 @@ describe('M01-c: capacità e conversione tra ore operative e reali (una sola vol
   });
 });
 
-describe('M01-c: calendario fenologico per cultivar (DEC-011: offset [Δinizio, Δfine])', () => {
+describe('M01-c: calendario fenologico per cultivar (DEC-011: offset fioritura/raccolta recuperati)', () => {
   const base = (k: string) => p<[number, number]>(`agriculture.phenology.${k}`);
   it('cultivar con offset nullo: finestre identiche al calendario di base', () => {
     const cal = cultivarCalendar(reg, 'Nocellara');
-    expect(cal.offset).toEqual({ startH: 0, endH: 0 });
+    expect(cal.offset).toEqual({ flowerH: 0, harvestH: 0 });
     expect([cal.phases.flower.startH.toNumber(), cal.phases.flower.endH.toNumber()]).toEqual(base('flower_h'));
     expect([cal.harvest.oil.startH.toNumber(), cal.harvest.oil.endH.toNumber()]).toEqual(base('harvest_oil_h'));
     expect(cal.harvest.table).not.toBeNull();
   });
-  it('ogni cultivar del registro: offset applicati a inizio e fine, finestre non vuote', () => {
+  it('ogni cultivar del registro: raccolta traslata dell\'offset raccolta e troncata; fasi biologiche invariate', () => {
     for (const c of Object.keys(reg.document.cultivars)) {
-      const [os, oe] = p<[number, number]>(`agriculture.phenology_offsets.${c}`);
+      const [, r] = p<[number, number]>(`agriculture.phenology_offsets.${c}`);
       const cal = cultivarCalendar(reg, c);
-      expect(cal.harvest.oil.startH.toNumber()).toBe(base('harvest_oil_h')[0] + os);
-      expect(cal.harvest.oil.endH.toNumber()).toBe(base('harvest_oil_h')[1] + oe);
+      expect(cal.harvest.oil.startH.toNumber()).toBe(Math.max(0, base('harvest_oil_h')[0] + r));
+      expect(cal.harvest.oil.endH.toNumber()).toBe(Math.min(clock.seasonRealH, base('harvest_oil_h')[1] + r));
+      expect([cal.phases.flower.startH.toNumber(), cal.phases.flower.endH.toNumber()]).toEqual(base('flower_h'));
       expect(cal.phases.mature.endH.gt(cal.phases.mature.startH)).toBe(true);
       // Finestra mensa solo per cultivar con uso mensa nel registro.
       expect(cal.harvest.table === null).toBe(reg.optional(`cultivars.${c}.q_table`) === null);
     }
   });
-  it('finestre oltre la fine annata sono segnalate, non troncate né riportate (Master §2)', () => {
-    const late = Object.keys(reg.document.cultivars).find((c) => p<[number, number]>(`agriculture.phenology_offsets.${c}`)[1] > 0)!;
-    const cal = cultivarCalendar(reg, late);
-    expect(cal.harvest.oil.endH.gt(clock.seasonRealH)).toBe(true);
-    expect(cal.crossesSeasonEnd).toContain('harvest_oil');
+  it('finestre oltre la fine annata: troncate a season_real_h e segnalate, mai riportate (fonte agri_jobs.shift_window)', () => {
+    const cal = cultivarCalendar(reg, 'Coratina');
+    expect([cal.harvest.oil.startH.toNumber(), cal.harvest.oil.endH.toNumber()]).toEqual([128, 168]);
+    expect([cal.harvest.table, cal.truncatedAtSeasonEnd]).toEqual([null, ['harvest_oil']]);
   });
   it('fase alla data e finestre [inizio, fine)', () => {
     const cal = cultivarCalendar(reg, 'Nocellara');
@@ -117,7 +117,7 @@ describe('M01-c: calendario fenologico per cultivar (DEC-011: offset [Δinizio, 
   });
   it('offset che invertono una finestra: errore esplicito', () => {
     const d = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
-    d.agriculture.phenology_offsets.Nocellara = [100, -100];
+    d.agriculture.phenology_offsets.Nocellara = [0, 200];
     expect(() => cultivarCalendar(createRegistry(d), 'Nocellara')).toThrow(/vuota o invertita/);
     expect(() => cultivarCalendar(reg, 'Ogliarola')).toThrow(/inesistente/);
   });
