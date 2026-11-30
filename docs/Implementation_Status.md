@@ -4,19 +4,20 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 
 ## Handoff (aggiornare a fine sessione)
 
-- Modulo prossimo: M00 — ricognizione repository e contratto.
-- Ultima slice completata: nessuna attestata.
-- Repository/branch/commit: da rilevare.
-- Comando test e risultato: non eseguito.
-- Mockup definitivi: da consegnare e auditare; nessun audit completo attestato.
-- Blocchi: 26 voci `meta.pending_notes` aperte; 34 azioni contestuali da validare e 5 approfondimenti da verificare nella Coverage; verificare repository e asset effettivi.
-- Prossima azione: controllare struttura, versioni, schema, asset e codice esistente; predisporre baseline prima di implementare.
+- Modulo prossimo: gate G0 (approvazioni del proprietario), poi M00 — contratto e validatore del Balance; quindi M01-a salvaguardie.
+- Ultima slice completata: M-02 (protezione baseline) e M-01 (audit tecnico) — sola documentazione, nessun codice applicativo modificato.
+- Repository/branch/commit: `baldo9678/OliveEmpire`, branch `migration-v3.5.22`; codice di partenza `a479169` (main); report nel commit di questa sessione (vedi Registro sessioni).
+- Comando test e risultato: `pnpm typecheck` OK; `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run` → 377/378 al primo giro (timeout a 30 s in `demo-advance.test.ts`), ripetizione isolata con `--testTimeout=180000` 3/3 → 378/378 legacy verificati su PostgreSQL 16 isolato. Test legacy: non attestano conformità v3.5.22.
+- Mockup definitivi: non letti in questa fase (cartella `references/ux/` assente nel branch).
+- Blocchi: approvazione piano e strategia dati (A raccomandata); backup Neon non eseguito (fuori dalla portata della sessione); tag baseline rifiutato dal proxy; branch di deploy Render non verificato; 26 `meta.pending_notes` aperti.
+- Prossima azione: dopo approvazione, M00 (validatore JSON, mapping cultivar/famiglie) e M01-a (rimozione upgrade automatico all'avvio, guardia DB di test, migrazione 0029 `engine_version`).
+- Report: `docs/Legacy_Code_Audit.md`, `docs/Migration_Matrix.csv`, `docs/Migration_Roadmap.md`, `docs/Database_Migration_Plan.md`.
 
 ## Stato dei moduli
 
 | Modulo | Perimetro | OE-ID primari | Stato | Evidenze |
 |---|---|---:|---|---|
-| M00 | Ricognizione repository e contratto | 0 | da_verificare | — |
+| M00 | Ricognizione repository e contratto | 0 | in_corso | Ricognizione completata (M-01, `Legacy_Code_Audit.md`); validatore Balance da fare |
 | M01 | Fondazioni server, tempo, ledger, inventario e account minimo | 0 | da_verificare | — |
 | M02 | Design System, shell e onboarding | 7 | da_verificare | — |
 | M03 | Agricoltura | 22 | da_verificare | — |
@@ -184,6 +185,12 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | FC-0416 | Orario server e locale con fuso | da_verificare | — |
 | FC-0417 | Dettaglio rating e normalizzazione | da_verificare | — |
 | FC-0418 | Audit immagini definitive | da_verificare | — |
+| MIG-GATE-01 | Migration_Master, gate dati | aperto | Scelta A/B del proprietario; A raccomandata (`Database_Migration_Plan.md` §2) |
+| MIG-GATE-02 | M-02 backup | aperto | Backup Neon + restore verificato a cura del proprietario; drill locale su schema 0028 riuscito |
+| MIG-GATE-03 | M-02 snapshot codice | aperto | Tag `legacy-baseline-v3.5.5-D2` su `a479169`: push rifiutato dal proxy (HTTP 403) |
+| MIG-DISC-01 | CLAUDE.md / Migration_Master | aperto | `archive/legacy/Legacy_PROJECT_STATUS.md` inesistente; storico in `PROJECT_STATUS.md` |
+| MIG-DISC-02 | apps/worker, apps/demo | aperto | `upgradeWorldsToCurrentBalance` e `migrate` all'avvio: contrasta divieto di upgrade automatico (MIG-047) |
+| MIG-DISC-03 | HOSTING.md | aperto | Afferma reset a cambio catalogo; il codice esegue upgrade senza reset |
 
 ## Stati e regole di aggiornamento
 
@@ -196,9 +203,14 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | Data UTC | Modulo/slice | OE-ID / FC-ID | File/commit | Comandi ed esiti | Gate/decisioni | Prossimo passo |
 |---|---|---|---|---|---|---|
 | — | Baseline documentale | — | — | Nessun test software eseguito | Nessuna modifica alle meccaniche | M00 |
+| 2026-11-30 | M-02 + M-01 audit | MIG-001…049 | 5 report in `docs/`; codice `a479169` invariato | typecheck OK; vitest 378/378 legacy (1 timeout ambientale ripetuto con esito positivo); restore drill pg_dump/pg_restore OK | Nessuna modifica a codice, DB, meccaniche; attesa approvazione G0 | M00 + M01-a |
 
 ## Registro decisioni
 
 | ID | Data | Proposta o problema | Fonte | Approvazione | Effetto / versione |
 |---|---|---|---|---|---|
 | DEC-001 | — | Ordine modulare e tranche di consultazione proposti | Development_Roadmap | Da confermare in fase di implementazione | Nessun cambio motore |
+| DEC-002 | 2026-11-30 | Strategia dati A (nuovo mondo v3.5.22 su DB isolato) invece di B | Migration_Master gate dati; Database_Migration_Plan §2 | In attesa | Nessun DROP sul DB legacy |
+| DEC-003 | 2026-11-30 | Mantenere SQL esplicito + pg, non introdurre Drizzle | Master §18 «adattabile»; Legacy_Code_Audit §3 | In attesa | Nessun cambio di stack |
+| DEC-004 | 2026-11-30 | Isolamento per versione motore (`worlds.engine_version`, filtro worker) | Migration_Master; MIG-048 | In attesa | Migrazione additiva 0029 |
+| DEC-005 | 2026-11-30 | Rimuovere upgrade automatico dei mondi all'avvio di worker e demo | CLAUDE.md; MIG-047 | In attesa | Upgrade solo da comando amministrativo |
