@@ -6,7 +6,7 @@ import { pkgOrderQuote, transferProcessCost } from '@olive/simulation/v3522';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
- * M05-S01/S02 su PostgreSQL isolato: inventario fisico per sede, acquisto e stoccaggio del packaging, posti pallet occupati
+ * M05-S01/S02 su PostgreSQL isolato (Balance 3.5.22.5): inventario fisico per sede, acquisto e stoccaggio del packaging, posti pallet occupati
  * e prenotati, costo storico FIFO, fusti/IBC individuali, scadenze e scarto, transito. Fixture dichiarate: capitale di
  * prova, lotto d'olio di prova, lotti mensa trattati di prova (età impostata via SQL per le scadenze).
  */
@@ -69,7 +69,7 @@ describe('M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIF
     expect(inv.warehouse).toMatchObject({ capacity: 12, occupied: 0, reserved: 2, free: 10 });
     expect(inv.inTransit).toEqual([expect.objectContaining({ orderId: oid, reservedPlaces: 2 })]);
     expect(inv.lots.filter((l) => l.product === 'PACKAGING')).toEqual([]); // in transito: non utilizzabile
-    expect(((await get(p, '/api/v1/warehouse/transit')).json() as { inbound: unknown[]; blocked: Array<{ key: string }> }).blocked.map((b) => b.key)).toEqual(['logistics.distance_matrix_km', 'packaging.tare_kg_by_format']);
+    expect(((await get(p, '/api/v1/warehouse/transit')).json() as { inbound: unknown[]; blocked: Array<{ key: string }> }).blocked.map((b) => b.key)).toEqual(['logistics.distance_matrix_km']);
     expect(await acct(p.companyId, '1000')).toBe(cash0); // pagamento alla consegna
     await goTo(now + 1.01);
     inv = (await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv;
@@ -103,7 +103,7 @@ describe('M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIF
 });
 
 describe('M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempimento FIFO, costo storico, nessuna duplicazione (OE-080)', () => {
-  it('IBC: consumo effettivo del contenitore, lotto con costo di olio + contenitore + travaso, genealogia, concorrenza e idempotenza', async () => {
+  it('IBC: riempimento FIFO, lotto con costo di olio + quota d’uso del contenitore + travaso, genealogia, concorrenza e idempotenza', async () => {
     const p = await player('Contenitori'); await capital(p.companyId, '200000.00');
     const s = await buySite(p);
     expect(((await post(p, `/api/v1/industry/sites/${s}/tanks`, { kind: 'inox', level: 1 })).statusCode)).toBe(201);
@@ -115,14 +115,14 @@ describe('M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempiment
     const o = await order(p, s, 'PK08', 2);
     expect((o.json() as { places: number }).places).toBe(0); // all'esterno implicito
     await goTo(now + 1.01);
-    let cs = (await get(p, '/api/v1/warehouse/containers')).json() as { containers: Array<{ id: string; serial: string; status: string; content: { quantity: number; valueEur: string } | null; history: Array<{ kind: string }> }>; returns: { weekday: string; blocked: { key: string } }; reuse: { blocked: { key: string } } };
+    let cs = (await get(p, '/api/v1/warehouse/containers')).json() as { containers: Array<{ id: string; serial: string; status: string; content: { quantity: number; valueEur: string } | null; history: Array<{ kind: string }> }>; returns: { weekday: string; utcHour: number; blocked: { key: string } }; reuse: { referenceUses: number; cleaningEur: Record<string, number> } };
     expect(cs.containers.map((c) => c.status)).toEqual(['empty', 'empty']);
-    expect([cs.returns.weekday, cs.returns.blocked.key, cs.reuse.blocked.key]).toEqual(['Thursday', 'clock.empty_return_utc_hour', 'packaging.container_cleaning_eur']);
+    expect([cs.returns.weekday, cs.returns.utcHour, cs.returns.blocked.key, cs.reuse.referenceUses, cs.reuse.cleaningEur.PK08]).toEqual(['Thursday', 20, 'logistics.distance_matrix_km', 10, 15]);
     const first = cs.containers[0]!;
     const pv = (await post(p, `/api/v1/warehouse/sites/${s}/fill/preview`, { sourceLotId: oil, formatId: 'PK08' }, null)).json() as { containerId: string; blocked: string[]; cost: { contentEur: string; containerEur: string; transferEur: string; totalEur: string } };
     expect(pv.blocked).toEqual([]);
     expect(pv.containerId).toBe(first.id); // FIFO: il più vecchio
-    expect(pv.cost).toMatchObject({ contentEur: '3000.00', containerEur: (pq.totalEur.toNumber() / 2).toFixed(2), transferEur: transferProcessCost(reg, 'oil', 1000).toFixed(2) });
+    expect(pv.cost).toMatchObject({ contentEur: '3000.00', containerEur: (pq.totalEur.toNumber() / 2 / 10).toFixed(2), transferEur: transferProcessCost(reg, 'oil', 1000).toFixed(2) });
     const k = key();
     const f1 = await post(p, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' }, k);
     expect(f1.statusCode).toBe(201);
@@ -131,7 +131,7 @@ describe('M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempiment
     expect(((await post(p, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' }, k)).json() as { created: boolean }).created).toBe(false);
     const parents = await many<{ parent_lot_id: string }>(pool, 'SELECT parent_lot_id FROM lot_lineage WHERE child_lot_id = $1 ORDER BY id', [r1.lotId]);
     expect(parents.map((x) => x.parent_lot_id)[0]).toBe(oil);
-    expect(parents).toHaveLength(2); // olio + contenitore consumato
+    expect(parents).toHaveLength(1); // il contenitore non è consumato: resta un bene riutilizzabile, nel lotto entra la sua quota d’uso (P0-19)
     // concorrenza: due riempimenti, un solo IBC vuoto rimasto → uno riesce, l'altro è rifiutato; nessun contenitore usato due volte
     const two = await Promise.all([post(p, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' }), post(p, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' })]);
     expect(two.map((x) => x.statusCode).sort()).toEqual([201, 409]);
@@ -141,9 +141,9 @@ describe('M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempiment
     // massa: 2.500 L = 500 in inox + 2 × 1.000 negli IBC
     expect(Number((await one<{ q: string }>(pool, 'SELECT quantity::text AS q FROM inventory_lots WHERE id = $1', [oil])).q)).toBe(500);
     expect(Number((await one<{ q: string }>(pool, `SELECT sum(quantity)::text AS q FROM inventory_lots WHERE company_id = $1 AND product_code = 'OIL' AND status = 'available'`, [p.companyId])).q)).toBe(2500);
-    // terzo riempimento: nessun contenitore nuovo; il riuso richiede la pulizia (P0-19)
+    // terzo riempimento: nessun contenitore vuoto o pulito disponibile
     const none = (await post(p, `/api/v1/warehouse/sites/${s}/fill/preview`, { sourceLotId: oil, formatId: 'PK08' }, null)).json() as { blocked: string[] };
-    expect(none.blocked.join(' ')).toMatch(/P0-19/);
+    expect(none.blocked.join(' ')).toMatch(/acquistalo/);
     expect(((await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv).warehouse.occupied).toBe(0);
     await invariants(p.companyId); await stockValueMatches(p.companyId);
     expect(await balanced(p.companyId)).toBe('0.00');

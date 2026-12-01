@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
-import { clockModel, fifoCost, finishedPlaces, isContainerFormat, pkgOrderQuote, pkgPlaces, pkgPlacesDelta, tableExpiry } from '@olive/simulation/v3522';
+import { D } from '@olive/simulation';
+import { caPipelineRealH, clockModel, containerCleaningEur, containerUseCharge, fifoCost, finishedPlaces, grossWeight, isContainerFormat, nextEmptyReturnAt, packReference, packagedOilMode, packagedTableExpiry, pkgOrderQuote, pkgPlaces, pkgPlacesDelta, tableExpiry, verifyTares } from '@olive/simulation/v3522';
 
-/** M05-S01/S02 — funzioni pure del magazzino (Balance 3.5.22.4). */
+/** M05 — funzioni pure del magazzino (Balance 3.5.22.5: tare P0-18, pulizia P0-19, reso P0-20). */
 const reg = loadBalance();
 const clock = clockModel(reg);
 
@@ -60,5 +61,65 @@ describe('scadenze mensa (OE-071)', () => {
     expect(tableExpiry(reg, clock, 'GR', t0, exp, at(gr.discount_from_month + 0.2))).toMatchObject({ state: 'discount', discount: 0.1 });
     expect(tableExpiry(reg, clock, 'GR', t0, exp, at(gr.discount_from_month + 1.5)).discount).toBeCloseTo(0.2, 9);
     expect(tableExpiry(reg, clock, 'GR', t0, exp, at(gr.expiry_month))).toMatchObject({ state: 'expired', discount: 1 });
+  });
+});
+
+describe('P0-18 — tare definitive e peso lordo', () => {
+  it('peso lordo = contenuto (olio × densità) + tare di unità, cartoni e pallet; netti olio come nel riferimento storico', () => {
+    expect(grossWeight(reg, 'PK06', { units: 600, cartons: 100, pallets: 1 }).contentKg.toNumber()).toBeCloseTo(549.6, 9); // 549,6 kg per pallet bottiglie (v3.5.21)
+    expect(grossWeight(reg, 'PK07', { units: 160 }).contentKg.toNumber()).toBeCloseTo(732.8, 9); // 732,8 kg per pallet latte
+    expect(grossWeight(reg, 'PK08', { units: 1 }).grossKg.toNumber()).toBeCloseTo(916 + 60, 9);
+    expect(grossWeight(reg, 'PK04', { units: 1 }).grossKg.toNumber()).toBe(158);
+    expect(grossWeight(reg, 'PK09', { units: 2880, cartons: 240, pallets: 1 }).grossKg.toNumber()).toBeCloseTo(2880 * 0.33 + 240 * 0.3 + 25, 9);
+  });
+  it('verifica: tutti i controlli superati; ciò che il registro non definisce è dichiarato', () => {
+    const v = verifyTares(reg);
+    expect(v.ok).toBe(true);
+    expect(v.checks.filter((c) => !c.ok)).toEqual([]);
+    expect(v.rows).toHaveLength(10);
+    expect(v.equivalents).toMatchObject({ drumEquivGrossKg: 632, ibcEquivGrossKg: 976 });
+    expect(v.notDefined.join(' ')).toMatch(/Salamoia.*Capacità volumetrica.*Limiti di carico/s);
+  });
+});
+
+describe('P0-18 — referenze, conservazione e scadenze del confezionato', () => {
+  it('compatibilità formato/referenza dal catalogo; CA solo PK01/PK02 su ST; contenitori autonomi esclusi', () => {
+    expect(packReference(reg, { formatId: 'PK06', oil: true, cultivar: 'Nocellara' })).toEqual({ line: 'IM', key: 'Nocellara|IM|olio GDO|IM|PK06' });
+    expect('blocked' in packReference(reg, { formatId: 'PK01', oil: true, cultivar: 'Nocellara' })).toBe(true);
+    expect('blocked' in packReference(reg, { formatId: 'PK08', oil: true, cultivar: 'Nocellara' })).toBe(true);
+    expect(packReference(reg, { formatId: 'PK01', oil: false, cultivar: 'Cerignola', method: 'CA', product: 'intere' })).toMatchObject({ line: 'ST' });
+    expect('blocked' in packReference(reg, { formatId: 'PK03', oil: false, cultivar: 'Cerignola', method: 'CA', product: 'intere' })).toBe(true);
+    expect([packagedOilMode('PK05'), packagedOilMode('PK07'), packagedOilMode('PK08')]).toEqual(['dark_bottle', 'tin', 'drum_ibc']);
+  });
+  it('scadenza: limite più breve tra metodo e formato, mai rinnovata', () => {
+    const monthMs = clock.monthRealH.toNumber() * 3_600_000; const t0 = new Date('2026-12-01T00:00:00Z');
+    const exp = (m: string) => new Date(t0.getTime() + reg.param<number>(`mensa.methods.${m}.expiry_month`) * monthMs);
+    const bucket = packagedTableExpiry(reg, clock, { method: 'DO', product: 'intere', formatId: 'PK03', lotExpiresAt: exp('DO') });
+    expect([bucket.formatKey, bucket.expiresAt!.getTime()]).toEqual(['DO_bucket', t0.getTime() + 6 * monthMs]);
+    const jarSv = packagedTableExpiry(reg, clock, { method: 'SV', product: 'intere', formatId: 'PK01', lotExpiresAt: exp('SV') });
+    expect(jarSv.expiresAt!.getTime()).toBe(exp('SV').getTime()); // formato 24 mesi > metodo: vale il metodo
+    const gr = packagedTableExpiry(reg, clock, { method: 'GR', product: 'intere', formatId: 'PK02', lotExpiresAt: exp('GR') });
+    expect([gr.formatKey, gr.expiresAt!.getTime()]).toEqual([null, exp('GR').getTime()]);
+  });
+  it('Californiana: CF e ST in parallelo per tranche, output dopo l’ultimo batch', () => {
+    // 3 batch da 100 kg, 2 h ciascuno; CF 50 kg/h su 250 kg → pronti a 2, 4, 5 h; ST finisce a 4, 6, 8 h
+    expect(caPipelineRealH(50, 250, { batches: 3, batchKg: 100, realH: 6 }).toNumber()).toBe(8);
+    // CF lenta: ST attende la tranche
+    expect(caPipelineRealH(10, 200, { batches: 2, batchKg: 100, realH: 2 }).toNumber()).toBe(21);
+  });
+});
+
+describe('P0-19 — pulizia e quota d’uso dei contenitori; P0-20 — slot del reso', () => {
+  it('pulizia per ciclo; quota d’uso = acquisto / usi di riferimento + pulizia del ciclo, mai oltre il residuo', () => {
+    expect([containerCleaningEur(reg, 'PK04').toNumber(), containerCleaningEur(reg, 'PK08').toNumber()]).toEqual([5, 15]);
+    expect(containerUseCharge(reg, { purchaseEur: 150, bookValueEur: 150, pendingCleaningEur: 0 }).toNumber()).toBe(15);
+    expect(containerUseCharge(reg, { purchaseEur: 150, bookValueEur: 150, pendingCleaningEur: 15 }).toNumber()).toBe(30);
+    expect(containerUseCharge(reg, { purchaseEur: 150, bookValueEur: D(4), pendingCleaningEur: 0 }).toNumber()).toBe(4);
+  });
+  it('giovedì 20:00 UTC, fisso in UTC anche al cambio dell’ora legale', () => {
+    expect(nextEmptyReturnAt(reg, new Date('2026-11-30T00:00:00Z')).toISOString()).toBe('2026-12-03T20:00:00.000Z');
+    expect(nextEmptyReturnAt(reg, new Date('2026-12-03T21:00:00Z')).toISOString()).toBe('2026-12-10T20:00:00.000Z');
+    expect(nextEmptyReturnAt(reg, new Date('2027-03-25T20:00:00Z')).toISOString()).toBe('2027-03-25T20:00:00.000Z');
+    expect(nextEmptyReturnAt(reg, new Date('2027-10-28T19:59:59Z')).toISOString()).toBe('2027-10-28T20:00:00.000Z');
   });
 });

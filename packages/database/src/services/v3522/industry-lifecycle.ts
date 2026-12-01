@@ -1,7 +1,7 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  conditionCapacityFactor, disposalWriteOff, eventSpec, isEndOfLife, machineMaintenanceCost, machineSpec, palletBom, productionUsableM2, replacementQuote, residualWorkH,
+  conditionCapacityFactor, disposalWriteOff, grossWeight, eventSpec, isEndOfLife, machineMaintenanceCost, machineSpec, palletBom, productionUsableM2, replacementQuote, residualWorkH,
   revisionQuote, seasonPosition, slotLimits, stopForecast, structuralCapacityFactor, tankAgeAnnate, tankLifeAnnate, warehouseNeed, warehouseSpace, type WarehouseSpace,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -18,7 +18,7 @@ import type pg from 'pg';
 /**
  * M04-S07/S08 — Magazzino unico con prenotazione dei posti pallet (OE-069, OE-070), manutenzione automatica e fine
  * vita (OE-072), dismissione e sostituzione con diritto monouso (OE-073), saturazione della sede (OE-098).
- * Tare, pesi lordi e costi logistici restano pending (P0-18, P0-09): nessun valore sostitutivo.
+ * Pesi lordi con le tare approvate (P0-18, 3.5.22.5); costi logistici pending (P0-09): nessun valore sostitutivo.
  */
 const H_MS = 3_600_000;
 const money = (v: Decimal) => toMoneyString(v);
@@ -252,8 +252,9 @@ export async function palletBomView(q: Queryable, worldId: string, companyId: st
       finishedPlaces: b.finishedPlaces, emptyPackPlaces: b.emptyPackPlaces },
     warehouse: sp, need,
     historicalCost: await bomHistoricalCost(q, i.siteId, { [b.formatId]: b.units.toNumber(), carton: b.cartons.toNumber(), pallet: b.pallets.toNumber() }),
+    weight: (() => { const g = grossWeight(w.reg, b.formatId, { units: b.units, cartons: b.cartons, pallets: b.pallets }); return { contentKg: g.contentKg.toNumber(), tareKg: g.tareKg.toNumber(), grossKg: g.grossKg.toNumber() }; })(),
     notes: ['Prezzo base del registro come riferimento; costo storico FIFO dalle scorte di packaging della sede (nessuno scarico in anteprima).', 'Contenuto, lavorazione e trasporto sono separati dai materiali; chiusura ed etichetta incluse nel costo confezione.',
-      'Peso lordo e tara dei formati pending (P0-18): nessuna verifica di carico.'],
+      'Peso lordo con le tare approvate (P0-18); liquido di governo e limiti di carico non definiti dal registro.'],
   };
 }
 

@@ -1,7 +1,8 @@
 """
-M05-S01/S02 e 3.5.22.4 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) di OE-004 (magazzino),
-OE-068 (acquisto packaging), OE-079 (merce in transito), OE-080 (fusti e IBC), OE-071 (scadenze) e OE-060 (costruzione
-senza SAL) su stack locale isolato. Fixture di sviluppo marcate (`scripts/m04/e2e-fixture-pipeline.ts`): capitale, olio di
+M05 con Balance 3.5.22.5 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) di OE-004
+(magazzino), OE-068 (acquisto packaging), OE-022 (confezionamento definitivo, P0-18), OE-079 (merce in transito), OE-080
+(fusti e IBC: pulizia P0-19, reso del giovedì 20:00 UTC P0-20), OE-071 (scadenze) e OE-060 (costruzione senza SAL) su
+stack locale isolato. Fixture di sviluppo marcate (`scripts/m04/e2e-fixture-pipeline.ts`): capitale, olio di
 prova in inox, consegna anticipata degli ordini di packaging (il mondo di sviluppo usa l'orologio reale).
 Uso: python3 scripts/m05/e2e-warehouse.py [BASE_URL] [OUT_DIR] [DATABASE_URL]
 """
@@ -80,6 +81,8 @@ def steps(page, tag, errors):
     nav_h1(page, "/stabilimenti", "Stabilimenti")
     page.get_by_role("link", name="Layout e macchinari").click(); page.wait_for_selector("h1:has-text('Layout interno')")
     site_id = page.evaluate("location.pathname.split('/')[2]")
+    row(page, "Imbottigliatrice").get_by_role("button", name="Acquista").first.click(); page.wait_for_selector("text=Acquisto macchinario")
+    confirm(page, "Conferma", "Operazione registrata"); close_dialog(page)
     nav_h1(page, f"/stabilimenti/{site_id}/cisterne", "Cisterne e conservazione")
     page.get_by_role("button", name="Inox L1").click(); confirm(page, "Conferma", "Operazione registrata"); close_dialog(page)
     check(f"{tag}: fixture olio di prova in inox", fixture("oil", email))
@@ -99,10 +102,15 @@ def steps(page, tag, errors):
     dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Sconto quantità/")
     check(f"{tag}: OE-068 IBC senza sconto e senza posti pallet", dialog(page).get_by_text(re.compile("all’esterno")).count() >= 1)
     confirm(page, "Acquista", "Ordine registrato"); close_dialog(page)
+    for sku, n in (("PK07", "200"), ("carton", "50"), ("pallet", "2")):
+        page.get_by_role("button", name="Acquista packaging").click(); page.wait_for_selector("text=Acquisto packaging")
+        dialog(page).get_by_label("Materiale").select_option(sku); dialog(page).get_by_label("Unità").fill(n)
+        dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Sconto quantità/")
+        confirm(page, "Acquista", "Ordine registrato"); close_dialog(page)
     # OE-079
     nav_h1(page, "/magazzino/transito", "Spedizioni e merce in transito")
     page.wait_for_selector("text=In arrivo")
-    check(f"{tag}: OE-079 due acquisti in transito con posti riservati; spedizioni in uscita bloccate da P0-09 e P0-18", page.locator("tr", has_text="acquisto packaging").count() == 2 and page.get_by_text(re.compile("P0-09")).count() == 1 and page.get_by_text(re.compile("P0-18")).count() == 1)
+    check(f"{tag}: OE-079 cinque acquisti in transito con posti riservati; spedizioni in uscita bloccate solo da P0-09", page.locator("tr", has_text="acquisto packaging").count() == 5 and page.get_by_text(re.compile("P0-09")).count() == 1 and page.get_by_text(re.compile("P0-18")).count() == 0)
     check(f"{tag}: OE-079 senza overflow orizzontale", overflow(page) <= 0, str(overflow(page)))
     shot(page, tag, "03-transito")
     check(f"{tag}: fixture consegna anticipata degli ordini", fixture("deliver", email))
@@ -113,15 +121,39 @@ def steps(page, tag, errors):
     # travaso in IBC (consumo effettivo del contenitore)
     row(page, "Olio · ").get_by_role("button", name="In IBC").click(); page.wait_for_selector("text=Travaso in IBC")
     dialog(page).get_by_role("button", name="Calcola costo").click(); page.wait_for_selector("text=Costo storico del lotto")
-    check(f"{tag}: travaso in IBC: contenuto 3.000,00 € + contenitore + travaso 10,00 €", dialog(page).get_by_text(re.compile(r"3\.000,00")).count() >= 1 and dialog(page).get_by_text(re.compile(r"10,00")).count() >= 1)
+    check(f"{tag}: travaso in IBC: contenuto 3.000,00 € + quota d’uso 15,00 € + travaso 10,00 €", dialog(page).get_by_text(re.compile(r"3\.000,00")).count() >= 1 and dialog(page).get_by_text(re.compile(r"15,00")).count() >= 1 and dialog(page).get_by_text(re.compile(r"10,00")).count() >= 1)
     shot(page, tag, "05-travaso-ibc")
     confirm(page, "Travasa", "Contenitore riempito"); close_dialog(page)
-    # OE-080
+    # OE-022 confezionamento definitivo dall'IBC (P0-18): 200 latte da 5 L svuotano il contenitore
+    nav_h1(page, "/magazzino", "Magazzino"); page.wait_for_selector("text=Lotti (ordine FIFO)")
+    page.locator("tr", has_text="Fusto/IBC").filter(has_text="Olio").first.get_by_role("button", name="Confeziona").click(); page.wait_for_selector("text=Lotto, formato e distinta reale")
+    dialog(page).get_by_label("Formato").select_option("PK07"); dialog(page).get_by_label("Confezioni").fill("200")
+    dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Peso: contenuto/")
+    check(f"{tag}: OE-022 distinta reale FIFO, peso lordo con tare approvate (1.041 kg), posti pallet e cassa del processo",
+          dialog(page).get_by_text(re.compile("Packaging dalle scorte \\(FIFO\\)")).count() >= 1 and dialog(page).get_by_text(re.compile(r"1\.041,0")).count() >= 1 and dialog(page).get_by_text(re.compile("posti pallet netti")).count() >= 1)
+    shot(page, tag, "08-confezionamento")
+    confirm(page, "Autorizza produzione", "Confezionamento avviato"); close_dialog(page)
+    page.wait_for_selector("text=Confezionamenti della sede")
+    check(f"{tag}: OE-022 lavoro in corso visibile con stato e fine", row(page, "PK07 Latta").get_by_text("In corso").count() == 1)
+    check(f"{tag}: fixture fine anticipata del confezionamento", fixture("finish", email))
+    page.reload(); page.wait_for_selector("text=Lotti (ordine FIFO)")
+    check(f"{tag}: OE-004 lotto confezionato PK07 × 200 nel magazzino con peso lordo", page.get_by_text(re.compile(r"PK07 × 200")).count() >= 1)
+    shot(page, tag, "09-magazzino-confezionato")
+    # OE-080: ciclo del contenitore e reso (P0-19, P0-20)
     nav_h1(page, "/magazzino/contenitori", "Fusti e IBC")
     page.wait_for_selector("text=Contenitori individuali")
-    check(f"{tag}: OE-080 un IBC pieno e uno vuoto, resi e riuso bloccati (P0-20, P0-19)", page.get_by_text(re.compile("Pieni 1 · vuoti 1")).count() == 1 and page.get_by_text(re.compile("P0-20")).count() == 1 and page.get_by_text(re.compile("P0-19")).count() == 1)
+    check(f"{tag}: OE-080 IBC svuotato = vuoto sporco, l'altro vuoto nuovo; reso giovedì 20:00 UTC", page.get_by_text("vuoto sporco").count() >= 1 and page.get_by_text(re.compile("vuoto \\(nuovo\\)")).count() >= 1 and page.get_by_text(re.compile("20:00 UTC")).count() >= 1)
+    page.get_by_role("button", name=re.compile(r"Pulisci \(15")).click(); page.wait_for_selector("text=Una pulizia per ciclo")
+    page.wait_for_selector("text=/Ciclo 1/")
+    check(f"{tag}: OE-080 pulizia 15,00 € per ciclo", dialog(page).get_by_text(re.compile(r"15,00")).count() >= 1)
+    shot(page, tag, "10-pulizia")
+    confirm(page, "Autorizza pulizia", "Pulizia autorizzata"); close_dialog(page)
+    check(f"{tag}: fixture elaborazione della pulizia", fixture("drain", email))
+    check(f"{tag}: fixture obbligo di reso di prova (contratto M06)", fixture("return", email))
+    page.reload(); page.wait_for_selector("text=Contenitori individuali")
+    check(f"{tag}: OE-080 IBC disponibile per il riutilizzo; reso programmato presso la controparte", page.get_by_text("disponibile per il riutilizzo").count() >= 1 and page.get_by_text("Programmato").count() == 1 and page.get_by_text(re.compile("presso la controparte")).count() >= 1)
     page.get_by_role("button", name=re.compile("IBC n. ")).first.click(); page.wait_for_selector("text=/Storia IBC/")
-    check(f"{tag}: OE-080 storia del contenitore (acquistato, riempito)", page.get_by_text("Acquistato").count() >= 1 and page.get_by_text("Riempito").count() >= 1)
+    check(f"{tag}: OE-080 storia: acquistato, riempito, svuotato, pulizia, pulito", all(page.get_by_text(t).count() >= 1 for t in ("Acquistato", "Riempito", "Svuotato (sporco)", "Pulizia autorizzata", "Pulito, disponibile")))
     check(f"{tag}: OE-080 senza overflow orizzontale", overflow(page) <= 0, str(overflow(page)))
     shot(page, tag, "06-contenitori")
     # OE-071

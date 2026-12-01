@@ -1,6 +1,6 @@
 {
  "climate": "SYNTHETIC_TEST (seed filiera) — non osservato",
- "balance": "3.5.22.4",
+ "balance": "3.5.22.5",
  "provisional": "DEC-036…DEC-045 provvisorie (utilizzo normale 50%)",
  "report": {
   "Nocellara T": {
@@ -20,7 +20,7 @@
    },
    "jobs": 21,
    "jobsCompleted": 21,
-   "processEur": 4176.909999999999,
+   "processEur": 4176.91,
    "maxWaitH": 2.8215266666666667,
    "machineBusyRealH": 2.83,
    "blocked": [],
@@ -35,7 +35,7 @@
     },
     "afterSorting": {
      "q": 86.88,
-     "avgH": 121.6
+     "avgH": 121.56
     },
     "waitingInSiloH": 70.44,
     "campaignStart": {
@@ -50,18 +50,11 @@
    },
    "siloKg": 49140,
    "siloByCalibre": {
-    "large": 41640,
     "medium": 6740,
-    "small": 761
+    "small": 761,
+    "large": 41640
    },
    "campaigns": [
-    {
-     "calibre": "large",
-     "tanks": 14,
-     "kg": 41640,
-     "costEur": "9577.18",
-     "status": 201
-    },
     {
      "calibre": "medium",
      "tanks": 3,
@@ -74,6 +67,13 @@
      "tanks": 1,
      "kg": 761,
      "costEur": "175.03",
+     "status": 201
+    },
+    {
+     "calibre": "large",
+     "tanks": 14,
+     "kg": 41640,
+     "costEur": "9577.18",
      "status": 201
     }
    ],
@@ -211,18 +211,18 @@
    "waitingH": 3.11,
    "oilBookValueEur": 13287.689999999999,
    "oilCostPerL": 1.274,
-   "oilQ": 95.72,
+   "oilQ": 94.08,
    "oilClass": "EVO",
-   "phenols": 574,
-   "acidity": 0.134,
+   "phenols": 622,
+   "acidity": 0.152,
    "projection": [
-    "0.5 annate: Q 94.6 EVO",
-    "1 annate: Q 93.5 EVO",
-    "2 annate: Q 91.4 EVO"
+    "0.5 annate: Q 93.2 EVO",
+    "1 annate: Q 92.3 EVO",
+    "2 annate: Q 90.5 EVO"
    ],
    "blend": {
     "ok": true,
-    "q": 94.07,
+    "q": 93.34,
     "cls": "EVO",
     "outputL": 6653.333333333334,
     "totalCostEur": "15147.15",

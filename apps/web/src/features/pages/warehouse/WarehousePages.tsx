@@ -5,6 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
+import { PackagingDialog, PackJobsCard } from './PackagingJob';
 
 /**
  * M05-S01/S02 — Magazzino (OE-004), acquisto packaging (OE-068), scadenze e declassamento (OE-071), merce in transito
@@ -19,7 +20,7 @@ const LOC: Record<string, string> = { site_warehouse: 'Magazzino', inox_tank: 'I
 const SKUS = ['PK01', 'PK02', 'PK03', 'PK04', 'PK05', 'PK06', 'PK07', 'PK08', 'PK09', 'PK10', 'carton', 'pallet'];
 const TIERS = ['locale', 'regionale', 'nazionale', 'diretto', 'internazionale'];
 interface Space { capacity: number; occupied: number; reserved: number; free: number }
-interface Inv { siteId: string; districtId: string; warehouse: Space; lots: Array<{ id: string; location: { type: string; name: string }; product: string; category: string; cultivar: string | null; unit: string; quantity: number; available: number; reserved: number; inProcess: number; bookValueEur: string; unitCost: number; q: number; producedAt: string; expiresAt: string | null; containerId: string | null }>;
+interface Inv { siteId: string; districtId: string; warehouse: Space; lots: Array<{ id: string; location: { type: string; name: string }; product: string; category: string; cultivar: string | null; unit: string; quantity: number; available: number; reserved: number; inProcess: number; bookValueEur: string; unitCost: number; q: number; producedAt: string; expiresAt: string | null; containerId: string | null; formatId: string | null; packUnits: number | null; grossKg: number | null }>;
   inTransit: Array<{ orderId: string; sku: string; units: number; valueEur: string; eta: string; reservedPlaces: number }>; notes: string[] }
 const unitLabel = (u: string) => (u === 'l' ? 'L' : u === 'unit' ? 'pz' : u);
 const state = (l: Inv['lots'][number]) => (l.inProcess > 0 ? <StatusLabel state="running" label="In lavorazione" /> : l.reserved > 0 ? <StatusLabel state="ready" label={`Riservato ${fmt(l.reserved, 0)}`} /> : <StatusLabel state="completed" label="Disponibile" />);
@@ -31,7 +32,7 @@ export function WarehousePage() {
   const sites = useSites(); const [sel, setSel] = useState<string>('');
   const siteId = sel || sites.data?.sites[0]?.id || '';
   const inv = useApi<Inv>(siteId ? `/warehouse/sites/${siteId}/inventory` : null);
-  const [buy, setBuy] = useState(false); const [fill, setFill] = useState<null | { lotId: string; formatId: 'PK04' | 'PK08' }>(null); const [filter, setFilter] = useState('');
+  const [buy, setBuy] = useState(false); const [fill, setFill] = useState<null | { lotId: string; formatId: 'PK04' | 'PK08' }>(null); const [filter, setFilter] = useState(''); const [pack, setPack] = useState<string | null>(null); const [ver, setVer] = useState(0);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (sites.error && !sites.data) return <ErrorState message={sites.error.message} onRetry={sites.reload} />;
   if (!sites.data) return <LoadingState label="Carico le sedi" />;
@@ -54,7 +55,7 @@ export function WarehousePage() {
           <KPI label="In transito" value={{ status: 'available', value: String(d.inTransit.length) }} period="non utilizzabili fino all’arrivo" />
         </section>
         {rows.length ? <DataTable caption="Lotti (ordine FIFO)" rows={rows} rowId={(l) => l.id} columns={[
-          { key: 'p', header: 'Merce', render: (l) => `${PRODUCT[l.product] ?? l.product} · ${l.category}${l.cultivar ? ` · ${l.cultivar}` : ''}` },
+          { key: 'p', header: 'Merce', render: (l) => `${PRODUCT[l.product] ?? l.product} · ${l.category}${l.cultivar ? ` · ${l.cultivar}` : ''}${l.formatId && l.location.type === 'site_warehouse' ? ` · ${l.formatId} × ${l.packUnits ?? 0}${l.grossKg ? ` (${fmt(l.grossKg, 0)} kg lordi)` : ''}` : ''}` },
           { key: 'u', header: 'Ubicazione', render: (l) => LOC[l.location.type] ?? l.location.type },
           { key: 'q', header: 'Quantità', align: 'right', render: (l) => `${fmt(l.quantity, l.unit === 'unit' ? 0 : 1)} ${unitLabel(l.unit)}` },
           { key: 's', header: 'Stato', render: state },
@@ -63,12 +64,15 @@ export function WarehousePage() {
             {['TABLE_OLIVES', 'OIL'].includes(l.product) ? <Link to={`/magazzino/lotti/${l.id}/scadenze`}>Scadenze</Link> : null}
             {l.product === 'OIL' && l.location.type === 'inox_tank' && l.available >= 1000 ? <Button variant="secondary" onClick={() => setFill({ lotId: l.id, formatId: 'PK08' })}>In IBC</Button> : null}
             {l.product === 'TABLE_OLIVES' && l.location.type === 'mensa_silo' && l.available >= 150 ? <Button variant="secondary" onClick={() => setFill({ lotId: l.id, formatId: 'PK04' })}>In fusto</Button> : null}
+            {['TABLE_OLIVES', 'OIL'].includes(l.product) && ['inox_tank', 'mensa_silo', 'container'].includes(l.location.type) && l.available > 0 ? <Button variant="secondary" onClick={() => setPack(l.id)}>Confeziona</Button> : null}
           </span> },
         ]} /> : <EmptyState title="Nessun lotto" kind="no_data" message="Packaging, olio e olive della sede compaiono qui con il loro costo storico." />}
         {d.inTransit.length ? <DataTable caption="In arrivo" rows={d.inTransit} rowId={(t) => t.orderId} columns={[{ key: 's', header: 'Merce', render: (t) => `${t.sku} × ${t.units}` }, { key: 'e', header: 'Arrivo', render: (t) => utc(t.eta) }, { key: 'p', header: 'Posti riservati', align: 'right', render: (t) => String(t.reservedPlaces) }, { key: 'v', header: 'Valore', align: 'right', render: (t) => <Money value={t.valueEur} /> }]} /> : null}
         {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </>}
       {buy && siteId ? <PackagingPurchaseDialog siteId={siteId} onClose={() => setBuy(false)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
+      {pack && siteId ? <PackagingDialog siteId={siteId} lotId={pack} onClose={() => setPack(null)} onDone={() => { inv.reload(); setVer((v) => v + 1); }} returnFocusRef={trigger} /> : null}
+      {siteId ? <PackJobsCard siteId={siteId} version={ver} /> : null}
       {fill && siteId ? <FillDialog siteId={siteId} lotId={fill.lotId} formatId={fill.formatId} onClose={() => setFill(null)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
@@ -103,7 +107,7 @@ export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRe
 }
 
 // ------------------------------------------------------------------------------------------------ riempimento fusto/IBC
-interface FillPv { quantity: number; containerSerial: string | null; blocked: string[]; cost: { contentEur: string; containerEur: string; transferEur: string; totalEur: string }; rules: string[] }
+interface FillPv { quantity: number; containerSerial: string | null; containerStatus: string | null; blocked: string[]; cost: { contentEur: string; containerEur: string; transferEur: string; totalEur: string }; rules: string[] }
 function FillDialog({ siteId, lotId, formatId, onClose, onDone, returnFocusRef }: { siteId: string; lotId: string; formatId: 'PK04' | 'PK08'; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [pv, setPv] = useState<FillPv | null>(null); const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(`fill-${crypto.randomUUID()}`);
   async function preview() { try { setPv(await post<FillPv>(`/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: lotId, formatId })); } catch (e) { setMsg(msgOf(e, 'Anteprima non disponibile')); } }
@@ -114,7 +118,7 @@ function FillDialog({ siteId, lotId, formatId, onClose, onDone, returnFocusRef }
       summary={<div className="oe-stack">
         <div><Button variant="secondary" onClick={() => void preview()}>Calcola costo</Button></div>
         {pv?.blocked.length ? <Banner tone="warning">{pv.blocked.join(' · ')}</Banner> : null}
-        {pv ? <QuoteSummary state="ready" lines={[{ label: `Contenuto (${fmt(pv.quantity, 0)})`, amount: pv.cost.contentEur }, { label: `Contenitore ${pv.containerSerial ? `n. ${pv.containerSerial}` : ''}`, amount: pv.cost.containerEur }, { label: 'Travaso diretto', amount: pv.cost.transferEur }, { label: 'Costo storico del lotto', amount: pv.cost.totalEur }]} warnings={pv.rules} /> : null}
+        {pv ? <QuoteSummary state="ready" lines={[{ label: `Contenuto (${fmt(pv.quantity, 0)})`, amount: pv.cost.contentEur }, { label: `Quota d’uso del contenitore${pv.containerSerial ? ` n. ${pv.containerSerial}` : ''}${pv.containerStatus === 'clean' ? ' (riuso, con pulizia del ciclo)' : ''}`, amount: pv.cost.containerEur }, { label: 'Travaso diretto', amount: pv.cost.transferEur }, { label: 'Costo storico del lotto', amount: pv.cost.totalEur }]} warnings={pv.rules} /> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />
   );
@@ -166,30 +170,59 @@ export function TransitPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-080
+interface Ctr { id: string; serial: string; districtId: string; formatId: string; status: string; statusLabel: string; ownership: string; purchaseEur: string; residualEur: string; pendingCleaningEur: string; uses: number; cycle: number; reusable: boolean; cleaningEur: number | null;
+  content: { product: string; quantity: number; unit: string | null; valueEur: string } | null; history: Array<{ at: string; kind: string }> }
+interface Ret { id: string; containerId: string; counterparty: string; freightPayer: string; dueAt: string; slotAt: string; status: string; blockedReason: string | null; processedAt: string | null }
+const CSTATE: Record<string, 'running' | 'completed' | 'ready' | 'locked' | 'unavailable'> = { full: 'running', empty: 'completed', clean: 'completed', dirty: 'locked', cleaning: 'running', at_counterparty: 'ready', ceded: 'unavailable', retired: 'unavailable', in_transit: 'running' };
 export function ContainersPage() {
-  const c = useApi<{ containers: Array<{ id: string; serial: string; districtId: string; formatId: string; status: string; ownership: string; purchaseEur: string; uses: number; content: { product: string; quantity: number; unit: string | null; valueEur: string } | null; history: Array<{ at: string; kind: string }> }>;
-    returns: { weekday: string; blocked: { message: string } }; reuse: { referenceUses: number; blocked: { message: string } }; notes: string[] }>('/warehouse/containers');
-  const [sel, setSel] = useState<string | null>(null);
+  const c = useApi<{ containers: Ctr[]; returns: { weekday: string; utcHour: number | null; nextSlotAt: string | null; obligations: Ret[]; blocked: { message: string }; pending: string | null }; reuse: { referenceUses: number; cleaningEur: Record<string, number>; pending: string | null }; notes: string[] }>('/warehouse/containers');
+  const [sel, setSel] = useState<string | null>(null); const [clean, setClean] = useState<Ctr | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
   if (!c.data) return <LoadingState label="Carico i contenitori" />;
   const d = c.data; const s = d.containers.find((x) => x.id === sel);
-  const KIND: Record<string, string> = { purchased: 'Acquistato', filled: 'Riempito', emptied: 'Svuotato', ceded: 'Ceduto', returned: 'Reso', cleaned: 'Pulito', retired: 'Dismesso' };
+  const KIND: Record<string, string> = { purchased: 'Acquistato', filled: 'Riempito', emptied: 'Svuotato (sporco)', ceded: 'Ceduto', dispatched: 'Presso la controparte', returned: 'Rientrato (sporco)', cleaning: 'Pulizia autorizzata', cleaned: 'Pulito, disponibile', retired: 'Dismesso', return_blocked: 'Reso bloccato (P0-09)' };
+  const n = (st: string) => d.containers.filter((x) => x.status === st).length;
+  const name = (x: Ctr) => `${x.formatId === 'PK08' ? 'IBC' : 'Fusto'} n. ${x.serial}`;
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Fusti e IBC</h1><p className="oe-meta">Pieni {d.containers.filter((x) => x.status === 'full').length} · vuoti {d.containers.filter((x) => x.status === 'empty').length}</p></div><Link to="/magazzino">Torna al magazzino</Link></div>
+      <div className="oe-page-head"><div><h1>Fusti e IBC</h1><p className="oe-meta">Pieni {n('full')} · vuoti nuovi {n('empty')} · sporchi {n('dirty')} · in pulizia {n('cleaning')} · disponibili per il riutilizzo {n('clean')} · presso controparti {n('at_counterparty')}</p></div><Link to="/magazzino">Torna al magazzino</Link></div>
       {d.containers.length ? <DataTable caption="Contenitori individuali" rows={d.containers} rowId={(x) => x.id} columns={[
-        { key: 'n', header: 'Contenitore', render: (x) => <Button variant="secondary" onClick={() => setSel(x.id)}>{x.formatId === 'PK08' ? 'IBC' : 'Fusto'} n. {x.serial}</Button> },
-        { key: 'd', header: 'Sede', render: (x) => x.districtId }, { key: 's', header: 'Stato', render: (x) => <StatusLabel state={x.status === 'full' ? 'running' : 'completed'} label={x.status === 'full' ? 'Pieno' : x.status === 'empty' ? 'Vuoto' : x.status} /> },
+        { key: 'n', header: 'Contenitore', render: (x) => <Button variant="secondary" onClick={() => setSel(x.id)}>{name(x)}</Button> },
+        { key: 'd', header: 'Sede', render: (x) => x.districtId }, { key: 's', header: 'Stato', render: (x) => <StatusLabel state={CSTATE[x.status] ?? 'ready'} label={x.statusLabel} /> },
         { key: 'c', header: 'Contenuto', render: (x) => (x.content ? `${PRODUCT[x.content.product] ?? x.content.product} ${fmt(x.content.quantity, 0)} ${unitLabel(x.content.unit ?? '')}`.trim() : '—') },
-        { key: 'p', header: 'Proprietà', render: (x) => x.ownership }, { key: 'u', header: 'Usi', align: 'right', render: (x) => String(x.uses) }, { key: 'v', header: 'Costo d’acquisto', align: 'right', render: (x) => <Money value={x.purchaseEur} /> },
+        { key: 'p', header: 'Proprietà', render: (x) => x.ownership }, { key: 'u', header: 'Usi · ciclo', align: 'right', render: (x) => `${x.uses} · ${x.cycle}` },
+        { key: 'v', header: 'Acquisto · residuo', align: 'right', render: (x) => <span><Money value={x.purchaseEur} /> · <Money value={x.residualEur} /></span> },
+        { key: 'a', header: 'Azioni', render: (x) => (x.status === 'dirty' ? <Button ref={trigger} variant="secondary" onClick={() => setClean(x)}>Pulisci ({formatDecimal(String(x.cleaningEur ?? 0))} €)</Button> : x.status === 'cleaning' ? <span className="oe-meta">In elaborazione</span> : '—') },
       ]} /> : <EmptyState title="Nessun contenitore" kind="no_data" message="Fusti (PK04) e IBC (PK08) si acquistano dal magazzino; sono contenitori interi, senza sconto." cta={{ label: 'Magazzino', href: '/magazzino' }} />}
-      {s ? <Card title={`Storia ${s.formatId === 'PK08' ? 'IBC' : 'fusto'} n. ${s.serial}`}><AuditTimeline events={s.history.map((h, k) => ({ id: String(k), at: h.at, description: KIND[h.kind] ?? h.kind }))} /></Card> : null}
-      <Card title="Resi e riuso">
-        <p>Reso automatico dei vuoti: {d.returns.weekday === 'Thursday' ? 'giovedì sera' : d.returns.weekday}, se il contratto lo prevede.</p>
-        <LockedAction label="Reso automatico" kind="unlock" reason={d.returns.blocked.message} />
-        <LockedAction label={`Riuso (riferimento ${d.reuse.referenceUses} usi)`} kind="unlock" reason={d.reuse.blocked.message} />
+      {s ? <Card title={`Storia ${name(s)}`}><AuditTimeline events={s.history.map((h, k) => ({ id: String(k), at: h.at, description: KIND[h.kind] ?? h.kind }))} /></Card> : null}
+      <Card title="Reso automatico dei vuoti">
+        {d.returns.utcHour === null ? <LockedAction label="Reso automatico" kind="parameter" reason={d.returns.pending ?? ''} /> : <p>Ogni giovedì alle {String(d.returns.utcHour).padStart(2, '0')}:00 UTC, fisso (nessuna variazione per l’ora legale). Prossimo: {utc(d.returns.nextSlotAt)}.</p>}
+        {d.returns.obligations.length ? <DataTable caption="Resi previsti dai contratti" rows={d.returns.obligations} rowId={(r) => r.id} columns={[
+          { key: 'c', header: 'Contenitore', render: (r) => { const x = d.containers.find((y) => y.id === r.containerId); return x ? name(x) : '—'; } }, { key: 'p', header: 'Controparte', render: (r) => r.counterparty },
+          { key: 'f', header: 'Trasporto', render: (r) => (r.freightPayer === 'owner' ? 'a carico nostro' : 'a carico della controparte') }, { key: 't', header: 'Slot', render: (r) => utc(r.slotAt) },
+          { key: 's', header: 'Esito', render: (r) => (r.status === 'returned' ? <StatusLabel state="completed" label="Rientrato" /> : r.status === 'blocked' ? <StatusLabel state="locked" label="Bloccato" reason={r.blockedReason ?? undefined} /> : <StatusLabel state="ready" label="Programmato" />) },
+        ]} /> : <EmptyState title="Nessun reso programmato" kind="no_data" message="Gli obblighi di reso nascono dai contratti di vendita con contenitore a rendere (M06)." />}
+        <LockedAction label="Resi con trasporto a nostro carico" kind="unlock" reason={d.returns.blocked.message} />
       </Card>
-      {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
+      {d.reuse.pending ? <LockedAction label="Pulizia e riuso" kind="parameter" reason={d.reuse.pending} /> : null}
+      <p className="oe-meta">Riuso: quota d’uso = costo d’acquisto / {d.reuse.referenceUses} usi di riferimento, più la pulizia del ciclo ({Object.entries(d.reuse.cleaningEur).map(([k, v]) => `${k} ${formatDecimal(String(v))} €`).join(', ')}).</p>
+      {d.notes.map((x) => <p key={x} className="oe-meta">{x}</p>)}
+      {clean ? <CleaningDialog container={clean} label={name(clean)} onClose={() => setClean(null)} onDone={c.reload} returnFocusRef={trigger} /> : null}
     </div>
+  );
+}
+function CleaningDialog({ container, label, onClose, onDone, returnFocusRef }: { container: Ctr; label: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const pv = useApi<{ costEur: string; cycle: number; blocked: string[]; rules: string[] }>(`/warehouse/containers/${container.id}/cleaning`);
+  const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  async function go() { setBusy(true); try { await post(`/warehouse/containers/${container.id}/cleaning`, {}); await refresh(); setMsg('Pulizia autorizzata: il contenitore torna disponibile appena elaborata.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Pulizia non riuscita')); } finally { setBusy(false); } }
+  return (
+    <ConfirmDialog open title={`Pulizia ${label}`} object="Una pulizia per ciclo" confirmLabel="Autorizza pulizia" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
+      confirmDisabledReason={!pv.data ? 'Carico il preventivo' : pv.data.blocked.length ? pv.data.blocked.join('; ') : undefined}
+      summary={<div className="oe-stack">
+        {pv.error ? <Banner tone="warning">{pv.error.message}</Banner> : null}
+        {pv.data ? <QuoteSummary state="ready" lines={[{ label: `Ciclo ${pv.data.cycle}`, amount: pv.data.costEur }]} warnings={pv.data.rules} /> : null}
+        {msg ? <Banner tone="info">{msg}</Banner> : null}
+      </div>} />
   );
 }

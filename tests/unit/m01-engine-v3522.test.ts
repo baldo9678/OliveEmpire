@@ -76,8 +76,8 @@ describe('M01-c: capacità e conversione tra ore operative e reali (una sola vol
     const rate = effectiveRatePerRealH(clock, p<number>('industry.machines.FR.nominal_capacity[0]'), industrialShiftHPerDay(reg, 'FR', 1));
     expect(referenceCampaignOutput(reg, clock, rate).eq(rate.times(p<number>('clock.industrial_campaign_h')))).toBe(true);
   });
-  it('resi vuoti: orario UTC pending (P0-20) → azione bloccata, nessun fallback', () => {
-    expect(() => emptyReturnSchedule(reg)).toThrow(PendingParameterError);
+  it('resi vuoti: giovedì 20:00 UTC (P0-20, 3.5.22.5)', () => {
+    expect(emptyReturnSchedule(reg)).toEqual({ weekday: 'Thursday', utcHour: 20 });
   });
 });
 

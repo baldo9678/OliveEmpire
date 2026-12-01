@@ -24,7 +24,7 @@ export interface Need { outputPlaces: number; freedPlaces: number; netPlaces: nu
 
 // ------------------------------------------------------------------------------------------------ OE-069
 interface Bom { bom: { units: number; cartons: number; pallets: number; fullPallets: number; partialUnits: number; netPerUnit: number; materials: { packEur: string; cartonEur: string; palletEur: string; totalEur: string; perNetEur: string }; finishedPlaces: number; emptyPackPlaces: { pack: number; cartons: number; pallets: number; total: number } } | null;
-  blocked: string | null; historicalCost: null; notes?: string[] }
+  blocked: string | null; historicalCost: { totalEur: string; complete: boolean; bySku: Record<string, { units: number; costEur: string; shortUnits: number }> } | null; weight?: { contentKg: number; tareKg: number; grossKg: number }; notes?: string[] }
 export function PalletBomPanel({ siteId, formatId, netQty }: { siteId: string; formatId: string; netQty: number }) {
   const [b, setB] = useState<Bom | null>(null); const [err, setErr] = useState<string | null>(null);
   async function load() { setErr(null); try { setB(await post<Bom>(`/industry/sites/${siteId}/packaging/bom`, { formatId, netQty })); } catch (e) { setErr(msgOf(e, 'Distinta non disponibile')); } }
@@ -41,7 +41,9 @@ export function PalletBomPanel({ siteId, formatId, netQty }: { siteId: string; f
           { k: 'Totale materiali', q: `${b.bom.materials.perNetEur.replace('.', ',')} € per unità netta`, v: b.bom.materials.totalEur },
         ]} rowId={(r) => r.k} columns={[{ key: 'k', header: 'Voce', render: (r) => r.k }, { key: 'q', header: 'Quantità', render: (r) => r.q }, { key: 'v', header: 'Prezzo base', align: 'right', render: (r) => <Money value={r.v} /> }]} />
         <p className="oe-meta">Posti pallet: {b.bom.finishedPlaces} per i finiti; packaging vuoto {b.bom.emptyPackPlaces.total} (confezioni {b.bom.emptyPackPlaces.pack}, cartoni {b.bom.emptyPackPlaces.cartons}, pallet {b.bom.emptyPackPlaces.pallets}).</p>
-        <LockedAction label="Costo storico effettivo" kind="not_implemented" reason="Nasce con l’acquisto del packaging (M05): ora solo il riferimento a prezzo base" />
+        {b.historicalCost ? (b.historicalCost.complete ? <p>Costo storico effettivo dalle scorte (FIFO): <Money value={b.historicalCost.totalEur} /></p>
+          : <LockedAction label="Costo storico effettivo" kind="resource" reason={`Scorte di packaging insufficienti: mancano ${Object.entries(b.historicalCost.bySku).filter(([, v]) => v.shortUnits > 0).map(([k, v]) => `${k === 'carton' ? 'cartoni' : k === 'pallet' ? 'pallet' : k} ${v.shortUnits}`).join(', ')} (OE-068)`} />) : null}
+        {b.weight ? <p className="oe-meta">Peso: contenuto {fmt(b.weight.contentKg, 1)} kg · tare {fmt(b.weight.tareKg, 1)} kg · lordo {fmt(b.weight.grossKg, 1)} kg (tare approvate, P0-18).</p> : null}
         {b.notes?.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </> : null}
     </section>

@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.4 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `0624519923e483a5c4f1b541629e1978cb2d66ef1bba4fa5fa5a015773af185c` |
-| sha256 del file | `ba7a24608214c0e1aca07a502454b2e9ee6d0091eadfa8fa8d8bb14fba5ee06e` |
+| meta.version / schema_version | 3.5.22.5 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `92f3d3d679ca87a91ee3101daf078f731113cff600ad5e36b6128a9d658cb270` |
+| sha256 del file | `d7da0bd39da6bced0b48c461507bb1c8522ae58235fc1aeddbc013277e022bcd` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 17 (15 presenti come null, 2 assenti) |
+| Parametri pending (bloccanti) | 14 (12 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -27,13 +27,10 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 8 | `commercial.customer_size_distribution` | null | Distribution of small/medium/large demand and segment calibration pending. |
 | 9 | `commercial.b2b_aggregation_min_window_h` | null | Window for aggregating sub-pallet demand pending. |
 | 10 | `commercial.retail.rental_site_permission` | null | Optional retail building on rental complex not decided. |
-| 11 | `packaging.tare_kg_by_format` | null | Gross load and weight validation pending. |
-| 12 | `packaging.container_cleaning_eur` | null | Cleaning/return price not decided. |
-| 13 | `clock.empty_return_utc_hour` | null | Thursday evening exact hour pending. |
-| 14 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
-| 15 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 16 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
-| 17 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 11 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
+| 12 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
+| 13 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 14 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

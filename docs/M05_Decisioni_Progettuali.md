@@ -1,6 +1,6 @@
 # M05-S01/S02 — Decisioni progettuali (interpretazioni, da approvare)
 
-Data 2026-12-01 · Balance/Master 3.5.22.4. Nessun parametro introdotto. Le operazioni dipendenti da P0-09 (distanze), P0-18 (tare), P0-19 (pulizia contenitori) e P0-20 (orario dei resi) restano bloccate con motivo esplicito.
+Data 2026-12-01 · Balance/Master 3.5.22.4, aggiornato alla 3.5.22.5 (sezione finale). Nessun parametro introdotto. P0-18, P0-19 e P0-20 sono stati approvati e recepiti nella 3.5.22.5; resta bloccato ciò che dipende da P0-09 (distanze).
 
 | ID | Tema | Scelta applicata | Alternativa |
 |---|---|---|---|
@@ -12,3 +12,20 @@ Data 2026-12-01 · Balance/Master 3.5.22.4. Nessun parametro introdotto. Le oper
 | DEC-066 | Stati delle merci | Disponibile = giacenza − riserve; riservato = riserve attive; in lavorazione = lotti impegnati da un lavoro in corso, vasche in maturazione, Californiana prima della sterilizzazione; in transito = ordini in viaggio (non sono lotti finché non arrivano) | — |
 | DEC-067 | Scadenze e scarto mensa | Sconto `mensa.overage_discount_month` per mese anche iniziato oltre `discount_from_month` del metodo, dalla data di trattamento; a scadenza vendita e uso bloccati; scarto contabile manuale del lotto scaduto (5100/1200) una sola volta | Scarto automatico a scadenza |
 | DEC-068 | Confezionamento IM/CF | Distinta con costo storico FIFO dalle scorte reali, senza scarico in anteprima; autorizzazione definitiva ancora bloccata dalla tara (P0-18, DEC-045 approvata) | — |
+
+## Approvazioni del proprietario P0-18, P0-19, P0-20 (2026-12-01, Balance/Master 3.5.22.5)
+
+Recepite cumulativamente nella 3.5.22.5 (snapshot 3.5.22.4 archiviati in `docs/balance-history/`): tare definitive in kg (PK01 0,25 · PK02 0,40 · PK03 0,50 · PK04 8,00 · PK05 0,35 · PK06 0,50 · PK07 0,30 · PK08 60,00 · PK09 0,15 · PK10 0,40 · cartone 0,30 · pallet 25,00), pulizia per ciclo (PK04 5 €, PK08 15 €), reso automatico ogni giovedì alle 20:00 UTC fisso. Pending da 17 a 14. Verifica delle tare: `docs/M05_Verifica_Tare.md` (33/33 controlli superati); il confezionamento definitivo è sbloccato.
+
+Interpretazioni introdotte per applicarle (nessun parametro nuovo; da approvare):
+
+| ID | Tema | Scelta applicata | Alternativa |
+|---|---|---|---|
+| DEC-069 | Reso automatico | Gli obblighi di reso nascono dal contratto di vendita con contenitore a rendere (M06); la proprietà resta all'azienda (stato «presso la controparte»). Slot = primo giovedì 20:00 UTC non anteriore alla scadenza dell'obbligo; l'evento CONTAINER_RETURN elabora in ordine gli obblighi con il clock logico dello slot. Trasporto a carico della controparte → rientro alla sede d'origine come «vuoto sporco»; trasporto a carico del proprietario → bloccato (tratta senza matrice, P0-09) | Tariffa di reso nel contratto M06 |
+| DEC-070 | Conservazione e scadenza del confezionato | Olio: bottiglie → `dark_bottle`, latta → `tin`, fusti/IBC → `drum_ibc` (Master §8: a cambio modalità si materializza lo stato e si apre un segmento); nessuna scadenza di confezione per l'olio (non presente nel registro). Mensa: chiavi di `mensa.format_expiry_month` per formato e referenza (secchiello PK03 → `*_bucket`, vasetto PK01/PK02 → `*_jar`, DO schiacciate → `crushed_unpasteurized`, SV condite → `seasoned_unpasteurized`, patè → `seasoned_pate_pasteurized`), dall'inizio del trattamento, vale il limite più breve con il metodo; corrispondenza dal riferimento storico v3.5.21 «B cap formato storico» | Altra corrispondenza approvata dal proprietario |
+| DEC-071 | Costo del contenitore riutilizzabile (supera DEC-065 per il costo) | Il contenitore resta un bene con valore residuo; a ogni riempimento entra nel lotto la quota d'uso = costo d'acquisto / `packaging.container_reuse_reference_uses` (10) più la pulizia del ciclo, mai oltre il residuo; la cessione con la merce (M06) trasferirà il residuo. Nessuna dismissione automatica dopo 10 usi (riferimento, non durata). Contenitori riempiti prima della 3.5.22.5: residuo zero (già imputato per intero) | Costo intero al primo riempimento |
+| DEC-072 | Lavoro di confezionamento | Una linea per famiglia (la migliore attiva, IM o CF; CA: CF→ST in parallelo per tranche); coda persistente per linea; confezioni intere (il netto consumato è unità × netto, nessuna confezione parziale); distinta dal formato; posti pallet netti = finiti per lotto − posti liberati dal packaging consumato; fonte da inox, vasca matura o contenitore proprio della stessa sede; un contenitore svuotato diventa «vuoto sporco» | Linee multiple in parallelo |
+
+| ID | Discrepanza registrata (non risolta unilateralmente) |
+|---|---|
+| MIG-DISC-23 | Il registro non definisce la massa del liquido di governo delle olive, i volumi dei formati olive/patè e del fusto, né limiti di carico per pallet o mezzo. Il peso lordo è calcolato su netto sgocciolato + tare; nessun limite applicato. Proposta: se richiesto per la logistica (P0-09), approvare un coefficiente di liquido per formato e una portata massima per pallet/mezzo. |

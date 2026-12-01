@@ -60,6 +60,8 @@ Riuso: `inventory.ts`, `shipments.ts` (arrivo idempotente). Riscrittura packagin
 
 **Stato 2026-12-01 — M05-S01/S02 implementate nelle parti indipendenti dai quattro P0** (migrazione 0040, `simulation/v3522/warehouse.ts`, `database/services/v3522/warehouse.ts`): inventario fisico per sede, acquisto e stock del packaging con posti pallet effettivi e costo storico FIFO, fusti e IBC individuali con riempimento diretto e storia, scadenze e scarto mensa, transito in ingresso. Bloccati: spedizioni e trasferimenti (P0-09), confezionamento definitivo e peso lordo (P0-18), riuso dei contenitori (P0-19), reso automatico (P0-20). `inventory.ts`/`shipments.ts`/`containers.ts` legacy non riusati (motore v3.5.22 con ubicazioni di sede).
 
+**Stato 2026-12-01 — P0-18, P0-19, P0-20 approvati e recepiti (Balance/Master 3.5.22.5, migrazione 0041)**: confezionamento definitivo IM/CF e Californiana CF→ST (`database/services/v3522/packaging.ts`) con distinta reale FIFO, peso lordo dalle tare approvate (verifica `docs/M05_Verifica_Tare.md`), posti pallet netti, coda per linea e completamento offline idempotente; ciclo dei contenitori pieno → vuoto sporco → in pulizia → disponibile con pulizia una volta per ciclo e quota d'uso; reso automatico ogni giovedì alle 20:00 UTC (CONTAINER_RETURN). Bloccato solo ciò che richiede la matrice delle distanze (P0-09). M06 non avviato.
+
 ## M06 — Mercato NPC, P2P, aste
 Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030). Riuso: riserve di cassa e stock, idempotenza.
 

@@ -39,15 +39,15 @@ async function site(q: Queryable, worldId: string, companyId: string, siteId: st
 const activeSite = (s: SiteRow) => { if (s.status !== 'active') throw blockedError('SITE_NOT_ACTIVE', s.status === 'under_construction' ? 'Sede in costruzione' : 'Cantiere in attesa del saldo (avviato col vecchio SAL)'); };
 
 // ------------------------------------------------------------------------------------------------ macchine di famiglia
-interface Mach { id: string; family: string; level: number; condition: string; structural_used_h: string; technical_eur: string }
-async function machines(q: Queryable, siteId: string, family: string): Promise<Mach[]> {
+export interface Mach { id: string; family: string; level: number; condition: string; structural_used_h: string; technical_eur: string }
+export async function machines(q: Queryable, siteId: string, family: string): Promise<Mach[]> {
   return many<Mach>(q, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text FROM ind_assets WHERE site_id = $1 AND kind = 'machine' AND family = $2 AND status = 'active' ORDER BY level DESC, acquired_at, id`, [siteId, family]);
 }
 const usedFraction = (w: WorldV3522, m: Mach) => Number(m.structural_used_h) / machineSpec(w.reg, m.family).life_work_h;
 const machRate = (w: WorldV3522, m: Mach) => machineRatePerRealH(w.reg, w.clock, m.family, m.level, Number(m.condition), usedFraction(w, m));
 const familyRate = (w: WorldV3522, ms: Mach[]) => ms.reduce((s, m) => s.plus(machRate(w, m)), D(0));
 /** Ore operative, usura strutturale e perdita di condizione (DEC-037 provvisoria) per ogni macchina che ha lavorato `realH`. */
-async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
+export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
   let total = D(0);
   for (const m of ms) {
     const wh = workHForRealH(w.reg, w.clock, m.family, m.level, realH); total = total.plus(wh);
@@ -215,7 +215,7 @@ export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: s
 export async function completeIndustryJob(tx: Tx, jobId: string, at: Date): Promise<boolean> {
   const j = await maybeOne<{ id: string; world_id: string; company_id: string; site_id: string; kind: string; family: string; input_lot_id: string; quantity: string; status: string; start_at: Date; cost_eur: string; detail: { machines?: string[]; realH?: number; secondary?: SecondaryDetail } }>(tx,
     `SELECT id, world_id, company_id, site_id, kind, family, input_lot_id, quantity::text, status, start_at, cost_eur::text, detail FROM ind_jobs WHERE id = $1 FOR UPDATE`, [jobId]);
-  if (!j || j.status !== 'running') return false;
+  if (!j || j.status !== 'running' || j.kind === 'pack') return false; // i confezionamenti hanno il proprio completamento (packaging.ts)
   if (j.kind === 'secondary') return completeSecondary(tx, j as never, at);
   const w = await loadWorldV3522(tx, j.world_id);
   const ms = (await many<Mach>(tx, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text FROM ind_assets WHERE id = ANY($1::uuid[])`, [j.detail.machines ?? []]));
@@ -537,8 +537,8 @@ export async function previewCaliforniaSt(q: Queryable, worldId: string, company
   if (!st.length) blockers.push({ reason: 'NO_LINE', message: 'Manca lo sterilizzatore ST' });
   const kg = Number(l.quantity) - Number(l.reserved_quantity);
   const stq = st.length ? stQuote(w.reg, w.clock, st[0]!.level, kg) : null;
-  blockers.push({ reason: 'MODULE', message: 'Confezionamento CF con packaging e posti pallet (M05) e tara dei formati (pending): la pipeline CF→ST non è autorizzabile; il WIP CA resta non commerciabile' });
-  return { kg, wip: true, st: stq ? { level: st[0]!.level, batches: stq.batches, batchKg: stq.batchKg, workH: stq.workH.toNumber(), realH: stq.realH.toNumber(), costEur: money(stq.costEur) } : null, authorize: { blocked: blockers },
+  // M05 (P0-18): la pipeline CF→ST si autorizza dal confezionamento (OE-022) scegliendo questo lotto; il WIP resta non commerciabile fino a ST completa
+  return { kg, wip: true, authorizeVia: 'OE-022', st: stq ? { level: st[0]!.level, batches: stq.batches, batchKg: stq.batchKg, workH: stq.workH.toNumber(), realH: stq.realH.toNumber(), costEur: money(stq.costEur) } : null, authorize: { blocked: blockers },
     rules: ['Obbligo CF→ST anche dopo secondarie compatibili; output finale solo dopo batch ST completo; nessuna doppia sterilizzazione.'] };
 }
 

@@ -222,7 +222,7 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
     expect(await balanced(p.companyId)).toBe('0.00'); await invariants(p.companyId);
   });
 
-  it('Californiana: campagna CA (Cerignola) WIP non commerciabile; CF→ST preventivabile ma non autorizzabile senza M05', async () => {
+  it('Californiana: campagna CA (Cerignola) WIP non commerciabile; CF→ST autorizzata dal confezionamento (M05, 3.5.22.5), output solo dopo ST', async () => {
     await pool.query(`UPDATE ind_sites SET intake_policy = 'both' WHERE id = $1`, [siteId]);
     expect((await post(p, `/api/v1/industry/sites/${siteId}/tanks`, { kind: 'silo_block', level: 1 })).statusCode).toBe(201);
     const lot = await fresh(p, 'IT-NOCELLARA-01', 'Cerignola', 'table_medium', 1500, { table: 'green', oil: 'early' });
@@ -234,8 +234,25 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
     const ca = await one<{ id: string; attributes: { wip: boolean } }>(pool, `SELECT id, attributes FROM inventory_lots WHERE company_id = $1 AND category_code = 'CA' AND status = 'available'`, [p.companyId]);
     expect(ca.attributes.wip).toBe(true);
     const st = (await post(p, `/api/v1/industry/sites/${siteId}/california/preview`, { lotId: ca.id, formatId: 'PK05' }, null)).json() as { authorize: { blocked: Array<{ reason: string }> }; st: unknown };
-    expect(st.authorize.blocked.map((b) => b.reason)).toEqual(expect.arrayContaining(['FORMAT', 'NO_LINE', 'MODULE']));
+    expect(st.authorize.blocked.map((b) => b.reason)).toEqual(expect.arrayContaining(['FORMAT', 'NO_LINE']));
     expect(st.st).toBeNull();
+    // M05 (P0-18, 3.5.22.5): pipeline CF→ST autorizzabile dal confezionamento; output solo a sterilizzazione completa
+    expect(((await post(p, `/api/v1/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: ca.id, formatId: 'PK04' }, null)).json() as { blocked: string[] }).blocked.join(' ')).toMatch(/Californiana/); // WIP mai in fusto
+    for (const f of ['CF', 'ST']) expect((await post(p, `/api/v1/industry/sites/${siteId}/machines`, { family: f, level: 1 })).statusCode).toBe(201);
+    for (const [sku, n] of [['PK01', 400], ['carton', 34], ['pallet', 1]] as const) expect((await post(p, `/api/v1/warehouse/sites/${siteId}/packaging`, { sku, units: n, supplierTier: 'regionale' })).statusCode).toBe(201);
+    await goTo(now + 1.01);
+    const wrong = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK03', units: 10, lotId: ca.id }, null)).json() as { authorize: { blocked: Array<{ reason: string }> } };
+    expect(wrong.authorize.blocked.map((b) => b.reason)).toContain('FORMAT'); // CA solo PK01/PK02
+    const pk = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK01', units: 400, lotId: ca.id }, null)).json() as { authorize: { blocked: unknown[] }; st: { batches: number; realH: number } | null; quote: { durationRealH: number }; cost: { processEur: string } };
+    expect(pk.authorize.blocked).toEqual([]);
+    expect(pk.st).not.toBeNull();
+    expect(pk.quote.durationRealH).toBeGreaterThanOrEqual(pk.st!.realH); // CF e ST in parallelo per tranche: almeno la durata di ST
+    const job = (await post(p, `/api/v1/industry/sites/${siteId}/packaging`, { formatId: 'PK01', units: 400, lotId: ca.id, expectedCashEur: pk.cost.processEur })).json() as { jobId: string; endAt: string };
+    expect((await many(pool, `SELECT 1 FROM inventory_lots WHERE company_id = $1 AND attributes->>'packJobId' = $2`, [p.companyId, job.jobId]))).toEqual([]); // nessun output prima della fine
+    await goTo((new Date(job.endAt).getTime() - epoch.getTime()) / H + 0.01);
+    const outCa = await one<{ quantity: string; attributes: { wip: boolean; sterilized: boolean; line: string; formatId: string } }>(pool, `SELECT quantity::text, attributes FROM inventory_lots WHERE company_id = $1 AND attributes->>'packJobId' = $2`, [p.companyId, job.jobId]);
+    expect([Number(outCa.quantity), outCa.attributes.wip, outCa.attributes.sterilized, outCa.attributes.line, outCa.attributes.formatId]).toEqual([200, false, true, 'CF>ST', 'PK01']);
+    expect(await balanced(p.companyId)).toBe('0.00'); await invariants(p.companyId);
   });
 });
 

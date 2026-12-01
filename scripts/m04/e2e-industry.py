@@ -2,7 +2,7 @@
 Aggiornato in M04-S04/S06: i controlli su costruzione (OE-060) e maturazione (OE-063), prima rinviati, verificano ora le funzioni attive.
 M04-S01/S02/S03 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) di OE-003, OE-016,
 OE-058 (affitto bloccato dal limite sedi), OE-017, OE-018, OE-019, OE-020, OE-021 (stato vuoto: nessun olio senza
-molitura) e OE-022 (preventivo bloccato senza linea IM / primitive M05) su stack locale isolato (DB *_dev locale).
+molitura) e OE-022 (confezionamento: bloccato senza lotti confezionabili) su stack locale isolato (DB *_dev locale).
 Uso: python3 scripts/m04/e2e-industry.py [BASE_URL] [OUT_DIR]
 """
 import sys, time, pathlib, uuid, re
@@ -114,9 +114,9 @@ def flow(tag, ctx_kwargs):
         shot(page, tag, "11-blend")
         close_dialog(page)
         nav_h1(page, "/stabilimenti", "Stabilimenti")
-        page.get_by_role("button", name="Configura confezionamento").click(); page.wait_for_selector("text=Configurazione confezionamento")
-        dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Nessuna linea IM/")
-        check(f"{tag}: OE-022 senza linea IM: autorizzazione bloccata con motivo (e M05)", dialog(page).get_by_text(re.compile("M05")).count() >= 1 and dialog(page).get_by_role("button", name="Autorizza produzione").is_disabled())
+        page.get_by_role("button", name="Confeziona").first.click(); page.wait_for_selector("text=Lotto, formato e distinta reale")
+        page.wait_for_selector("text=Nessun lotto confezionabile")
+        check(f"{tag}: OE-022 senza lotti confezionabili: autorizzazione bloccata con motivo (nessuna scorta fittizia)", dialog(page).get_by_role("button", name="Autorizza produzione").is_disabled())
         shot(page, tag, "12-confezionamento")
         close_dialog(page)
         check(f"{tag}: nessun errore JavaScript", not errors, "; ".join(errors[:3]))

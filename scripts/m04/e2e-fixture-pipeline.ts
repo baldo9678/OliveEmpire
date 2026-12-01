@@ -9,7 +9,10 @@
  *              medie e 1.500 kg da olio conferiti a T−30 h: il lavoro CR si divide, la macchina va a fine vita.
  *   oil      — (M05) 2.500 L di olio di prova nel primo serbatoio inox della sede.
  *   deliver  — (M05) consegna anticipata di prova degli ordini di packaging in transito (scadenza dell'evento portata ad ora).
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver EMAIL
+ *   finish   — (M05, 3.5.22.5) fine anticipata di prova dei confezionamenti in corso (fine lavoro portata ad ora), poi drena.
+ *   drain    — elabora gli eventi già dovuti (es. pulizia autorizzata, che non ha durata).
+ *   return   — (M05, P0-20) obbligo di reso di prova sul primo IBC vuoto, come lo creerà il contratto di vendita (M06).
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -61,7 +64,19 @@ async function main() {
     await pool.query(`UPDATE pkg_orders SET deliver_at = $2 WHERE company_id = $1 AND status = 'in_transit'`, [c.company_id, now]);
     for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
     console.log('deliver ok', r.rowCount);
-  } else throw new Error('modo: capital|olives|eol|oil|deliver');
+  } else if (mode === 'finish' || mode === 'drain') {
+    if (mode === 'finish') {
+      const jobs = await pool.query<{ id: string }>(`UPDATE ind_jobs SET end_at = $2 WHERE company_id = $1 AND kind = 'pack' AND status = 'running' AND end_at > $2 RETURNING id`, [c.company_id, now]);
+      for (const j of jobs.rows) await pool.query(`UPDATE scheduled_events SET execute_at = $2 WHERE type = 'IND_JOB_COMPLETE' AND idempotency_key = $1 AND status = 'pending'`, [`ind-job:${j.id}`, now]);
+      console.log('finish', jobs.rowCount);
+    }
+    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    console.log(`${mode} ok`);
+  } else if (mode === 'return') {
+    const ctr = await one<{ id: string }>(pool, `SELECT id FROM pkg_containers WHERE company_id = $1 AND status = 'empty' ORDER BY serial LIMIT 1`, [c.company_id]);
+    const r = await withTx(pool, (tx) => v3522.registerContainerReturn(tx, { worldId: c.world_id, companyId: c.company_id, containerId: ctr.id, counterpartyKind: 'NPC', counterpartyRef: 'FIXTURE-distributore', counterpartyDistrict: 'IT-NOCELLARA-03', freightPayer: 'counterparty', dueAt: now, sourceRef: `e2e-fixture-return:${ctr.id}`, at: now }));
+    console.log('return ok', r.slotAt);
+  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

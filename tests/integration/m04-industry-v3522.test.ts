@@ -290,7 +290,7 @@ describe('M04-S03 — laboratorio blend, genealogia, riserve, confezionamento', 
     expect(rs.map((r) => r.statusCode).sort()).toEqual([201, 409]);
   });
 
-  it('confezionamento: preventivo con costi massa/tempo e BOM; autorizzazione definitiva bloccata dalle primitive M05', async () => {
+  it('confezionamento: preventivo con costi massa/tempo e BOM; autorizzazione bloccata finché manca il packaging reale', async () => {
     const out = await one<{ id: string }>(pool, `SELECT output_lot_id AS id FROM ind_blend_jobs WHERE company_id = $1 AND status = 'completed'`, [p.companyId]);
     let pv = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK05', netQty: 500, lotId: out.id }, null)).json() as { line: unknown; quote: unknown; authorize: { blocked: Array<{ reason: string }> } };
     expect(pv.line).toBeNull();
@@ -299,9 +299,9 @@ describe('M04-S03 — laboratorio blend, genealogia, riserve, confezionamento', 
     pv = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK05', netQty: 500, lotId: out.id }, null)).json() as typeof pv;
     const q = pv.quote as { units: number; materials: { totalEur: string }; process: { perNet: number; totalEur: string } };
     expect([q.units, q.materials.totalEur, q.process.totalEur]).toEqual([1000, (1000 * 0.35 + 84 * 0.2 + 1 * 5).toFixed(2), '84.00']);
-    expect(pv.authorize.blocked.map((b) => b.reason)).toEqual(['PARAMETER_PENDING', 'MODULE']);
-    const r = await post(p, `/api/v1/industry/sites/${siteId}/packaging`, {});
-    expect(err(r).error.code).toBe('ACTION_BLOCKED');
+    expect(pv.authorize.blocked.map((b) => b.reason)).toEqual(['NO_PACKAGING']); // 3.5.22.5: tare approvate; manca solo il packaging reale (OE-068)
+    const r = await post(p, `/api/v1/industry/sites/${siteId}/packaging`, { formatId: 'PK05', netQty: 500, lotId: out.id });
+    expect(err(r).error.details?.reason).toBe('NO_PACKAGING');
     const big = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK05', netQty: 6000, lotId: out.id }, null)).json() as typeof pv;
     expect(big.authorize.blocked.map((b) => b.reason)).toContain('NO_STOCK');
   });

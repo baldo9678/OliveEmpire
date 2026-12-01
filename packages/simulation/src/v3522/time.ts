@@ -130,7 +130,7 @@ export function referenceCampaignOutput(reg: BalanceRegistry, clock: ClockModel,
   return D(ratePerRealH).times(reg.param<number>('clock.industrial_campaign_h'));
 }
 
-/** Weekday e ora UTC dei resi vuoti. L'ora è pending (P0-20): la funzione solleva PendingParameterError. */
+/** Weekday e ora UTC dei resi vuoti (3.5.22.5: giovedì 20:00 UTC; nei mondi su snapshot precedenti l'ora è pending e la funzione solleva PendingParameterError). */
 export function emptyReturnSchedule(reg: BalanceRegistry): { weekday: string; utcHour: number } {
   return { weekday: reg.param<string>('clock.empty_return_weekday'), utcHour: reg.param<number>('clock.empty_return_utc_hour') };
 }

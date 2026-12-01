@@ -102,14 +102,25 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Lotto');
     return v3522.lotGenealogy(pool, companyId, req.params.id);
   });
+  // M05 (P0-18, 3.5.22.5): confezionamento definitivo IM/CF (Californiana CF→ST) con packaging reale, posti pallet e cassa
+  const PackBody = z.object({ formatId: z.string().regex(/^PK\d{2}$/), units: z.number().int().positive().max(10_000_000).optional(), netQty: z.number().positive().max(1e7).optional(), lotId: Uuid.optional() });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/preview', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    const b = z.object({ formatId: z.string().regex(/^PK\d{2}$/), netQty: z.number().positive().max(1e7), lotId: Uuid.optional() }).parse(req.body);
-    return v3522.packagingPreview(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, netQty: b.netQty, ...(b.lotId ? { lotId: b.lotId } : {}) }, clock.now());
+    const b = PackBody.parse(req.body);
+    return v3522.packPreview(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, ...(b.units ? { units: b.units } : {}), ...(b.netQty ? { netQty: b.netQty } : {}), ...(b.lotId ? { lotId: b.lotId } : {}) }, clock.now());
   });
-  app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging', async (req) => {
-    await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    throw new DomainError('ACTION_BLOCKED', 'Produzione definitiva di confezionamento non autorizzabile: posti pallet, riserva di spazio, acquisto packaging (M05) e tara dei formati (packaging.tare_kg_by_format) mancanti', { reason: 'MODULE' });
+  app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging', async (req, reply) => {
+    const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    const b = PackBody.extend({ lotId: Uuid, expectedCashEur: Money.optional() }).parse(req.body);
+    return created(reply, await v3522.startPack(pool, { worldId, companyId, userId: user.id, request: { siteId: req.params.id, formatId: b.formatId, ...(b.units ? { units: b.units } : {}), ...(b.netQty ? { netQty: b.netQty } : {}), lotId: b.lotId }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedCashEur ? { expectedCashEur: b.expectedCashEur } : {}) }));
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/jobs', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.packJobs(pool, worldId, companyId, req.params.id);
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/sources', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.packSources(pool, worldId, companyId, req.params.id, clock.now());
   });
   // M04-S04: OE-059 (ampliamento magazzino: stesso endpoint), OE-060 costruzione, OE-061 coda
   const LevelsBody = z.object({ production: Level, warehouse: Level, office: Level });
@@ -250,5 +261,14 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     return v3522.scrapExpiredLot(pool, { worldId, companyId, lotId: req.params.id, now: clock.now() });
   });
   app.get('/api/v1/warehouse/transit', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.transitView(pool, worldId, companyId); });
-  app.get('/api/v1/warehouse/containers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.containersView(pool, worldId, companyId); });
+  app.get('/api/v1/warehouse/containers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.containersView(pool, worldId, companyId, clock.now()); });
+  // P0-19: pulizia dei contenitori riutilizzabili, una per ciclo
+  app.get<{ Params: { id: string } }>('/api/v1/warehouse/containers/:id/cleaning', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Contenitore');
+    return v3522.cleaningPreview(pool, worldId, companyId, req.params.id);
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/containers/:id/cleaning', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Contenitore');
+    return created(reply, await v3522.startCleaning(pool, { worldId, companyId, containerId: req.params.id, now: clock.now() }));
+  });
 }

@@ -7,7 +7,7 @@ import { normalWorkHPerSeason, workHForRealH } from './pipeline';
 /**
  * M04-S07/S08 — distinta pallet, saturazione del magazzino, fine vita e sostituzione (Master §7 «Magazzino condiviso»,
  * «Formati e confezionamento»; §16). Funzioni pure: nessun accesso al database, nessun parametro fuori dal Balance.
- * Tare, pesi lordi e costi logistici restano pending (P0-18, P0-09): non sono calcolati qui.
+ * Pesi lordi: `warehouse.ts` con le tare approvate (P0-18, 3.5.22.5); costi logistici pending (P0-09): non sono calcolati qui.
  */
 
 // ------------------------------------------------------------------------------------------------ OE-069 distinta pallet

@@ -7,7 +7,9 @@ import { jobHandlersV3522, type JobKindRegistry } from './jobs';
 import { seasonHandlersV3522 } from './world';
 import { completeIrrigationInstall } from './irrigation';
 import { deliverMaterial } from './agri-assets';
-import { deliverPackaging } from './warehouse';
+import { completeCleaning, deliverPackaging, processContainerReturns } from './warehouse';
+import { completePack } from './packaging';
+import { maybeOne } from '../../db';
 import { completePass, harvestTick, startPass } from './agri-ops';
 import { agriSlotUpdate } from './agri-season';
 import { completeRenewal } from './agri-planning';
@@ -33,6 +35,7 @@ export * from './industry-oil';
 export * from './industry-pipeline';
 export * from './industry-lifecycle';
 export * from './warehouse';
+export * from './packaging';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
@@ -50,7 +53,13 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     IND_UPGRADE_COMPLETE: async ({ tx, event, logicalNow }) => { await completeAssetUpgrade(tx, String(event.payload.upgradeId), logicalNow); },
     IND_BLEND_COMPLETE: async ({ tx, event, logicalNow }) => { await completeBlend(tx, String(event.payload.jobId), logicalNow); },
     IND_CONSTRUCTION_STEP: async ({ tx, event, logicalNow }) => { await constructionStep(tx, String(event.payload.siteId), logicalNow); },
-    IND_JOB_COMPLETE: async ({ tx, event, logicalNow }) => { await completeIndustryJob(tx, String(event.payload.jobId), logicalNow); },
+    IND_JOB_COMPLETE: async ({ tx, event, logicalNow }) => {
+      const id = String(event.payload.jobId);
+      const k = await maybeOne<{ kind: string }>(tx, 'SELECT kind FROM ind_jobs WHERE id = $1', [id]);
+      if (k?.kind === 'pack') await completePack(tx, id, logicalNow); else await completeIndustryJob(tx, id, logicalNow);
+    },
+    PKG_CONTAINER_CLEAN: async ({ tx, event, logicalNow }) => { await completeCleaning(tx, String(event.payload.containerId), Number(event.payload.cycle), logicalNow); },
+    CONTAINER_RETURN: async ({ tx, event, logicalNow }) => { await processContainerReturns(tx, event.world_id, logicalNow); },
     IND_CAMPAIGN_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCampaign(tx, String(event.payload.campaignId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };

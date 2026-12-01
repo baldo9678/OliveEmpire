@@ -21,8 +21,8 @@ const rejects = (mutate: (d: Record<string, any>) => void, pattern: RegExp) => {
 };
 
 describe('M00: caricamento e identità del Balance v3.5.22', () => {
-  it('il JSON normativo è valido, versione 3.5.22.4 schema 1, tutte le sezioni presenti', () => {
-    expect(reg.version).toBe('3.5.22.4');
+  it('il JSON normativo è valido, versione 3.5.22.5 schema 1, tutte le sezioni presenti', () => {
+    expect(reg.version).toBe('3.5.22.5');
     expect(reg.schemaVersion).toBe(1);
     for (const s of REQUIRED_SECTIONS) expect(reg.document).toHaveProperty(s);
     expect(reg.hash).toMatch(/^[0-9a-f]{64}$/);
@@ -61,7 +61,8 @@ describe('M00: rifiuto di configurazioni incompatibili', () => {
   });
   it('parametro pending con valore: incoerente con meta.pending_notes', () => {
     // 3.5.22.3: revision_cost non è più pending (P0-07); esempio su un pending ancora aperto
-    rejects((d) => { d.packaging.container_cleaning_eur = 0; }, /pending "packaging\.container_cleaning_eur" ha un valore/);
+    // 3.5.22.5: tare, pulizia e ora del reso approvate (P0-18…P0-20); esempio su un pending ancora aperto
+    rejects((d) => { d.logistics.distance_matrix_km = {}; }, /pending "logistics\.distance_matrix_km" ha un valore/);
   });
   it('catalogo fondiario: SKU duplicato, incoerente o su sistema non acquistabile; distretto con cultivar ignota', () => {
     rejects((d) => { d.land.catalog.push({ ...d.land.catalog[0] }); }, /SKU duplicato/);
@@ -83,8 +84,8 @@ describe('M00: rifiuto di configurazioni incompatibili', () => {
 });
 
 describe('M00: parametri pending espliciti e bloccanti, nessun fallback', () => {
-  it('17 parametri pending (P0-02 risolto con la 3.5.22.1, P0-26 con la 3.5.22.2, P0-03…P0-08 e P0-23 con la 3.5.22.3), ciascuno bloccante con errore esplicito', () => {
-    expect(reg.pending.length).toBe(17);
+  it('14 parametri pending (P0-02 risolto con la 3.5.22.1, P0-26 con la 3.5.22.2, P0-03…P0-08 e P0-23 con la 3.5.22.3, P0-18…P0-20 con la 3.5.22.5), ciascuno bloccante con errore esplicito', () => {
+    expect(reg.pending.length).toBe(14);
     expect(reg.isPending('agriculture.irrigation.installation_h')).toBe(false);
     for (const p of reg.pending) {
       expect(reg.isPending(p.key)).toBe(true);
@@ -94,7 +95,8 @@ describe('M00: parametri pending espliciti e bloccanti, nessun fallback', () => 
   });
   it('una sezione che contiene un pending non è leggibile in blocco; i campi calibrati sì', () => {
     // 3.5.22.3: industry.wear è interamente calibrata (P0-06…P0-08, P0-23); esempio su una sezione con pending aperti
-    expect(() => reg.param('packaging')).toThrow(/packaging\.(tare_kg_by_format|container_cleaning_eur)/);
+    expect(() => reg.param('logistics')).toThrow(/logistics\.distance_matrix_km/);
+    expect(reg.param<{ tare_kg_by_format: Record<string, number> }>('packaging').tare_kg_by_format.pallet).toBe(25);
     expect(reg.param<{ revision_max_per_asset: number }>('industry.wear').revision_max_per_asset).toBe(1);
     expect(reg.param<number>('industry.level_count')).toBe(reg.document.industry.level_count);
     expect(reg.blockers(['logistics.distance_matrix_km']).map((p) => p.key)).toEqual(['logistics.distance_matrix_km']);

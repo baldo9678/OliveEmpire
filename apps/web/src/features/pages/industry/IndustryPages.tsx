@@ -5,7 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { ConstructionDialog, ConstructionsCard, SiloMatrix, TransferDialog } from './IndustryPipeline';
-import { PalletBomPanel, SpaceBlockPanel, type Need, type Space } from './IndustryLifecycle';
+import { PackagingDialog, PackJobsCard } from '../warehouse/PackagingJob';
 import { useApi, useSession } from '../../session';
 
 /**
@@ -68,13 +68,14 @@ export function SitesPage() {
             <p className="oe-meta">{s.assets.length} cespiti: {s.assets.filter((a) => a.kind === 'machine').map((a) => `${a.family}${a.level}`).join(', ') || 'nessuna macchina'}</p>
             <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}>
               <Link to={`/stabilimenti/${s.id}/layout`}>Layout e macchinari</Link><Link to={`/stabilimenti/${s.id}/silos`}>Silos</Link><Link to={`/stabilimenti/${s.id}/cisterne`}>Cisterne inox e blend</Link>
-              <Button ref={trigger} variant="secondary" onClick={() => setPack(s.id)}>Configura confezionamento</Button>
+              <Button ref={trigger} variant="secondary" onClick={() => setPack(s.id)}>Confeziona</Button>
             </div>
+            <PackJobsCard siteId={s.id} />
           </div>
         </Card>
       ))}
       {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
-      {pack ? <PackagingDialog open siteId={pack} onClose={() => setPack(null)} returnFocusRef={trigger} /> : null}
+      {pack ? <PackagingDialog siteId={pack} onClose={() => setPack(null)} returnFocusRef={trigger} /> : null}
     </div>
   );
 }
@@ -347,28 +348,4 @@ export function BlendDialog({ siteId, tanks, onClose, onDone, returnFocusRef }: 
   );
 }
 
-// ------------------------------------------------------------------------------------------------ OE-022
-interface PackPv { warehouse?: Space; need?: Need | null; family: string; line: { level: number } | null; quote: { units: number; cartons: number; pallets: number; materials: { packEur: string; cartonEur: string; palletEur: string; totalEur: string }; process: { perNet: number; totalEur: string; timeShare: number; speed: number }; ratePerRealH: number; durationRealH: number } | null; authorize: { blocked: Array<{ reason: string; message: string }> }; notes: string[] }
-export function PackagingDialog({ open, siteId, onClose, returnFocusRef }: { open: boolean; siteId: string; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
-  const [formatId, setFormat] = useState('PK05'); const [qty, setQty] = useState('1000'); const [pv, setPv] = useState<PackPv | null>(null); const [err, setErr] = useState<string | null>(null);
-  async function run() { setErr(null); try { setPv(await post<PackPv>(`/industry/sites/${siteId}/packaging/preview`, { formatId, netQty: Number(qty) })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
-  const q = pv?.quote;
-  return (
-    <ConfirmDialog open={open} title="Configurazione confezionamento" object="Linea, formato e distinta base" confirmLabel="Autorizza produzione" cancelLabel="Chiudi" onConfirm={onClose} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={pv ? pv.authorize.blocked.map((b) => b.message).join(' · ') : 'Calcola prima il preventivo'}
-      summary={<div className="oe-stack">
-        <label className="oe-field">Formato<select value={formatId} onChange={(e) => { setFormat(e.target.value); setPv(null); }}>{['PK01', 'PK02', 'PK03', 'PK04', 'PK05', 'PK06', 'PK07', 'PK10', 'PK11'].map((f) => <option key={f} value={f}>{f}</option>)}</select></label>
-        <label className="oe-field">Quantità netta (kg o L)<input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setPv(null); }} /></label>
-        <div><Button variant="secondary" onClick={() => void run()}>Calcola preventivo</Button></div>
-        {err ? <Banner tone="warning">{err}</Banner> : null}
-        {q ? <QuoteSummary state="ready" lines={[{ label: 'Unità', quantity: String(q.units), unit: 'pz' }, { label: 'Cartoni', quantity: String(q.cartons), unit: 'pz' }, { label: 'Pallet fisici', quantity: String(q.pallets), unit: 'pz' },
-          { label: 'Imballi', amount: q.materials.packEur }, { label: 'Cartoni', amount: q.materials.cartonEur }, { label: 'Pallet', amount: q.materials.palletEur },
-          { label: `Processo (${q.process.perNet.toFixed(4)} €/unità netta; ${Math.round(q.process.timeShare * 100)}% legato al tempo, velocità ×${q.process.speed})`, amount: q.process.totalEur },
-          { label: 'Capacità', quantity: fmt(q.ratePerRealH, 0), unit: 'per ora reale' }, { label: 'Durata', quantity: fmt(q.durationRealH, 2), unit: 'h reali' }]} /> : null}
-        {pv?.warehouse && pv.need ? <SpaceBlockPanel warehouse={pv.warehouse} need={pv.need} /> : null}
-        {pv ? <PalletBomPanel siteId={siteId} formatId={formatId} netQty={Number(qty)} /> : null}
-        {pv ? pv.authorize.blocked.map((b) => <LockedAction key={b.reason} label="Produzione definitiva" kind={b.reason === 'PARAMETER_PENDING' ? 'parameter' : 'not_implemented'} reason={b.message} />) : null}
-        {pv?.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
-      </div>} />
-  );
-}
+// OE-022: confezionamento in `../warehouse/PackagingJob` (M05, tare approvate P0-18)

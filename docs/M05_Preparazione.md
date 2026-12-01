@@ -6,9 +6,9 @@ Data 2026-12-01 · Balance/Master 3.5.22.3 · branch `migration-v3.5.22`. Docume
 | P0 | Chiave | Stato nel Balance | Nota del Balance | Cosa blocca |
 |---|---|---|---|---|
 | P0-09 | `logistics.distance_matrix_km` | `null` (pending) | Matrice 48×48 fissa e validata assente; nessun costo di tratta inventato | Preventivi di trasporto, trasferimenti tra sedi e verso clienti, tempi di consegna, resi tra distretti |
-| P0-18 | `packaging.tare_kg_by_format` | `null` (pending) | Validazione di carico lordo e pesi in sospeso | Autorizzazione definitiva del confezionamento, peso lordo dei pallet e delle spedizioni |
-| P0-19 | `packaging.container_cleaning_eur` | `null` (pending) | Prezzo di pulizia/reso non deciso | Costo del riuso di fusti e IBC propri e dei resi |
-| P0-20 | `clock.empty_return_utc_hour` | `null` (pending) | Ora esatta del giovedì sera da decidere | Reso automatico dei vuoti (giorno definito: `empty_return_weekday` = Thursday) |
+| P0-18 | `packaging.tare_kg_by_format` | **chiuso 3.5.22.5** (tare approvate il 2026-12-01; prima: `null`) | Validazione di carico lordo e pesi in sospeso | Autorizzazione definitiva del confezionamento, peso lordo dei pallet e delle spedizioni |
+| P0-19 | `packaging.container_cleaning_eur` | **chiuso 3.5.22.5** (PK04 5 €, PK08 15 € per ciclo; prima: `null`) | Prezzo di pulizia/reso non deciso | Costo del riuso di fusti e IBC propri e dei resi |
+| P0-20 | `clock.empty_return_utc_hour` | **chiuso 3.5.22.5** (20, giovedì 20:00 UTC fisso; prima: `null`) | Ora esatta del giovedì sera da decidere | Reso automatico dei vuoti (giorno definito: `empty_return_weekday` = Thursday) |
 
 Disponibili nel Balance e già usabili: `logistics.distance_bands_km` [50, 150, 300, 600, 1000, 1500, 2500, oltre], `logistics.eur_per_pallet` [15, 25, 40, 60, 85, 110, 150, 200], `logistics.real_minutes` [2, 5, 10, 30, 60, 120, 240, 360], `logistics.discount_nodes`, `logistics.drums_per_equiv_pallet` = 4, `logistics.ibc_per_equiv_pallet` = 1, `logistics.fresh_interdistrict_kg_equiv` = 480, `packaging.pallet_dimensions_m` = [1,2; 0,8], `packaging.container_reuse_reference_uses` = 10, `market.local_fresh_delivery_min` = 5. Senza la matrice delle distanze le fasce non sono applicabili a una tratta concreta.
 

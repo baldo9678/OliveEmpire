@@ -203,50 +203,7 @@ export async function lotGenealogy(q: Queryable, companyId: string, lotId: strin
   return { lotId, parents: parents.map((p) => ({ lotId: p.parent_lot_id, liters: Number(p.consumed_quantity) })), children: children.map((c) => ({ lotId: c.child_lot_id, liters: Number(c.consumed_quantity) })) };
 }
 
-// ------------------------------------------------------------------------------------------------ OE-022 confezionamento
-/**
- * Configurazione e preventivo di confezionamento sulla migliore linea attiva della sede (IM per olio, CF per olive):
- * capacità effettiva, BOM, costi di processo con la ripartizione tempo/massa (P0-03). L'autorizzazione definitiva resta
- * bloccata finché mancano le primitive M05 (posti pallet e riserva di spazio nel magazzino, tara dei formati).
- */
-export async function packagingPreview(q: Queryable, worldId: string, companyId: string, i: { siteId: string; lotId?: string; formatId: string; netQty: number }, now: Date) {
-  await ensureSite(q, worldId, companyId, i.siteId);
-  const w = await loadWorldV3522(q, worldId);
-  const f = packFormat(w.reg, i.formatId);
-  if (!f) throw new DomainError('NOT_FOUND', 'Formato inesistente');
-  const family = f.famiglia === 'olio' ? 'IM' : 'CF';
-  const line = await maybeOne<{ level: number; condition: string; structural_used_h: string }>(q,
-    `SELECT level, condition::text, structural_used_h::text FROM ind_assets WHERE site_id = $1 AND kind = 'machine' AND family = $2 AND status = 'active' ORDER BY level DESC LIMIT 1`, [i.siteId, family]);
-  let lot: ReturnType<typeof lotDto> | null = null;
-  if (i.lotId) {
-    const rows = (await siteOilLots(q, companyId, i.siteId)).filter((l) => l.id === i.lotId);
-    if (!rows.length) throw new DomainError('NOT_FOUND', 'Lotto inesistente in questa sede');
-    lot = lotDto(w, rows[0]!, now);
-  }
-  const blockers: Array<{ reason: string; message: string }> = [];
-  if (!line) blockers.push({ reason: 'NO_LINE', message: `Nessuna linea ${family} attiva nella sede: acquistala dal layout (OE-018)` });
-  if (lot && lot.cls === 'lampante') blockers.push({ reason: 'CLASS', message: 'Olio lampante non confezionabile per il consumo' });
-  if (lot && i.netQty > lot.freeL + 1e-9) blockers.push({ reason: 'NO_STOCK', message: `Quantità oltre il disponibile del lotto (${lot.freeL.toFixed(1)} L)` });
-  if (w.reg.isPending('packaging.tare_kg_by_format')) blockers.push({ reason: 'PARAMETER_PENDING', message: 'Peso lordo e tara dei formati da validare (packaging.tare_kg_by_format)' });
-  const wh = await warehouseState(q, w, i.siteId);
-  const bom = palletBom(w.reg, f.id, i.netQty);
-  const need = 'blocked' in bom ? null : warehouseNeed(wh, bom.finishedPlaces, 0);
-  if (need && !need.fits) blockers.push({ reason: 'NO_WAREHOUSE_SPACE', message: `Spazio di magazzino insufficiente: servono ${need.netPlaces} posti pallet, liberi ${wh.free} (deficit ${need.deficit}); riduci il lotto o amplia il magazzino (OE-059)` });
-  blockers.push({ reason: 'MODULE', message: 'Acquisto del packaging, ingresso in magazzino e spedizione arrivano con M05: produzione definitiva non autorizzabile' });
-  const quote = line ? packagingQuote(w.reg, w.clock, { formatId: f.id, netQty: i.netQty, family, level: line.level, condition: Number(line.condition),
-    usedFraction: Number(line.structural_used_h) / w.reg.param<number>(`industry.machines.${family}.life_work_h`) }) : null;
-  if (quote && quote.blocked) blockers.unshift({ reason: 'FORMAT', message: quote.blocked });
-  const qq = quote && !quote.blocked ? quote : null;
-  return {
-    format: f, family, line: line ? { level: line.level } : null, lot,
-    quote: qq ? { units: qq.units.toNumber(), cartons: qq.cartons.toNumber(), pallets: qq.pallets.toNumber(), fullPallets: qq.fullPallets.toNumber(), partialUnits: qq.partialUnits.toNumber(),
-      materials: { packEur: toMoneyString(qq.materials.packEur), cartonEur: toMoneyString(qq.materials.cartonEur), palletEur: toMoneyString(qq.materials.palletEur), totalEur: toMoneyString(qq.materials.totalEur) },
-      process: { cLevelPerNet: qq.process.cLevelPerNet.toNumber(), perNet: qq.process.perNet.toNumber(), totalEur: toMoneyString(qq.process.totalEur), timeShare: w.reg.param<number>('industry.pack_process_time_share'), speed: qq.speed },
-      ratePerRealH: qq.ratePerRealH.toNumber(), durationRealH: qq.durationRealH.toNumber(), emptyPackPerPallet: w.reg.param<Record<string, number>>('property.empty_pack_per_pallet')[f.id] ?? null } : null,
-    warehouse: wh, need, authorize: { blocked: blockers },
-    notes: ['Materiali al prezzo base senza sconti presunti; la riduzione per velocità vale solo per la quota temporale del processo.', 'Fusti e IBC non usano IM/CF: travaso diretto (OE-067).'],
-  };
-}
+// OE-022 confezionamento: `packaging.ts` (M05, sbloccato dalle tare approvate P0-18).
 
 /** Lotto d'olio di prova nei test di integrazione: SOLO per test, marcato `fixture` negli attributi; mai usato dal gioco. */
 export async function insertOilLotForTest(tx: Tx, i: { worldId: string; companyId: string; locationId: string; cultivar: string; liters: number; bookValueEur: string; analysis: OilAnalysis; cls?: OilClass; at: Date; harvestSeason?: number }) {
