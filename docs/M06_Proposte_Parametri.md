@@ -6,7 +6,7 @@ Data 2026-12-01 · Balance/Master 3.5.22.5. Nessuna di queste proposte è stata 
 |---|---|---|---|
 | P0-09 | `logistics.distance_matrix_km` | pending | Eseguibile solo il fresco nello stesso distretto (`market.local_fresh_eur_kg` 0,005 €/kg, 5 min). Sfuso, confezionato, packaging, fresco tra distretti e resi verso aziende: preventivo rifiutato |
 | P0-12 | `market.npc_offer_seed_required` | pending | Nessuna offerta NPC di merce; formula di equilibrio implementata ma non collegata |
-| P0-13 | `market.supplier_credit_cap` | pending | Nessun credito fornitore: pagamento a pronti con riserva di cassa (DEC-061) |
+| P0-13 | `market.supplier_credit_cap` | **approvato, 3.5.22.6** | Credito fornitori operativo (vedi `docs/P0-13_Credito_Fornitori.md`) |
 | P0-14 | `market.supplier_minimum_by_sku` | pending | Nessun minimo applicato, segnalato nel preventivo (DEC-061) |
 | P0-22 | `market.contract_quote_expiry_h` | pending | Nessuna scadenza del preventivo; revalidazione del totale al commit (QUOTE_EXPIRED) |
 | P0-25 | `progression.p2p_anti_wash` | pending | Bloccati solo auto-scambio e aziende con membri in comune; nessuna soglia statistica |
@@ -40,6 +40,8 @@ Proposta:
 Validazione: simulazione di 5 annate con la filiera M04 (`m04-simulation-filiera`), verificando il prezzo medio pagato rispetto a `Pbase` e il margine di molitura.
 
 ## P0-13 — Plafond del credito fornitore
+
+**Approvato il 2026-12-02 e recepito nella 3.5.22.6** (`docs/P0-13_Credito_Fornitori.md`). Il testo seguente resta come storia della proposta.
 
 Riferimenti storici:
 - riga 1137: plafond aggregato basato su patrimonio, liquidità, storico, reputazione e debiti aperti; «per prototipo testare cap su patrimonio netto positivo … niente credito illimitato»; include l'esposizione non ancora fatturata;

@@ -50,4 +50,11 @@ export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps)
   });
   app.get('/api/v1/market/contracts', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.contractsView(pool, worldId, companyId); });
   app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId); });
+  // P0-13 (3.5.22.6): credito fornitori e scadenze (OE-081), separato dal fido bancario (M08)
+  app.get('/api/v1/finance/supplier-credit', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.supplierCreditView(pool, worldId, companyId); });
+  app.post<{ Params: { id: string } }>('/api/v1/finance/supplier-credit/:id/pay', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Debito');
+    d.idem(req);
+    return created(reply, await v3522.payPayableEarly(pool, { companyId, commitmentId: req.params.id, now: clock.now() }));
+  });
 }

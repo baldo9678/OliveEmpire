@@ -13,3 +13,4 @@ export * from './pipeline';
 export * from './lifecycle';
 export * from './warehouse';
 export * from './market';
+export * from './supplier-credit';

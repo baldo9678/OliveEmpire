@@ -1,6 +1,6 @@
 import { assertMember, v3522, withTx, type Pool } from '@olive/database';
 import { DomainError, type UserDto } from '@olive/shared';
-import type { Clock } from '@olive/simulation';
+import { D, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { registerIndustryRoutes } from './routes-industry-v3522';
@@ -262,16 +262,20 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const reg = (await world()).reg;
     return { ...(await v3522.materialStock(pool, companyId, q.districtId)), suppliers: reg.param<unknown[]>('market.supplier_tiers'), skus: v3522.MATERIAL_SKUS };
   });
-  const MaterialBody = z.object({ districtId: z.string().min(3).max(40), sku: z.string().min(4).max(8), qtyKg: z.number().positive().max(10_000_000), supplierTier: z.string().min(3).max(20), expectedTotalEur: Money.optional() });
+  const MaterialBody = z.object({ districtId: z.string().min(3).max(40), sku: z.string().min(4).max(8), qtyKg: z.number().positive().max(10_000_000), supplierTier: z.string().min(3).max(20), expectedTotalEur: Money.optional(), useSupplierCredit: z.boolean().optional(), expectedCreditEur: Money.optional() });
   app.post('/api/v1/agronomy/materials/quote', async (req) => {
-    await requireOnboarded(req);
+    const { companyId } = await requireOnboarded(req);
     const b = MaterialBody.parse(req.body);
-    return { quote: v3522.materialQuoteDto((await world()).reg, b.sku, b.qtyKg, b.supplierTier) };
+    const w = await world();
+    const quote = v3522.materialQuoteDto(w.reg, b.sku, b.qtyKg, b.supplierTier);
+    const plan = await v3522.supplierPaymentPlan(pool, w, companyId, D(quote.totalEur), b.useSupplierCredit !== false);
+    return { quote: { ...quote, payment: v3522.paymentDto(plan) } };
   });
   app.post('/api/v1/agronomy/materials/orders', async (req, reply) => {
     const { user, companyId } = await requireOnboarded(req);
     const b = MaterialBody.parse(req.body);
-    const r = await v3522.orderMaterial(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, sku: b.sku, qtyKg: b.qtyKg, supplierTier: b.supplierTier, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) });
+    const r = await v3522.orderMaterial(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, sku: b.sku, qtyKg: b.qtyKg, supplierTier: b.supplierTier, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}),
+      ...(b.useSupplierCredit !== undefined ? { useSupplierCredit: b.useSupplierCredit } : {}), ...(b.expectedCreditEur ? { expectedCreditEur: b.expectedCreditEur } : {}) });
     return reply.code(r.created ? 201 : 200).send(r);
   });
 

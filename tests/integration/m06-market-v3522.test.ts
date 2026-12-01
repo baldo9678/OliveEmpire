@@ -164,8 +164,8 @@ describe('M06 — blocchi logistici e contenitori (ceduti e a rendere) con obbli
     const { s, loc } = await oilSite(S); const bs = await buySite(B);
     expect((await post(B, `/api/v1/industry/sites/${bs}/machines`, { family: 'IM', level: 1 })).statusCode).toBe(201);
     const oil = await withTx(pool, (tx) => v3522.insertOilLotForTest(tx, { worldId, companyId: S.companyId, locationId: loc, cultivar: 'Nocellara', liters: 2000, bookValueEur: '6000.00', analysis: ANALYSIS, at: clock.now() }));
-    expect((await post(S, `/api/v1/warehouse/sites/${s}/packaging`, { sku: 'PK08', units: 2, supplierTier: 'regionale' })).statusCode).toBe(201);
-    for (const [sku, n] of [['PK07', 200], ['carton', 50], ['pallet', 2]] as const) expect((await post(B, `/api/v1/warehouse/sites/${bs}/packaging`, { sku, units: n, supplierTier: 'regionale' })).statusCode).toBe(201);
+    expect((await post(S, `/api/v1/warehouse/sites/${s}/packaging`, { sku: 'PK08', units: 2, supplierTier: 'regionale', useSupplierCredit: false })).statusCode).toBe(201);
+    for (const [sku, n] of [['PK07', 200], ['carton', 50], ['pallet', 2]] as const) expect((await post(B, `/api/v1/warehouse/sites/${bs}/packaging`, { sku, units: n, supplierTier: 'regionale', useSupplierCredit: false })).statusCode).toBe(201);
     await goTo(now + 1.01);
     const f1 = (await post(S, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' })).json() as { lotId: string; containerId: string };
     const f2 = (await post(S, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' })).json() as { lotId: string; containerId: string };

@@ -1,6 +1,6 @@
 {
  "climate": "SYNTHETIC_TEST (seed sim5) — non osservato",
- "balance": "3.5.22.5",
+ "balance": "3.5.22.6",
  "rows": [
   {
    "starter": "Nocellara T",
@@ -329,29 +329,29 @@
   {
    "starter": "Nocellara T",
    "season": 4,
-   "cropKg": 8410,
+   "cropKg": 8167,
    "potentialKg": 70000,
    "harvestedKg": 0,
-   "lostKg": 8410,
+   "lostKg": 8167,
    "tableKg": 0,
    "oilKg": 0,
    "rejectKg": 0,
    "workEur": 0,
    "materialsEur": 0,
    "harvestEur": 0,
-   "waterEur": 593,
-   "waterM3": 2119,
+   "waterEur": 26,
+   "waterM3": 92,
    "depreciationEur": 2333,
    "maintenanceEur": 350,
    "health": 0.987,
    "fertility": 0.72,
-   "reserves": 46,
+   "reserves": 46.1,
    "summerCoverage": 0.099,
-   "note": "ordine CO02 rifiutato: liquidità insufficiente; ordine CO04 rifiutato: liquidità insufficiente; trattamenti rifiutata: materiali insufficienti; raccolta rifiutata: liquidità insufficiente",
+   "note": "ordine CO04 rifiutato: liquidità insufficiente; trattamenti rifiutata: materiali insufficienti; raccolta rifiutata: liquidità insufficiente",
    "cashEur": 0,
    "freshStockKg": 171152,
    "freshStockEur": 115200,
-   "materialsStockEur": 3940
+   "materialsStockEur": 6275
   },
   {
    "starter": "Coratina I",
@@ -437,10 +437,10 @@
   {
    "starter": "Nocellara T",
    "season": 5,
-   "cropKg": 6340,
+   "cropKg": 6343,
    "potentialKg": 70000,
    "harvestedKg": 0,
-   "lostKg": 6340,
+   "lostKg": 6343,
    "tableKg": 0,
    "oilKg": 0,
    "rejectKg": 0,
@@ -459,7 +459,7 @@
    "cashEur": 0,
    "freshStockKg": 171152,
    "freshStockEur": 115200,
-   "materialsStockEur": 3940
+   "materialsStockEur": 6275
   },
   {
    "starter": "Coratina I",

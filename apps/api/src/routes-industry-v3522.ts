@@ -229,7 +229,7 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     return created(reply, await v3522.replaceAsset(pool, { worldId, companyId, userId: user.id, assetId: req.params.id, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
   });
   // ---------------------------------------------------------------------------------------------- M05-S01/S02 magazzino
-  const PkgBody = z.object({ sku: z.string().regex(/^(PK\d{2}|carton|pallet)$/), units: z.number().int().positive().max(10_000_000), supplierTier: z.string().min(1).max(40) });
+  const PkgBody = z.object({ sku: z.string().regex(/^(PK\d{2}|carton|pallet)$/), units: z.number().int().positive().max(10_000_000), supplierTier: z.string().min(1).max(40), useSupplierCredit: z.boolean().optional() });
   app.get<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/inventory', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     return v3522.siteInventory(pool, worldId, companyId, req.params.id, clock.now());
@@ -240,8 +240,8 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/packaging', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    const b = PkgBody.extend({ expectedTotalEur: Money.optional() }).parse(req.body);
-    return created(reply, await v3522.orderPackaging(pool, { worldId, companyId, userId: user.id, request: { siteId: req.params.id, sku: b.sku, units: b.units, supplierTier: b.supplierTier }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+    const b = PkgBody.extend({ expectedTotalEur: Money.optional(), expectedCreditEur: Money.optional() }).parse(req.body);
+    return created(reply, await v3522.orderPackaging(pool, { worldId, companyId, userId: user.id, request: { siteId: req.params.id, sku: b.sku, units: b.units, supplierTier: b.supplierTier, ...(b.useSupplierCredit !== undefined ? { useSupplierCredit: b.useSupplierCredit } : {}) }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.expectedCreditEur ? { expectedCreditEur: b.expectedCreditEur } : {}) }));
   });
   const FillBody = z.object({ sourceLotId: z.string().uuid(), formatId: z.enum(['PK04', 'PK08']) });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/fill/preview', async (req) => {

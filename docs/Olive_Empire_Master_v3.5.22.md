@@ -2,7 +2,7 @@
 
 Specifiche consolidate del motore · documento per implementazione
 
-Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.5).
+Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.6).
 
 **Revisione 3.5.22.1 (2026-11-30, approvazioni del proprietario).** Recepisce DEC-012 (età iniziale dello starter), MIG-DISC-07 (concessione starter registro per Arbequina S e Koroneiki S) e P0-02 (durata di installazione dell'impianto irriguo) in §3 e §4; nessun'altra regola è cambiata. La release 3.5.22 precedente resta archiviata in `docs/balance-history/` con il suo hash e non viene riscritta.
 
@@ -13,6 +13,8 @@ Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla
 **Revisione 3.5.22.4 (2026-12-01, decisione del proprietario che supera DEC-047).** Elimina in §6 il pagamento a stati di avanzamento lavori (SAL) delle nuove costruzioni industriali: preventivo completo, prenotazione del 100% della liquidità all'avvio, pagamento integrale e iscrizione dell'immobilizzazione al completamento, attivazione solo al completamento; con durata zero pagamento e attivazione nella stessa transazione. Rimossa la chiave `property.construction_SAL`. Tempi, prezzi e regole di finanziamento (§15) invariati. La release 3.5.22.3 è archiviata in `docs/balance-history/`.
 
 **Revisione 3.5.22.5 (2026-12-01, approvazioni del proprietario P0-18, P0-19, P0-20).** Recepisce in §2 e §7 le tare definitive dei formati, dei cartoni e dei pallet con la regola del peso lordo, il costo di pulizia per ciclo dei fusti e degli IBC riutilizzabili con i relativi stati, e l'orario fisso del reso automatico dei vuoti (giovedì 20:00 UTC). Le tratte che richiedono la matrice delle distanze restano bloccate. Nessun altro valore o regola è cambiato. La release 3.5.22.4 è archiviata in `docs/balance-history/`.
+
+**Revisione 3.5.22.6 (2026-12-01, approvazione del proprietario P0-13).** Recepisce in §9 il massimale del credito fornitori: `market.supplier_credit_cap` = 20% del patrimonio prudenziale positivo, unico per azienda e condiviso tra tutti i fornitori, ridotto dall'esposizione aperta. Anticipi e giorni di saldo per punteggio (`market.supplier_credit`) invariati; fido bancario (§13) invariato e separato. Nessun altro valore o regola è cambiato. La release 3.5.22.5 è archiviata in `docs/balance-history/`.
 
 ## 1. Contratto di configurazione e obiettivo
 
@@ -321,7 +323,7 @@ Per confezionato calcolare C_ref con semilavorato corrente, BOM, lavorazioni e p
 
 ### Fornitori e trasporti
 
-Fornitori NPC per fascia prezzo/tempo `market.supplier_tiers`, credito commerciale secondo score e anticipo `market.supplier_credit`; saldo nella scadenza contrattuale, automatico. Limiti credito e minimi SKU da completare. Materiali e packaging sono scorte fisiche, non generati gratuitamente. Acquisto in quantità applica solo sconto pertinente, non cumulato per transazioni distinte.
+Fornitori NPC per fascia prezzo/tempo `market.supplier_tiers`, credito commerciale secondo score e anticipo `market.supplier_credit`; saldo nella scadenza contrattuale, automatico. Massimale del credito fornitori (3.5.22.6, `market.supplier_credit_cap`): `credito_disponibile = max(0, 0,20 × max(patrimonio_prudenziale, 0) − esposizione_aperta)`, unico per azienda e condiviso tra tutti i fornitori, non replicato per fornitore. L'esposizione aperta comprende il credito prenotato sugli ordini non ancora fatturati e i debiti verso fornitori non ancora saldati. La prenotazione è atomica all'assunzione dell'impegno; il pagamento del debito ripristina la disponibilità; il valore si ricalcola al variare del patrimonio. Con patrimonio nullo o negativo nessun nuovo credito; se il patrimonio scende sotto il livello che copre l'esposizione esistente si bloccano i nuovi utilizzi, senza richieste automatiche di rimborso anticipato. Il credito fornitori è separato dal fido bancario (§13) e le passività sono iscritte tra i debiti verso fornitori. Minimi SKU da completare. Materiali e packaging sono scorte fisiche, non generati gratuitamente. Acquisto in quantità applica solo sconto pertinente, non cumulato per transazioni distinte.
 
 Tutta la logistica merci è esternalizzata, compratore paga; nessuna flotta o frigorifero. Trattori agricoli non sono vettori interdistrettuali. Distanza da `logistics.distance_matrix_km` validata, tariffa e tempo per fascia; sconto interpolato per pallet equivalenti della singola spedizione stessa origine/destinazione. Fusti, IBC e sfuso fresco hanno equivalenze nel registro; conteggio fisico dei contenitori non cambia. Raggruppare solo spedizioni realmente compatibili. Trasporto di input/acquisto asset capitalizzato al costo storico appropriato; consegna finale a carico cliente, preparazione ordine a carico venditore. Nessuna tariffa geografica inventata se matrice non presente. Stato spedizione riserva input/output e capacità destinazione; partenza e arrivo atomici/idempotenti. GDO paga dopo `market.gdo_payment_real_h` dalla partenza, altre vendite secondo contratto. Nessuna ricomparsa di merce in viaggio.
 

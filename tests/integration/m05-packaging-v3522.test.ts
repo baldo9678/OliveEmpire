@@ -40,7 +40,8 @@ const stockValueMatches = async (c: string) => {
 };
 const cashFree = async (c: string) => Number((await one<{ a: string }>(pool, `SELECT (a.balance - coalesce((SELECT sum(amount) FROM cash_reservations x WHERE x.company_id = a.company_id AND x.state = 'active'),0))::text AS a FROM accounts a WHERE a.company_id = $1 AND a.code = '1000'`, [c])).a);
 const buySite = async (p: P) => ((await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).json() as { siteId: string }).siteId;
-const order = (p: P, s: string, sku: string, units: number) => post(p, `/api/v1/warehouse/sites/${s}/packaging`, { sku, units, supplierTier: 'regionale' });
+// acquisto del packaging tutto in liquidità (il credito fornitori P0-13 è verificato in p0-13-supplier-credit-v3522)
+const order = (p: P, s: string, sku: string, units: number) => post(p, `/api/v1/warehouse/sites/${s}/packaging`, { sku, units, supplierTier: 'regionale', useSupplierCredit: false });
 const ANALYSIS = { phenols: 300, oleic: 72, linoleic: 9, palmitic: 13, fruity: 6, bitter: 3, pungent: 3, acidity: 0.2, pv: 6, k232: 1.8, k270: 0.12, deltaK: 0.003, defects: 0, retentionPhenols: 0.9, retentionAroma: 0.9, harmony: 0.9, oxidation: 0.1 };
 async function oilSite(p: P, liters: number, bookEur: string) {
   const s = await buySite(p);

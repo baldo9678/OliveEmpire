@@ -11,6 +11,7 @@ import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
+import { invoiceSupplierCredit, reserveSupplierCredit } from './supplier-credit';
 import type pg from 'pg';
 
 /**
@@ -114,12 +115,11 @@ export function materialQuoteDto(reg: Parameters<typeof materialQuote>[0], sku: 
   return { sku, qtyKg: String(qtyKg), supplierTier: tier, unitBaseEur: String(q.unitBaseEur), tierFactor: q.tierFactor, discount: q.discount,
     discountStatus: q.discountStatus, discountReason: q.discountStatus === 'not_calibrated' ? 'Sconti fitofarmaci: soglie non ancora calibrate nel Balance (nessuno sconto applicato)' : null,
     totalEur: q.totalEur.toFixed(2), deliveryRealH: t.delivery_h,
-    minimumStatus: 'not_defined', minimumReason: 'market.supplier_minimum_by_sku pendente: nessun minimo applicato (gate di lancio)',
-    creditStatus: 'unavailable', creditReason: 'Credito fornitore (market.supplier_credit_cap) pendente: pagamento con liquidità propria alla consegna' };
+    minimumStatus: 'not_defined', minimumReason: 'market.supplier_minimum_by_sku pendente: nessun minimo applicato (gate di lancio)' };
 }
 
 /** Ordine materiale: cassa prenotata all'ordine, pagamento e lotto nel deposito del distretto alla consegna. */
-export async function orderMaterial(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; sku: string; qtyKg: number; supplierTier: string; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function orderMaterial(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; sku: string; qtyKg: number; supplierTier: string; idempotencyKey: string; now: Date; expectedTotalEur?: string; useSupplierCredit?: boolean; expectedCreditEur?: string }) {
   return withTx(pool, async (tx) => {
     const prev = await maybeOne<{ id: string; sku: string; qty_kg: string }>(tx, 'SELECT id, sku, qty_kg::text FROM agri_material_orders WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) {
@@ -135,10 +135,11 @@ export async function orderMaterial(pool: pg.Pool, i: { worldId: string; company
       `INSERT INTO agri_material_orders(world_id, company_id, district_id, sku, qty_kg, supplier_tier, total_eur, quote, ordered_at, deliver_at, idempotency_key)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [i.worldId, i.companyId, i.districtId, i.sku, i.qtyKg, i.supplierTier, q.totalEur, JSON.stringify(q), i.now, deliverAt, i.idempotencyKey]);
-    await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: MATERIAL_SOURCE, sourceId: row.id, amount: q.totalEur });
+    const pay = await reserveSupplierCredit(tx, w, { companyId: i.companyId, sourceType: 'agri_material', sourceId: row.id, total: D(q.totalEur), useCredit: i.useSupplierCredit !== false, expectedCreditEur: i.expectedCreditEur, at: i.now });
+    if (pay.cashEur.gt(0)) await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: MATERIAL_SOURCE, sourceId: row.id, amount: pay.cashEur });
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'AGRI_MATERIAL_DELIVERY', ...eventSpec('AGRI_MATERIAL_DELIVERY'), executeAt: deliverAt,
       payload: { orderId: row.id }, idempotencyKey: `agri-material:${row.id}` });
-    return { created: true, orderId: row.id, deliverAt: deliverAt.toISOString(), quote: q };
+    return { created: true, orderId: row.id, deliverAt: deliverAt.toISOString(), quote: q, cashEur: pay.cashEur.toFixed(2), creditEur: pay.creditEur.toFixed(2) };
   });
 }
 
@@ -154,9 +155,12 @@ export async function deliverMaterial(tx: Tx, orderId: string, at: Date): Promis
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'purchase',$5,$6,100,$7)`,
     [o.world_id, o.company_id, `agri-material:${orderId}`, lot.id, o.qty_kg, o.total_eur, at]);
   await lockOwnCash(tx, o.company_id);
-  await consumeCashReservation(tx, o.company_id, MATERIAL_SOURCE, orderId, o.total_eur);
+  const w = await loadWorldV3522(tx, o.world_id);
+  const credit = await invoiceSupplierCredit(tx, w, o.company_id, 'agri_material', orderId, at); const cashPart = D(o.total_eur).minus(credit);
+  if (cashPart.gt(0)) await consumeCashReservation(tx, o.company_id, MATERIAL_SOURCE, orderId, cashPart.toFixed(2));
   await postEntry(tx, { companyId: o.company_id, eventId: `agri-material:${orderId}`, postingKey: 'delivery', effectiveAt: at,
-    description: `Consegna ${o.sku} ${o.qty_kg} kg (${o.district_id})`, lines: [{ accountCode: INVENTORY_ACCOUNT, debit: o.total_eur }, { accountCode: ACCOUNT.CASH, credit: o.total_eur }] });
+    description: `Consegna ${o.sku} ${o.qty_kg} kg (${o.district_id})`, lines: [{ accountCode: INVENTORY_ACCOUNT, debit: o.total_eur },
+      ...(cashPart.gt(0) ? [{ accountCode: ACCOUNT.CASH, credit: cashPart.toFixed(2) }] : []), ...(credit.gt(0) ? [{ accountCode: SUPPLIER_PAYABLE_ACCOUNT, credit: credit.toFixed(2) }] : [])] });
   await tx.query(`UPDATE agri_material_orders SET status = 'delivered', lot_id = $2 WHERE id = $1`, [orderId, lot.id]);
   await writeOutbox(tx, { worldId: o.world_id, companyId: o.company_id, type: 'AGRI_MATERIAL_DELIVERED', aggregateType: 'agri_material_order', aggregateId: orderId, payload: { sku: o.sku, qtyKg: o.qty_kg }, actor: 'engine:3.5.22' });
   return true;

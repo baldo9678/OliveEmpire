@@ -24,6 +24,7 @@ import { PlotFolderPage } from './pages/land/PlotFolderPage';
 import { AuctionsPage, MarketPage, P2PMarketPage } from './pages/market/MarketPages';
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
+import { SupplierCreditPage } from './pages/finance/SupplierCredit';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -69,6 +70,7 @@ export function Routes() {
           case 'OE-004': return <WarehousePage />;
           case 'OE-071': return <LotExpiryPage />;
           case 'OE-079': return <TransitPage />;
+          case 'OE-081': return <SupplierCreditPage />;
           case 'OE-080': return <ContainersPage />;
           case 'OE-005': return <MarketPage />;
           case 'OE-023': return <P2PMarketPage />;

@@ -1,0 +1,6 @@
+
+> olive-empire@0.1.0 m00:validate /home/claude/oliveempire
+> tsx scripts/m00/validate-balance.ts
+
+[m00:validate] Balance 3.5.22.6 valido — hash 668da868a767cf9d25ec623a6922be928891d9d16b71d8d422445238a34bbe95; pending 13; non applicabili 90; categorie legacy 420 (mapped 375, tecnologia_ritirata 45)
+EXIT 0

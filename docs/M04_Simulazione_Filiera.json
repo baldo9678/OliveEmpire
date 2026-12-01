@@ -1,12 +1,12 @@
 {
  "climate": "SYNTHETIC_TEST (seed filiera) — non osservato",
- "balance": "3.5.22.5",
+ "balance": "3.5.22.6",
  "provisional": "DEC-036…DEC-045 provvisorie (utilizzo normale 50%)",
  "report": {
   "Nocellara T": {
    "cashStart": 250000,
-   "cashAfterAgriSetup": 196989.21,
-   "cashAfterIndustrySetup": 95050.77,
+   "cashAfterAgriSetup": 202169.6,
+   "cashAfterIndustrySetup": 100231.16,
    "rentEur": 10350.75,
    "depositEur": 2587.69,
    "capexEur": 89000,
@@ -169,6 +169,7 @@
       "canoni": 20701.5,
       "capex": 124000,
       "capitale": -250000,
+      "debiti": 0,
       "deposito": 2587.69,
       "opex": 33847.43,
       "scorte": 61854.88
@@ -187,8 +188,8 @@
   },
   "Coratina I": {
    "cashStart": 250000,
-   "cashAfterAgriSetup": 203091.85,
-   "cashAfterIndustrySetup": 62153.41,
+   "cashAfterAgriSetup": 207063.77,
+   "cashAfterIndustrySetup": 66125.33,
    "rentEur": 10350.75,
    "depositEur": 2587.69,
    "capexEur": 128000,
@@ -211,18 +212,18 @@
    "waitingH": 3.11,
    "oilBookValueEur": 13287.689999999999,
    "oilCostPerL": 1.274,
-   "oilQ": 94.08,
+   "oilQ": 95.88,
    "oilClass": "EVO",
-   "phenols": 622,
-   "acidity": 0.152,
+   "phenols": 648,
+   "acidity": 0.137,
    "projection": [
-    "0.5 annate: Q 93.2 EVO",
-    "1 annate: Q 92.3 EVO",
-    "2 annate: Q 90.5 EVO"
+    "0.5 annate: Q 95.1 EVO",
+    "1 annate: Q 94.3 EVO",
+    "2 annate: Q 92.5 EVO"
    ],
    "blend": {
     "ok": true,
-    "q": 93.34,
+    "q": 93.99,
     "cls": "EVO",
     "outputL": 6653.333333333334,
     "totalCostEur": "15147.15",
@@ -316,6 +317,7 @@
       "canoni": 20701.5,
       "capex": 163000,
       "capitale": -250000,
+      "debiti": 0,
       "deposito": 2587.69,
       "opex": 29453.89,
       "scorte": 30431.55
@@ -341,8 +343,9 @@
    "agri-asset-season|maintenance|5100|D 700.00|C 0.00",
    "agri-harvest|harvest|1000|D 0.00|C 36000.00",
    "agri-harvest|harvest|1200|D 36000.00|C 0.00",
-   "agri-material|delivery|1000|D 0.00|C 10360.79",
+   "agri-material|delivery|1000|D 0.00|C 5180.40",
    "agri-material|delivery|1200|D 10360.79|C 0.00",
+   "agri-material|delivery|2000|D 0.00|C 5180.39",
    "agri-pass|materials|1200|D 0.00|C 10360.79",
    "agri-pass|materials|5100|D 10360.79|C 0.00",
    "agri-pass|work|1000|D 0.00|C 11800.00",
@@ -366,7 +369,9 @@
    "irrigation-install|capex|1000|D 0.00|C 35000.00",
    "irrigation-install|capex|1510|D 35000.00|C 0.00",
    "starter|starter-cash|1000|D 250000.00|C 0.00",
-   "starter|starter-cash|3000|D 0.00|C 250000.00"
+   "starter|starter-cash|3000|D 0.00|C 250000.00",
+   "supplier-credit|settle|1000|D 0.00|C 5180.39",
+   "supplier-credit|settle|2000|D 5180.39|C 0.00"
   ],
   "Coratina I": [
    "agri-asset-season|depreciation|1590|D 0.00|C 4666.66",
@@ -375,8 +380,9 @@
    "agri-asset-season|maintenance|5100|D 700.00|C 0.00",
    "agri-harvest|harvest|1000|D 0.00|C 7209.85",
    "agri-harvest|harvest|1200|D 7209.85|C 0.00",
-   "agri-material|delivery|1000|D 0.00|C 7943.86",
+   "agri-material|delivery|1000|D 0.00|C 3971.94",
    "agri-material|delivery|1200|D 7943.86|C 0.00",
+   "agri-material|delivery|2000|D 0.00|C 3971.92",
    "agri-pass|materials|1200|D 0.00|C 7943.86",
    "agri-pass|materials|5100|D 7943.86|C 0.00",
    "agri-pass|work|1000|D 0.00|C 7325.89",
@@ -401,6 +407,8 @@
    "irrigation-install|capex|1510|D 35000.00|C 0.00",
    "starter|starter-cash|1000|D 250000.00|C 0.00",
    "starter|starter-cash|3000|D 0.00|C 250000.00",
+   "supplier-credit|settle|1000|D 0.00|C 3971.92",
+   "supplier-credit|settle|2000|D 3971.92|C 0.00",
    "test-fixture|fixture|1000|D 0.00|C 9000.00",
    "test-fixture|fixture|1200|D 9000.00|C 0.00"
   ]

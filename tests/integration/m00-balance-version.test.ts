@@ -16,7 +16,10 @@ afterAll(async () => pool?.end());
 /** 3.5.22.5 (P0-18, P0-19, P0-20): chiavi approvate, rimosse prima dei confronti profondi con le release archiviate. */
 const V35225_KEYS = ['packaging.tare_kg_by_format', 'packaging.container_cleaning_eur', 'clock.empty_return_utc_hour'];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function stripV35225(d: any) { delete d.packaging.tare_kg_by_format; delete d.packaging.container_cleaning_eur; delete d.clock.empty_return_utc_hour; for (const k of V35225_KEYS) delete d.meta.pending_notes[k]; }
+function stripV35225(d: any) { delete d.packaging.tare_kg_by_format; delete d.packaging.container_cleaning_eur; delete d.clock.empty_return_utc_hour; for (const k of V35225_KEYS) delete d.meta.pending_notes[k]; stripV35226(d); }
+/** 3.5.22.6 (P0-13): massimale del credito fornitori. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function stripV35226(d: any) { delete d.market.supplier_credit_cap; delete d.meta.pending_notes['market.supplier_credit_cap']; }
 
 describe('M00: snapshot del Balance v3.5.22', () => {
   const reg = loadBalance();
@@ -27,12 +30,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(a.created).toBe(true);
     expect(b).toEqual({ id: a.id, created: false });
     const row = await one<{ version: string; config_hash: string }>(pool, 'SELECT version, config_hash FROM balance_versions WHERE id = $1', [a.id]);
-    expect(row).toEqual({ version: '3.5.22.5', config_hash: reg.hash });
+    expect(row).toEqual({ version: '3.5.22.6', config_hash: reg.hash });
     await assertBalanceSnapshot(pool, reg);
   });
 
   it('lo snapshot salvato in jsonb ricostruisce lo stesso registro (stesso hash)', async () => {
-    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.5'`);
+    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.6'`);
     expect(createRegistry(row.config).hash).toBe(reg.hash);
   });
 
@@ -42,12 +45,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     const altered = createRegistry(d);
     await expect(registerBalanceVersion(pool, altered)).rejects.toThrow(/hash diverso/);
     await expect(assertBalanceSnapshot(pool, altered)).rejects.toThrow(/diverso/);
-    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.5'`);
+    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.6'`);
     expect(n.length).toBe(1);
   });
 
   it('registrazioni concorrenti producono una sola riga', async () => {
-    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.5'`);
+    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.6'`);
     const r = await Promise.all([registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg)]);
     expect(r.filter((x) => x.created).length).toBe(1);
     expect(new Set(r.map((x) => x.id)).size).toBe(1);
@@ -70,8 +73,8 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     await pool.query('DELETE FROM balance_versions WHERE version = $1', ['3.5.22']);
     await pool.query(`INSERT INTO balance_versions(version, effective_season, config_hash, config, changelog) VALUES ('3.5.22', 1, $1, $2::jsonb, 'archivio')`, [old.hash, JSON.stringify(raw)]);
     const current = await registerBalanceVersion(pool, reg);
-    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.5') ORDER BY version`);
-    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.5', config_hash: reg.hash }]);
+    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.6') ORDER BY version`);
+    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.6', config_hash: reg.hash }]);
     expect(old.hash).not.toBe(reg.hash);
     expect(current.id).toBeTruthy();
   });
@@ -93,7 +96,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('2f754fc70290d8718c8159290ac78cb036831fc6b6d4f9391c78aa8f0c8abafe');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.2', 24, 14]);
+    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.2', 24, 13]);
     const keys = ['industry.pack_process_time_share', 'industry.transfer_process_eur', 'industry.silo.underground_preparation_eur_m2', 'industry.wear.upgrade_wear_recovery',
       'industry.wear.revision_cost', 'industry.wear.revision_life_recovery', 'industry.wear.replacement_install_h'];
     for (const k of keys) { expect(old.isPending(k)).toBe(true); expect(reg.isPending(k)).toBe(false); }
@@ -116,7 +119,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('c17176a69a163f63122e32d27a815a5519ffb67b59f8aa503e63958eadead76f');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.3', 17, 14]);
+    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.3', 17, 13]);
     expect(old.param('property.construction_SAL')).toEqual([0.3, 0.4, 0.3]);
     expect(() => reg.param('property.construction_SAL')).toThrow(/inesistente/);
     const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
@@ -131,7 +134,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('ba7a24608214c0e1aca07a502454b2e9ee6d0091eadfa8fa8d8bb14fba5ee06e');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.4', 17, 14]);
+    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.4', 17, 13]);
     for (const k of V35225_KEYS) { expect(old.isPending(k)).toBe(true); expect(reg.isPending(k)).toBe(false); }
     expect(reg.param('packaging.tare_kg_by_format')).toEqual({ PK01: 0.25, PK02: 0.4, PK03: 0.5, PK04: 8, PK05: 0.35, PK06: 0.5, PK07: 0.3, PK08: 60, PK09: 0.15, PK10: 0.4, carton: 0.3, pallet: 25 });
     expect(reg.param('packaging.container_cleaning_eur')).toEqual({ PK04: 5, PK08: 15 });
@@ -142,12 +145,31 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(old.hash).not.toBe(reg.hash);
   });
 
+  it('la release 3.5.22.5 archiviata resta immutabile; la 3.5.22.6 cambia solo il massimale del credito fornitori (P0-13)', async () => {
+    const file = join(dirname(DEFAULT_BALANCE_PATH), 'balance-history', 'Olive_Empire_Balance_v3.5.22.5.sha256-d7da0bd3.json');
+    const bytes = readFileSync(file);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('d7da0bd39da6bced0b48c461507bb1c8522ae58235fc1aeddbc013277e022bcd');
+    const raw = JSON.parse(bytes.toString('utf8'));
+    const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.5', 14, '3.5.22.6', 13]);
+    expect(old.isPending('market.supplier_credit_cap')).toBe(true);
+    expect(reg.isPending('market.supplier_credit_cap')).toBe(false);
+    expect(reg.param('market.supplier_credit_cap')).toEqual({ prudential_equity_fraction: 0.2 });
+    // anticipi e giorni di saldo per punteggio invariati
+    expect(reg.param('market.supplier_credit')).toEqual(old.param('market.supplier_credit'));
+    const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
+    for (const d of [raw, cur]) { delete d.meta.version; delete d.meta.release_notes; stripV35226(d); }
+    expect(cur).toEqual(raw);
+    const master = readFileSync(join(dirname(DEFAULT_BALANCE_PATH), 'balance-history', 'Olive_Empire_Master_v3.5.22.5.sha256-155ae495.md'));
+    expect(createHash('sha256').update(master).digest('hex')).toBe('155ae495c632d22a07c0779760c62bbfad4280c2caa5825fe2aa934585abf04d');
+  });
+
   it('i mondi legacy restano sul proprio catalogo e in quadratura', async () => {
     await assertWorldsOnCurrentBalance(pool);
     const w = await one<{ version: string; engine_version: string }>(pool,
       'SELECT b.version, w.engine_version FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1', [worldId]);
     expect(w.engine_version).toBe('legacy');
-    expect(w.version).not.toBe('3.5.22.5');
+    expect(w.version).not.toBe('3.5.22.6');
     const companies = await many<{ id: string }>(pool, 'SELECT id FROM companies WHERE world_id = $1', [worldId]);
     for (const c of companies) expect((await reconcile(pool, c.id)).ok).toBe(true);
   });

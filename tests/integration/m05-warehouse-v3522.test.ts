@@ -75,7 +75,11 @@ describe('M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIF
     inv = (await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv;
     expect(inv.warehouse).toMatchObject({ occupied: 2, reserved: 0, free: 10 });
     expect(inv.lots.filter((l) => l.product === 'PACKAGING')).toEqual([expect.objectContaining({ category: 'PK06', quantity: 1200, available: 1200, bookValueEur: q.totalEur.toFixed(2) })]);
-    expect(await acct(p.companyId, '1000')).toBeCloseTo(cash0 - q.totalEur.toNumber(), 2);
+    // P0-13 (3.5.22.6): anticipo minimo 50% in liquidità, il resto a credito fornitori come debito alla consegna
+    const credit = Number((r.json() as { creditEur: string }).creditEur);
+    expect(credit).toBeCloseTo(Math.floor(q.totalEur.toNumber() * 0.5 * 100) / 100, 2);
+    expect(await acct(p.companyId, '1000')).toBeCloseTo(cash0 - (q.totalEur.toNumber() - credit), 2);
+    expect(await acct(p.companyId, '2000')).toBeCloseTo(credit, 2);
     await withTx(pool, (tx) => v3522.deliverPackaging(tx, oid, at(now + 1))); // evento riconsegnato: nessun doppio ingresso
     expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM inventory_lots WHERE company_id = $1 AND product_code = 'PACKAGING'`, [p.companyId])).n).toBe('1');
     // capacità fisica: 20.000 cartoni = 20 posti su 10 liberi → rifiuto, nulla prenotato

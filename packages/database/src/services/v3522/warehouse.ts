@@ -16,6 +16,7 @@ import { closeWarehouseReservation, reserveWarehousePlaces, warehouseState } fro
 import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
 import { decayedQuality } from './agri-planning';
 import { freightQuote } from './freight';
+import { invoiceSupplierCredit, paymentDto, reserveSupplierCredit, SUPPLIER_PAYABLE, supplierPaymentPlan } from './supplier-credit';
 import type pg from 'pg';
 
 /**
@@ -60,7 +61,7 @@ export async function warehouseOccupiedPlaces(q: Queryable, w: WorldV3522, siteI
 }
 
 // ------------------------------------------------------------------------------------------------ OE-068 acquisto packaging
-export interface PkgOrderRequest { siteId: string; sku: string; units: number; supplierTier: string }
+export interface PkgOrderRequest { siteId: string; sku: string; units: number; supplierTier: string; useSupplierCredit?: boolean }
 async function orderPlan(q: Queryable, w: WorldV3522, companyId: string, r: PkgOrderRequest, lock: boolean) {
   const s = await siteFor(q, w.id, companyId, r.siteId, lock);
   const quote = pkgOrderQuote(w.reg, r.sku, r.units, r.supplierTier);
@@ -79,17 +80,18 @@ export async function pkgOrderPreview(q: Queryable, worldId: string, companyId: 
   const w = await loadWorldV3522(q, worldId);
   const p = await orderPlan(q, w, companyId, r, false);
   const cash = D((await one<{ a: string }>(q, `SELECT (a.balance - coalesce((SELECT sum(amount) FROM cash_reservations x WHERE x.company_id = a.company_id AND x.state = 'active'),0))::text AS a FROM accounts a WHERE a.company_id = $1 AND a.code = '1000'`, [companyId])).a);
-  if (p.quote && cash.lt(p.quote.totalEur)) p.blocked.push({ reason: 'INSUFFICIENT_FUNDS', message: `Liquidità propria insufficiente (${money(cash)} €)` });
+  const plan = p.quote ? await supplierPaymentPlan(q, w, companyId, p.quote.totalEur, r.useSupplierCredit !== false) : null;
+  if (plan && cash.lt(plan.cashEur)) p.blocked.push({ reason: 'INSUFFICIENT_FUNDS', message: `Liquidità propria insufficiente per la parte in liquidità (${money(cash)} €)` });
   const f = packFormat(w.reg, r.sku);
   return {
     sku: r.sku, label: f ? `${f.id} ${f.formato}` : r.sku === 'carton' ? 'Cartoni' : 'Pallet', container: p.quote?.container ?? false,
     quote: p.quote ? { units: p.quote.units, unitBaseEur: p.quote.unitBaseEur, tierFactor: p.quote.tierFactor, discount: p.quote.discount, unitEur: p.quote.unitEur.toFixed(4), totalEur: money(p.quote.totalEur), deliveryRealH: p.quote.deliveryRealH } : null,
-    places: p.places, warehouse: p.space, blocked: p.blocked,
+    places: p.places, warehouse: p.space, blocked: p.blocked, payment: plan ? paymentDto(plan) : null,
     notes: ['Sconto per SKU sulla quantità dell’ordine (nodi del registro), mai cumulato tra ordini; fusti e IBC senza sconto.', 'Prezzo della fascia fornitore come costo a destino; nessun costo di tratta inventato (P0-09).',
-      'Minimi per SKU (`market.supplier_minimum_by_sku`) non definiti: nessun minimo applicato.', 'Credito fornitore (`market.supplier_credit_cap`) non definito: liquidità propria prenotata all’ordine, pagamento alla consegna.'],
+      'Minimi per SKU (`market.supplier_minimum_by_sku`) non definiti: nessun minimo applicato.', 'Pagamento: la parte in liquidità è prenotata all’ordine e pagata alla consegna; la parte a credito fornitori diventa debito alla consegna e si salda al giorno di saldo (OE-081).'],
   };
 }
-export async function orderPackaging(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; request: PkgOrderRequest; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function orderPackaging(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; request: PkgOrderRequest; idempotencyKey: string; now: Date; expectedTotalEur?: string; expectedCreditEur?: string }) {
   return withTx(pool, async (tx) => {
     const prev = await maybeOne<{ id: string; sku: string; units: number }>(tx, 'SELECT id, sku, units FROM pkg_orders WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.sku !== i.request.sku || prev.units !== i.request.units) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro ordine'); return { created: false, orderId: prev.id }; }
@@ -102,9 +104,10 @@ export async function orderPackaging(pool: pg.Pool, i: { worldId: string; compan
     const o = await one<{ id: string }>(tx, `INSERT INTO pkg_orders(world_id, company_id, site_id, sku, units, supplier_tier, total_eur, places, quote, ordered_at, deliver_at, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [i.worldId, i.companyId, p.s.id, i.request.sku, i.request.units, i.request.supplierTier, money(p.quote.totalEur), p.places, JSON.stringify({ ...p.quote, unitEur: p.quote.unitEur.toFixed(6), totalEur: money(p.quote.totalEur) }), i.now, deliverAt, i.idempotencyKey]);
     if (p.places > 0) await reserveWarehousePlaces(tx, { worldId: i.worldId, companyId: i.companyId, siteId: p.s.id, refType: PKG_RES, refId: o.id, places: p.places, at: i.now });
-    await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: PKG_RES, sourceId: o.id, amount: p.quote.totalEur });
+    const pay = await reserveSupplierCredit(tx, w, { companyId: i.companyId, sourceType: PKG_RES, sourceId: o.id, total: p.quote.totalEur, useCredit: i.request.useSupplierCredit !== false, expectedCreditEur: i.expectedCreditEur, at: i.now });
+    if (pay.cashEur.gt(0)) await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: PKG_RES, sourceId: o.id, amount: pay.cashEur });
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'PKG_ORDER_DELIVERY', ...eventSpec('PKG_ORDER_DELIVERY'), executeAt: deliverAt, payload: { orderId: o.id }, idempotencyKey: `pkg-order:${o.id}` });
-    return { created: true, orderId: o.id, totalEur: money(p.quote.totalEur), places: p.places, deliverAt: deliverAt.toISOString() };
+    return { created: true, orderId: o.id, totalEur: money(p.quote.totalEur), cashEur: money(pay.cashEur), creditEur: money(pay.creditEur), places: p.places, deliverAt: deliverAt.toISOString() };
   });
 }
 /** Consegna (evento, idempotente): pagamento, posti pallet da riservati a occupati, lotto di packaging o contenitori individuali. */
@@ -114,9 +117,11 @@ export async function deliverPackaging(tx: Tx, orderId: string, at: Date): Promi
   if (!o || o.status === 'delivered') return false;
   const w = await loadWorldV3522(tx, o.world_id);
   await lockOwnCash(tx, o.company_id);
-  await consumeCashReservation(tx, o.company_id, PKG_RES, orderId, o.total_eur);
+  const credit = await invoiceSupplierCredit(tx, w, o.company_id, PKG_RES, orderId, at); const cashPart = D(o.total_eur).minus(credit);
+  if (cashPart.gt(0)) await consumeCashReservation(tx, o.company_id, PKG_RES, orderId, money(cashPart));
   const ev = `pkg-order:${orderId}`;
-  await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'delivery', effectiveAt: at, description: `Consegna packaging ${o.sku} × ${o.units}`, lines: [{ accountCode: INVENTORY_ACCOUNT, debit: o.total_eur }, { accountCode: ACCOUNT.CASH, credit: o.total_eur }] });
+  await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'delivery', effectiveAt: at, description: `Consegna packaging ${o.sku} × ${o.units}`,
+    lines: [{ accountCode: INVENTORY_ACCOUNT, debit: o.total_eur }, ...(cashPart.gt(0) ? [{ accountCode: ACCOUNT.CASH, credit: money(cashPart) }] : []), ...(credit.gt(0) ? [{ accountCode: SUPPLIER_PAYABLE, credit: money(credit) }] : [])] });
   let lotId: string | null = null;
   if (isContainerFormat(w.reg, o.sku)) {
     const f = packFormat(w.reg, o.sku)!; const unit = f.famiglia === 'olio' ? 'l' : 'kg';

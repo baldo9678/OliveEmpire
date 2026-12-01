@@ -7,6 +7,7 @@ import { ApiError, post, request } from '../../api';
 import { useApi, useSession } from '../../session';
 import { CompareOwnCt } from './AgriPlanning';
 import { TECH_LABEL, pct } from './shared';
+import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
 
 /**
  * M03-S03/S04/S05 — Dialoghi e pagine operative (OE-013, 015, 045, 047, 048, 049, 050, 051, 052).
@@ -247,16 +248,17 @@ export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { 
   const district = districtSel ?? districts[0] ?? '';
   const [sku, setSku] = useState('CO01'); const [qty, setQty] = useState('1000'); const [tier, setTier] = useState('regionale');
   const stock = useApi<{ stock: Array<{ sku: string; availableKg: number; reservedKg: number }>; orders: Array<{ id: string; sku: string; qtyKg: string; status: string; deliverAt: string; totalEur: string }>; suppliers: Array<{ tier: string; price_factor: number; delivery_h: number }> }>(open && district ? `/agronomy/materials?districtId=${encodeURIComponent(district)}` : null, [district]);
-  const [q, setQ] = useState<{ totalEur: string; discount: number; discountReason: string | null; deliveryRealH: number; minimumReason: string; creditReason: string } | null>(null);
+  const [q, setQ] = useState<{ totalEur: string; discount: number; discountReason: string | null; deliveryRealH: number; minimumReason: string; payment: SupplierPayment } | null>(null);
+  const [useCredit, setUseCredit] = useState(true);
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const keyRef = useRef<{ intent: string; key: string } | null>(null);
-  const body = { districtId: district, sku, qtyKg: Number(qty), supplierTier: tier };
-  async function quote() { setMsg(null); try { setQ((await post<{ quote: typeof q }>('/agronomy/materials/quote', body)).quote); } catch (e) { setQ(null); setMsg(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
+  const body = { districtId: district, sku, qtyKg: Number(qty), supplierTier: tier, useSupplierCredit: useCredit };
+  async function quote(over?: Partial<typeof body>) { setMsg(null); try { setQ((await post<{ quote: typeof q }>('/agronomy/materials/quote', { ...body, ...over })).quote); } catch (e) { setQ(null); setMsg(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
   async function buy() {
     if (!q) return;
-    const intent = JSON.stringify(body) + q.totalEur; if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey('material') };
+    const intent = JSON.stringify(body) + q.totalEur + q.payment.creditEur; if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey('material') };
     setBusy(true);
-    try { await post('/agronomy/materials/orders', { ...body, expectedTotalEur: q.totalEur }, { 'Idempotency-Key': keyRef.current.key }); await refresh(); setMsg(`Ordine registrato: consegna nel deposito del distretto tra ${q.deliveryRealH} h reali.`); setQ(null); stock.reload(); }
+    try { await post('/agronomy/materials/orders', { ...body, expectedTotalEur: q.totalEur, expectedCreditEur: q.payment.creditEur }, { 'Idempotency-Key': keyRef.current.key }); await refresh(); setMsg(`Ordine registrato: consegna nel deposito del distretto tra ${q.deliveryRealH} h reali.`); setQ(null); stock.reload(); }
     catch (e) { setMsg(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
   }
   return (
@@ -272,7 +274,8 @@ export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { 
             <Select label="Fornitore" value={tier} onChange={(v) => { setTier(v); setQ(null); }} options={(stock.data?.suppliers ?? []).map((s) => ({ value: s.tier, label: `${s.tier} · fattore ${s.price_factor} · consegna ${formatDecimal(s.delivery_h.toFixed(2))} h` }))} />
           </div>
           <div><Button variant="secondary" onClick={() => void quote()}>Calcola preventivo</Button></div>
-          {q ? <QuoteSummary state="ready" lines={[{ label: `${sku} × ${qty} kg`, amount: q.totalEur }]} warnings={[q.discountReason ?? `Sconto quantità ${pct(String(q.discount), 1)}`, q.minimumReason, q.creditReason]} /> : null}
+          {q ? <QuoteSummary state="ready" lines={[{ label: `${sku} × ${qty} kg`, amount: q.totalEur }]} warnings={[q.discountReason ?? `Sconto quantità ${pct(String(q.discount), 1)}`, q.minimumReason]} /> : null}
+          {q ? <SupplierPaymentSummary payment={q.payment} useCredit={useCredit} onUseCredit={(v) => { setUseCredit(v); void quote({ useSupplierCredit: v }); }} /> : null}
           {msg ? <Banner tone="info">{msg}</Banner> : null}
           {stock.data ? <DataTable caption="Giacenze del deposito" rows={stock.data.stock} rowId={(s) => s.sku} emptyMessage="Deposito vuoto"
             columns={[{ key: 's', header: 'Prodotto', render: (s) => s.sku }, { key: 'a', header: 'Disponibile', align: 'right', render: (s) => <Quantity value={String(Math.round(s.availableKg))} unit="kg" /> }, { key: 'r', header: 'Riservato', align: 'right', render: (s) => <Quantity value={String(Math.round(s.reservedKg))} unit="kg" /> }]} /> : null}

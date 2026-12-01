@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.5 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `92f3d3d679ca87a91ee3101daf078f731113cff600ad5e36b6128a9d658cb270` |
-| sha256 del file | `d7da0bd39da6bced0b48c461507bb1c8522ae58235fc1aeddbc013277e022bcd` |
+| meta.version / schema_version | 3.5.22.6 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `668da868a767cf9d25ec623a6922be928891d9d16b71d8d422445238a34bbe95` |
+| sha256 del file | `b93c60cce49098a4b800de1ebd6a27be646c2fb39f4d990634bc4e57484b7253` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 14 (12 presenti come null, 2 assenti) |
+| Parametri pending (bloccanti) | 13 (11 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -22,15 +22,14 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 3 | `research.center_area_m2` | null | Research center space unresolved. |
 | 4 | `research.retrofit_prices` | null | Physical activation costs other than IN incremental percentages missing. |
 | 5 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
-| 6 | `market.supplier_credit_cap` | null | Supplier ceiling formula to validate. |
-| 7 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
-| 8 | `commercial.customer_size_distribution` | null | Distribution of small/medium/large demand and segment calibration pending. |
-| 9 | `commercial.b2b_aggregation_min_window_h` | null | Window for aggregating sub-pallet demand pending. |
-| 10 | `commercial.retail.rental_site_permission` | null | Optional retail building on rental complex not decided. |
-| 11 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
-| 12 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 13 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
-| 14 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 6 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
+| 7 | `commercial.customer_size_distribution` | null | Distribution of small/medium/large demand and segment calibration pending. |
+| 8 | `commercial.b2b_aggregation_min_window_h` | null | Window for aggregating sub-pallet demand pending. |
+| 9 | `commercial.retail.rental_site_permission` | null | Optional retail building on rental complex not decided. |
+| 10 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
+| 11 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
+| 12 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 13 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

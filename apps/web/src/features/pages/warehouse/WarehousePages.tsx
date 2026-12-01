@@ -6,6 +6,7 @@ import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 import { PackagingDialog, PackJobsCard } from './PackagingJob';
+import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
 
 /**
  * M05-S01/S02 — Magazzino (OE-004), acquisto packaging (OE-068), scadenze e declassamento (OE-071), merce in transito
@@ -79,13 +80,14 @@ export function WarehousePage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-068
-interface PkgPv { label: string; container: boolean; quote: { units: number; unitBaseEur: number; tierFactor: number; discount: number; unitEur: string; totalEur: string; deliveryRealH: number } | null; places: number; warehouse: Space | null; blocked: Array<{ reason: string; message: string }>; notes: string[] }
+interface PkgPv { label: string; container: boolean; quote: { units: number; unitBaseEur: number; tierFactor: number; discount: number; unitEur: string; totalEur: string; deliveryRealH: number } | null; places: number; warehouse: Space | null; blocked: Array<{ reason: string; message: string }>; notes: string[]; payment: SupplierPayment | null }
 export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRef }: { siteId: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [sku, setSku] = useState('PK06'); const [units, setUnits] = useState('1200'); const [tier, setTier] = useState('regionale'); const [pv, setPv] = useState<PkgPv | null>(null); const [err, setErr] = useState<string | null>(null);
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(`pkg-${crypto.randomUUID()}`);
-  const body = { sku, units: Number(units), supplierTier: tier };
-  async function preview() { setErr(null); try { setPv(await post<PkgPv>(`/warehouse/sites/${siteId}/packaging/preview`, body)); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
-  async function go() { setBusy(true); try { await post(`/warehouse/sites/${siteId}/packaging`, { ...body, expectedTotalEur: pv?.quote?.totalEur }, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Ordine registrato: merce in transito, liquidità e posti prenotati.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Ordine non riuscito')); } finally { setBusy(false); } }
+  const [useCredit, setUseCredit] = useState(true);
+  const body = { sku, units: Number(units), supplierTier: tier, useSupplierCredit: useCredit };
+  async function preview(over?: Partial<typeof body>) { setErr(null); try { setPv(await post<PkgPv>(`/warehouse/sites/${siteId}/packaging/preview`, { ...body, ...over })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
+  async function go() { setBusy(true); try { await post(`/warehouse/sites/${siteId}/packaging`, { ...body, expectedTotalEur: pv?.quote?.totalEur, ...(pv?.payment ? { expectedCreditEur: pv.payment.creditEur } : {}) }, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Ordine registrato: merce in transito, liquidità, credito fornitori e posti prenotati.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Ordine non riuscito')); } finally { setBusy(false); } }
   const reset = () => { setPv(null); k.current = `pkg-${crypto.randomUUID()}`; };
   return (
     <ConfirmDialog open title="Acquisto packaging" object="Preventivo per SKU, quantità, sconto e spazio" confirmLabel="Acquista" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
@@ -100,6 +102,7 @@ export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRe
         {pv?.quote ? <QuoteSummary state="ready" lines={[{ label: `${pv.label} × ${pv.quote.units}`, quantity: `${formatDecimal(String(pv.quote.unitBaseEur))} € base × ${formatDecimal(String(pv.quote.tierFactor))}`, unit: '' },
           { label: 'Sconto quantità (per SKU, su questo ordine)', quantity: fmt(pv.quote.discount * 100, 2), unit: '%' }, { label: 'Prezzo unitario', quantity: formatDecimal(pv.quote.unitEur), unit: '€' }, { label: 'Totale', amount: pv.quote.totalEur },
           { label: 'Posti pallet riservati', quantity: String(pv.places), unit: pv.container ? '(fusti e IBC all’esterno)' : '' }, { label: 'Consegna', quantity: fmt(pv.quote.deliveryRealH, 2), unit: 'h reali' }]} warnings={pv.notes} /> : null}
+        {pv?.quote ? <SupplierPaymentSummary payment={pv.payment} useCredit={useCredit} onUseCredit={(v) => { setUseCredit(v); k.current = `pkg-${crypto.randomUUID()}`; void preview({ useSupplierCredit: v }); }} /> : null}
         {pv?.warehouse ? <CapacityMeter total={pv.warehouse.capacity} occupied={pv.warehouse.occupied} reservedAdditional={pv.warehouse.reserved} unit="posti pallet" scope="Magazzino" /> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />
