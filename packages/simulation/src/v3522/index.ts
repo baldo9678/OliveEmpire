@@ -9,3 +9,4 @@ export * from './agri-ops';
 export * from './agri-bio';
 export * from './industry';
 export * from './oil';
+export * from './pipeline';

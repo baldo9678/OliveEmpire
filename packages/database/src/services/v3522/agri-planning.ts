@@ -174,7 +174,9 @@ export async function completeRenewal(tx: Tx, renewalId: string, at: Date): Prom
  */
 export interface FreshDestination {
   key: string; label: string; module: string;
-  availability(q: Queryable, companyId: string, districtId: string): Promise<{ status: 'available' | 'unavailable'; reason: string | null; locationId?: string }>;
+  availability(q: Queryable, companyId: string, districtId: string, lot?: { category: string; cultivar: string; kg: string }): Promise<{ status: 'available' | 'unavailable'; reason: string | null; locationId?: string; siteId?: string }>;
+  /** Chiamato nella stessa transazione dopo il trasferimento (es. ingresso nella coda industriale M04). */
+  onDelivered?(tx: Tx, newLotId: string, at: Date, av: { locationId?: string; siteId?: string }): Promise<void>;
 }
 const destinations = new Map<string, FreshDestination>();
 export function registerFreshDestination(d: FreshDestination): void { destinations.set(d.key, d); }
@@ -216,7 +218,7 @@ export async function deliverFreshLots(pool: pg.Pool, i: { companyId: string; de
            FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.id = $1 AND l.product_code = 'FRESH_OLIVES' FOR UPDATE OF l`, [lotId]);
       if (!l || l.company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Lotto inesistente o di un’altra azienda');
       if (l.status !== 'available' || Number(l.reserved_quantity) > 0) throw new DomainError('VALIDATION_ERROR', 'Lotto non disponibile per il conferimento');
-      const av = await d.availability(tx, i.companyId, l.district_code);
+      const av = await d.availability(tx, i.companyId, l.district_code, { category: l.category_code, cultivar: l.cultivar_code, kg: l.quantity });
       if (av.status !== 'available' || !av.locationId) throw new DomainError('PARAMETER_PENDING', av.reason ?? 'Destinazione non disponibile');
       const q1 = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, i.now);
       const ev = `agri-fresh-transfer:${l.id}`;
@@ -230,6 +232,7 @@ export async function deliverFreshLots(pool: pg.Pool, i: { companyId: string; de
       await tx.query(`UPDATE inventory_lots SET quantity = 0, book_value = 0, status = 'depleted' WHERE id = $1`, [l.id]);
       await tx.query(`INSERT INTO agri_fresh_transfers(world_id, company_id, destination, from_lot_id, to_lot_id, kg, book_value, quality_before, quality_after, transferred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [l.world_id, l.company_id, d.key, l.id, to.id, l.quantity, l.book_value, l.quality_score, q1.toFixed(4), i.now]);
+      if (d.onDelivered) await d.onDelivered(tx, to.id, i.now, av);
       out.push({ fromLotId: l.id, toLotId: to.id, kg: l.quantity, bookValue: l.book_value, qualityAfter: q1.toFixed(4) });
     }
     return { destination: d.key, transfers: out };

@@ -1,6 +1,6 @@
-# M04-S01/S02/S03 — Decisioni progettuali residue e fonti di calibrazione
+# M04-S01…S06 — Decisioni progettuali residue e fonti di calibrazione
 
-Data 2026-12-01 · Balance/Master 3.5.22.3 · branch `migration-v3.5.22`. Le voci DEC-036…DEC-045 sono **proposte da approvare**: le ho applicate nel codice solo dove non esiste un'altra lettura delle fonti, e restano isolate e reversibili. Nessun coefficiente nuovo è stato aggiunto al Balance, tranne la chiave `industry.wear.revision_max_per_asset` = 1, che codifica la regola approvata «massimo una revisione strutturale per asset» (P0-07/P0-23). Se preferisci tenerla fuori dal Balance, va spostata nel Master.
+Data 2026-12-01 · Balance/Master 3.5.22.3 · branch `migration-v3.5.22`. Aggiornamento M04-S04/S06 (2026-12-01): le scelte che il proprietario ha proposto come **provvisorie** sono marcate «provvisoria (proprietario)»; restano fuori dal Balance (costanti `PROVISIONAL` in `packages/simulation/src/v3522/pipeline.ts` o regole nel codice) e non sono definitive. Le voci DEC-036…DEC-045 erano **proposte da approvare**: le ho applicate nel codice solo dove non esiste un'altra lettura delle fonti, e restano isolate e reversibili. Nessun coefficiente nuovo è stato aggiunto al Balance, tranne la chiave `industry.wear.revision_max_per_asset` = 1, che codifica la regola approvata «massimo una revisione strutturale per asset» (P0-07/P0-23). Se preferisci tenerla fuori dal Balance, va spostata nel Master.
 
 ## Materiali di calibrazione storica (`references/calibration/`)
 | Materiale richiesto | Presente | Uso |
@@ -31,18 +31,38 @@ Cercati in tutto il filesystem della sessione e negli upload: assenti (MIG-DISC-
 ## Decisioni da approvare
 | ID | Tema | Scelta applicata | Alternativa |
 |---|---|---|---|
-| DEC-036 | Ammortamento e manutenzione dei cespiti industriali | Edifici: quota costante su 30 annate del valore costruzione + allestimento + predisposizione; manutenzione 1% annuo. Silos e inox: quota costante sulla vita in annate (40/60); manutenzione automatica `maintenance_fraction` × costo tecnico per il punto di condizione perso ogni annata. Macchine: vita in ore di lavoro, quindi **ammortamento per uso** `capex·work_h/life_work_h`, nessuna quota senza lavoro | Quota costante anche per le macchine: serve una vita contabile in annate, che il Balance non definisce |
-| DEC-037 | Perdita di condizione delle macchine | Non applicata: `condition_loss_normal` è in punti per annata d'uso normale, ma il Balance non definisce le ore di riferimento di un'annata normale. Senza pipeline produttive (S04+) le macchine non lavorano | Serve un riferimento ore/annata per famiglia prima di M04-S04 |
-| DEC-038 | Installazione di silos e inox | Attivi all'acquisto: il Balance definisce le ore di installazione solo per le macchine NPC (`npc_install_h`) | Applicare `npc_install_h` anche ai serbatoi |
-| DEC-039 | Revisione strutturale | Ammessa solo al livello `industry.level_count` (10), quando l'upgrade non è più possibile («al massimo livello», Master §16); costo capitalizzato; nessuna durata (non definita); terza colonna dei nodi di usura non usata (significato non documentato) | Livello massimo consentito dall'edificio |
-| DEC-040 | Livello giocatore | Colonna `companies.player_level` = 1 finché la progressione (M09) non esiste; nessun meccanismo la incrementa. Con il livello 1 sono acquistabili solo complessi L1 e macchine L1 | — |
-| DEC-041 | Ampliamenti | Un livello per volta; cassa prenotata all'avvio e pagata al completamento; ampliamento del magazzino rinviato alla sua schermata (OE-059, M04-S04); predisposizione interrata solo insieme all'ampliamento della produzione | Pagamento anticipato all'avvio |
-| DEC-042 | Blend | Destinazione obbligatoriamente vuota (nessuna miscelazione automatica con altri lotti); conservazione «inox ordinaria» (nessuna dotazione climatica acquistabile definita); servizio capitalizzato nel lotto; perdita allocata all'output | Destinazione parzialmente piena con lotti compatibili |
-| DEC-043 | Affitto | Canone anticipato a ogni apertura d'annata; se manca la cassa → debito verso fornitori (inadempienza e default in M08); disdetta solo con produzione vuota; deposito restituito alla fine | Penali e risoluzione (non definite) |
-| DEC-044 | Piano dei conti | Aggiunti 1300 «Depositi cauzionali versati» e 5200 «Canoni di locazione» (struttura contabile, non parametri di gioco) | — |
+| DEC-036 | Ammortamento e manutenzione dei cespiti industriali | **Provvisoria (proprietario):** macchine ammortizzate per ore operative effettive `capex·work_h/life_work_h`; edifici quota costante su 30 annate + manutenzione 1%; silos e inox quota costante sulla vita in annate (40/60). Da M04-S04 la manutenzione delle macchine a chiusura d'annata = `maintenance_fraction` × costo tecnico × punti di condizione persi / punti di uso normale, con condizione riportata a 100 | Quota costante anche per le macchine |
+| DEC-037 | Perdita di condizione delle macchine | **Provvisoria (proprietario), applicata da M04-S04:** uso normale = 50% delle ore operative teoriche dell'annata (FR/CR: `industrial_campaign_h` × compressione × turno di campagna/24; altre famiglie: `season_real_h` × compressione × turno ordinario/24); perdita = `condition_loss_normal` × ore lavorate / ore di uso normale. Costante `PROVISIONAL.normalUseFraction` = 0,5, fuori dal Balance | Riferimento ore/annata per famiglia definito nel Balance |
+| DEC-038 | Installazione di silos e inox | **Provvisoria (proprietario):** attivi all'acquisto | Applicare `npc_install_h` anche ai serbatoi |
+| DEC-039 | Revisione strutturale | **Provvisoria (proprietario):** solo al livello 10 (`industry.level_count`), costo capitalizzato, una sola volta (`revision_max_per_asset`); terza colonna dei nodi non usata | Livello massimo consentito dall'edificio |
+| DEC-040 | Livello giocatore | **Provvisoria (proprietario):** fisso a 1 finché la progressione (M09) non esiste; con il livello 1 restano bloccati ampliamenti oltre L1, costruzioni oltre L1 e macchine oltre L1 | — |
+| DEC-041 | Ampliamenti | Un livello per volta; cassa prenotata all'avvio e pagata al completamento; **magazzino attivato in M04-S04 (OE-059)**, indipendente dalla produzione; predisposizione interrata solo con l'ampliamento della produzione. Ancora da approvare | Pagamento anticipato all'avvio |
+| DEC-042 | Blend | **Provvisoria (proprietario):** destinazione vuota obbligatoria; conservazione «inox ordinaria»; servizio capitalizzato; perdita sull'output | Destinazione parzialmente piena con lotti compatibili |
+| DEC-043 | Affitto | **Provvisoria (proprietario):** canone anticipato a ogni apertura d'annata; se manca la cassa → debito verso fornitori (inadempienza e default in M08); disdetta solo con produzione vuota; deposito restituito alla fine | Penali e risoluzione (non definite) |
+| DEC-044 | Piano dei conti | **Provvisoria (proprietario):** conti 1300 «Depositi cauzionali versati» e 5200 «Canoni di locazione» | — |
 | DEC-045 | Confezionamento | Preventivo completo (BOM, processo, capacità, durata) ma autorizzazione definitiva bloccata: posti pallet, riserva di spazio, acquisto del packaging (M05) e tara dei formati (pending) mancanti | — |
+
+## Decisioni M04-S04/S05/S06 (interpretazioni, da approvare)
+| ID | Tema | Scelta applicata | Alternativa |
+|---|---|---|---|
+| DEC-046 | Maturazione alla raccolta | Dalla finestra `agriculture.phenology.mature_h` [108, 144]: prima di 108 h → verde (mensa) / precoce (olio); dentro → invaiata / ottimale; dopo 144 h → nera / tardiva. Registrata nel lotto con salute e tecnologia | Soglie intermedie dedicate nel Balance |
+| DEC-047 | Costruzione con SAL (OE-060) | Tranche [0,3; 0,4; 0,3] dovute a 0%, 30% e 70% dei lavori; terreno nella prima; durata = massimo dei `*_new_h` dei tre edifici; se la cassa manca alla scadenza il cantiere si sospende (riprende pagando); la sede in cantiere conta nel limite delle sedi | Tranche a fine fase; durata come somma |
+| DEC-048 | Coda automatica (OE-061) | Al conferimento la capienza d'uscita (kg di vasca o L di inox) è prenotata; senza capienza il conferimento è rifiutato in modo atomico (nessun deposito fresco implicito). Un lavoro in corso per famiglia e sede, capacità combinata delle macchine attive; cassa del processo prenotata all'avvio; lavoro fermo con motivo se mancano macchina o cassa | Buffer fresco con decadimento in attesa |
+| DEC-049 | Assegnazione delle vasche | Per cultivar, calibro e maturazione: prima vasche compatibili parzialmente piene, poi vuote; una campagna per vasca per annata (flag `campaign_season`) | Vasche dedicate per calibro |
+| DEC-050 | Crivellatura | Costo CR del livello sul kg crivellato + `mensa.wash_selection_eur_kg` (lavaggio/selezione) | Lavaggio addebitato alla campagna |
+| DEC-051 | Secondarie (OE-064) | Uscita nella stessa vasca, categoria `metodo:prodotto`; percorsi solo da `mensa.recipe_paths`; olio di CO/PT prelevato dagli inox della sede al costo storico (nessun olio gratuito); un solo passaggio per lotto (niente catene ripetute) | Uscita in contenitori M05 |
+| DEC-052 | Californiana (OE-065) | Campagna CA → prodotto WIP non commerciabile; CF→ST preventivabile in batch del nominale ST, autorizzazione bloccata fino a M05 (formati e contenitori) | — |
+| DEC-053 | Molitura e lotto olio (OE-066) | Resa `oil_mass_fraction` × estrazione per maturazione, limitata a [0,08; 0,28]; litri = kg/0,916; costo FR del livello + filtro integrato facoltativo 0,04 €/L; generazione con salute, attesa (avvio − raccolta) e condizione media del frantoio | — |
+| DEC-054 | Travaso (OE-067) | Solo inox → inox o vasca → vasca dello stesso tipo, destinazione compatibile; 0,01 €/kg o €/L capitalizzato; l'istantanea di qualità e la scadenza non si rinnovano. Fusti/IBC e tra sedi con M05 | — |
+
+## Risultati delle simulazioni integrate (clima sintetico di test, seed `filiera`)
+Dettaglio in `docs/M04_Simulazione_Filiera.md`. Due evidenze da valutare prima di calibrare:
+- **Accessibilità con 250.000 €:** entrambe le filiere chiudono la terza annata con 3.800–7.000 € di cassa e un canone non pagato (10.350,75 € a debito verso fornitori). Funzionano, ma senza margine; nessun ricavo esiste prima di M06.
+- **Qualità mensa:** le olive fresche decadono fra raccolta e avvio della campagna (Q media trattata 42,96 nella simulazione Nocellara). Va deciso se il decadimento fresco debba fermarsi all'ingresso in vasca.
+- **Frazione da olio della Nocellara:** senza frantoio o compratore (M06) 2.872 kg sono stati rifiutati; serve FR o mercato.
+- **Blend:** richiede una seconda cultivar non disponibile senza mercato (M06); verificato con un lotto fixture di Leccino.
 
 ## Discrepanze nuove
 - **MIG-DISC-19:** esempio del prompt UX OE-016 (170.012,50 €) diverso dalla formula del Master (172.512,50 €).
-- **MIG-DISC-20:** cinque materiali di calibrazione industriale assenti; parità del blend col simulatore originale non verificata.
+- **MIG-DISC-20:** cinque materiali di calibrazione industriale assenti; parità del blend col simulatore originale non verificata. In M04-S04/S06 mancano anche gli archivi di blend e packaging indicati in `references/calibration/`: parità non verificata.
 - **MIG-DISC-21:** terza colonna di `industry.wear.condition_nodes` / `structural_nodes` senza significato documentato; non usata.

@@ -70,11 +70,10 @@ export async function tanksView(q: Queryable, worldId: string, companyId: string
         lifeAnnate: w.reg.param<number>('industry.inox.life_annate'), bookValueEur: D(t.capex_eur).minus(t.depreciated_eur).toFixed(2), lots: ls, blendRunningUntil: job?.ready_at.toISOString() ?? null };
     }),
     actions: {
-      transfer: { blocked: { reason: 'TRANCHE', message: 'Travaso in fusti/IBC e tra sedi nella tranche M04-S06 (OE-067) con contenitori M05; costo di processo 0,01 €/L dal Balance 3.5.22.3' } },
-      filter: { blocked: { reason: 'TRANCHE', message: 'Filtrazione integrata nella pipeline olio (molitura, M04-S04/S05)' } },
+      containers: { blocked: { reason: 'MODULE', message: 'Travaso in fusti/IBC e tra sedi con i contenitori del confezionamento (M05); il travaso inox → inox è attivo (OE-067)' } },
       climate: { blocked: { reason: 'NOT_DEFINED', message: 'Conservazione climatizzata: nessuna dotazione acquistabile definita; modalità effettiva inox ordinaria' } },
     },
-    notes: ['L’olio entra nei serbatoi dalla molitura (M04-S04/S05) o dagli acquisti (M06): nessun olio è creato da questa schermata.', 'Inox non è un silo per olive e non usa il flag di ciclo annuo.'],
+    notes: ['L’olio entra nei serbatoi dalla molitura della coda automatica (filtro integrato impostabile nella ricezione) o dagli acquisti (M06): nessun olio è creato da questa schermata.', 'Inox non è un silo per olive e non usa il flag di ciclo annuo.'],
   };
 }
 

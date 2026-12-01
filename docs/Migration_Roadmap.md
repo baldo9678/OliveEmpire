@@ -51,6 +51,8 @@ Riscrittura prevalente: edifici a livelli (MIG-018), famiglie macchine (MIG-019)
 
 **Stato 2026-12-01 — M04-S01/S02/S03 implementate** (Balance 3.5.22.3, migrazione 0036): edifici, affitto, layout, macchine, silos, inox, usura, blend e preventivo di confezionamento riscritti in `simulation/v3522/{industry,oil}.ts` e `database/services/v3522/{industry,industry-oil}.ts`. Riusati: `lot_lineage`, `stock_movements`, `inventory_lots`/`storage_locations` (nuovi tipi `inox_tank` e `mensa_silo`), primitive M01 (`reserveLot`, `consumeReservedLot`, `reserveCashV3522`, `scheduleEvent`, `postEntry`), `interpolate` e RNG deterministico legacy. Non riusati, perché incompatibili con il 3.5.22: `production-orders.ts`, `milling-queue.ts` (coda e pipeline, M04-S04+), `lifecycle.ts` legacy (curve di usura diverse). Restano S04–S08.
 
+**Stato 2026-12-01 — M04-S04/S05/S06 implementate** (migrazione 0037): ampliamento del magazzino, costruzione con SAL, coda automatica delle olive fresche dal conferimento M03 (stabilimento proprio), crivellatura e riempimento delle vasche, campagne cumulative, secondarie, Californiana WIP, molitura con generazione del lotto olio, analisi e travaso in `simulation/v3522/pipeline.ts` e `database/services/v3522/industry-pipeline.ts`. `production-orders.ts` e `milling-queue.ts` legacy non riusati (coda e prenotazione di capienza incompatibili). Restano S07–S08 (pallet, sostituzione) e le parti dipendenti da M05 (CF→ST, IM, fusti e IBC).
+
 ## M05 — Magazzino e logistica
 Riuso: `inventory.ts`, `shipments.ts` (arrivo idempotente). Riscrittura packaging (MIG-025) e contenitori (MIG-027). Rimozione autocarro proprio (MIG-026). Bloccati: P0-09, P0-18, P0-19, P0-20.
 

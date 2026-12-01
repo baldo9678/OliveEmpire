@@ -3,7 +3,7 @@ import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   ACCOUNT, BUILDING_KINDS, MACHINE_FAMILIES, buildingCost, buildingMaxLevel, buildingSeasonCharges, complexValue, districtById, eventSpec, expansionQuote,
   inoxSpec, inoxUpgradeQuote, machineArea, machineNominal, machinePurchaseQuote, machineRatePerRealH, machineSpec, machineTechnicalCost, machineUpgradeCost,
-  machineUsageDepreciation, maxSites, npcOffer, officeCapacity, productionUsableM2, rentQuote, revisionQuote, seasonPosition, siloBlockSpec, siloUpgradeQuote,
+  machineMaintenanceCost, machineUsageDepreciation, maxSites, npcOffer, officeCapacity, productionUsableM2, rentQuote, revisionQuote, seasonPosition, siloBlockSpec, siloUpgradeQuote,
   slotLimits, structuralAfterUpgrade, tankSeasonCharges, undergroundGate, undergroundPrepCost, unlockedLevels, upgradeDurationH, warehousePallets,
   type BuildingKind, type Levels,
 } from '@olive/simulation/v3522';
@@ -15,7 +15,6 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
-import { registerFreshDestination } from './agri-planning';
 import type pg from 'pg';
 
 /**
@@ -78,7 +77,7 @@ async function hqOfficeLevel(q: Queryable, companyId: string): Promise<number> {
   return hq?.office_level ?? 1;
 }
 async function siteLimit(q: Queryable, w: WorldV3522, companyId: string, pl: number) {
-  const count = (await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId])).n;
+  const count = (await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM ind_sites WHERE company_id = $1 AND status <> 'closed'`, [companyId])).n; // anche sedi in costruzione o sospese
   return { count: Number(count), max: maxSites(w.reg, pl, await hqOfficeLevel(q, companyId)) };
 }
 
@@ -159,14 +158,13 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
         : top ? block('MAX_LEVEL', 'Livello massimo raggiunto')
         : L + 1 > unl[k] ? block('LEVEL_LOCKED', `Livello ${L + 1} non sbloccato al livello giocatore ${pl}`)
         : running.some((x) => x.building === k) ? block('RUNNING', 'Ampliamento già in corso')
-        : k === 'warehouse' ? block('TRANCHE', 'Ampliamento del magazzino nella schermata dedicata (OE-059, M04-S04)')
         : avail.lt(qte!.totalEur) ? block('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente') : null;
       expansions.push({ siteId: s.id, districtId: s.district_id, building: k, from: L, to: top ? null : L + 1, quote: qte ? { landEur: money(qte.landEur), buildingEur: money(qte.buildingEur), totalEur: money(qte.totalEur), durationH: qte.durationH, areaM2: qte.areaM2 } : null, blocked: b });
     }
   }
   return {
     playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, expansions,
-    construction: { blocked: block('TRANCHE', `Nuova costruzione oltre il livello ${reg.param<number>('property.ready_purchase_max_level')} con SAL nella schermata dedicata (OE-060, M04-S04)`) },
+    construction: { blocked: null, route: '/stabilimenti/costruzione' },
     financing: { blocked: block('MODULE', 'Finanziamenti finalizzati e SAL finanziati arrivano con la finanza (M08): solo liquidità propria') },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
     retailOnRental: { blocked: block('PARAMETER_PENDING', 'Centro vendita su complesso in affitto non deciso (commercial.retail.rental_site_permission)') },
@@ -197,6 +195,7 @@ export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: st
     const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, land_eur, building_eur, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,'owned',$4,$5,$5,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [i.worldId, i.companyId, i.districtId, lim.count === 0, i.level, money(c.landEur), money(c.depreciableEur), i.now, season, w.balanceVersionId, i.idempotencyKey]);
+    await createIntakeLocation(tx, s.id);
     await postEntry(tx, { companyId: i.companyId, eventId: `ind-site:${s.id}`, postingKey: 'capex', effectiveAt: i.now, description: `Acquisto complesso industriale livello ${i.level} (${i.districtId})`,
       lines: [{ accountCode: LAND_ACCOUNT, debit: money(c.landEur) }, { accountCode: BUILDING_ACCOUNT, debit: money(c.depreciableEur) }, { accountCode: ACCOUNT.CASH, credit: money(c.totalEur) }] });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_SITE_BOUGHT', aggregateType: 'ind_site', aggregateId: s.id, payload: { level: i.level, districtId: i.districtId, totalEur: money(c.totalEur) }, actor: `user:${i.userId}` });
@@ -223,6 +222,7 @@ export async function rentSite(pool: pg.Pool, i: { worldId: string; companyId: s
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
     const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,'rented',$4,$5,$5,$5,$6,$7,$8,$9) RETURNING id`, [i.worldId, i.companyId, i.districtId, lim.count === 0, i.level, i.now, season, w.balanceVersionId, i.idempotencyKey]);
+    await createIntakeLocation(tx, s.id);
     await tx.query(`INSERT INTO ind_leases(world_id, company_id, site_id, level, rent_eur_season, deposit_eur, start_season_no, min_end_season_no, paid_through_season_no) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7)`,
       [i.worldId, i.companyId, s.id, i.level, money(r.rentEurSeason), money(r.depositEur), season, season + r.minAnnate - 1]);
     await postEntry(tx, { companyId: i.companyId, eventId: `ind-lease:${s.id}:${season}`, postingKey: 'rent', effectiveAt: i.now, description: `Canone e deposito complesso in affitto livello ${i.level} (annata ${season})`,
@@ -276,7 +276,6 @@ export async function startExpansion(pool: pg.Pool, i: { worldId: string; compan
     if (!BUILDING_KINDS.includes(i.building)) throw new DomainError('VALIDATION_ERROR', 'Edificio inesistente');
     const w = await loadWorldV3522(tx, i.worldId); const s = await siteFor(tx, i.worldId, i.companyId, i.siteId, true);
     if (s.tenure !== 'owned') throw blockedError('RENTED', 'Solo la proprietà può ampliare: sede in affitto');
-    if (i.building === 'warehouse') throw blockedError('TRANCHE', 'Ampliamento del magazzino nella schermata dedicata (OE-059, M04-S04)');
     const L = levelsOf(s)[i.building];
     if (L >= buildingMaxLevel(w.reg, i.building)) throw blockedError('MAX_LEVEL', 'Livello massimo raggiunto');
     const pl = await playerLevel(tx, i.companyId);
@@ -437,9 +436,11 @@ async function createTanks(tx: Tx, w: WorldV3522, companyId: string, assetId: st
     return;
   }
   const b = siloBlockSpec(w.reg, level, underground);
+  const site = await one<{ site_id: string; n: string }>(tx, `SELECT a.site_id, (SELECT count(*) FROM ind_silo_tanks t WHERE t.site_id = a.site_id)::text AS n FROM ind_assets a WHERE a.id = $1`, [assetId]);
   for (let n = 1; n <= b.tanks; n++) {
-    await tx.query(`INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, district_code, asset_ref) VALUES ($1,$2,'mensa_silo',$3,$4,'table','kg',$5,$6)`,
+    const loc = await one<{ id: string }>(tx, `INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, district_code, asset_ref) VALUES ($1,$2,'mensa_silo',$3,$4,'table','kg',$5,$6) RETURNING id`,
       [w.id, companyId, `Silo ${n}`, b.tankKg.toString(), districtId, assetId]);
+    await tx.query(`INSERT INTO ind_silo_tanks(location_id, company_id, site_id, block_asset_id, ord) VALUES ($1,$2,$3,$4,$5)`, [loc.id, companyId, site.site_id, assetId, Number(site.n) + n]);
   }
 }
 /** Blocco silos (sei vasche neutre) o serbatoio inox: solo area effettiva, nessuno slot macchina; interrato con predisposizione. */
@@ -583,7 +584,10 @@ export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo:
     const residual = D(a.capex_eur).minus(a.depreciated_eur);
     if (a.kind === 'machine') {
       const due = machineUsageDepreciation(w.reg, a.family!, a.capex_eur, a.work_h).minus(a.depreciated_eur);
-      await charge('machine', a.id, a.company_id, due.gt(residual) ? residual : due.gt(0) ? due : D(0), D(0), `macchina ${a.family}${a.level}`, 'UPDATE ind_assets SET depreciated_eur = depreciated_eur + $2 WHERE id = $1');
+      const lost = D(100).minus(a.condition); // DEC-037 provvisoria: manutenzione ordinaria automatica dei punti persi
+      const maint = lost.gt(0) ? machineMaintenanceCost(w.reg, a.family!, a.technical_eur, lost) : D(0);
+      await charge('machine', a.id, a.company_id, due.gt(residual) ? residual : due.gt(0) ? due : D(0), maint, `macchina ${a.family}${a.level}`, 'UPDATE ind_assets SET depreciated_eur = depreciated_eur + $2 WHERE id = $1');
+      if (lost.gt(0)) await tx.query('UPDATE ind_assets SET condition = 100 WHERE id = $1', [a.id]);
     } else {
       const c = tankSeasonCharges(w.reg, a.kind === 'inox' ? 'inox' : 'silo', a.technical_eur, a.capex_eur);
       await charge(a.kind, a.id, a.company_id, c.depreciationEur.lt(residual) ? c.depreciationEur : residual, c.maintenanceEur, a.kind === 'inox' ? 'serbatoio inox' : 'blocco silos', 'UPDATE ind_assets SET depreciated_eur = depreciated_eur + $2 WHERE id = $1');
@@ -592,12 +596,10 @@ export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo:
   return n;
 }
 
-// ------------------------------------------------------------------------------------------------ integrazione M03
-/** Collegamento raccolta → stabilimento proprio: predisposto, non attivo finché non esiste la coda automatica (OE-061, M04-S04). */
-registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoio proprio', module: 'M04',
-  availability: async (q, companyId, districtId) => {
-    const s = await maybeOne<{ n: string; same: string }>(q, `SELECT count(*)::text AS n, count(*) FILTER (WHERE district_id = $2)::text AS same FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId, districtId]);
-    if (!s || s.n === '0') return { status: 'unavailable', reason: 'Nessuno stabilimento: acquista o affitta una sede (OE-016)' };
-    if (s.same === '0') return { status: 'unavailable', reason: 'Stabilimento in un altro distretto: trasporto non quotabile senza matrice delle distanze (logistics.distance_matrix_km)' };
-    return { status: 'unavailable', reason: 'Coda automatica di crivellatura e molitura nella tranche M04-S04 (OE-061)' };
-  } });
+/** Ubicazione della coda d'ingresso della sede (creata con la sede, mai nelle letture). */
+export async function createIntakeLocation(tx: Tx, siteId: string): Promise<void> {
+  await tx.query(`INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, district_code)
+    SELECT s.world_id, s.company_id, 'intake_queue', 'Coda ' || s.id, 1000000000000, 'fresh', 'kg', s.district_id FROM ind_sites s
+     WHERE s.id = $1 AND NOT EXISTS (SELECT 1 FROM storage_locations l WHERE l.company_id = s.company_id AND l.type = 'intake_queue' AND l.name = 'Coda ' || s.id)`, [siteId]);
+}
+// Integrazione M03 (destinazione «stabilimento proprio» e coda automatica): `industry-pipeline.ts`.

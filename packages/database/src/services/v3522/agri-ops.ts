@@ -5,7 +5,7 @@ import {
   ACCOUNT, ATTACHMENT_OF, METHOD_INDEX, plotAge, carrierLitres, classifyHarvest, cropModel, ctEquivalentAttachment, ctTariffEurHa,
   cultivarHarvestWindows, cultivarOperationWindows, edfPlanWithExclusions, electricTeam, eventSpec, harvestCompatible, isTractor,
   machineHarvestPlan, manualTeam, mechanicalPruningOwn, nutrientCoverage, passDependents, passWorkHours, plantsPerHa, potentialKg,
-  pruningFactor, pruningType, recommendedKgPerPlant, seasonPosition, selectivePruningOwn, speedFactor, teamHarvestPlan, timingFactor,
+  harvestMaturity, pruningFactor, pruningType, recommendedKgPerPlant, seasonPosition, selectivePruningOwn, speedFactor, teamHarvestPlan, timingFactor,
   tractorCompatible, workHPerRealH, agriMachines, type AgriMachine, type HarvestMethod, type OpKind, type PruningIntensity, type Tech, type Tier,
 } from '@olive/simulation/v3522';
 import type { BalanceRegistry } from '@olive/balance/v3522';
@@ -572,7 +572,7 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
   const costPerKg = D(p.cost_eur).div(target);
   let capitalized = D((p.detail.capitalizedEur as string | undefined) ?? 0);
   if (take > 1e-6 && cr) {
-    const plot = await one<{ cultivar: string; district_id: string }>(tx, 'SELECT cultivar, district_id FROM agri_plots WHERE id = $1', [p.plot_id]);
+    const plot = await one<{ cultivar: string; district_id: string; tech: string }>(tx, 'SELECT cultivar, district_id, tech FROM agri_plots WHERE id = $1', [p.plot_id]);
     const split = classifyHarvest(w.reg, { kg: take, cultivar: plot.cultivar, weightG: cr.crop.weightG, h: cr.input.h, ws: cr.input.ws, methodPenaltyQ: Number(p.detail.qTablePenalty), destination: p.detail.destination as 'table' | 'oil' });
     const cost = D(take).times(costPerKg).toDecimalPlaces(2);
     const remainingCost = D(p.cost_eur).minus(capitalized);
@@ -591,7 +591,8 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
         `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, attributes)
          VALUES ($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$8,$10,$11,$12) RETURNING id`,
         [p.world_id, p.company_id, loc, cat, kg.toFixed(6), value.toFixed(4), (q ?? 0).toFixed(4), at, decay, plot.cultivar, p.season_no,
-          JSON.stringify({ plotId: p.plot_id, passId: p.id, method: p.detail.method, destination: p.detail.destination, weightG: cr.crop.weightG, status: 'awaiting_delivery' })]);
+          JSON.stringify({ plotId: p.plot_id, passId: p.id, method: p.detail.method, destination: p.detail.destination, weightG: cr.crop.weightG, status: 'awaiting_delivery',
+            health: cr.input.h, maturity: harvestMaturity(w.reg, seasonPosition(w.clock, w.epoch, at).elapsedH.toNumber()), tech: plot.tech, districtId: plot.district_id })]);
       await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'harvest',$5,$6,$7,$8)`,
         [p.world_id, p.company_id, ev, lot.id, kg.toFixed(6), value.toFixed(4), (q ?? 0).toFixed(4), at]);
     }

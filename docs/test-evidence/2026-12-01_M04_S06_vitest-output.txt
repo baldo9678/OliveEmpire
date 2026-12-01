@@ -1,0 +1,186 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ✓ |integration| tests/integration/demo-advance.test.ts (3 tests) 74703ms
+   ✓ avanzamento della demo > an event orphaned by a restart is requeued and does not block the price and season barriers  2998ms
+   ✓ avanzamento della demo > NPC suppliers do not pile up unsold stock across seasons: offers and work per NPC decision stay bounded  50021ms
+   ✓ aggiornamento del catalogo senza reset (v3.5.1 §1, §12) > a world on an older catalogue is moved to the current one: references remapped, cash, ledger and stock untouched, idempotent  19856ms
+ ✓ |integration| tests/integration/v353-c2.test.ts (4 tests) 62924ms
+   ✓ v3.5.3 consolidato C2 — mondo permanente > A40: growth beyond 1.000 players — no game-design block, no automatic generation of hectares  874ms
+   ✓ v3.5.3 consolidato C2 — mondo permanente > A02/A35 observatory: structural market independent of players, NPC cover the deficit per cultivar, prices behind the flag  58733ms
+ ✓ |integration| tests/integration/farmers-v351.test.ts (7 tests) 50159ms
+   ✓ v3.5.1 M1c — agricoltori e conferimenti > T29/T32: Saturday delivery — table invoice 25,5 t × 2,25, NPC undersize to the oil buyer; v3.5.3 §13 farm_direct transport at the buyer's charge; stock +, cash − advance − transport, payables + rest  709ms
+   ✓ v3.5.1 M1c — agricoltori e conferimenti > T33: automatic balance on Wednesday (+4 days from Saturday), once, even across restarts  8444ms
+   ✓ v3.5.1 M1c — agricoltori e conferimenti > T34/T35: insufficient cash → overdue kept, reliability penalised once, no new credit; paid later without duplication  16605ms
+   ✓ v3.5.1 M1c — agricoltori e conferimenti > §1/§6.2 network: no artificial cap, supplier search from the regional reserve, release, annual renewal  10875ms
+ ✓ |integration| tests/integration/farm.test.ts (22 tests) 36226ms
+   ✓ M2 — vertical slice agricola > pruning: quote, manual start, 20-minute ticks, cost charged once, cooldown (R §7)  1762ms
+   ✓ M2 — vertical slice agricola > seasonal windows are enforced server-side (INVALID_SEASON)  6232ms
+   ✓ M2 — vertical slice agricola > water: requirement per hectare, rain counts, the player irrigates the gap and the forecast rises  468ms
+   ✓ M2 — vertical slice agricola > harvest: output available every 20 minutes, classified once by calibre, counted once in world production  1617ms
+   ✓ M2 — vertical slice agricola > full field buffer blocks the harvest without consuming crop; resume after selling  444ms
+   ✓ M2 — vertical slice agricola > crivellatura after harvest: the uncalibrated lot splits into calibre lots by the shares fixed at harvest  357ms
+   ✓ M2 — vertical slice agricola > fresh olives deteriorate (v3.5.3: k 0,010/h × metodo): after ~18 h a manual table lot keeps decaying slowly and is sellable as oil  2294ms
+   ✓ M2 — vertical slice agricola > season close: unharvested crop lost, capitalized costs written off, reserves and ages roll over  20288ms
+ ✓ |integration| tests/integration/scheduler.test.ts (8 tests) 27776ms
+   ✓ persistent scheduler (§3, §21) > replays a 3-week backlog in chronological order with logical clock, exactly once  2122ms
+   ✓ persistent scheduler (§3, §21) > does not run future events  1400ms
+   ✓ persistent scheduler (§3, §21) > worker crash: expired lease is reclaimed by another worker; the crashed worker cannot complete later  1399ms
+   ✓ persistent scheduler (§3, §21) > failing handler: retries with backoff without moving execute_at, then dead-letter  1204ms
+   ✓ persistent scheduler (§3, §21) > season boundary is a barrier: earlier events first, later events only after the new season opens  1347ms
+   ✓ persistent scheduler (§3, §21) > two workers draining concurrently process each season event exactly once  1725ms
+   ✓ persistent scheduler (§3, §21) > Worker restart: stop and start a new instance, state continues without duplicates  17367ms
+   ✓ world epoch constraint > rejects a non-Monday epoch at the database level  1210ms
+ ✓ |integration| tests/integration/v353-m2.test.ts (7 tests) 32287ms
+   ✓ v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti > Partenza per cultivar: sede nella regione dove la cultivar è predominante; legacy e regioni non vocate rifiutate  1019ms
+   ✓ v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti > A27: Chemlali, Biancolilla e Lecciana legacy non si piantano, non si comprano, non si convocano; nessun relabel  352ms
+   ✓ v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti > A05: raccolta reale manuale — k 0,010 sul lotto; Q96 dopo 24 h ≈ 75,52 col coefficiente del lotto  26530ms
+   ✓ v3.5.3 M2 — fresco, cultivar, impianti, terreni, pagamenti > A19/A20: commesse nuove con incasso alla partenza, GDO +72 h  1000ms
+ ✓ |integration| tests/integration/tutorial.test.ts (9 tests) 20254ms
+   ✓ v3.5.1 M21a — tutorial isolato > T22: started mid-season, the sandbox has its own world, company and clock; the public world is untouched  344ms
+   ✓ v3.5.1 M21a — tutorial isolato > T24/T25: a commit lesson completes only on the real outcome, values come from the engine, repeated checks do not duplicate progress  1729ms
+   ✓ v3.5.1 M21a — tutorial isolato > T25: the sandbox clock moves only the tutorial world; the public worker never processes tutorial events  398ms
+   ✓ v3.5.1 M21a — tutorial isolato > T23: replay and refresh keep a coherent state, no economic reward, nothing required to play  674ms
+   ✓ v3.5.1 M21a — tutorial isolato > T37: table-olive path with a ready teaching plant; trade credit run in the sandbox up to the automatic balance, public ledger unchanged  8512ms
+   ✓ v3.5.1 M21a — tutorial isolato > path B: teaching oil mill ready at the start, oil farmers in the roster  303ms
+   ✓ v3.5.1 M21a — tutorial isolato > M21b/c: «Mostra calcolo» recomputed from the catalog (§11.3–11.6 seeds), D01 completes on a real purchase, contextual guide  581ms
+ ✓ |integration| tests/integration/farm-equipment.test.ts (5 tests) 18572ms
+   ✓ mezzi agricoli propri > one tractor pulls one implement at a time; wear follows the hours worked  1113ms
+   ✓ mezzi agricoli propri > harvest with an own beater (no tractor needed); depreciation on the catalogue life; ledger reconciles  15286ms
+ ✓ |integration| tests/integration/industry.test.ts (8 tests) 17709ms
+   ✓ M3 — filiera industriale > construction completes at ready_at; packaging is delivered to the warehouse  4853ms
+   ✓ M3 — filiera industriale > harvest for table → crivellatura → per-calibre lots, transported to the plant  4832ms
+   ✓ M3 — filiera industriale > the largest medium calibre goes to the sivigliana base in one fiberglass tank: load, then one treatment and maturation start (49 h) in place → 85%  5842ms
+ ✓ |integration| tests/integration/growers.test.ts (4 tests) 11721ms
+   ✓ conferimento dai produttori della zona (legacy) > v3.5.1: retired — the public offer is closed and new per-calibre deliveries are refused (410), even in the table window  9376ms
+   ✓ conferimento dai produttori della zona (legacy) > own calibrator: each calibre lot is paid to the grower at the delivery price, reservation closed  435ms
+ ✓ |integration| tests/integration/m03-simulation-5-annate.test.ts (1 test) 12478ms
+   ✓ Simulazione integrata di 5 annate (clima sintetico di test) > quattro starter, stesso programma colturale: motore stabile, massa e ledger conservati  9583ms
+ ✓ |integration| tests/integration/v351-m1a.test.ts (8 tests) 10768ms
+   ✓ v3.5.1 M1a — doppia qualità e mercato del fresco a due categorie > T06: crivellatura of 2.400 kg in the plant: output mass = input, undersize to one oil lot, no new macro harvest  555ms
+ ✓ |integration| tests/integration/table-olives-v31.test.ts (13 tests) 7269ms
+   ✓ v3.1 §9 — test di accettazione > 2) a 10 t M tank treats and ferments its content in place; at maturity the goods are available but keep the tank occupied  1153ms
+   ✓ v3.1 §9 — test di accettazione > 4) 1.000 kg fresh → 850 kg whole; final crushing at 98% → 833 kg; pitting as the alternative branch → 697 kg; crushing or pitting fresh olives is rejected  1564ms
+   ✓ v3.1 §9 — test di accettazione > 5) a drum sold with its content leaves the stock as a container; an emptied and cleaned drum is reused with no new purchase cost  515ms
+   ✓ v3.1 §9 — test di accettazione > 9) restart safety, saturation, partial transfers and breakdowns: no duplicated events, tanks under maintenance are not loadable, ledger reconciles  784ms
+   ✓ v3.5.1 §8.3–8.4 — ordine commerciale di produzione > T09: one order → DO crushed into 100 buckets of 15 kg; base computed backwards (≈1.530,612 kg); sub-phases chain on the actual output  315ms
+ ✓ |integration| tests/integration/v353-m4.test.ts (3 tests) 7276ms
+   ✓ v3.5.3 M4 — coda di molitura e traguardi > A33: a linea libera il lotto in coda parte da solo (nessun login, utente Base, nessun ordine implicito)  524ms
+ ✓ |integration| tests/integration/m03-starter-irrigation-v3522.test.ts (25 tests) 7354ms
+   ✓ DEC-012 / MIG-DISC-07 — combinazioni ammesse dal Balance 3.5.22.1 > onboarding Nocellara T (catalog_sku): 10 ha, età 15, saturazione, nessun addebito, nessun contatore  380ms
+   ✓ P0-02 — installazione irrigua: 0,6 ore reali per ettaro > terreno altrui o inesistente: 404; liquidità insufficiente: rifiutata senza prenotazioni  471ms
+ ✓ |integration| tests/integration/m03-land-v3522.test.ts (21 tests) 7109ms
+   ✓ M03-S01 — letture dai dati reali del motore > autenticazione e onboarding richiesti; il terreno starter gratuito è già assegnato (DEC-012)  344ms
+   ✓ M03-S01 — acquisto atomico, prezzo marginale, saturazione > prezzo marginale crescente con il contatore e aderente alla formula; contatore mai ridotto  321ms
+   ✓ M03-S01 — concorrenza e doppia assegnazione > stessa chiave in parallelo: un solo terreno e un solo addebito  331ms
+   ✓ M03-S01 — concorrenza e doppia assegnazione > giocatori diversi nello stesso distretto in parallelo: ettari controllati = somma dei terreni, nessun terreno condiviso  537ms
+   ✓ M03-S02 — cartella, trattamenti e parco macchine: blocchi espliciti > un terreno altrui o inesistente non è leggibile (scope server)  454ms
+ ✓ |integration| tests/integration/m04-simulation-filiera.test.ts (5 tests) 5473ms
+   ✓ M04 — filiera integrata con 250.000 € iniziali (clima sintetico di test) > programma colturale M03 dell'annata 1 (come la simulazione a 5 annate) e investimenti industriali minimi  671ms
+   ✓ M04 — filiera integrata con 250.000 € iniziali (clima sintetico di test) > raccolta reale (M03) e conferimento automatico alla coda della sede  1840ms
+   ✓ M04 — filiera integrata con 250.000 € iniziali (clima sintetico di test) > Nocellara: vasche per calibro, campagna GR, denocciolate; massa, qualità e costi  433ms
+   ✓ M04 — filiera integrata con 250.000 € iniziali (clima sintetico di test) > chiusura: quadratura contabile, invarianti di stock, liquidità minima; documento dei risultati  305ms
+ ✓ |integration| tests/integration/m03-s06-s08-v3522.test.ts (6 tests) 4588ms
+   ✓ OE-053 / OE-054 — confronto proprio/CT e agenda > confronto: CT economico/ordinario/rapido a tariffa/ha e mezzi propri a ore; agenda con finestre ordinate e passaggi autorizzati  367ms
+   ✓ DEC-029 — dipendenze reali per causa del fallimento > appezzamento non più di proprietà: bloccati tutti i passaggi successivi su quell’appezzamento, anche di altre autorizzazioni; l’altro appezzamento prosegue  708ms
+   ✓ DEC-029 — dipendenze reali per causa del fallimento > materiale perso: bloccati i passaggi con riserva non più attiva sugli stessi lotti; prodotti diversi e riserve integre proseguono  406ms
+   ✓ OE-056 — rinnovo I/S > preventivo dal Balance, lock dell’appezzamento, capitalizzazione 1510 al completamento, nuova età, idempotenza; T non applicabile  527ms
+   ✓ OE-095 / OE-055 — calendario Premium e storico > Premium: orizzonte dal Balance, consultazione, nessuna programmazione futura senza abbonamento; storico per annata con gruppi di calibro  444ms
+ ✓ |integration| tests/integration/m04-industry-v3522.test.ts (13 tests) 4463ms
+   ✓ M04-S01 — immobili: acquisto atomico, limiti, affitto e scadenze, ampliamenti > offerte: livello 1 acquistabile, livelli superiori bloccati con motivo; acquisto atomico, idempotente e in quadratura  355ms
+   ✓ M04-S01 — immobili: acquisto atomico, limiti, affitto e scadenze, ampliamenti > affitto: canone anticipato e deposito, canone a ogni annata, nessun ampliamento; disdetta col preavviso dopo il minimo e restituzione del deposito  371ms
+   ✓ M04-S02 — layout, macchinari, silos, inox, upgrade, usura e revisione > ampliamento della produzione: differenza pagata, capacità nuova dopo il completamento; slot e area reali  348ms
+   ✓ M04-S03 — laboratorio blend, genealogia, riserve, confezionamento > preview gratuita senza effetti; conferma riserva lotti e cassa; job atomico; output con genealogia, massa e costo storico conservati  362ms
+   ✓ M04 — isolamento e integrazione con M03 > sedi di altre aziende inaccessibili; mondo legacy rifiutato dal motore 3.5.22  457ms
+ ✓ |integration| tests/integration/commerce.test.ts (17 tests) 4812ms
+   ✓ M4 — NPC e mercato secondario (§13, §16) > two buyers racing for the same offer cannot oversell the lot  1118ms
+ ✓ |integration| tests/integration/breadth.test.ts (12 tests) 4468ms
+   ✓ Famiglie mensa complete (§10): schiacciate, denocciolate, patè, vasetti > v3.5.1: colossal → dolcificata in red drums (one start, 90%); crushing only at the end on the DO base → schiacciate at 88,2% of the fresh olives  760ms
+   ✓ Certificazione BIO (§14) > at the next season the facility is certified after paying maintenance; BIO input stays BIO, mixed input does not  620ms
+ ✓ |integration| tests/integration/m03-agri-ops-v3522.test.ts (11 tests) 3969ms
+   ✓ M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, irrigazione, raccolta, chiusura annata > acquisto mezzi: cespite 1530, liquidità, idempotenza; nessun null del catalogo blocca l’acquisto  363ms
+   ✓ M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, irrigazione, raccolta, chiusura annata > bilancio idrico per sottointervallo: conservazione dell’acqua; irrigazione solo con impianto, politica e budget; costo dell’acqua a ledger  453ms
+   ✓ M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, irrigazione, raccolta, chiusura annata > fallimento di un passaggio: bloccati solo i dipendenti (stesso appezzamento e prodotto); l’indipendente prosegue  899ms
+ ✓ |integration| tests/integration/api-company.test.ts (10 tests) 4461ms
+   ✓ auth (verified server-side) > register → me; wrong password and missing token are rejected  453ms
+   ✓ initial company and capital (§1, §23) > user B cannot read user A’s private company data  486ms
+   ✓ world state and catalog > two users get the identical standard land quote: 5 ha high/high/flat = €61.875  595ms
+ ✓ |integration| tests/integration/m04-s04-s06-v3522.test.ts (8 tests) 5409ms
+   ✓ M04-S04 — magazzino (OE-059), costruzione con SAL (OE-060) > ampliamento indipendente del magazzino: differenza pagata, posti pallet nuovi dopo il completamento  482ms
+   ✓ M04-S04 — magazzino (OE-059), costruzione con SAL (OE-060) > costruzione: tranche SAL all’avanzamento, sospensione se manca cassa, ripresa e completamento; conta nel limite sedi  557ms
+   ✓ M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secondarie, Californiana > conferimento → coda CR con capienza delle vasche prenotata; rifiuto atomico se lo spazio non basta; massa e costo conservati  623ms
+   ✓ M04-S06 — molitura, analisi, travaso, collegamento al blend > olio: coda FR → lotto in inox con analisi del server; resa e residuo; travaso 0,01 €/L senza rinnovare l’istantanea  498ms
+ ✓ |integration| tests/integration/finance.test.ts (9 tests) 5766ms
+   ✓ M5 — chiusura d’annata e imposte al 20% (§17) > season close: straight-line depreciation, 20% tax on profit, loss carried forward, P&L closed to retained earnings  490ms
+   ✓ M5 — chiusura d’annata e imposte al 20% (§17) > season 2: the carried-forward loss offsets profit before any tax  396ms
+   ✓ M5 — credito, rating e crisi (§17) > installment one season later: interest at the variable rate of that season, principal by annuity  365ms
+   ✓ M5 — credito, rating e crisi (§17) > missed installment → distress; restructuring suspends payments; paying again restores operations  747ms
+ ✓ |integration| tests/integration/v355-d2.test.ts (9 tests) 6021ms
+ ✓ |integration| tests/integration/m02-shell-v3522.test.ts (7 tests) 5414ms
+   ✓ M02 — API 3.5.22 > serve solo il motore 3.5.22 e lo dichiara; rotte legacy assenti  339ms
+   ✓ M02 — API 3.5.22 > guardie di onboarding e azienda unica con liquidità iniziale una sola volta  659ms
+   ✓ M02 — API 3.5.22 > scelta starter definitiva, terreno non assegnato, tutorial e dashboard con dati reali  410ms
+   ✓ M02 — API 3.5.22 > notifiche: elenco, lettura, e isolamento tra aziende  640ms
+ ✓ |integration| tests/integration/v353-c3.test.ts (4 tests) 3105ms
+ ✓ |integration| tests/integration/starter-kit.test.ts (2 tests) 3297ms
+   ✓ dotazione iniziale > sicilia: 10 ha of nocellara, an operational warehouse, cash still 250.000  1054ms
+   ✓ dotazione iniziale > puglia: 10 ha of coratina, an operational warehouse, cash still 250.000  303ms
+ ✓ |integration| tests/integration/packing-lines.test.ts (7 tests) 2481ms
+ ✓ |integration| tests/integration/v353-c1.test.ts (1 test) 2475ms
+   ✓ v3.5.3 consolidato — migrazione del catalogo > A69: lotti storici e legacy intatti, nuove cultivar con nuovi ID, regioni nuove aperte, partenza per cultivar  1031ms
+ ✓ |integration| tests/integration/catalog-v3.test.ts (6 tests) 2857ms
+ ✓ |unit| tests/unit/v353-acceptance.test.ts (39 tests) 2766ms
+   ✓ v3.5.3 accettazione — motore (3.5.3-c4) > A34 TIR 20 combinazioni: report riproducibile con flussi e ipotesi, identico alla fixture Python  2744ms
+ ✓ |integration| tests/integration/m01a-safeguards.test.ts (11 tests) 2121ms
+   ✓ M01-a: infrastrutture conservate (regressione) > idempotenza HTTP e quadratura contabile invariate nel mondo legacy  313ms
+ ✓ |integration| tests/integration/v355-d1.test.ts (3 tests) 2498ms
+ ✓ |integration| tests/integration/m01-engine-v3522.test.ts (18 tests) 2373ms
+ ✓ |integration| tests/integration/v353-c4.test.ts (3 tests) 2139ms
+ ✓ |integration| tests/integration/machines.test.ts (4 tests) 1921ms
+ ✓ |integration| tests/integration/ledger.test.ts (8 tests) 2079ms
+ ✓ |integration| tests/integration/overdraft.test.ts (4 tests) 1973ms
+ ✓ |integration| tests/integration/m00-balance-version.test.ts (8 tests) 2238ms
+ ✓ |unit| tests/unit/m03-agri-parity.test.ts (19 tests) 903ms
+   ✓ Bilancio idrico, clima sintetico di test e biologia (Master §4) > clima sintetico di test: deterministico per mondo/annata, provenienza SYNTHETIC_TEST, media annua ≈ media del seed  807ms
+ ✓ |unit| tests/unit/packing-formats.test.ts (5 tests) 415ms
+   ✓ formati di confezionamento (catalogo 2.6.0) > commissions only use the format classes of their channel  405ms
+ ✓ |unit| tests/unit/commerce.test.ts (15 tests) 146ms
+ ✓ |unit| tests/unit/m00-balance.test.ts (19 tests) 149ms
+ ✓ |unit| tests/unit/m03-climate-import.test.ts (2 tests) 96ms
+ ✓ |unit| tests/unit/v352-gate.test.ts (4 tests) 96ms
+ ✓ |unit| tests/unit/machines.test.ts (5 tests) 133ms
+ ✓ |unit| tests/unit/m01-engine-v3522.test.ts (22 tests) 35ms
+ ✓ |unit| tests/unit/v355-catalog.test.ts (16 tests) 60ms
+ ✓ |web| apps/web/tests/design-system.test.tsx (11 tests) 44ms
+ ✓ |unit| tests/unit/ledger-pricing.test.ts (10 tests) 45ms
+ ✓ |unit| tests/unit/m03-land.test.ts (13 tests) 44ms
+ ✓ |unit| tests/unit/startup-sim.test.ts (5 tests) 42ms
+ ✓ |unit| tests/unit/m04-industry.test.ts (20 tests) 22ms
+ ✓ |unit| tests/unit/finance.test.ts (4 tests) 46ms
+ ✓ |unit| tests/unit/agriculture.test.ts (37 tests) 25ms
+ ✓ |web| apps/web/tests/land-ui.test.tsx (4 tests) 15ms
+ ✓ |web| apps/web/tests/navigation.test.ts (4 tests) 12ms
+stdout | tests/unit/table-olives-economics.test.ts > v3.1 test 10 — 20 annate di produttori manuali, trasformatori industriali e integratori su domanda condivisa > manual entry needs far less capital and is cheaper at small volumes; industrial processing wins at large volumes; shared demand is never exceeded
+┌─────────┬─────────────────┬──────────────┬────────────┬─────────────┬───────────────────┬────────────┐
+│ (index) │ profilo         │ investimento │ costo €/kg │ saturazione │ margine 20 annate │ patrimonio │
+├─────────┼─────────────────┼──────────────┼────────────┼─────────────┼───────────────────┼────────────┤
+│ 0       │ [32m'artigiano 1'[39m   │ [33m942[39m          │ [32m'0.327'[39m    │ [32m'4%'[39m        │ [33m49271[39m             │ [33m149579[39m     │
+│ 1       │ [32m'trasformatore'[39m │ [33m37160[39m        │ [32m'0.249'[39m    │ [32m'83%'[39m       │ [33m4457657[39m           │ [33m4571443[39m    │
+│ 2       │ [32m'integratore'[39m   │ [33m44440[39m        │ [32m'0.262'[39m    │ [32m'83%'[39m       │ [33m2185428[39m           │ [33m2309562[39m    │
+└─────────┴─────────────────┴──────────────┴────────────┴─────────────┴───────────────────┴────────────┘
+
+ ✓ |unit| tests/unit/table-olives-economics.test.ts (2 tests) 13ms
+ ✓ |unit| tests/unit/m04-pipeline.test.ts (9 tests) 10ms
+ ✓ |unit| tests/unit/m01a-guards.test.ts (9 tests) 10ms
+ ✓ |web| apps/web/tests/guards.test.ts (5 tests) 5ms
+ ✓ |unit| tests/unit/v353-logistics.test.ts (5 tests) 7ms
+ ✓ |unit| tests/unit/dosing.test.ts (13 tests) 7ms
+ ✓ |unit| tests/unit/clock.test.ts (7 tests) 5ms
+ ✓ |unit| tests/unit/industry.test.ts (7 tests) 6ms
+ ✓ |unit| tests/unit/v353-lifecycle.test.ts (4 tests) 5ms
+
+ Test Files  68 passed (68)
+      Tests  649 passed (649)
+   Start at  09:44:07
+   Duration  539.09s (transform 4.92s, setup 0ms, collect 26.47s, tests 496.15s, environment 18ms, prepare 4.13s)
+

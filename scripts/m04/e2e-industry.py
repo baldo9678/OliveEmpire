@@ -1,4 +1,5 @@
 """
+Aggiornato in M04-S04/S06: i controlli su costruzione (OE-060) e maturazione (OE-063), prima rinviati, verificano ora le funzioni attive.
 M04-S01/S02/S03 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) di OE-003, OE-016,
 OE-058 (affitto bloccato dal limite sedi), OE-017, OE-018, OE-019, OE-020, OE-021 (stato vuoto: nessun olio senza
 molitura) e OE-022 (preventivo bloccato senza linea IM / primitive M05) su stack locale isolato (DB *_dev locale).
@@ -77,7 +78,7 @@ def flow(tag, ctx_kwargs):
         check(f"{tag}: OE-016 complesso L1 al prezzo del registro (172.512,50)", page.get_by_text(re.compile(r"172\.512,50")).count() >= 1)
         check(f"{tag}: OE-016 livelli superiori bloccati con motivo", page.get_by_text(re.compile("Bloccato")).count() >= 3)
         check(f"{tag}: OE-058 affitto con canone 10.350,75 e deposito", page.get_by_text(re.compile(r"10\.350,75")).count() >= 1)
-        check(f"{tag}: OE-016 nuova costruzione e finanziamento bloccati (S04, M08)", page.get_by_text(re.compile("OE-060")).count() >= 1 and page.get_by_text(re.compile("M08")).count() >= 1)
+        check(f"{tag}: OE-016 nuova costruzione con SAL disponibile (attivata in M04-S04), finanziamento bloccato (M08)", page.get_by_role("button", name="Preventivo di costruzione").count() == 1 and page.get_by_text(re.compile("M08")).count() >= 1)
         shot(page, tag, "04-immobili")
         page.get_by_label("Distretto della nuova sede").fill("IT-NOCELLARA-01")
         row(page, "172.512,50").get_by_role("button", name="Acquista").click(); page.wait_for_selector("text=Acquisto complesso pronto")
@@ -101,7 +102,7 @@ def flow(tag, ctx_kwargs):
         page.get_by_role("link", name="Silos e maturazione").first.click(); page.wait_for_selector("h1:has-text('Silos e maturazione')")
         page.get_by_role("button", name="Blocco L1").click(); confirm(page, "Conferma", "Operazione registrata"); close_dialog(page)
         page.wait_for_selector("text=Blocchi silos")
-        check(f"{tag}: OE-019 blocco di 6 vasche neutre; maturazione rinviata a S05; interrati bloccati", page.get_by_text(re.compile(r"6 × 3\.000 kg")).count() >= 1 and page.get_by_text(re.compile("OE-063")).count() >= 1 and page.get_by_text(re.compile("livello giocatore 30")).count() >= 1)
+        check(f"{tag}: OE-019 blocco di 6 vasche neutre con matrice vasche (maturazione attivata in M04-S05); interrati bloccati", page.get_by_text(re.compile(r"6 × 3\.000 kg")).count() >= 1 and page.get_by_text(re.compile(r"Vasche \(annata")).count() >= 1 and page.get_by_text(re.compile("livello giocatore 30")).count() >= 1)
         shot(page, tag, "09-silos")
         page.get_by_role("link", name="Cisterne inox").first.click(); page.wait_for_selector("h1:has-text('Cisterne e conservazione')")
         page.get_by_role("button", name="Inox L1").click(); confirm(page, "Conferma", "Operazione registrata"); close_dialog(page)

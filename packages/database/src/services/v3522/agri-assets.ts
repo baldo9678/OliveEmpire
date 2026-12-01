@@ -27,7 +27,7 @@ export const DEPRECIATION_ACCOUNT = '5600';
 export const ACCUMULATED_DEPRECIATION_ACCOUNT = '1590';
 export const SUPPLIER_PAYABLE_ACCOUNT = '2000';
 /** Capacità tecnica dei depositi agricoli: nessun limite di spazio definito dal Master per i materiali agricoli (non vincolante). */
-const DEPOT_TECHNICAL_CAPACITY = '1000000000000';
+export const DEPOT_TECHNICAL_CAPACITY = '1000000000000';
 
 export interface MachineAssetDto {
   id: string; machineId: string; asset: string; tier: string | null; districtId: string; capexEur: string; lifeAnnate: number;

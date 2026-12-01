@@ -12,6 +12,7 @@ import { agriSlotUpdate } from './agri-season';
 import { completeRenewal } from './agri-planning';
 import { assetReady, completeAssetUpgrade, completeExpansion } from './industry';
 import { completeBlend } from './industry-oil';
+import { completeCampaign, completeIndustryJob, constructionStep } from './industry-pipeline';
 
 export * from './context';
 export * from './world';
@@ -28,6 +29,7 @@ export * from './agri-season';
 export * from './agri-planning';
 export * from './industry';
 export * from './industry-oil';
+export * from './industry-pipeline';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
@@ -43,6 +45,9 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     IND_ASSET_READY: async ({ tx, event, logicalNow }) => { await assetReady(tx, String(event.payload.assetId), logicalNow); },
     IND_UPGRADE_COMPLETE: async ({ tx, event, logicalNow }) => { await completeAssetUpgrade(tx, String(event.payload.upgradeId), logicalNow); },
     IND_BLEND_COMPLETE: async ({ tx, event, logicalNow }) => { await completeBlend(tx, String(event.payload.jobId), logicalNow); },
+    IND_CONSTRUCTION_STEP: async ({ tx, event, logicalNow }) => { await constructionStep(tx, String(event.payload.siteId), logicalNow); },
+    IND_JOB_COMPLETE: async ({ tx, event, logicalNow }) => { await completeIndustryJob(tx, String(event.payload.jobId), logicalNow); },
+    IND_CAMPAIGN_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCampaign(tx, String(event.payload.campaignId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
 }
