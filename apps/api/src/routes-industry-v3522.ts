@@ -190,4 +190,31 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = TransferBody.parse(req.body);
     return created(reply, await v3522.transferBulk(pool, { worldId, companyId, userId: user.id, idempotencyKey: d.idem(req), now: clock.now(), request: { siteId: req.params.id, ...b } }));
   });
+  // ---------------------------------------------------------------------------------------------- M04-S07/S08
+  app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/bom', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    const b = z.object({ formatId: z.string().regex(/^PK\d{2}$/), netQty: z.number().positive().max(1e9) }).parse(req.body);
+    return v3522.palletBomView(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, netQty: b.netQty });
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/industry/sites/:id/saturation', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.siteSaturation(pool, worldId, companyId, req.params.id);
+  });
+  app.get<{ Params: { id: string; assetId: string } }>('/api/v1/industry/sites/:id/assets/:assetId/condition', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede'); uuidOr404(req.params.assetId, 'Asset');
+    return v3522.assetCondition(pool, worldId, companyId, req.params.id, req.params.assetId, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/industry/assets/:id/dispose', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asset');
+    return v3522.disposeAsset(pool, { worldId, companyId, assetId: req.params.id, now: clock.now() });
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/industry/assets/:id/replacement/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asset');
+    return v3522.replacementPreview(pool, worldId, companyId, req.params.id, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/industry/assets/:id/replacement', async (req, reply) => {
+    const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asset');
+    const b = z.object({ expectedTotalEur: Money.optional() }).parse(req.body ?? {});
+    return created(reply, await v3522.replaceAsset(pool, { worldId, companyId, userId: user.id, assetId: req.params.id, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+  });
 }

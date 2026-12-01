@@ -18,6 +18,7 @@ import { ClimatePage, PhytoPage } from './pages/land/AgriOps';
 import { AgendaPage, HistoryPage, PremiumCalendarPage } from './pages/land/AgriPlanning';
 import { LayoutPage, PropertyPage, SilosPage, SitesPage, TanksPage } from './pages/industry/IndustryPages';
 import { AnalysisPage, ReceptionPage, SortingResultPage } from './pages/industry/IndustryPipeline';
+import { AssetConditionPage } from './pages/industry/IndustryLifecycle';
 import { PlotFolderPage } from './pages/land/PlotFolderPage';
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
@@ -62,6 +63,7 @@ export function Routes() {
           case 'OE-061': return <ReceptionPage />;
           case 'OE-062': return <SortingResultPage />;
           case 'OE-066': return <AnalysisPage />;
+          case 'OE-072': return <AssetConditionPage />;
           case 'OE-055': return <HistoryPage />;
           case 'OE-095': return <PremiumCalendarPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;

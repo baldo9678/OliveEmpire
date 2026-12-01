@@ -33,6 +33,7 @@ const report: Record<string, Record<string, unknown>> = {};
 const notes: Record<string, string[]> = {};
 const note = (c: Co, s: string) => (notes[c.name] ??= []).push(s);
 const minCash: Record<string, number> = {};
+const ledgerGroups: Record<string, string[]> = {};
 const track = async (c: Co) => { const v = await cash(c); minCash[c.name] = Math.min(minCash[c.name] ?? Infinity, v); return v; };
 
 beforeAll(async () => {
@@ -140,6 +141,31 @@ describe('M04 — filiera integrata con 250.000 € iniziali (clima sintetico di
     }
     await goTo(now + 70.05);
     const table = await many<{ id: string; quantity: string; book_value: string; quality_score: string; category_code: string }>(pool, `SELECT id, quantity::text, book_value::text, quality_score::text, category_code FROM inventory_lots WHERE company_id = $1 AND product_code = 'TABLE_OLIVES' AND status = 'available' ORDER BY quantity DESC`, [c.companyId]);
+    // Qualità per fase (media pesata sui kg) e verifica di applicazione unica del decadimento fresco lungo la genealogia
+    const wavg = async (sql: string) => one<{ q: string; kg: string; h: string | null }>(pool, sql, [c.companyId]);
+    const qHarvest = await wavg(`SELECT (sum(m.quality_at*m.quantity)/sum(m.quantity))::text AS q, sum(m.quantity)::text AS kg, (avg(extract(epoch FROM m.created_at - '${epoch.toISOString()}'::timestamptz))/3600)::text AS h FROM stock_movements m JOIN inventory_lots l ON l.id = m.lot_id WHERE m.company_id = $1 AND m.movement_type = 'harvest' AND l.category_code LIKE 'table_%'`);
+    const qDelivery = await wavg(`SELECT (sum(t.quality_after*t.kg)/sum(t.kg))::text AS q, sum(t.kg)::text AS kg, (avg(extract(epoch FROM t.transferred_at - '${epoch.toISOString()}'::timestamptz))/3600)::text AS h FROM agri_fresh_transfers t JOIN inventory_lots l ON l.id = t.to_lot_id WHERE t.company_id = $1 AND l.category_code LIKE 'table_%'`);
+    const qSorted = await wavg(`SELECT (sum(l.quality_score*m.quantity)/sum(m.quantity))::text AS q, sum(m.quantity)::text AS kg, (avg(extract(epoch FROM l.last_quality_at - '${epoch.toISOString()}'::timestamptz))/3600)::text AS h FROM inventory_lots l JOIN stock_movements m ON m.lot_id = l.id AND m.movement_type = 'produce' WHERE l.company_id = $1 AND l.product_code = 'FRESH_OLIVES' AND l.attributes->>'status' = 'in_silo'`);
+    const grLots = await many<{ id: string; quantity: string; q0: string; started: Date }>(pool, `SELECT l.id, l.quantity::text, (l.attributes->>'qSnapshot') AS q0, c.started_at AS started FROM inventory_lots l JOIN ind_campaigns c ON c.id::text = l.attributes->>'campaignId' WHERE l.company_id = $1 AND l.product_code = 'TABLE_OLIVES' AND l.category_code = 'GR'`, [c.companyId]);
+    let maxRelErr = 0; let checked = 0; let qStartW = 0; let kgW = 0; let waitSum = 0;
+    for (const g of grLots) {
+      const silo = await one<{ id: string; quality_score: string; last_quality_at: Date; decay_per_hour: string }>(pool, `SELECT p.id, p.quality_score::text, p.last_quality_at, p.decay_per_hour::text FROM lot_lineage x JOIN inventory_lots p ON p.id = x.parent_lot_id WHERE x.child_lot_id = $1 LIMIT 1`, [g.id]);
+      const intake = await one<{ id: string }>(pool, `SELECT parent_lot_id AS id FROM lot_lineage WHERE child_lot_id = $1 LIMIT 1`, [silo.id]);
+      const tr = await one<{ from_lot_id: string }>(pool, 'SELECT from_lot_id FROM agri_fresh_transfers WHERE to_lot_id = $1', [intake.id]);
+      const h = await one<{ quality_at: string; created_at: Date }>(pool, `SELECT quality_at::text, created_at FROM stock_movements WHERE lot_id = $1 AND movement_type = 'harvest'`, [tr.from_lot_id]);
+      const k = Number(silo.decay_per_hour);
+      const expected = Number(h.quality_at) * Math.exp(-k * (g.started.getTime() - h.created_at.getTime()) / H);
+      maxRelErr = Math.max(maxRelErr, Math.abs(Number(g.q0) - expected) / expected); checked++;
+      qStartW += Number(g.q0) * Number(g.quantity); kgW += Number(g.quantity); waitSum += (g.started.getTime() - silo.last_quality_at.getTime()) / H * Number(g.quantity);
+    }
+    const r2 = (x: string | number | null) => Number(Number(x ?? 0).toFixed(2));
+    report[c.name]!.qualityStages = {
+      harvest: { q: r2(qHarvest.q), avgH: r2(qHarvest.h) }, delivery: { q: r2(qDelivery.q), avgH: r2(qDelivery.h) }, afterSorting: { q: r2(qSorted.q), avgH: r2(qSorted.h) },
+      waitingInSiloH: r2(waitSum / kgW), campaignStart: { q: r2(qStartW / kgW), avgH: r2((grLots[0]!.started.getTime() - epoch.getTime()) / H) },
+      decayPerH: Number((await one<{ k: string }>(pool, `SELECT max(decay_per_hour)::text AS k FROM inventory_lots WHERE company_id = $1 AND product_code = 'FRESH_OLIVES'`, [c.companyId])).k),
+      singleApplication: { lotsChecked: checked, maxRelativeError: Number(maxRelErr.toExponential(2)) },
+    };
+    expect(maxRelErr).toBeLessThan(1e-4); // qualità memorizzata a 4 decimali a ogni passaggio
     const treated = table.reduce((s, l) => s + Number(l.quantity), 0);
     const campaignKg = campaigns.reduce((s, x) => s + Number(x.kg), 0);
     expect(treated).toBeCloseTo(campaignKg * 0.9, -1);
@@ -204,10 +230,56 @@ describe('M04 — filiera integrata con 250.000 € iniziali (clima sintetico di
       expect(await withTx(pool, (tx) => v3522.inventoryInvariantViolations(tx, c.companyId))).toEqual([]);
       const ch = await one<{ dep: string; maint: string }>(pool, `SELECT coalesce(sum(depreciation_eur),0)::text AS dep, coalesce(sum(maintenance_eur),0)::text AS maint FROM ind_season_charges WHERE company_id = $1`, [c.companyId]);
       const stock = await one<{ v: string }>(pool, `SELECT coalesce(sum(book_value),0)::text AS v FROM inventory_lots WHERE company_id = $1 AND status = 'available'`, [c.companyId]);
+      const groups = await many<{ prefix: string; posting_key: string; code: string; debit: string; credit: string }>(pool, `SELECT split_part(e.event_id, ':', 1) AS prefix, e.posting_key, a.code, sum(l.debit)::text AS debit, sum(l.credit)::text AS credit
+        FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id WHERE e.company_id = $1 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, [c.companyId]);
+      ledgerGroups[c.name] = groups.map((g) => `${g.prefix}|${g.posting_key}|${g.code}|D ${Number(g.debit).toFixed(2)}|C ${Number(g.credit).toFixed(2)}`);
+      // Riconciliazione economica (nessun ricavo, nessun finanziamento): costi per natura dal ledger
+      const sumL = async (where: string, side: 'debit' | 'credit' = 'debit', extra: unknown[] = []) => Number((await one<{ v: string }>(pool, `SELECT coalesce(sum(l.${side}),0)::text AS v FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id WHERE e.company_id = $1 AND ${where}`, [c.companyId, ...extra])).v);
+      const close1 = at(168 + 0.01);
+      const agriWork = await sumL(`e.event_id LIKE 'agri-pass:%' AND e.posting_key = 'work' AND a.code = '5100'`);
+      const agriMaterials = await sumL(`e.event_id LIKE 'agri-pass:%' AND e.posting_key = 'materials' AND a.code = '5100'`);
+      const agriWater = await sumL(`e.event_id LIKE 'agri-water:%' AND a.code = '5100'`);
+      const agriMaint1 = await sumL(`e.event_id LIKE 'agri-asset-season:%' AND e.posting_key = 'maintenance' AND a.code = '5100' AND e.effective_at <= $2`, 'debit', [close1]);
+      const agriDep1 = await sumL(`e.event_id LIKE 'agri-asset-season:%' AND a.code = '5600' AND e.effective_at <= $2`, 'debit', [close1]);
+      const harvest = await sumL(`e.event_id LIKE 'agri-harvest:%' AND a.code = '1200'`);
+      const indProcess = await sumL(`e.event_id LIKE 'ind-job:%' AND a.code = '1200'`);
+      const campaign = await sumL(`e.event_id LIKE 'ind-campaign:%' AND a.code = '1200'`);
+      const blendService = await sumL(`e.event_id LIKE 'ind-blend:%' AND a.code = '1200'`);
+      const indDep1 = await sumL(`e.event_id LIKE 'ind-season:%' AND a.code = '5600' AND e.effective_at <= $2`, 'debit', [close1]);
+      const indMaint1 = await sumL(`e.event_id LIKE 'ind-season:%' AND e.posting_key = 'maintenance' AND a.code = '5100' AND e.effective_at <= $2`, 'debit', [close1]);
+      const rent1 = Number((await one<{ v: string }>(pool, `SELECT coalesce((SELECT sum(l.debit) FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.entry_id = e.id AND a.code = '5200'),0)::text AS v FROM journal_entries e WHERE e.company_id = $1 AND e.event_id LIKE 'ind-lease:%' ORDER BY e.effective_at LIMIT 1`, [c.companyId])).v);
+      const fixture = await sumL(`e.event_id LIKE 'test-fixture:%' AND a.code = '1200'`);
+      const prod = c.cultivar === 'Coratina' ? 'OIL' : 'TABLE_OLIVES';
+      const produced = await one<{ q: string; v: string }>(pool, `SELECT coalesce(sum(m.quantity),0)::text AS q, coalesce(sum(m.value),0)::text AS v FROM stock_movements m JOIN inventory_lots l ON l.id = m.lot_id
+        WHERE m.company_id = $1 AND m.movement_type = 'produce' AND l.product_code = $2 AND m.event_id LIKE $3`, [c.companyId, prod, c.cultivar === 'Coratina' ? 'ind-job:%' : 'ind-campaign:%']);
+      const freshIn = await one<{ v: string }>(pool, `SELECT coalesce(-sum(m.value),0)::text AS v FROM stock_movements m JOIN inventory_lots l ON l.id = m.lot_id WHERE m.company_id = $1 AND m.movement_type = 'consume' AND l.product_code = 'FRESH_OLIVES' AND m.event_id LIKE 'ind-job:%'`, [c.companyId]);
+      const units = Number(produced.q); const unitLabel = prod === 'OIL' ? '€/L' : '€/kg';
+      const stockBy = await many<{ p: string; v: string; q: string }>(pool, `SELECT product_code AS p, sum(book_value)::text AS v, sum(quantity)::text AS q FROM inventory_lots WHERE company_id = $1 AND status = 'available' GROUP BY 1 ORDER BY 1`, [c.companyId]);
+      const attributable = agriWork + agriMaterials + agriWater + agriMaint1 + agriDep1 + harvest + indProcess + campaign + indDep1 + indMaint1 + rent1;
+      const r2 = (x: number) => Number(x.toFixed(2)); const r3 = (x: number) => Number(x.toFixed(3));
+      const rec: Record<string, unknown> = {
+        costiAgricoli: { lavorazioni: r2(agriWork), materiali: r2(agriMaterials), acqua: r2(agriWater), manutenzioneMezziAnnata1: r2(agriMaint1), totale: r2(agriWork + agriMaterials + agriWater + agriMaint1) },
+        costiRaccoltaCapitalizzati: r2(harvest), costiIndustrialiCapitalizzati: { crivellaturaOMolitura: r2(indProcess), campagneMaturazione: r2(campaign), servizioBlend: r2(blendService) },
+        materialiPackaging: 0, conservazione: 0, ammortamentiAnnata1: { agricoli: r2(agriDep1), industriali: r2(indDep1) }, manutenzioneIndustrialeAnnata1: r2(indMaint1), canoneAnnata1: r2(rent1),
+        unitaProdotte: r3(units), costoStoricoAllaProduzione: { valore: r2(Number(produced.v)), [unitLabel]: r3(Number(produced.v) / units) },
+        costoEconomicoPienoAnnata1: { totale: r2(attributable), [unitLabel]: r3(attributable / units) },
+        costoStoricoInMagazzinoFine: Object.fromEntries(stockBy.map((x) => [x.p, { valore: r2(Number(x.v)), quantita: r3(Number(x.q)) }])),
+        fixtureEscluse: r2(fixture),
+      };
+      if (c.cultivar === 'Coratina') {
+        // 1,274 €/L = valore delle olive consumate (raccolta capitalizzata) + molitura, sui litri prodotti
+        expect(Number(produced.v)).toBeCloseTo(Number(freshIn.v) + indProcess, 2);
+        rec.riconciliazioneCostoOlio = { oliveConsumate: r2(Number(freshIn.v)), molitura: r2(indProcess), totale: r2(Number(freshIn.v) + indProcess), litri: r3(units), perLitro: r3((Number(freshIn.v) + indProcess) / units),
+          quotaRaccoltaPerLitro: r3(Number(freshIn.v) / units), quotaMolituraPerLitro: r3(indProcess / units), raccoltaNonConferitaRestaInMagazzino: r2(harvest - Number(freshIn.v)) };
+      }
+      const cashEnd = await cash(c); const fixedCashPerAnnata = rent1 + indMaint1 + agriMaint1;
+      rec.sostenibilita = { cassaIniziale: 250000, cassaMinima: r2(Math.min(minCash[c.name] ?? cashEnd, cashEnd)), cassaFinale: r2(cashEnd), debitiFornitori: r2(await acct(c, '2000')), depositoRecuperabile: r2(await acct(c, '1300')),
+        costiFissiDiCassaPerAnnataSenzaProduzione: r2(fixedCashPerAnnata), annateCoperteDallaCassaFinale: r2(cashEnd / fixedCashPerAnnata), capexImmobilizzato: r2((await acct(c, '1530')) + (await acct(c, '1510'))) };
+      report[c.name]!.riconciliazione = rec;
       Object.assign(report[c.name]!, { industryDepreciationEur: Number(ch.dep), industryMaintenanceEur: Number(ch.maint), rentTotalEur: await acct(c, '5200'), payablesEur: await acct(c, '2000'), stockBookValueEur: Number(stock.v), inventoryAccountEur: await acct(c, '1200'),
         cashEnd: await track(c), cashMin: minCash[c.name], notes: notes[c.name] ?? [] });
     }
-    writeFileSync('docs/M04_Simulazione_Filiera.json', JSON.stringify({ climate: 'SYNTHETIC_TEST (seed filiera) — non osservato', balance: reg.version, provisional: 'DEC-036…DEC-045 provvisorie (utilizzo normale 50%)', report }, null, 1));
+    writeFileSync('docs/M04_Simulazione_Filiera.json', JSON.stringify({ climate: 'SYNTHETIC_TEST (seed filiera) — non osservato', balance: reg.version, provisional: 'DEC-036…DEC-045 provvisorie (utilizzo normale 50%)', report, ledgerGroups }, null, 1));
     const fmt = (v: unknown) => (typeof v === 'number' ? v.toLocaleString('it-IT', { maximumFractionDigits: 3 }) : typeof v === 'object' ? JSON.stringify(v) : String(v));
     const md = ['# M04 — Simulazioni integrate agricoltura → industria (clima SINTETICO DI TEST)', '',
       `Generato da \`tests/integration/m04-simulation-filiera.test.ts\` sul Balance ${reg.version}. Liquidità iniziale dello starter, nessun finanziamento, nessun ricavo (vendite M06/M07), sedi in affitto. Decisioni industriali provvisorie DEC-036…DEC-045 applicate. Unica fixture: lotto Leccino di prova per il blend (seconda cultivar non disponibile senza mercato).`, '',

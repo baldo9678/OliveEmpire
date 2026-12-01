@@ -1,4 +1,4 @@
-# M04-S01…S06 — Decisioni progettuali residue e fonti di calibrazione
+# M04-S01…S08 — Decisioni progettuali residue e fonti di calibrazione
 
 Data 2026-12-01 · Balance/Master 3.5.22.3 · branch `migration-v3.5.22`. Aggiornamento M04-S04/S06 (2026-12-01): le scelte che il proprietario ha proposto come **provvisorie** sono marcate «provvisoria (proprietario)»; restano fuori dal Balance (costanti `PROVISIONAL` in `packages/simulation/src/v3522/pipeline.ts` o regole nel codice) e non sono definitive. Le voci DEC-036…DEC-045 erano **proposte da approvare**: le ho applicate nel codice solo dove non esiste un'altra lettura delle fonti, e restano isolate e reversibili. Nessun coefficiente nuovo è stato aggiunto al Balance, tranne la chiave `industry.wear.revision_max_per_asset` = 1, che codifica la regola approvata «massimo una revisione strutturale per asset» (P0-07/P0-23). Se preferisci tenerla fuori dal Balance, va spostata nel Master.
 
@@ -62,7 +62,33 @@ Dettaglio in `docs/M04_Simulazione_Filiera.md`. Due evidenze da valutare prima d
 - **Frazione da olio della Nocellara:** senza frantoio o compratore (M06) 2.872 kg sono stati rifiutati; serve FR o mercato.
 - **Blend:** richiede una seconda cultivar non disponibile senza mercato (M06); verificato con un lotto fixture di Leccino.
 
+## Conferme del proprietario (M04-S07/S08, 2026-12-01)
+Confermati i parametri già nel Balance 3.5.22.3: P0-03, P0-04, P0-05, P0-06, P0-07, P0-23, P0-08 e la chiave `industry.wear.revision_max_per_asset` = 1. Nessuna nuova versione del Balance. Le altre decisioni restano provvisorie o da approvare; l'uso normale al 50% (DEC-037) resta **provvisorio**.
+
+## Verifica di coerenza normativa (richiesta M04-S08)
+| ID | Fonte | Esito | Osservazione |
+|---|---|---|---|
+| DEC-046 | Balance `agriculture.phenology` (`mature_h` [108,144], `harvest_table_h` [96,134], `harvest_oil_h` [120,168]); Master §7 «maturazione» nel lotto | **Coerente con le chiavi, ma con un limite** | Con le finestre di raccolta del Balance (anche traslate per cultivar: mensa al più fino a 140 h per Hojiblanca e Kalamon, olio dal minimo 112 h per Arbequina) la mensa non può mai essere «nera» (> 144 h) e l'olio mai «precoce» (< 108 h), per nessuna cultivar; la soglia `mature_h` non è traslata dall'offset di raccolta della cultivar. Conseguenza: SS (solo nere) e GR su nere non sono raggiungibili con la raccolta propria. Serve una decisione: soglie di maturazione dedicate o accettare il limite |
+| DEC-047 | Master §6 («SAL quote configurate, terreno prima tranche, sospensione se non pagato»); Balance `property.construction_SAL` [0,3; 0,4; 0,3], `*_new_h` | **Coerente** nelle quote, nel terreno e nella sospensione; interpretati i momenti di scadenza (0/30/70%) e la durata (massimo dei tre edifici) | `*_new_h` vale 0 per i livelli 1–4: una costruzione a quei livelli dura 0 h e paga le tre tranche insieme. Il Master riserva la costruzione ai livelli oltre l'acquisto pronto: il caso è marginale ma va confermato |
+| DEC-051 | Master §7 («Maturo rimane fisicamente nel silo finché venduto o trasformato»; «riserva input/packaging/output spazio»; «Nessuna creazione gratuita di olio»; «Una conferma per catena»); Balance `mensa.recipe_paths`, `mensa.secondary` | **Coerente** | L'uscita nella stessa vasca è una scelta finché il confezionamento (M05) non dà un'altra destinazione; con M05 l'output andrà riservato anche in packaging e posti pallet |
+| DEC-053 | Master §8 («`h=clamp(health·exp(−fresh_decay·damage·waiting_h)·(floor+(1−floor)·mill_condition))`», filtro integrato a costo per L); Balance `oil.maturity`, `agriculture.biology.oil_extraction_bounds`, `oil.density_kg_L`, `industry.filter_eur_L` | **Coerente** | Tutti i valori vengono dal Balance; interpretato che la «resa massica» del lotto sia quella della cultivar × estrazione per maturazione (nessuna variabilità latente per lotto finché il Master non la parametrizza) |
+
+## Decisioni aperte riportate integralmente
+- **DEC-041 — Ampliamenti.** Un livello per volta; cassa prenotata all'avvio e pagata al completamento; magazzino attivato in M04-S04 (OE-059), indipendente dalla produzione; predisposizione interrata solo con l'ampliamento della produzione. *Alternativa:* pagamento anticipato all'avvio. *Stato:* da approvare.
+- **DEC-045 — Confezionamento.** Preventivo completo (BOM, processo, capacità, durata) ma autorizzazione definitiva bloccata: posti pallet, riserva di spazio, acquisto del packaging (M05) e tara dei formati (pending) mancanti. Da M04-S07 la verifica dei posti pallet (OE-070) e la distinta (OE-069) sono attive; restano bloccanti acquisto del packaging (M05) e tara (P0-18). *Stato:* da approvare.
+
+## Decisioni M04-S07/S08 (interpretazioni, da approvare)
+| ID | Tema | Scelta applicata | Alternativa |
+|---|---|---|---|
+| DEC-055 | Lavoro oltre la vita residua (Master §16 «impedire avvio … o gestire sicurezza WIP senza duplicazioni») | Si escludono le macchine che non concluderebbero; se nessuna può concludere, il lavoro CR/FR è **diviso**: la macchina con più capacità residua lavora la parte che finisce entro la propria vita, il resto torna in coda come nuovo lavoro con quote proporzionali di riserva del lotto e delle capienze. Sotto 1 kg di capacità residua la macchina va a fine vita. Le secondarie si bloccano con motivo | Blocco del lavoro intero (la macchina non raggiungerebbe mai la fine vita) |
+| DEC-056 | Fine vita | Macchine: ore strutturali limitate a `life_work_h`, stato `end_of_life` al raggiungimento. Silos e inox: alla chiusura dell'annata in cui l'età (annata d'acquisto inclusa) raggiunge `life_annate`. L'asset resta in sede (area, slot, stock) senza produrre; nasce il diritto di sostituzione | Età esclusa l'annata d'acquisto |
+| DEC-057 | Dismissione | Solo a fine vita; serbatoi vuoti e senza prenotazioni (travaso sicuro prima); valore residuo a costo (5600/1590) una sola volta; rottamazione `scrap_fraction` = 0 | Svalutazione progressiva |
+| DEC-058 | Sostituzione | Prezzo = costo tecnico cumulativo al livello (macchine) o CAPEX del serbatoio al livello con fattore interrato se presente; nessun premio storico, `capacity_counted` 0 (nessun incremento del contatore), nuova vita e condizione 100, installazione 24 h reali; diritto monouso per asset; il vecchio va dismesso nella stessa transazione | — |
+| DEC-059 | Magazzino prima di M05 | Posti pallet dal Balance; occupazione 0 dichiarata (non esistono ancora packaging o finiti pallettizzati); prenotazioni atomiche per sede con lock (`reserveWarehousePlaces`); il preventivo di confezionamento mostra il deficit (OE-070) | Bloccare la sezione fino a M05 |
+| DEC-060 | Decadimento delle olive fresche in vasca | Prosegue con la stessa costante fino all'avvio della campagna (nessun doppio conteggio, verificato); è la causa principale della Q 42,96 nella simulazione | Fermare il decadimento all'ingresso in vasca (da approvare: cambierebbe la regola) |
+
 ## Discrepanze nuove
 - **MIG-DISC-19:** esempio del prompt UX OE-016 (170.012,50 €) diverso dalla formula del Master (172.512,50 €).
 - **MIG-DISC-20:** cinque materiali di calibrazione industriale assenti; parità del blend col simulatore originale non verificata. In M04-S04/S06 mancano anche gli archivi di blend e packaging indicati in `references/calibration/`: parità non verificata.
+- **MIG-DISC-22:** finestre di raccolta del Balance incompatibili con le maturazioni «nera» (mensa) e «precoce» (olio) secondo DEC-046: SS non raggiungibile con raccolta propria.
 - **MIG-DISC-21:** terza colonna di `industry.wear.condition_nodes` / `structural_nodes` senza significato documentato; non usata.

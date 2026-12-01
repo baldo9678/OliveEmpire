@@ -24,6 +24,30 @@
    "maxWaitH": 2.8215266666666667,
    "machineBusyRealH": 2.83,
    "blocked": [],
+   "qualityStages": {
+    "harvest": {
+     "q": 96.25,
+     "avgH": 111.33
+    },
+    "delivery": {
+     "q": 88.25,
+     "avgH": 120
+    },
+    "afterSorting": {
+     "q": 86.88,
+     "avgH": 121.56
+    },
+    "waitingInSiloH": 70.44,
+    "campaignStart": {
+     "q": 42.95,
+     "avgH": 192
+    },
+    "decayPerH": 0.01,
+    "singleApplication": {
+     "lotsChecked": 36,
+     "maxRelativeError": 0.00000103
+    }
+   },
    "siloKg": 49140,
    "siloByCalibre": {
     "small": 761,
@@ -66,6 +90,59 @@
    },
    "genealogyDepth": 4,
    "genealogyRoot": "raccolta M03",
+   "riconciliazione": {
+    "costiAgricoli": {
+     "lavorazioni": 11800,
+     "materiali": 10360.79,
+     "acqua": 19698.85,
+     "manutenzioneMezziAnnata1": 350,
+     "totale": 42209.64
+    },
+    "costiRaccoltaCapitalizzati": 36000,
+    "costiIndustrialiCapitalizzati": {
+     "crivellaturaOMolitura": 4191.79,
+     "campagneMaturazione": 11302.3,
+     "servizioBlend": 0
+    },
+    "materialiPackaging": 0,
+    "conservazione": 0,
+    "ammortamentiAnnata1": {
+     "agricoli": 2333.33,
+     "industriali": 1386.86
+    },
+    "manutenzioneIndustrialeAnnata1": 838.35,
+    "canoneAnnata1": 10350.75,
+    "unitaProdotte": 44226.407,
+    "costoStoricoAllaProduzione": {
+     "valore": 49490.55,
+     "€/kg": 1.119
+    },
+    "costoEconomicoPienoAnnata1": {
+     "totale": 108613.02,
+     "€/kg": 2.456
+    },
+    "costoStoricoInMagazzinoFine": {
+     "FRESH_OLIVES": {
+      "valore": 1988.66,
+      "quantita": 2873.271
+     },
+     "TABLE_OLIVES": {
+      "valore": 49505.43,
+      "quantita": 44208.55
+     }
+    },
+    "fixtureEscluse": 0,
+    "sostenibilita": {
+     "cassaIniziale": 250000,
+     "cassaMinima": 7008.5,
+     "cassaFinale": 7008.5,
+     "debitiFornitori": 10350.75,
+     "depositoRecuperabile": 2587.69,
+     "costiFissiDiCassaPerAnnataSenzaProduzione": 11539.1,
+     "annateCoperteDallaCassaFinale": 0.61,
+     "capexImmobilizzato": 124000
+    }
+   },
    "industryDepreciationEur": 2737.19,
    "industryMaintenanceEur": 1648.58,
    "rentTotalEur": 31052.25,
@@ -102,18 +179,18 @@
    "waitingH": 3.11,
    "oilBookValueEur": 13287.689999999999,
    "oilCostPerL": 1.274,
-   "oilQ": 95.72,
+   "oilQ": 94.68,
    "oilClass": "EVO",
-   "phenols": 701,
-   "acidity": 0.138,
+   "phenols": 538,
+   "acidity": 0.144,
    "projection": [
-    "0.5 annate: Q 94.9 EVO",
-    "1 annate: Q 94.1 EVO",
-    "2 annate: Q 92.5 EVO"
+    "0.5 annate: Q 93.8 EVO",
+    "1 annate: Q 92.9 EVO",
+    "2 annate: Q 91.1 EVO"
    ],
    "blend": {
     "ok": true,
-    "q": 94.13,
+    "q": 93.98,
     "cls": "EVO",
     "outputL": 6653.333333333334,
     "totalCostEur": "15147.15",
@@ -122,6 +199,65 @@
     "errors": []
    },
    "transfer": "nessun olio libero o serbatoio per il travaso",
+   "riconciliazione": {
+    "costiAgricoli": {
+     "lavorazioni": 7325.89,
+     "materiali": 7943.86,
+     "acqua": 20981.12,
+     "manutenzioneMezziAnnata1": 350,
+     "totale": 36600.87
+    },
+    "costiRaccoltaCapitalizzati": 7209.85,
+    "costiIndustrialiCapitalizzati": {
+     "crivellaturaOMolitura": 6077.84,
+     "campagneMaturazione": 0,
+     "servizioBlend": 200
+    },
+    "materialiPackaging": 0,
+    "conservazione": 0,
+    "ammortamentiAnnata1": {
+     "agricoli": 2333.33,
+     "industriali": 683.75
+    },
+    "manutenzioneIndustrialeAnnata1": 306.88,
+    "canoneAnnata1": 10350.75,
+    "unitaProdotte": 10426.717,
+    "costoStoricoAllaProduzione": {
+     "valore": 13287.69,
+     "€/L": 1.274
+    },
+    "costoEconomicoPienoAnnata1": {
+     "totale": 63563.27,
+     "€/L": 6.096
+    },
+    "costoStoricoInMagazzinoFine": {
+     "OIL": {
+      "valore": 22487.69,
+      "quantita": 12413.384
+     }
+    },
+    "fixtureEscluse": 9000,
+    "riconciliazioneCostoOlio": {
+     "oliveConsumate": 7209.85,
+     "molitura": 6077.84,
+     "totale": 13287.69,
+     "litri": 10426.717,
+     "perLitro": 1.274,
+     "quotaRaccoltaPerLitro": 0.691,
+     "quotaMolituraPerLitro": 0.583,
+     "raccoltaNonConferitaRestaInMagazzino": 0
+    },
+    "sostenibilita": {
+     "cassaIniziale": 250000,
+     "cassaMinima": 3825.37,
+     "cassaFinale": 3825.37,
+     "debitiFornitori": 10350.75,
+     "depositoRecuperabile": 2587.69,
+     "costiFissiDiCassaPerAnnataSenzaProduzione": 11007.63,
+     "annateCoperteDallaCassaFinale": 0.35,
+     "capexImmobilizzato": 163000
+    }
+   },
    "industryDepreciationEur": 1150.43,
    "industryMaintenanceEur": 446.88,
    "rentTotalEur": 31052.25,
@@ -132,5 +268,77 @@
    "cashMin": 3825.37,
    "notes": []
   }
+ },
+ "ledgerGroups": {
+  "Nocellara T": [
+   "agri-asset-season|depreciation|1590|D 0.00|C 4666.66",
+   "agri-asset-season|depreciation|5600|D 4666.66|C 0.00",
+   "agri-asset-season|maintenance|1000|D 0.00|C 700.00",
+   "agri-asset-season|maintenance|5100|D 700.00|C 0.00",
+   "agri-harvest|harvest|1000|D 0.00|C 36000.00",
+   "agri-harvest|harvest|1200|D 36000.00|C 0.00",
+   "agri-material|delivery|1000|D 0.00|C 10360.79",
+   "agri-material|delivery|1200|D 10360.79|C 0.00",
+   "agri-pass|materials|1200|D 0.00|C 10360.79",
+   "agri-pass|materials|5100|D 10360.79|C 0.00",
+   "agri-pass|work|1000|D 0.00|C 11800.00",
+   "agri-pass|work|5100|D 11800.00|C 0.00",
+   "agri-water|water|1000|D 0.00|C 19698.85",
+   "agri-water|water|5100|D 19698.85|C 0.00",
+   "ind-asset|capex|1000|D 0.00|C 89000.00",
+   "ind-asset|capex|1530|D 89000.00|C 0.00",
+   "ind-campaign|process|1000|D 0.00|C 11302.30",
+   "ind-campaign|process|1200|D 11302.30|C 0.00",
+   "ind-job|process|1000|D 0.00|C 4191.79",
+   "ind-job|process|1200|D 4191.79|C 0.00",
+   "ind-lease|rent|1000|D 0.00|C 23289.19",
+   "ind-lease|rent|1300|D 2587.69|C 0.00",
+   "ind-lease|rent|2000|D 0.00|C 10350.75",
+   "ind-lease|rent|5200|D 31052.25|C 0.00",
+   "ind-season|depreciation|1590|D 0.00|C 2737.19",
+   "ind-season|depreciation|5600|D 2737.19|C 0.00",
+   "ind-season|maintenance|1000|D 0.00|C 1648.58",
+   "ind-season|maintenance|5100|D 1648.58|C 0.00",
+   "irrigation-install|capex|1000|D 0.00|C 35000.00",
+   "irrigation-install|capex|1510|D 35000.00|C 0.00",
+   "starter|starter-cash|1000|D 250000.00|C 0.00",
+   "starter|starter-cash|3000|D 0.00|C 250000.00"
+  ],
+  "Coratina I": [
+   "agri-asset-season|depreciation|1590|D 0.00|C 4666.66",
+   "agri-asset-season|depreciation|5600|D 4666.66|C 0.00",
+   "agri-asset-season|maintenance|1000|D 0.00|C 700.00",
+   "agri-asset-season|maintenance|5100|D 700.00|C 0.00",
+   "agri-harvest|harvest|1000|D 0.00|C 7209.85",
+   "agri-harvest|harvest|1200|D 7209.85|C 0.00",
+   "agri-material|delivery|1000|D 0.00|C 7943.86",
+   "agri-material|delivery|1200|D 7943.86|C 0.00",
+   "agri-pass|materials|1200|D 0.00|C 7943.86",
+   "agri-pass|materials|5100|D 7943.86|C 0.00",
+   "agri-pass|work|1000|D 0.00|C 7325.89",
+   "agri-pass|work|5100|D 7325.89|C 0.00",
+   "agri-water|water|1000|D 0.00|C 20981.12",
+   "agri-water|water|5100|D 20981.12|C 0.00",
+   "ind-asset|capex|1000|D 0.00|C 128000.00",
+   "ind-asset|capex|1530|D 128000.00|C 0.00",
+   "ind-blend|service|1000|D 0.00|C 200.00",
+   "ind-blend|service|1200|D 200.00|C 0.00",
+   "ind-job|process|1000|D 0.00|C 6077.84",
+   "ind-job|process|1200|D 6077.84|C 0.00",
+   "ind-lease|rent|1000|D 0.00|C 23289.19",
+   "ind-lease|rent|1300|D 2587.69|C 0.00",
+   "ind-lease|rent|2000|D 0.00|C 10350.75",
+   "ind-lease|rent|5200|D 31052.25|C 0.00",
+   "ind-season|depreciation|1590|D 0.00|C 1150.43",
+   "ind-season|depreciation|5600|D 1150.43|C 0.00",
+   "ind-season|maintenance|1000|D 0.00|C 446.88",
+   "ind-season|maintenance|5100|D 446.88|C 0.00",
+   "irrigation-install|capex|1000|D 0.00|C 35000.00",
+   "irrigation-install|capex|1510|D 35000.00|C 0.00",
+   "starter|starter-cash|1000|D 250000.00|C 0.00",
+   "starter|starter-cash|3000|D 0.00|C 250000.00",
+   "test-fixture|fixture|1000|D 0.00|C 9000.00",
+   "test-fixture|fixture|1200|D 9000.00|C 0.00"
+  ]
  }
 }

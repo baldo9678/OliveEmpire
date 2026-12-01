@@ -1,7 +1,7 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
-  ACCOUNT, ageOil, blendPreview, eventSpec, oilQuality, packagingQuote, packFormat, type BlendLotInput, type OilAnalysis, type OilClass,
+  ACCOUNT, ageOil, blendPreview, eventSpec, oilQuality, packagingQuote, packFormat, palletBom, warehouseNeed, type BlendLotInput, type OilAnalysis, type OilClass,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
@@ -11,6 +11,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
 import { blockedError } from './industry';
+import { warehouseState } from './industry-lifecycle';
 import type pg from 'pg';
 
 /**
@@ -227,7 +228,11 @@ export async function packagingPreview(q: Queryable, worldId: string, companyId:
   if (lot && lot.cls === 'lampante') blockers.push({ reason: 'CLASS', message: 'Olio lampante non confezionabile per il consumo' });
   if (lot && i.netQty > lot.freeL + 1e-9) blockers.push({ reason: 'NO_STOCK', message: `Quantità oltre il disponibile del lotto (${lot.freeL.toFixed(1)} L)` });
   if (w.reg.isPending('packaging.tare_kg_by_format')) blockers.push({ reason: 'PARAMETER_PENDING', message: 'Peso lordo e tara dei formati da validare (packaging.tare_kg_by_format)' });
-  blockers.push({ reason: 'MODULE', message: 'Riserva dei posti pallet nel magazzino, acquisto del packaging e spedizione arrivano con M05: produzione definitiva non autorizzabile' });
+  const wh = await warehouseState(q, w, i.siteId);
+  const bom = palletBom(w.reg, f.id, i.netQty);
+  const need = 'blocked' in bom ? null : warehouseNeed(wh, bom.finishedPlaces, 0);
+  if (need && !need.fits) blockers.push({ reason: 'NO_WAREHOUSE_SPACE', message: `Spazio di magazzino insufficiente: servono ${need.netPlaces} posti pallet, liberi ${wh.free} (deficit ${need.deficit}); riduci il lotto o amplia il magazzino (OE-059)` });
+  blockers.push({ reason: 'MODULE', message: 'Acquisto del packaging, ingresso in magazzino e spedizione arrivano con M05: produzione definitiva non autorizzabile' });
   const quote = line ? packagingQuote(w.reg, w.clock, { formatId: f.id, netQty: i.netQty, family, level: line.level, condition: Number(line.condition),
     usedFraction: Number(line.structural_used_h) / w.reg.param<number>(`industry.machines.${family}.life_work_h`) }) : null;
   if (quote && quote.blocked) blockers.unshift({ reason: 'FORMAT', message: quote.blocked });
@@ -238,7 +243,7 @@ export async function packagingPreview(q: Queryable, worldId: string, companyId:
       materials: { packEur: toMoneyString(qq.materials.packEur), cartonEur: toMoneyString(qq.materials.cartonEur), palletEur: toMoneyString(qq.materials.palletEur), totalEur: toMoneyString(qq.materials.totalEur) },
       process: { cLevelPerNet: qq.process.cLevelPerNet.toNumber(), perNet: qq.process.perNet.toNumber(), totalEur: toMoneyString(qq.process.totalEur), timeShare: w.reg.param<number>('industry.pack_process_time_share'), speed: qq.speed },
       ratePerRealH: qq.ratePerRealH.toNumber(), durationRealH: qq.durationRealH.toNumber(), emptyPackPerPallet: w.reg.param<Record<string, number>>('property.empty_pack_per_pallet')[f.id] ?? null } : null,
-    authorize: { blocked: blockers },
+    warehouse: wh, need, authorize: { blocked: blockers },
     notes: ['Materiali al prezzo base senza sconti presunti; la riduzione per velocità vale solo per la quota temporale del processo.', 'Fusti e IBC non usano IM/CF: travaso diretto (OE-067).'],
   };
 }

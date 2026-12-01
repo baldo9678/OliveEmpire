@@ -15,6 +15,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
+import { checkTanksEndOfLife, logMaintenance } from './industry-lifecycle';
 import type pg from 'pg';
 
 /**
@@ -39,14 +40,14 @@ export interface SiteRow {
   id: string; world_id: string; company_id: string; district_id: string; tenure: 'owned' | 'rented'; is_hq: boolean; production_level: number; warehouse_level: number;
   office_level: number; status: string; land_eur: string; building_eur: string; depreciated_eur: string; underground_prepared_m2: string; acquired_at: Date; acquired_season_no: number;
 }
-interface AssetRow {
+export interface AssetRow {
   id: string; site_id: string; company_id: string; world_id: string; kind: 'machine' | 'silo_block' | 'inox'; family: string | null; level: number; underground: boolean;
   area_m2: string; underground_m2: string; status: string; ready_at: Date | null; condition: string; work_h: string; structural_used_h: string; revisions: number;
   capacity_counted: string; technical_eur: string; capex_eur: string; premium_factor: string; depreciated_eur: string; acquired_at: Date; acquired_season_no: number;
 }
-const SITE_COLS = `id, world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, land_eur::text, building_eur::text,
+export const SITE_COLS = `id, world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, land_eur::text, building_eur::text,
   depreciated_eur::text, underground_prepared_m2::text, acquired_at, acquired_season_no`;
-const ASSET_COLS = `id, site_id, company_id, world_id, kind, family, level, underground, area_m2::text, underground_m2::text, status, ready_at, condition::text, work_h::text,
+export const ASSET_COLS = `id, site_id, company_id, world_id, kind, family, level, underground, area_m2::text, underground_m2::text, status, ready_at, condition::text, work_h::text,
   structural_used_h::text, revisions, capacity_counted::text, technical_eur::text, capex_eur::text, premium_factor::text, depreciated_eur::text, acquired_at, acquired_season_no`;
 
 export async function playerLevel(q: Queryable, companyId: string): Promise<number> {
@@ -55,17 +56,17 @@ export async function playerLevel(q: Queryable, companyId: string): Promise<numb
 async function activeSites(q: Queryable, companyId: string): Promise<SiteRow[]> {
   return many<SiteRow>(q, `SELECT ${SITE_COLS} FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY acquired_at, id`, [companyId]);
 }
-async function siteFor(q: Queryable, worldId: string, companyId: string, siteId: string, lock = false): Promise<SiteRow> {
+export async function siteFor(q: Queryable, worldId: string, companyId: string, siteId: string, lock = false): Promise<SiteRow> {
   if (!/^[0-9a-f-]{36}$/i.test(siteId)) throw new DomainError('NOT_FOUND', 'Sede inesistente');
   const s = await maybeOne<SiteRow>(q, `SELECT ${SITE_COLS} FROM ind_sites WHERE id = $1 AND company_id = $2 AND world_id = $3 ${lock ? 'FOR UPDATE' : ''}`, [siteId, companyId, worldId]);
   if (!s || s.status !== 'active') throw new DomainError('NOT_FOUND', 'Sede inesistente o non dell’azienda');
   return s;
 }
-async function siteAssets(q: Queryable, siteId: string): Promise<AssetRow[]> {
+export async function siteAssets(q: Queryable, siteId: string): Promise<AssetRow[]> {
   return many<AssetRow>(q, `SELECT ${ASSET_COLS} FROM ind_assets WHERE site_id = $1 AND status <> 'retired' ORDER BY kind, family NULLS LAST, acquired_at, id`, [siteId]);
 }
 /** Area occupata: ingombro installato, in installazione e riservato per gli upgrade in corso (area dopo upgrade). */
-async function footprint(q: Queryable, siteId: string): Promise<{ surfaceM2: Decimal; undergroundM2: Decimal }> {
+export async function footprint(q: Queryable, siteId: string): Promise<{ surfaceM2: Decimal; undergroundM2: Decimal }> {
   const r = await one<{ s: string; u: string }>(q,
     `SELECT coalesce(sum(greatest(a.area_m2, coalesce(u.area_after_m2, 0))),0)::text AS s, coalesce(sum(a.underground_m2),0)::text AS u
        FROM ind_assets a LEFT JOIN ind_upgrades u ON u.asset_id = a.id AND u.status = 'running' WHERE a.site_id = $1 AND a.status <> 'retired'`, [siteId]);
@@ -357,7 +358,7 @@ export async function siteLayout(q: Queryable, worldId: string, companyId: strin
       if (a.kind === 'machine') {
         const area = machineArea(w.reg, a.family!, to); const delta = area.minus(a.area_m2);
         upgrade = { to, costEur: money(machineUpgradeCost(w.reg, a.family!, to)), durationH: upgradeDurationH(w.reg, to), areaAfterM2: area.toNumber(),
-          blocked: a.status !== 'active' ? block('BUSY', 'Macchina non operativa (installazione o upgrade in corso)') : to > lim.maxMachineLevel ? block('BUILDING_CAP', `Limite dell’edificio: livello ${lim.maxMachineLevel}`) : delta.gt(free) ? block('NO_SPACE', 'Area libera insufficiente per il nuovo ingombro') : null };
+          blocked: a.status === 'end_of_life' ? block('END_OF_LIFE', 'Fine vita: arresto obbligatorio, solo dismissione o sostituzione (OE-073)') : a.status !== 'active' ? block('BUSY', 'Macchina non operativa (installazione o upgrade in corso)') : to > lim.maxMachineLevel ? block('BUILDING_CAP', `Limite dell’edificio: livello ${lim.maxMachineLevel}`) : delta.gt(free) ? block('NO_SPACE', 'Area libera insufficiente per il nuovo ingombro') : null };
       } else {
         const u = a.kind === 'silo_block' ? siloUpgradeQuote(w.reg, a.level, to, a.underground) : inoxUpgradeQuote(w.reg, a.level, to);
         const area = a.kind === 'silo_block' ? (u as ReturnType<typeof siloUpgradeQuote>).to.surfaceM2 : (u as ReturnType<typeof inoxUpgradeQuote>).to.areaM2;
@@ -375,12 +376,12 @@ export async function siteLayout(q: Queryable, worldId: string, companyId: strin
     notes: ['Silos e serbatoi non usano slot macchina, solo area effettiva.', 'Più unità della stessa famiglia lavorano in parallelo con coda unica (pipeline dalle tranche successive).'] };
 }
 
-async function tankEmpty(q: Queryable, assetId: string): Promise<boolean> {
+export async function tankEmpty(q: Queryable, assetId: string): Promise<boolean> {
   const r = await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE s.asset_ref = $1 AND l.status = 'available' AND l.quantity > 0`, [assetId]);
   return r.n === '0';
 }
 
-async function insertAsset(tx: Tx, w: WorldV3522, i: { companyId: string; siteId: string; kind: string; family: string | null; level: number; underground?: boolean; areaM2: Decimal; undergroundM2?: Decimal;
+export async function insertAsset(tx: Tx, w: WorldV3522, i: { companyId: string; siteId: string; kind: string; family: string | null; level: number; underground?: boolean; areaM2: Decimal; undergroundM2?: Decimal;
   status: string; readyAt: Date | null; capacityCounted: Decimal; technical: Decimal; capex: Decimal; premium: Decimal; now: Date; idempotencyKey: string }) {
   const season = seasonPosition(w.clock, w.epoch, i.now).season;
   return one<{ id: string }>(tx, `INSERT INTO ind_assets(world_id, company_id, site_id, kind, family, level, underground, area_m2, underground_m2, status, ready_at, capacity_counted, technical_eur, capex_eur, premium_factor,
@@ -388,12 +389,12 @@ async function insertAsset(tx: Tx, w: WorldV3522, i: { companyId: string; siteId
     [w.id, i.companyId, i.siteId, i.kind, i.family, i.level, i.underground ?? false, i.areaM2.toString(), (i.undergroundM2 ?? D(0)).toString(), i.status, i.readyAt, i.capacityCounted.toString(),
       money(i.technical), money(i.capex), i.premium.toFixed(10), i.now, season, w.balanceVersionId, i.idempotencyKey]);
 }
-async function prevAsset(tx: Tx, companyId: string, key: string, expect: { siteId: string; kind: string; family: string | null; level: number }) {
+export async function prevAsset(tx: Tx, companyId: string, key: string, expect: { siteId: string; kind: string; family: string | null; level: number }) {
   const p = await maybeOne<{ id: string; site_id: string; kind: string; family: string | null; level: number }>(tx, 'SELECT id, site_id, kind, family, level FROM ind_assets WHERE company_id = $1 AND idempotency_key = $2', [companyId, key]);
   if (p && (p.site_id !== expect.siteId || p.kind !== expect.kind || p.family !== expect.family)) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro acquisto');
   return p;
 }
-async function payCapex(tx: Tx, companyId: string, eventId: string, at: Date, amount: Decimal, description: string) {
+export async function payCapex(tx: Tx, companyId: string, eventId: string, at: Date, amount: Decimal, description: string) {
   const avail = await lockOwnCash(tx, companyId);
   if (avail.lt(amount)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: money(amount), available: money(avail) });
   await postEntry(tx, { companyId, eventId, postingKey: 'capex', effectiveAt: at, description, lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: money(amount) }, { accountCode: ACCOUNT.CASH, credit: money(amount) }] });
@@ -428,7 +429,7 @@ export async function assetReady(tx: Tx, assetId: string, _at: Date): Promise<bo
   return (r.rowCount ?? 0) > 0;
 }
 
-async function createTanks(tx: Tx, w: WorldV3522, companyId: string, assetId: string, kind: 'silo_block' | 'inox', level: number, underground: boolean, districtId: string) {
+export async function createTanks(tx: Tx, w: WorldV3522, companyId: string, assetId: string, kind: 'silo_block' | 'inox', level: number, underground: boolean, districtId: string) {
   if (kind === 'inox') {
     const t = inoxSpec(w.reg, level);
     await tx.query(`INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, district_code, asset_ref) VALUES ($1,$2,'inox_tank',$3,$4,'oil','l',$5,$6)`,
@@ -481,6 +482,7 @@ export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; com
     const a = await maybeOne<AssetRow>(tx, `SELECT ${ASSET_COLS} FROM ind_assets WHERE id = $1 AND company_id = $2 AND world_id = $3 FOR UPDATE`, [i.assetId, i.companyId, i.worldId]);
     if (!a || a.status === 'retired') throw new DomainError('NOT_FOUND', 'Asset inesistente');
     const w = await loadWorldV3522(tx, i.worldId); const s = await siteFor(tx, i.worldId, i.companyId, a.site_id, true);
+    if (a.status === 'end_of_life') throw blockedError('END_OF_LIFE', 'Fine vita: arresto obbligatorio, nessun upgrade; solo dismissione o sostituzione (OE-073)');
     if (a.status !== 'active') throw blockedError('BUSY', 'Asset non operativo: installazione o upgrade in corso');
     const to = a.level + 1;
     if (to > w.reg.param<number>('industry.level_count')) throw blockedError('MAX_LEVEL', 'Livello massimo raggiunto');
@@ -541,6 +543,7 @@ export async function reviseAsset(pool: pg.Pool, i: { worldId: string; companyId
     const a = await maybeOne<AssetRow>(tx, `SELECT ${ASSET_COLS} FROM ind_assets WHERE id = $1 AND company_id = $2 AND world_id = $3 FOR UPDATE`, [i.assetId, i.companyId, i.worldId]);
     if (!a || a.status === 'retired') throw new DomainError('NOT_FOUND', 'Asset inesistente');
     if (a.kind !== 'machine') throw new DomainError('VALIDATION_ERROR', 'Revisione strutturale solo per macchine');
+    if (a.status === 'end_of_life') throw blockedError('END_OF_LIFE', 'Asset a fine vita: arresto obbligatorio, nessun ringiovanimento');
     if (a.status !== 'active') throw blockedError('BUSY', 'Macchina non operativa');
     const w = await loadWorldV3522(tx, i.worldId);
     const q = revisionQuote(w.reg, { family: a.family!, level: a.level, usedH: a.structural_used_h, revisions: a.revisions });
@@ -587,12 +590,16 @@ export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo:
       const lost = D(100).minus(a.condition); // DEC-037 provvisoria: manutenzione ordinaria automatica dei punti persi
       const maint = lost.gt(0) ? machineMaintenanceCost(w.reg, a.family!, a.technical_eur, lost) : D(0);
       await charge('machine', a.id, a.company_id, due.gt(residual) ? residual : due.gt(0) ? due : D(0), maint, `macchina ${a.family}${a.level}`, 'UPDATE ind_assets SET depreciated_eur = depreciated_eur + $2 WHERE id = $1');
-      if (lost.gt(0)) await tx.query('UPDATE ind_assets SET condition = 100 WHERE id = $1', [a.id]);
+      if (lost.gt(0) && await maybeOne(tx, `SELECT 1 FROM ind_season_charges WHERE asset_type = 'machine' AND asset_id = $1 AND season_no = $2 AND maintenance_eur = $3`, [a.id, seasonNo, money(maint)])) {
+        await tx.query('UPDATE ind_assets SET condition = 100 WHERE id = $1 AND status IN (\'active\',\'end_of_life\',\'installing\',\'upgrading\')', [a.id]);
+        await logMaintenance(tx, a, at, { seasonNo, pointsRestored: lost.toNumber(), costEur: money(maint) });
+      }
     } else {
       const c = tankSeasonCharges(w.reg, a.kind === 'inox' ? 'inox' : 'silo', a.technical_eur, a.capex_eur);
       await charge(a.kind, a.id, a.company_id, c.depreciationEur.lt(residual) ? c.depreciationEur : residual, c.maintenanceEur, a.kind === 'inox' ? 'serbatoio inox' : 'blocco silos', 'UPDATE ind_assets SET depreciated_eur = depreciated_eur + $2 WHERE id = $1');
     }
   }
+  n += await checkTanksEndOfLife(tx, worldId, seasonNo, at);
   return n;
 }
 

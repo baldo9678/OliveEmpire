@@ -6,6 +6,7 @@ import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 import { SiteTabs } from './IndustryPages';
+import { SaturationPanel } from './IndustryLifecycle';
 
 /**
  * M04-S04/S05/S06 — Costruzione con SAL (OE-060), ricezione e coda (OE-061), esito crivellatura (OE-062), campagne
@@ -79,6 +80,7 @@ export function ReceptionPage() {
       <div className="oe-page-head"><div><h1>Coda automatica olive fresche</h1><p className="oe-meta">{d.districtId} · politica d’ingresso: {d.intakePolicy === 'both' ? 'mensa e olio' : d.intakePolicy === 'table' ? 'solo mensa' : 'solo olio'}{d.oilFilter ? ' · filtro integrato' : ''}</p></div>
         </div>
       <SiteTabs siteId={d.siteId} active="ricezione" />
+      <SaturationPanel siteId={d.siteId} />
       <section className="oe-grid oe-grid--kpi">{d.families.map((f) => <KPI key={f.family} label={f.family === 'CR' ? 'Crivellatura' : 'Molitura'} value={f.machines ? { status: 'available', value: `${fmt(f.ratePerRealH, 0)} kg/h reale` } : { status: 'unavailable', reason: 'nessuna macchina installata' }}
         period={`${fmt(f.backlogKg, 0)} kg in coda${f.backlogRealH !== null ? ` · ${fmt(f.backlogRealH, 2)} h` : ''}`} />)}</section>
       <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>

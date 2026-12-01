@@ -1,0 +1,45 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+eol ok 
+PASS desktop: fixture fine vita della crivellatrice e olive in coda
+PASS desktop: OE-098 saturazione con area, vasche, inox e magazzino (12 posti pallet)
+PASS desktop: OE-098 crivellatrice a fine vita e lavoro fermo con motivo
+PASS desktop: OE-098 senza overflow orizzontale
+shot desktop-01-produzione-saturazione
+PASS desktop: OE-072 vita strutturale 40.000 h consumata, arresto obbligatorio, manutenzione automatica
+PASS desktop: OE-072 storia con fine vita; revisione non disponibile
+PASS desktop: OE-072 senza overflow orizzontale
+shot desktop-02-condizione-fine-vita
+PASS desktop: OE-073 prezzo nuovo equivalente 15.000,00 €, 24 h reali, residuo a costo
+shot desktop-03-sostituzione
+PASS desktop: OE-073 diritto consumato, asset dismesso con storia conservata
+shot desktop-04-dopo-sostituzione
+PASS desktop: OE-072 nuovo asset in installazione, nessuna produzione
+PASS desktop: OE-070 deficit 2 posti su 12, rimedi reali e ampliamento OE-059
+shot desktop-05-spazio-insufficiente
+PASS desktop: OE-069 PK01 480 kg: 960 confezioni, 80 cartoni, 1 pallet, 693,00 €; costo storico con M05
+shot desktop-06-distinta-pallet
+PASS desktop: nessun errore JavaScript
+capital ok 
+PASS mobile: fixture capitale di prova
+eol ok 
+PASS mobile: fixture fine vita della crivellatrice e olive in coda
+PASS mobile: OE-098 saturazione con area, vasche, inox e magazzino (12 posti pallet)
+PASS mobile: OE-098 crivellatrice a fine vita e lavoro fermo con motivo
+PASS mobile: OE-098 senza overflow orizzontale
+shot mobile-01-produzione-saturazione
+PASS mobile: OE-072 vita strutturale 40.000 h consumata, arresto obbligatorio, manutenzione automatica
+PASS mobile: OE-072 storia con fine vita; revisione non disponibile
+PASS mobile: OE-072 senza overflow orizzontale
+shot mobile-02-condizione-fine-vita
+PASS mobile: OE-073 prezzo nuovo equivalente 15.000,00 €, 24 h reali, residuo a costo
+shot mobile-03-sostituzione
+PASS mobile: OE-073 diritto consumato, asset dismesso con storia conservata
+shot mobile-04-dopo-sostituzione
+PASS mobile: OE-072 nuovo asset in installazione, nessuna produzione
+PASS mobile: OE-070 deficit 2 posti su 12, rimedi reali e ampliamento OE-059
+shot mobile-05-spazio-insufficiente
+PASS mobile: OE-069 PK01 480 kg: 960 confezioni, 80 cartoni, 1 pallet, 693,00 €; costo storico con M05
+shot mobile-06-distinta-pallet
+PASS mobile: nessun errore JavaScript
+RISULTATO 28/28

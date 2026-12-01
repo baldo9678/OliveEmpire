@@ -53,6 +53,8 @@ Riscrittura prevalente: edifici a livelli (MIG-018), famiglie macchine (MIG-019)
 
 **Stato 2026-12-01 — M04-S04/S05/S06 implementate** (migrazione 0037): ampliamento del magazzino, costruzione con SAL, coda automatica delle olive fresche dal conferimento M03 (stabilimento proprio), crivellatura e riempimento delle vasche, campagne cumulative, secondarie, Californiana WIP, molitura con generazione del lotto olio, analisi e travaso in `simulation/v3522/pipeline.ts` e `database/services/v3522/industry-pipeline.ts`. `production-orders.ts` e `milling-queue.ts` legacy non riusati (coda e prenotazione di capienza incompatibili). Restano S07–S08 (pallet, sostituzione) e le parti dipendenti da M05 (CF→ST, IM, fusti e IBC).
 
+**Stato 2026-12-01 — M04-S07/S08 implementate** (migrazione 0038): distinta pallet, posti pallet e prenotazione del magazzino unico, fine vita, dismissione e sostituzione con diritto monouso, saturazione della sede (`simulation/v3522/lifecycle.ts`, `database/services/v3522/industry-lifecycle.ts`). M04 completato a livello implementativo; restano dipendenti da M05 confezionamento definitivo, CF→ST, fusti e IBC, occupazione reale del magazzino.
+
 ## M05 — Magazzino e logistica
 Riuso: `inventory.ts`, `shipments.ts` (arrivo idempotente). Riscrittura packaging (MIG-025) e contenitori (MIG-027). Rimozione autocarro proprio (MIG-026). Bloccati: P0-09, P0-18, P0-19, P0-20.
 

@@ -175,8 +175,8 @@ export function revisionQuote(reg: BalanceRegistry, a: { family: string; level: 
   const life = machineSpec(reg, a.family).life_work_h; const used = D(a.usedH);
   const max = reg.param<number>('industry.wear.revision_max_per_asset');
   const blocked = a.revisions >= max ? `Revisione strutturale già eseguita: massimo ${max} per asset`
-    : a.level < levelCount(reg) ? `Revisione solo al livello massimo ${levelCount(reg)}: prima resta l'upgrade`
-    : used.gte(life) ? 'Asset a fine vita: arresto obbligatorio, nessun ringiovanimento' : used.lte(0) ? 'Nessuna vita strutturale consumata' : null;
+    : used.gte(life) ? 'Asset a fine vita: arresto obbligatorio, nessun ringiovanimento'
+    : a.level < levelCount(reg) ? `Revisione solo al livello massimo ${levelCount(reg)}: prima resta l'upgrade` : used.lte(0) ? 'Nessuna vita strutturale consumata' : null;
   return { costEur: roundCent(machineTechnicalCost(reg, a.family, a.level).times(reg.param<number>('industry.wear.revision_cost'))),
     usedAfterH: used.times(D(1).minus(reg.param<number>('industry.wear.revision_life_recovery'))), lifeH: life, blocked };
 }

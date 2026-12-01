@@ -5,6 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { ConstructionDialog, ConstructionsCard, SiloMatrix, TransferDialog } from './IndustryPipeline';
+import { PalletBomPanel, SpaceBlockPanel, type Need, type Space } from './IndustryLifecycle';
 import { useApi, useSession } from '../../session';
 
 /**
@@ -196,7 +197,8 @@ export function LayoutPage() {
         { key: 'm', header: 'Area m²', align: 'right', render: (a) => fmt(a.areaM2) },
         { key: 'c', header: 'Capacità', align: 'right', render: (a) => (a.kind === 'machine' ? `${fmt(a.ratePerRealH ?? 0, 0)} ${a.unit?.split('/')[0]}/h reale` : a.kind === 'inox' ? `${fmt(a.capacityL ?? 0, 0)} L` : `${a.tanks} × ${fmt((a.totalKg ?? 0) / (a.tanks || 1), 0)} kg`) },
         { key: 'w', header: 'Condizione · vita residua', render: (a) => `${fmt(a.condition, 0)} · ${a.residualLifeFraction !== undefined ? `${fmt(a.residualLifeFraction * 100, 0)}%` : 'in annate'}` },
-        { key: 's', header: 'Stato', render: (a) => <StatusLabel state={a.status === 'active' ? 'ready' : 'running'} label={a.status === 'active' ? 'Operativo' : a.status === 'upgrading' ? `Upgrade fino al ${utc(a.readyAt)}` : `Installazione fino al ${utc(a.readyAt)}`} /> },
+        { key: 's', header: 'Stato', render: (a) => a.status === 'end_of_life' ? <StatusLabel state="locked" label="Fine vita" reason="Arresto obbligatorio: dismissione o sostituzione" /> : <StatusLabel state={a.status === 'active' ? 'ready' : 'running'} label={a.status === 'active' ? 'Operativo' : a.status === 'upgrading' ? `Upgrade fino al ${utc(a.readyAt)}` : `Installazione fino al ${utc(a.readyAt)}`} /> },
+        { key: 'v', header: 'Vita', render: (a) => <Link to={`/stabilimenti/${d.siteId}/asset/${a.id}/condizione`}>Condizione e vita</Link> },
         { key: 'u', header: 'Upgrade', render: (a) => (!a.upgrade ? '—' : a.upgrade.blocked ? <StatusLabel state="locked" label={`L${a.upgrade.to}`} reason={a.upgrade.blocked.reason} /> : <Button variant="secondary" onClick={() => setAct({ kind: 'upgrade', assetId: a.id })}>L{a.upgrade.to} · <Money value={a.upgrade.costEur} /></Button>) },
         { key: 'r', header: 'Revisione', render: (a) => (!a.revision ? '—' : a.revision.blocked ? <StatusLabel state="locked" label="Non disponibile" reason={a.revision.blocked.reason} /> : <Button variant="secondary" onClick={() => setAct({ kind: 'revision', assetId: a.id })}>Revisione</Button>) },
       ]} /> : <EmptyState title="Produzione vuota" kind="no_data" message="Acquista macchine dal catalogo qui sotto; silos e serbatoi dalle schede dedicate." />}
@@ -346,7 +348,7 @@ export function BlendDialog({ siteId, tanks, onClose, onDone, returnFocusRef }: 
 }
 
 // ------------------------------------------------------------------------------------------------ OE-022
-interface PackPv { family: string; line: { level: number } | null; quote: { units: number; cartons: number; pallets: number; materials: { packEur: string; cartonEur: string; palletEur: string; totalEur: string }; process: { perNet: number; totalEur: string; timeShare: number; speed: number }; ratePerRealH: number; durationRealH: number } | null; authorize: { blocked: Array<{ reason: string; message: string }> }; notes: string[] }
+interface PackPv { warehouse?: Space; need?: Need | null; family: string; line: { level: number } | null; quote: { units: number; cartons: number; pallets: number; materials: { packEur: string; cartonEur: string; palletEur: string; totalEur: string }; process: { perNet: number; totalEur: string; timeShare: number; speed: number }; ratePerRealH: number; durationRealH: number } | null; authorize: { blocked: Array<{ reason: string; message: string }> }; notes: string[] }
 export function PackagingDialog({ open, siteId, onClose, returnFocusRef }: { open: boolean; siteId: string; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [formatId, setFormat] = useState('PK05'); const [qty, setQty] = useState('1000'); const [pv, setPv] = useState<PackPv | null>(null); const [err, setErr] = useState<string | null>(null);
   async function run() { setErr(null); try { setPv(await post<PackPv>(`/industry/sites/${siteId}/packaging/preview`, { formatId, netQty: Number(qty) })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
@@ -363,6 +365,8 @@ export function PackagingDialog({ open, siteId, onClose, returnFocusRef }: { ope
           { label: 'Imballi', amount: q.materials.packEur }, { label: 'Cartoni', amount: q.materials.cartonEur }, { label: 'Pallet', amount: q.materials.palletEur },
           { label: `Processo (${q.process.perNet.toFixed(4)} €/unità netta; ${Math.round(q.process.timeShare * 100)}% legato al tempo, velocità ×${q.process.speed})`, amount: q.process.totalEur },
           { label: 'Capacità', quantity: fmt(q.ratePerRealH, 0), unit: 'per ora reale' }, { label: 'Durata', quantity: fmt(q.durationRealH, 2), unit: 'h reali' }]} /> : null}
+        {pv?.warehouse && pv.need ? <SpaceBlockPanel warehouse={pv.warehouse} need={pv.need} /> : null}
+        {pv ? <PalletBomPanel siteId={siteId} formatId={formatId} netQty={Number(qty)} /> : null}
         {pv ? pv.authorize.blocked.map((b) => <LockedAction key={b.reason} label="Produzione definitiva" kind={b.reason === 'PARAMETER_PENDING' ? 'parameter' : 'not_implemented'} reason={b.message} />) : null}
         {pv?.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </div>} />

@@ -1,9 +1,9 @@
 import { DomainError } from '@olive/shared';
-import { D, toMoneyString, type Decimal } from '@olive/simulation';
+import { D, Decimal, toMoneyString } from '@olive/simulation';
 import {
   ACCOUNT, TABLE_METHODS, ageOil, calibreGroup, campaignBlock, campaignQuote, conditionLoss, constructionQuote, crCost, eventSpec, frCost, generateOilLot,
   machineRatePerRealH, machineSpec, methodCfg, oilQuality, oilYield, recipePath, secondaryChain, seasonPosition, stabilityIndex, stQuote, structuralCapacityFactor,
-  tableQualityNow, transferProcessCost, unlockedLevels, workHForRealH, type Levels, type OilAnalysis, type TableMaturity,
+  tableQualityNow, transferProcessCost, unlockedLevels, workHForRealH, jobFitsResidualLife, residualWorkH, type Levels, type OilAnalysis, type TableMaturity,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
@@ -15,6 +15,7 @@ import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLo
 import { BUILDING_ACCOUNT, LAND_ACCOUNT, blockedError, createIntakeLocation, playerLevel } from './industry';
 import { OIL_PRODUCT, lotGenealogy } from './industry-oil';
 import { decayedQuality, registerFreshDestination } from './agri-planning';
+import { checkMachineEndOfLife, markEndOfLife } from './industry-lifecycle';
 import type pg from 'pg';
 
 /**
@@ -46,13 +47,16 @@ const usedFraction = (w: WorldV3522, m: Mach) => Number(m.structural_used_h) / m
 const machRate = (w: WorldV3522, m: Mach) => machineRatePerRealH(w.reg, w.clock, m.family, m.level, Number(m.condition), usedFraction(w, m));
 const familyRate = (w: WorldV3522, ms: Mach[]) => ms.reduce((s, m) => s.plus(machRate(w, m)), D(0));
 /** Ore operative, usura strutturale e perdita di condizione (DEC-037 provvisoria) per ogni macchina che ha lavorato `realH`. */
-async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal): Promise<Decimal> {
+async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
   let total = D(0);
   for (const m of ms) {
     const wh = workHForRealH(w.reg, w.clock, m.family, m.level, realH); total = total.plus(wh);
     const loss = conditionLoss(w.reg, w.clock, m.family, m.level, wh);
-    await tx.query(`UPDATE ind_assets SET work_h = work_h + $2, structural_used_h = structural_used_h + $2, condition = greatest(0, condition - $3), version = version + 1 WHERE id = $1`, [m.id, wh.toFixed(4), loss.toFixed(3)]);
+    // Ore strutturali mai oltre la vita (`life_work_h`): al limite arresto obbligatorio (Master §16).
+    await tx.query(`UPDATE ind_assets SET work_h = work_h + $2, structural_used_h = least($4::numeric, structural_used_h + $2), condition = greatest(0, condition - $3), version = version + 1 WHERE id = $1`,
+      [m.id, wh.toFixed(4), loss.toFixed(3), String(machineSpec(w.reg, m.family).life_work_h)]);
   }
+  await checkMachineEndOfLife(tx, w, ms.map((m) => m.id), at);
   return total;
 }
 
@@ -63,10 +67,10 @@ async function freeCapacity(q: Queryable, locationId: string): Promise<Decimal> 
       coalesce((SELECT sum(quantity) FROM ind_space_reservations WHERE location_id = s.id AND state = 'active'),0)::text AS r FROM storage_locations s WHERE s.id = $1`, [locationId]);
   return D(r.c).minus(r.u).minus(r.r);
 }
-interface Tank { location_id: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; campaign_season: number | null; status: string; capacity: string }
+interface Tank { asset_status: string; location_id: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; campaign_season: number | null; status: string; capacity: string }
 async function siloTanks(q: Queryable, siteId: string, lock = false): Promise<Tank[]> {
-  return many<Tank>(q, `SELECT t.location_id, t.ord, t.cultivar, t.calibre, t.maturity, t.campaign_season, t.status, s.capacity::text FROM ind_silo_tanks t JOIN storage_locations s ON s.id = t.location_id
-    JOIN ind_assets a ON a.id = t.block_asset_id WHERE t.site_id = $1 AND a.status = 'active' ORDER BY t.ord ${lock ? 'FOR UPDATE OF t' : ''}`, [siteId]);
+  return many<Tank>(q, `SELECT a.status AS asset_status, t.location_id, t.ord, t.cultivar, t.calibre, t.maturity, t.campaign_season, t.status, s.capacity::text FROM ind_silo_tanks t JOIN storage_locations s ON s.id = t.location_id
+    JOIN ind_assets a ON a.id = t.block_asset_id WHERE t.site_id = $1 AND a.status IN ('active','end_of_life') ORDER BY t.ord ${lock ? 'FOR UPDATE OF t' : ''}`, [siteId]);
 }
 /**
  * Assegnazione automatica (Master §6): blocchi e vasche in ordine; prima le vasche parzialmente piene compatibili
@@ -74,9 +78,9 @@ async function siloTanks(q: Queryable, siteId: string, lock = false): Promise<Ta
  */
 async function assignTanks(tx: Tx, siteId: string, jobId: string, need: Decimal, key: { cultivar: string; calibre: string; maturity: string }, seasonNo: number) {
   const tanks = await siloTanks(tx, siteId, true);
-  const ok = (t: Tank) => t.status === 'filling' && t.cultivar === key.cultivar && t.calibre === key.calibre && t.maturity === key.maturity && (t.campaign_season ?? 0) < seasonNo;
+  const ok = (t: Tank) => t.asset_status === 'active' && t.status === 'filling' && t.cultivar === key.cultivar && t.calibre === key.calibre && t.maturity === key.maturity && (t.campaign_season ?? 0) < seasonNo;
   const plan: Array<{ loc: string; kg: Decimal }> = []; let rest = need;
-  for (const pass of [ok, (t: Tank) => t.status === 'empty']) {
+  for (const pass of [ok, (t: Tank) => t.asset_status === 'active' && t.status === 'empty']) {
     for (const t of tanks) {
       if (rest.lte(0) || !pass(t)) continue;
       const free = await freeCapacity(tx, t.location_id);
@@ -141,15 +145,55 @@ export async function enqueueFreshLot(tx: Tx, w: WorldV3522, s: SiteRow, lotId: 
   await pumpQueue(tx, w, s.id, kind.toUpperCase(), at);
   return job.id;
 }
+/**
+ * Divide un lavoro in coda: `fitKg` restano nel lavoro, il resto diventa un nuovo lavoro in coda con la sua quota di riserva
+ * del lotto e delle capienze d'uscita (stesse ubicazioni, quote proporzionali). Le somme restano invariate.
+ */
+async function splitJob(tx: Tx, jobId: string, kg: Decimal, fitKg: Decimal): Promise<string> {
+  const rest = kg.minus(fitKg); const f = rest.div(kg);
+  const j = await one<{ world_id: string; company_id: string; site_id: string; kind: string; family: string; input_lot_id: string; queued_at: Date; detail: Record<string, unknown> }>(tx,
+    'SELECT world_id, company_id, site_id, kind, family, input_lot_id, queued_at, detail FROM ind_jobs WHERE id = $1 FOR UPDATE', [jobId]);
+  const n = await one<{ id: string }>(tx, `INSERT INTO ind_jobs(world_id, company_id, site_id, kind, family, input_lot_id, quantity, queued_at, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [j.world_id, j.company_id, j.site_id, j.kind, j.family, j.input_lot_id, rest.toFixed(6), j.queued_at, JSON.stringify({ cultivar: j.detail.cultivar, category: j.detail.category, splitFrom: jobId, splitReason: 'vita strutturale residua' })]);
+  await tx.query('UPDATE ind_jobs SET quantity = $2, detail = detail || $3::jsonb WHERE id = $1', [jobId, fitKg.toFixed(6), JSON.stringify({ splitInto: n.id })]);
+  await tx.query(`UPDATE inventory_reservations SET quantity = $3 WHERE lot_id = $1 AND source_type = 'ind_job' AND source_id = $2 AND state = 'active'`, [j.input_lot_id, jobId, fitKg.toFixed(6)]);
+  await tx.query(`INSERT INTO inventory_reservations(world_id, company_id, lot_id, source_type, source_id, quantity) VALUES ($1,$2,$3,'ind_job',$4,$5)`, [j.world_id, j.company_id, j.input_lot_id, n.id, rest.toFixed(6)]);
+  for (const r of await many<{ id: string; location_id: string; quantity: string }>(tx, `SELECT id, location_id, quantity::text FROM ind_space_reservations WHERE job_id = $1 AND state = 'active' ORDER BY id FOR UPDATE`, [jobId])) {
+    const part = D(r.quantity).times(f).toDecimalPlaces(6);
+    await tx.query('UPDATE ind_space_reservations SET quantity = quantity - $2 WHERE id = $1', [r.id, part.toFixed(6)]);
+    await tx.query('INSERT INTO ind_space_reservations(location_id, job_id, quantity) VALUES ($1,$2,$3)', [r.location_id, n.id, part.toFixed(6)]);
+  }
+  return n.id;
+}
 /** Avvia il prossimo lavoro della famiglia se le macchine sono libere: capacità combinata, cassa prenotata, evento di fine. */
 export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: string, at: Date): Promise<void> {
   if (await maybeOne(tx, `SELECT 1 FROM ind_jobs WHERE site_id = $1 AND family = $2 AND status = 'running' AND kind IN ('cr','fr')`, [siteId, family])) return;
   const j = await maybeOne<{ id: string; company_id: string; world_id: string; quantity: string; input_lot_id: string }>(tx,
     `SELECT id, company_id, world_id, quantity::text, input_lot_id FROM ind_jobs WHERE site_id = $1 AND family = $2 AND status = 'queued' ORDER BY seq LIMIT 1 FOR UPDATE`, [siteId, family]);
   if (!j) return;
-  const ms = await machines(tx, siteId, family); const rate = familyRate(w, ms);
-  if (rate.lte(0)) { await tx.query('UPDATE ind_jobs SET blocked_reason = $2 WHERE id = $1', [j.id, `Nessuna macchina ${family} operativa nella sede`]); return; }
-  const kg = D(j.quantity); const share = (m: Mach) => machRate(w, m).div(rate);
+  const all = await machines(tx, siteId, family);
+  if (familyRate(w, all).lte(0)) { await tx.query('UPDATE ind_jobs SET blocked_reason = $2 WHERE id = $1', [j.id, `Nessuna macchina ${family} operativa nella sede`]); return; }
+  const kg = D(j.quantity);
+  // Master §16: nessun lavoro che non possa concludersi entro la vita strutturale residua. Si escludono le macchine che non
+  // finirebbero; se nessuna può finire, il lavoro è diviso (sicurezza del WIP): la macchina con più capacità residua lavora
+  // la parte che conclude entro la propria vita, il resto torna in coda come nuovo lavoro (input e capienze ripartiti).
+  const fitsAll = (set: Mach[]) => { const r = familyRate(w, set); return r.gt(0) && set.every((m) => jobFitsResidualLife(w.reg, w.clock, { family: m.family, level: m.level, usedH: m.structural_used_h }, kg.div(r))); };
+  let ms = all;
+  while (ms.length && !fitsAll(ms)) {
+    const r = familyRate(w, ms);
+    const next = ms.filter((m) => jobFitsResidualLife(w.reg, w.clock, { family: m.family, level: m.level, usedH: m.structural_used_h }, kg.div(r)));
+    ms = next.length === ms.length ? [] : next;
+  }
+  if (!ms.length) {
+    const capKg = (m: Mach) => machRate(w, m).times(residualWorkH(w.reg, m.family, m.structural_used_h).div(workHForRealH(w.reg, w.clock, m.family, m.level, 1)));
+    const best = all.reduce((x, y) => (capKg(y).gt(capKg(x)) ? y : x));
+    const fitKg = capKg(best).toDecimalPlaces(3, Decimal.ROUND_DOWN);
+    if (fitKg.lt(1)) { await markEndOfLife(tx, best.id, at, 'Vita strutturale residua inferiore a 1 kg di lavorazione'); return pumpQueue(tx, w, siteId, family, at); }
+    await splitJob(tx, j.id, kg, fitKg);
+    return pumpQueue(tx, w, siteId, family, at);
+  }
+  const rate = familyRate(w, ms);
+  const share = (m: Mach) => machRate(w, m).div(rate);
   let cost: Decimal;
   if (family === 'CR') cost = ms.reduce((s, m) => s.plus(crCost(w.reg, m.level, kg.times(share(m))).totalEur), D(0));
   else {
@@ -176,7 +220,7 @@ export async function completeIndustryJob(tx: Tx, jobId: string, at: Date): Prom
   const w = await loadWorldV3522(tx, j.world_id);
   const ms = (await many<Mach>(tx, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text FROM ind_assets WHERE id = ANY($1::uuid[])`, [j.detail.machines ?? []]));
   const millCondition = ms.length ? ms.reduce((s, m) => s + (Number(m.condition) / 100) * structuralCapacityFactor(w.reg, usedFraction(w, m)).toNumber(), 0) / ms.length : 1;
-  const workH = await chargeWork(tx, w, ms, D(j.detail.realH ?? 0));
+  const workH = await chargeWork(tx, w, ms, D(j.detail.realH ?? 0), at);
   const l = await one<FreshLot>(tx, `SELECT ${FRESH_COLS} FROM inventory_lots WHERE id = $1`, [j.input_lot_id]);
   const ev = `ind-job:${j.id}`;
   await lockOwnCash(tx, j.company_id);
@@ -287,7 +331,7 @@ export async function siloMatrix(q: Queryable, worldId: string, companyId: strin
     const lots = await tankLots(q, t.location_id);
     const pending = await one<{ r: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS r FROM ind_space_reservations WHERE location_id = $1 AND state = 'active'`, [t.location_id]);
     const kg = lots.reduce((a, l) => a + Number(l.quantity), 0);
-    const state = t.status === 'empty' ? 'vuoto' : t.status === 'maturing' ? 'in maturazione' : t.status === 'mature' ? 'maturo' : Number(pending.r) > 0 ? 'in riempimento' : (t.campaign_season ?? 0) >= season ? 'campagna già svolta' : 'in attesa';
+    const state = t.asset_status === 'end_of_life' ? 'fine vita (solo travaso)' : t.status === 'empty' ? 'vuoto' : t.status === 'maturing' ? 'in maturazione' : t.status === 'mature' ? 'maturo' : Number(pending.r) > 0 ? 'in riempimento' : (t.campaign_season ?? 0) >= season ? 'campagna già svolta' : 'in attesa';
     out.push({ locationId: t.location_id, ord: t.ord, cultivar: t.cultivar, calibre: t.calibre, maturity: t.maturity, status: t.status, state, capacityKg: Number(t.capacity), kg, pendingKg: Number(pending.r), campaignSeason: t.campaign_season,
       lots: lots.map((l) => ({ id: l.id, product: l.product_code, category: l.category_code, kg: Number(l.quantity), bookValueEur: D(l.book_value).toFixed(2), q: l.product_code === TABLE_PRODUCT ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.last_quality_at.getTime()) / H_MS) : decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now),
         method: l.product_code === TABLE_PRODUCT ? (l.attributes.method ?? null) : null, product_name: l.attributes.product ?? null, wip: !!l.attributes.wip, expiresAt: (l as unknown as { expires_at?: Date }).expires_at ?? null })) });
@@ -297,7 +341,7 @@ export async function siloMatrix(q: Queryable, worldId: string, companyId: strin
 export interface CampaignRequest { siteId: string; method: string; cultivar: string; calibre: string; tankCount: number }
 async function campaignPlan(q: Queryable, w: WorldV3522, s: SiteRow, r: CampaignRequest, now: Date, lock = false) {
   const season = seasonPosition(w.clock, w.epoch, now).season;
-  const tanks = (await siloTanks(q, s.id, lock)).filter((t) => t.status === 'filling' && t.cultivar === r.cultivar && t.calibre === r.calibre && (t.campaign_season ?? 0) < season);
+  const tanks = (await siloTanks(q, s.id, lock)).filter((t) => t.asset_status === 'active' && t.status === 'filling' && t.cultivar === r.cultivar && t.calibre === r.calibre && (t.campaign_season ?? 0) < season);
   const ready = [];
   for (const t of tanks) {
     const pend = await one<{ r: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS r FROM ind_space_reservations WHERE location_id = $1 AND state = 'active'`, [t.location_id]);
@@ -392,12 +436,18 @@ async function secondaryPlan(q: Queryable, w: WorldV3522, s: SiteRow, r: Seconda
   const free = D(l.quantity).minus(l.reserved_quantity); const kg = r.kg ? D(r.kg) : free;
   if (kg.lte(0) || kg.gt(free)) blocked.push(`Quantità fuori disponibilità (${free.toFixed(1)} kg liberi)`);
   const levels: Array<{ family: string; level: number; ids: string[] }> = [];
+  const mstate: Array<Mach | undefined> = [];
   for (const f of path.steps) {
     const ms = await machines(q, s.id, f);
     if (!ms.length) blocked.push(`Manca la macchina ${f} nella sede`);
+    mstate.push(ms[0]);
     levels.push({ family: f, level: ms[0]?.level ?? 1, ids: ms.slice(0, 1).map((m) => m.id) });
   }
   const chain = secondaryChain(w.reg, w.clock, levels.map((x) => ({ family: x.family, level: x.level })), kg);
+  for (const [k, st] of chain.steps.entries()) {
+    const m = mstate[k];
+    if (m && !jobFitsResidualLife(w.reg, w.clock, { family: m.family, level: m.level, usedH: m.structural_used_h }, st.realH)) blocked.push(`Vita strutturale residua di ${m.family} insufficiente per concludere la catena`);
+  }
   const oil: Array<{ lotId: string; liters: number; unitCost: number }> = [];
   if (chain.oilL.gt(0)) {
     let need = chain.oilL.toNumber();
@@ -452,7 +502,7 @@ async function completeSecondary(tx: Tx, j: { id: string; world_id: string; comp
   const d = j.detail.secondary; const w = await loadWorldV3522(tx, j.world_id); const ev = `ind-job:${j.id}`;
   for (const st of d.steps) {
     const ms = await many<Mach>(tx, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text FROM ind_assets WHERE id = ANY($1::uuid[])`, [st.machineIds]);
-    await chargeWork(tx, w, ms, D(st.realH));
+    await chargeWork(tx, w, ms, D(st.realH), at);
   }
   await lockOwnCash(tx, j.company_id);
   if (D(j.cost_eur).gt(0)) {
@@ -517,12 +567,13 @@ async function transferPlan(q: Queryable, w: WorldV3522, s: SiteRow, r: Transfer
     `SELECT id, location_id, quantity::text, reserved_quantity::text, book_value::text, product_code, cultivar_code, harvest_season, attributes, status FROM inventory_lots WHERE id = $1 AND company_id = $2`, [r.lotId, s.company_id]);
   if (!l || l.status !== 'available') throw new DomainError('NOT_FOUND', 'Lotto inesistente');
   const src = await maybeOne<{ type: string; site_id: string }>(q, `SELECT st.type, a.site_id FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref WHERE st.id = $1`, [l.location_id]);
-  const dst = await maybeOne<{ type: string; site_id: string }>(q, `SELECT st.type, a.site_id FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref WHERE st.id = $1`, [r.targetLocationId]);
+  const dst = await maybeOne<{ type: string; site_id: string; status: string }>(q, `SELECT st.type, a.site_id, a.status FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref WHERE st.id = $1`, [r.targetLocationId]);
   const blocked: string[] = [];
   if (!src || src.site_id !== s.id) blocked.push('Lotto non in un serbatoio di questa sede');
   if (!dst || dst.site_id !== s.id) blocked.push('Destinazione non in questa sede (fusti/IBC e trasferimenti tra sedi: contenitori M05 e matrice distanze)');
   if (src && dst && src.type !== dst.type) blocked.push('Travaso solo tra serbatoi dello stesso tipo (olio inox → inox, olive vasca → vasca)');
   if (l.location_id === r.targetLocationId) blocked.push('Destinazione uguale all’origine');
+  if (dst && dst.status !== 'active') blocked.push(dst.status === 'end_of_life' ? 'Destinazione a fine vita: accetta solo uscite' : 'Destinazione non operativa');
   if (src?.type === 'mensa_silo' && l.product_code !== TABLE_PRODUCT) blocked.push('Olive fresche in vasca: si spostano solo trattate (non riavvia la maturazione)');
   const free = D(l.quantity).minus(l.reserved_quantity);
   if (r.quantity <= 0 || D(r.quantity).gt(free)) blocked.push(`Quantità fuori disponibilità (${free.toFixed(1)} liberi)`);

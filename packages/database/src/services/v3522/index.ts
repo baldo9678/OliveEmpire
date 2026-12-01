@@ -30,6 +30,7 @@ export * from './agri-planning';
 export * from './industry';
 export * from './industry-oil';
 export * from './industry-pipeline';
+export * from './industry-lifecycle';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
