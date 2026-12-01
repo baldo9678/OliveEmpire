@@ -3,6 +3,7 @@ import { DomainError, type UserDto } from '@olive/shared';
 import type { Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { registerIndustryRoutes } from './routes-industry-v3522';
 import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition } from '@olive/simulation/v3522';
 
 /**
@@ -383,4 +384,6 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
       protections: prot.rows.map((r) => ({ plotId: r.plot_id, sku: r.sku, efficacy: r.efficacy, protectedUntil: r.protected_until.toISOString(), appliedAt: r.applied_at.toISOString(), active: r.protected_until.getTime() > clock.now().getTime() })),
     };
   });
+
+  registerIndustryRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
 }

@@ -7,3 +7,5 @@ export * from './accounts';
 export * from './land';
 export * from './agri-ops';
 export * from './agri-bio';
+export * from './industry';
+export * from './oil';

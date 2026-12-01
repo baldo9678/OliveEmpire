@@ -36,6 +36,7 @@ export const ErrorCodes = [
   'RULE_RETIRED',
   'UNBALANCED_ENTRY',
   'WORLD_NOT_ACTIVE',
+  'ACTION_BLOCKED',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -75,6 +76,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   RULE_RETIRED: 410,
   UNBALANCED_ENTRY: 500,
   WORLD_NOT_ACTIVE: 409,
+  ACTION_BLOCKED: 409,
   INTERNAL_ERROR: 500,
 };
 

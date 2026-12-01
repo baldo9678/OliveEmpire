@@ -46,7 +46,7 @@ describe('M01: mondo 3.5.22 e snapshot del Balance', () => {
   it('mondo sul motore 3.5.22 collegato allo snapshot registrato (stesso hash del file)', async () => {
     const w = await one<{ engine_version: string; version: string; config_hash: string; tax_rate: string }>(pool,
       `SELECT w.engine_version, b.version, b.config_hash, w.tax_rate FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1`, [world]);
-    expect(w).toMatchObject({ engine_version: '3.5.22', version: '3.5.22.2', config_hash: reg.hash });
+    expect(w).toMatchObject({ engine_version: '3.5.22', version: '3.5.22.3', config_hash: reg.hash });
     expect(D(w.tax_rate).eq(reg.param<number>('finance.tax_rate'))).toBe(true);
     expect(await v3522.createWorldV3522(pool, { name: 'Mondo 3.5.22 (test)', epochAt: epoch, seed: 'm01' })).toBe(world);
   });

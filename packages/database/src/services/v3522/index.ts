@@ -10,6 +10,8 @@ import { deliverMaterial } from './agri-assets';
 import { completePass, harvestTick, startPass } from './agri-ops';
 import { agriSlotUpdate } from './agri-season';
 import { completeRenewal } from './agri-planning';
+import { assetReady, completeAssetUpgrade, completeExpansion } from './industry';
+import { completeBlend } from './industry-oil';
 
 export * from './context';
 export * from './world';
@@ -24,6 +26,8 @@ export * from './agri-assets';
 export * from './agri-ops';
 export * from './agri-season';
 export * from './agri-planning';
+export * from './industry';
+export * from './industry-oil';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
@@ -35,6 +39,10 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     AGRI_HARVEST_TICK: async ({ tx, event, logicalNow }) => { await harvestTick(tx, String(event.payload.passId), logicalNow); },
     AGRI_PASS_COMPLETE: async ({ tx, event, logicalNow }) => { await completePass(tx, String(event.payload.passId), logicalNow); },
     AGRI_RENEWAL_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRenewal(tx, String(event.payload.renewalId), logicalNow); },
+    IND_EXPANSION_COMPLETE: async ({ tx, event, logicalNow }) => { await completeExpansion(tx, String(event.payload.expansionId), logicalNow); },
+    IND_ASSET_READY: async ({ tx, event, logicalNow }) => { await assetReady(tx, String(event.payload.assetId), logicalNow); },
+    IND_UPGRADE_COMPLETE: async ({ tx, event, logicalNow }) => { await completeAssetUpgrade(tx, String(event.payload.upgradeId), logicalNow); },
+    IND_BLEND_COMPLETE: async ({ tx, event, logicalNow }) => { await completeBlend(tx, String(event.payload.jobId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
 }

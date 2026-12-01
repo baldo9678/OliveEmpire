@@ -4,16 +4,16 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 
 ## Handoff (aggiornare a fine sessione)
 
-- Modulo prossimo: **M03 completato nel perimetro autorizzato; M04 NON avviato** (richiede autorizzazione esplicita). Prima di M04: conferma DEC-032 (formula riportata), decisione su capacità CT (MIG-DISC-13, `docs/M03_Contoterzisti_Proposta.md`), parametri fitopatie (MIG-DISC-14, `docs/M03_Fitopatie_Parametri.md`), dataset climatico P0-01 (`docs/M03_Clima_Schema_Dataset.md`), costo dell'acqua (MIG-DISC-17) e vita utile del rinnovo (MIG-DISC-18).
-- Ultima slice completata: M03-S06/S07/S08 (commit `60d95be`, `797093e` e commit di chiusura): Balance/Master 3.5.22.2 (pesi offset DEC-028 e descrittore scheduler, P0-26 chiuso; 3.5.22.1 archiviato immutabile), dipendenze per causa DEC-029, migrazione 0035, `agri-planning.ts` (confronto proprio/CT, agenda, storico, rinnovo I/S, conferimento con interfaccia `FreshDestination`, calendario Premium), schermate OE-053, 054, 055, 056, 057, 095, 097 (`AgriPlanning.tsx`), simulazione di 5 annate con clima sintetico dichiarato. Precedenti: M03-S03/S04/S05, S01/S02, M02, M01, M01-a, M00.
+- Modulo prossimo: **M04-S04 NON avviato** (richiede autorizzazione esplicita). M03 completato a livello implementativo, non validato definitivamente. Prima di M04-S04: decisioni DEC-036…DEC-045 (`docs/M04_Decisioni_Progettuali.md`), in particolare DEC-037 (ore di riferimento per la perdita di condizione delle macchine) indispensabile alle pipeline produttive; materiali di calibrazione industriale mancanti (MIG-DISC-20); P0 aperti: matrice distanze, tare dei formati, pulizia contenitori, orario di rientro vuoti, credito M08.
+- Ultima slice completata: M04-S01/S02/S03 (commit di chiusura sul branch): Balance/Master 3.5.22.3 (P0-03…P0-08 e P0-23 approvati, pending 24 → 17; 3.5.22.2 archiviato immutabile), migrazione 0036, dominio puro `simulation/v3522/{industry,oil}.ts`, servizi `database/services/v3522/{industry,industry-oil}.ts`, rotte `apps/api/src/routes-industry-v3522.ts`, schermate OE-003, 016, 017, 018, 019, 020, 021, 022, 058 (`apps/web/src/features/pages/industry/IndustryPages.tsx`). Precedenti: M03-S01…S08 (`60d95be`, `797093e`, `f717776`), M02, M01, M00.
 - Stato di attivazione: con `API_ENGINE=3.5.22` l'API serve solo le rotte 3.5.22 (`/me`, `/world/state`, `/companies`, `/catalog/starter`, `/onboarding/*`, `/shell`, `/dashboard`, `/notifications`); il web sceglie shell nuova o legacy da `/api/v1/health` → `engine`. La scelta starter è registrata (definitiva, trigger DB) e **assegna nella stessa transazione il terreno gratuito** da 10 ha (età per tecnologia dal Balance 3.5.22.1); lo stato legacy `choice_recorded_land_blocked` si completa ripetendo la stessa scelta. Fido, ricavi, utile, XP: «Non disponibile» (M06–M09), mai zero.
 - Repository/branch/commit: `baldo9678/OliveEmpire`, branch `migration-v3.5.22`; commit nel Registro sessioni.
-- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run --testTimeout=1800000` → vedi `docs/test-evidence/2026-11-30_M03_S08.md` (63 file); `pnpm typecheck` OK; `pnpm m00:validate` OK (3.5.22.2, pending 24); e2e `python3 scripts/m03/e2e-agri-s08.py` 32/32 e regressione `scripts/m03/e2e-agri.py` 32/32 su DB locale `olive_m03t_dev`.
-- Screenshot: `docs/screenshots/m03-s08/` (10 desktop + 10 mobile: confronto CT, conferimento, storico, agenda passaggi/finestre, operatività rapida, Premium), `docs/screenshots/m03-s05/`, `docs/screenshots/m03/`, `docs/screenshots/m02/`.
+- Comando test e risultato: `TEST_DATABASE_URL=postgres://postgres@localhost:55432/olive_test npx vitest run --testTimeout=1800000` → **65 file, 627/627** (`docs/test-evidence/2026-12-01_M04_S03.md`); `pnpm typecheck` OK; web 24/24; `pnpm m00:validate` OK (3.5.22.3, pending 17); e2e `python3 scripts/m04/e2e-industry.py` 36/36 e regressione `scripts/m03/e2e-agri-s08.py` 32/32 su DB locale `olive_m04_dev`.
+- Screenshot: `docs/screenshots/m04-s03/` (12 desktop + 12 mobile), `docs/screenshots/m03-s08/`, `docs/screenshots/m03-s05/`, `docs/screenshots/m03/`, `docs/screenshots/m02/`.
 - Mockup: non consultati; `references/ux/OE-*.png` assenti dal repository, audit visivo resta `non_auditata`.
 - Asset mancanti (segnaposto sostituibili espliciti): logo di marca approvato (testo + icona foglia), fotografia panoramica del login, banner fotografico della dashboard.
 - Parametri che bloccano funzioni M03: P0-01 (senza serie climatica validata: bilancio idrico, irrigazione automatica, previsione, raccolta e storico non calcolabili nei mondi reali; clima sintetico solo nei test con orologio virtuale). Fitopatie non attive (DEC-035, limitazione temporanea): i trattamenti FT non hanno effetto produttivo, dichiarato in UI. Capacità CT provvisoria (un'unità per azienda, distretto e tipo). Conferimento: nessuna destinazione attiva fino a M04 (stabilimento) e M06/M09 (compratori); nessun ricavo. Premium in sola consultazione (M10/M11). Rinnovo: ammortamento non applicato (vita utile non definita). Nessun fallback numerico.
-- Blocchi aperti: DEC-032 (in attesa di conferma definitiva), DEC-034 (provvisoria, revisione in M08), DEC-013, MIG-DISC-13, 14, 16, 17, 18; 24 parametri pending (P0-26 chiuso nel Balance 3.5.22.2).
+- Blocchi aperti: DEC-034 (provvisoria, revisione in M08), DEC-013, DEC-036…DEC-045 (proposte M04), MIG-DISC-13, 14, 16, 17, 18, 19, 20, 21; 17 parametri pending (P0-03…P0-08 e P0-23 chiusi nel Balance 3.5.22.3).
 - Neon: nessun accesso; backup indipendente e tag `legacy-baseline-v3.5.5-D2` restano a cura del proprietario.
 - Avvertenza operativa: dopo un futuro merge su `main`, la demo Render troverà le migrazioni 0029–0031 in sospeso e si fermerà senza toccare Neon finché non si imposta `OLIVE_DB_AUTHORIZED` (dopo backup).
 
@@ -25,7 +25,7 @@ Baseline documentale v1.0 · motore v3.5.22. Questo registro non attesta codice 
 | M01 | Fondazioni server, tempo, ledger, inventario e account minimo | 0 | implementato_da_testare | M01-a e fondamenta 3.5.22 implementate e testate (migrazioni 0029–0030, `simulation/src/v3522`, `database/src/services/v3522`, 60 test nuovi); non `verified` per DEC-011, DEC-012, MIG-DISC-07 e pending P0-20/P0-26 |
 | M02 | Design System, shell e onboarding | 7 | implementato_da_testare | S01–S03 implementate: migrazione 0031, `routes-v3522.ts`, `shell.ts`, `apps/web/src/{ui,routes,features}`; 489/489 vitest, e2e 53/53, 25 screenshot; vedi `docs/test-evidence/2026-11-30_M02_shell.md`. Non `verified`: fedeltà ai mockup non verificabile (PNG assenti), DEC-011/012, MIG-DISC-07 aperti |
 | M03 | Agricoltura | 22 | implementato_da_testare | S01–S08 implementate: migrazioni 0032–0035, `simulation/v3522/{land,agri-ops,agri-bio}.ts`, `database/services/v3522/{land,agronomy,irrigation,agri-assets,agri-ops,agri-season,agri-planning}.ts`, `apps/web/src/features/pages/land/`; suite completa, simulazione 5 annate, e2e S08 32/32 + regressione S05 32/32, 20 screenshot; `docs/test-evidence/2026-11-30_M03_S08.md`. Non `verified`: P0-01 aperto (clima: mondi reali senza raccolto), fitopatie non attive, capacità CT provvisoria, conferimento senza destinazioni (M04/M06/M09), Premium (M10/M11), costo acqua fuori budget (MIG-DISC-17), fedeltà ai mockup non verificabile, DEC-032 da confermare |
-| M04 | Immobili, industria, olio e ricette | 23 | da_verificare | — |
+| M04 | Immobili, industria, olio e ricette | 23 | parziale_S01-S03 | S01–S03 implementate (migrazione 0036, `industry.ts`, `oil.ts`, `industry-oil.ts`, rotte industriali, `IndustryPages.tsx`); unit m04-industry 26, integrazione m04-industry-v3522 13, e2e 36/36, 24 screenshot; `docs/test-evidence/2026-12-01_M04_S03.md`. Non `verified`: S04–S08 non avviate (coda olive, pipeline, travaso, pallet, sostituzione), confezionamento definitivo bloccato da M05 e tara pending, nessun olio in gioco prima della molitura (blend testato con lotti fixture), livello giocatore fisso a 1 (M09), DEC-036…045 da approvare, calibrazioni storiche industriali mancanti, grafica non auditata |
 | M05 | Magazzino, contenitori e logistica | 5 | da_verificare | — |
 | M06 | Mercato NPC, P2P e aste | 9 | da_verificare | — |
 | M07 | Commerciale, CRM, B2B e retail | 12 | da_verificare | — |
@@ -55,7 +55,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 |---|---|---|---|---|---|---|
 | OE-001 | Dashboard | M02 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
 | OE-002 | Uliveti | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | parziale_eseguito |
-| OE-003 | Stabilimenti | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
+| OE-003 | Stabilimenti | M04 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
 | OE-004 | Magazzino | M05 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-005 | Mercato | M06 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-006 | Commerciale | M07 | da_verificare | non_auditata | non_attestata | non_eseguito |
@@ -68,13 +68,13 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | OE-013 | Trattamenti cumulativi | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | eseguito_e2e_S05 |
 | OE-014 | Parco macchine agricolo | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | eseguito_e2e_S05 |
 | OE-015 | Raccolta | M03 | assente_nel_repo | non_auditata | implementata_da_verificare | eseguito_e2e_S05 |
-| OE-016 | Acquisto e ampliamento stabilimenti | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-017 | Layout interno stabilimento | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-018 | Acquisto e upgrade macchinari | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-019 | Silos e maturazione | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-020 | Cisterne e conservazione | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-021 | Laboratorio blend | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
-| OE-022 | Configurazione confezionamento | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
+| OE-016 | Acquisto e ampliamento stabilimenti | M04 | implementato_da_testare_con_blocchi | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
+| OE-017 | Layout interno stabilimento | M04 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
+| OE-018 | Acquisto e upgrade macchinari | M04 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
+| OE-019 | Silos e maturazione | M04 | implementato_da_testare_con_blocchi | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
+| OE-020 | Cisterne e conservazione | M04 | implementato_da_testare_con_blocchi | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
+| OE-021 | Laboratorio blend | M04 | implementato_da_testare_con_blocchi | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 (blend con lotti fixture) |
+| OE-022 | Configurazione confezionamento | M04 | implementato_con_blocchi_M05 | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
 | OE-023 | Marketplace P2P | M06 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-024 | Aste degli asset | M06 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-025 | Catalogo commerciale | M07 | da_verificare | non_auditata | non_attestata | non_eseguito |
@@ -110,7 +110,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | OE-055 | Storico agronomico e calibri | M03 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-agri-s08 (desktop e mobile) + integr. m03-s06-s08 |
 | OE-056 | Rinnovo uliveto intensivo | M03 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-agri-s08 (desktop e mobile) + integr. m03-s06-s08 — UI non esercitata in e2e (starter T) |
 | OE-057 | Conferimento raccolto proprio | M03 | implementato_da_testare_con_blocchi | non_auditata | non_attestata | eseguito: e2e-agri-s08 (desktop e mobile) + integr. m03-s06-s08 |
-| OE-058 | Affitto complesso industriale | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
+| OE-058 | Affitto complesso industriale | M04 | implementato_da_testare | non_auditata | non_attestata | eseguito: e2e-industry (desktop e mobile) + integr. m04-industry-v3522 |
 | OE-059 | Ampliamento indipendente del magazzino | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-060 | Costruzione nuova sede e SAL | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
 | OE-061 | Coda automatica olive fresche | M04 | da_verificare | non_auditata | non_attestata | non_eseguito |
@@ -160,12 +160,12 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 |---|---|---|---|
 | P0-01 | `agriculture.climate.historical_daily_data` | aperto | Importazione e validazione predisposte (`scripts/m03/import-climate.ts`, regole di importa_clima.py; test m03-climate-import). Dataset definitivo assente; rete verso open-meteo non disponibile da questo ambiente |
 | P0-02 | `agriculture.irrigation.installation_h` | risolto | Approvato dal proprietario 2026-11-30: 0,6 h reali per ha (`agriculture.irrigation.installation_real_h_per_ha`), nessuna ulteriore compressione; Balance 3.5.22.1; test m03-starter-irrigation |
-| P0-03 | `industry.pack_process_time_share` | aperto | — |
-| P0-04 | `industry.transfer_process_eur` | aperto | — |
-| P0-05 | `industry.silo.underground_preparation_eur_m2` | aperto | — |
-| P0-06 | `industry.wear.upgrade_wear_recovery` | aperto | — |
-| P0-07 | `industry.wear.revision_cost` | aperto | — |
-| P0-08 | `industry.wear.replacement_install_h` | aperto | — |
+| P0-03 | `industry.pack_process_time_share` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 0,4 (quota tempo; massa 0,6); nota pending rimossa |
+| P0-04 | `industry.transfer_process_eur` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: olive 0,01 €/kg, olio 0,01 €/L; nota pending rimossa |
+| P0-05 | `industry.silo.underground_preparation_eur_m2` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 200 €/m²; nota pending rimossa |
+| P0-06 | `industry.wear.upgrade_wear_recovery` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 0,2 moltiplicativo (usura × 0,80); nota pending rimossa |
+| P0-07 | `industry.wear.revision_cost` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 0,3 del costo tecnico a nuovo; massimo 1 revisione (`revision_max_per_asset`); nota pending rimossa |
+| P0-08 | `industry.wear.replacement_install_h` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 24 ore reali (implementazione sostituzione in M04-S08); nota pending rimossa |
 | P0-09 | `logistics.distance_matrix_km` | aperto | — |
 | P0-10 | `research.center_area_m2` | aperto | — |
 | P0-11 | `research.retrofit_prices` | aperto | — |
@@ -180,7 +180,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | P0-20 | `clock.empty_return_utc_hour` | aperto | — |
 | P0-21 | `finance.rating_function_normalization` | aperto | — |
 | P0-22 | `market.contract_quote_expiry_h` | aperto | — |
-| P0-23 | `industry.wear.revision_life_recovery` | aperto | — |
+| P0-23 | `industry.wear.revision_life_recovery` | chiuso (Balance 3.5.22.3) | Approvato dal proprietario 2026-11-30: 0,25 della vita consumata; nota pending rimossa |
 | P0-24 | `consortium.contract_deadline_rules` | aperto | — |
 | P0-25 | `progression.p2p_anti_wash` | aperto | — |
 | P0-26 | `agriculture.cumulative_scheduler` | chiuso (Balance 3.5.22.2) | Autorizzato dal proprietario: descrittore `agriculture.cumulative_scheduler` e pesi `agriculture.phenology_offset_weights` nel Balance 3.5.22.2, nota pending rimossa (pending 25 → 24); dipendenze per causa (DEC-029) e prenotazioni cumulative verificate (m03-s06-s08-v3522: causa appezzamento e causa materiale); 3.5.22.1 archiviato in `docs/balance-history/` |
@@ -210,6 +210,9 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | MIG-DISC-16 | Balance clima | aperto | Fonte storica: Balance «ERA5-Land or equivalent», importatore originale `models=era5`; mesi del caldo critico (32 °C aprile–maggio, 35 °C giugno–settembre) non scritti nel Balance e diversi da `phase_months` (giugno in fioritura). Schema del dataset e compatibilità ERA5-Land (Open-Meteo `models=era5_land`, ET0 derivata) in `docs/M03_Clima_Schema_Dataset.md`; serve una richiesta di prova prima del download |
 | MIG-DISC-17 | Master v3.5.21 (budget acqua) / Balance acqua | aperto | Simulazione 5 annate (clima sintetico): costo irriguo 830–1.480 €/ha/annata contro il budget indicativo 300–450 €/ha; nessun parametro modificato. Da verificare con il dataset climatico reale (P0-01) prima di ricalibrare (`docs/M03_Simulazione_5_Annate_Analisi.md`) |
 | MIG-DISC-18 | Master §3, §16 / Balance | aperto | Rinnovo capitalizzato nel conto impianti (1510) ma vita utile del rinnovo non definita: nessun ammortamento applicato (gate), nessun valore inventato |
+| MIG-DISC-19 | Prompt UX OE-016 / Master §6 | aperto | Esempio del prompt (170.012,50 €) diverso dalla formula del Master (172.512,50 €: +2.500 € di terreno extra del magazzino). Seguito il Master |
+| MIG-DISC-20 | references/calibration | aperto | Assenti 5 materiali di calibrazione industriale (Motore_Blend.zip, Diagnostica.zip, Laboratorio_Blend.md, Immobili_Layout.md, Riorganizzazione_Industriale.md): parità del blend col simulatore originale non verificata |
+| MIG-DISC-21 | Balance `industry.wear` | aperto | Terza colonna di `condition_nodes`/`structural_nodes` senza significato documentato; non usata |
 
 ## Stati e regole di aggiornamento
 
@@ -230,6 +233,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | 2026-11-30 | Recepimento DEC-012 / MIG-DISC-07 / P0-02 (M02 onboarding + M03 irrigazione) | OE-012, 041; FC-0008, 0009, 0230, 0389 | Balance e Master 3.5.22.1 (+ `docs/balance-history/`), migrazione 0033, `simulation/v3522/land.ts`, `database/services/v3522/{land,irrigation,agronomy,company}.ts`, `routes-v3522.ts`, web StarterPage/Uliveti/PlotFolder, `tests/integration/m03-starter-irrigation-v3522.test.ts`, `scripts/m03/starter-imbalance.ts`; vedi commit di sessione | typecheck OK; vitest 553/553; `m00:validate` OK; e2e browser non rieseguiti | DEC-024…027; DEC-012, MIG-DISC-07/09, P0-02 risolti | M03-S03 (su autorizzazione) |
 | 2026-11-30 | M03-S03/S04/S05 | OE-013, 014, 015, 045–052; FC-0389 e righe agricole | migrazione 0034, `simulation/v3522/{agri-ops,agri-bio}.ts`, `database/services/v3522/{agri-assets,agri-ops,agri-season}.ts`, rotte, `apps/web/src/features/pages/land/AgriOps.tsx`, script `scripts/m03/{parity-reference.py,import-climate.ts,e2e-agri.py}`, `docs/M03_Recupero_Calibrazioni.md`; vedi commit di sessione | typecheck OK; vitest 585/585; parità 19/19; e2e 32/32; 26 screenshot | DEC-024…027 approvate; DEC-028…035 e MIG-DISC-13…16 registrate; P0-26 implementato | M03-S06 (su autorizzazione) |
 | 2026-11-30 | M03-S06/S07/S08 | OE-053, 054, 055, 056, 057, 095, 097; FC-0007, 0014, 0027, 0030, 0034, 0047, 0116, 0252–0260, 0346, 0347, 0350 | Balance/Master 3.5.22.2, migrazione 0035, `agri-planning.ts`, `AgriPlanning.tsx`, simulazione 5 annate, proposte CT/fitopatie/clima; commit `60d95be`, `797093e` + chiusura | vitest completo (vedi evidenza), typecheck OK, m00:validate OK, e2e S08 32/32, regressione S05 32/32 | DEC-028…031, 033, 035 approvate; DEC-034 provvisoria; DEC-032 in attesa; P0-26 chiuso; MIG-DISC-17/18 nuove | Fermo a fine M03; M04 solo su autorizzazione |
+| 2026-12-01 | M04-S01/S02/S03 | OE-003, 016, 017, 018, 019, 020, 021, 022, 058 | Balance/Master 3.5.22.3, migrazione 0036, `industry.ts`, `oil.ts`, `industry-oil.ts`, `routes-industry-v3522.ts`, `IndustryPages.tsx` | vitest 627/627, typecheck OK, m00:validate OK, e2e 36/36, regressione M03 32/32 | P0-03…08 e P0-23 chiusi; DEC-036…045 proposte; MIG-DISC-19/20/21 | Fermo a fine M04-S03; S04 solo su autorizzazione |
 
 ## Registro decisioni
 
@@ -266,7 +270,17 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | DEC-029 | 2026-11-30 | Fallimento di un passaggio: bloccati solo i successivi sullo stesso appezzamento e prodotto (dose annua ripartita); indipendenti proseguono; riserve, lock e quota di cassa rilasciati | Richiesta del proprietario (P0-26) | Approvata 2026-11-30 ed estesa per causa (dose; appezzamento: tutti i successivi sul lotto; materiale: passaggi con riserve sugli stessi lotti non più attive); verificata in m03-s06-s08-v3522 | `failPass`/`passDependents` |
 | DEC-030 | 2026-11-30 | Fattore di potatura: d=0 corrente, d=1 successivo, d≥2 `missed_year_factors[d−2]` poi floor; senza storia si conta dall'acquisizione + 2 | Master §4 | Approvata 2026-11-30: alternanza biennale conforme alla fonte (0,85/1,25); il conteggio degli anni mancati resta interpretazione documentata | Riproduce l'alternanza biennale del prototipo |
 | DEC-031 | 2026-11-30 | Ammortamento a quote costanti capex/vita per annata chiusa dall'annata di acquisto/installazione; manutenzione per annata (`maintenance_asset_fraction` mezzi, `irrigation.maintenance_fraction` impianti) con liquidità o debito fornitori 2000 | Master §5, §16 | Approvata 2026-11-30 | Valore contabile separato dal costo storico |
-| DEC-032 | 2026-11-30 | Potatura CT: durata di una squadra equivalente (T) o della potatrice di riferimento (I/S); I/S solo intensità ordinaria (unica parametrizzata) | Master §5 | In attesa di conferma definitiva: formula riportata al proprietario (T: ha / team_ha_h × fattore intensità ore-squadra, ore reali = ore lavoro / 17,380952; I/S: ha / (1,2 × velocità potatrice)) | Nessuna tariffa CT I/S per altre intensità |
+| DEC-032 | 2026-11-30 | Potatura CT: durata di una squadra equivalente (T) o della potatrice di riferimento (I/S); I/S solo intensità ordinaria (unica parametrizzata) | Master §5 | Approvata 2026-11-30 a condizione che formule, coefficienti e compressione siano conformi alle calibrazioni originali (verifica sui file originali non ancora rieseguita) | Nessuna tariffa CT I/S per altre intensità |
 | DEC-033 | 2026-11-30 | Raccolta: giornate di squadra intere (ultima pagata), durata sul turno raccolta (16 h); costo capitalizzato nei lotti FRESH_OLIVES per tranche, residuo autorizzato a costo; raccolto in campo «in attesa di conferimento» (S07/M04), qualità decrescente; CT meccanico con portate 0,25/0,75 ha/h (v3.5.21 §5.2: 2 e 6 ha per giornata) | Master §2, §5 | Approvata 2026-11-30 | Nessun deposito fresco; massa conservata |
 | DEC-034 | 2026-11-30 | Costi di lavorazione, materiali consumati (costo storico) e acqua a costo diretto 5100; nessuna capitalizzazione nelle colture in corso (1240) | Master §16 | Approvata provvisoriamente 2026-11-30; revisione in M08 | Evita doppi conteggi |
 | DEC-035 | 2026-11-30 | Clima: modalità del mondo `none`/`synthetic_test` (solo orologio virtuale, vincolo DB)/`historical` (dataset validato, stesso anno per tutti i distretti); patologie non attive (perdita 0 dichiarata) | Master §4; P0-01 | Approvata 2026-11-30; patologie disattivate come limitazione temporanea (MIG-DISC-14) | I dati sintetici non sono mai presentati come osservati |
+| DEC-036 | 2026-12-01 | Ammortamento: edifici 30 annate, serbatoi vita in annate, macchine per uso (capex·work_h/life_work_h); manutenzione automatica serbatoi | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-037 | 2026-12-01 | Perdita di condizione delle macchine non applicata finché manca un riferimento ore/annata | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-038 | 2026-12-01 | Silos e inox attivi all'acquisto (nessuna durata d'installazione nel registro) | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-039 | 2026-12-01 | Revisione solo al livello 10, costo capitalizzato, senza durata | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-040 | 2026-12-01 | `companies.player_level` = 1 fino a M09 | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-041 | 2026-12-01 | Ampliamento un livello per volta, cassa prenotata e pagata al completamento; magazzino in OE-059; predisposizione interrata con l'ampliamento della produzione | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-042 | 2026-12-01 | Blend in serbatoio vuoto; conservazione inox ordinaria; servizio capitalizzato | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-043 | 2026-12-01 | Affitto: canone anticipato a ogni annata, debito fornitori se manca cassa, disdetta a produzione vuota, deposito restituito | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-044 | 2026-12-01 | Conti 1300 depositi cauzionali e 5200 canoni | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |
+| DEC-045 | 2026-12-01 | Confezionamento: preventivo completo, autorizzazione bloccata da M05 e tara pending | `docs/M04_Decisioni_Progettuali.md` | Proposta, da approvare | Reversibile, isolata nel codice M04 |

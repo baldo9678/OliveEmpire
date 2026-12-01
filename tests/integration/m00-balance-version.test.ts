@@ -22,12 +22,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(a.created).toBe(true);
     expect(b).toEqual({ id: a.id, created: false });
     const row = await one<{ version: string; config_hash: string }>(pool, 'SELECT version, config_hash FROM balance_versions WHERE id = $1', [a.id]);
-    expect(row).toEqual({ version: '3.5.22.2', config_hash: reg.hash });
+    expect(row).toEqual({ version: '3.5.22.3', config_hash: reg.hash });
     await assertBalanceSnapshot(pool, reg);
   });
 
   it('lo snapshot salvato in jsonb ricostruisce lo stesso registro (stesso hash)', async () => {
-    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.2'`);
+    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.3'`);
     expect(createRegistry(row.config).hash).toBe(reg.hash);
   });
 
@@ -37,12 +37,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     const altered = createRegistry(d);
     await expect(registerBalanceVersion(pool, altered)).rejects.toThrow(/hash diverso/);
     await expect(assertBalanceSnapshot(pool, altered)).rejects.toThrow(/diverso/);
-    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.2'`);
+    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.3'`);
     expect(n.length).toBe(1);
   });
 
   it('registrazioni concorrenti producono una sola riga', async () => {
-    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.2'`);
+    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.3'`);
     const r = await Promise.all([registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg)]);
     expect(r.filter((x) => x.created).length).toBe(1);
     expect(new Set(r.map((x) => x.id)).size).toBe(1);
@@ -65,8 +65,8 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     await pool.query('DELETE FROM balance_versions WHERE version = $1', ['3.5.22']);
     await pool.query(`INSERT INTO balance_versions(version, effective_season, config_hash, config, changelog) VALUES ('3.5.22', 1, $1, $2::jsonb, 'archivio')`, [old.hash, JSON.stringify(raw)]);
     const current = await registerBalanceVersion(pool, reg);
-    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.2') ORDER BY version`);
-    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.2', config_hash: reg.hash }]);
+    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.3') ORDER BY version`);
+    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.3', config_hash: reg.hash }]);
     expect(old.hash).not.toBe(reg.hash);
     expect(current.id).toBeTruthy();
   });
@@ -82,12 +82,35 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(reg.param('agriculture.phenology_offset_weights.passes')).toEqual(RECOVERED_OFFSET_WEIGHTS);
   });
 
+  it('la release 3.5.22.2 archiviata resta immutabile; la 3.5.22.3 cambia solo i sette parametri industriali approvati (P0-03…P0-08, P0-23)', async () => {
+    const file = join(dirname(DEFAULT_BALANCE_PATH), 'balance-history', 'Olive_Empire_Balance_v3.5.22.2.sha256-2f754fc7.json');
+    const bytes = readFileSync(file);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('2f754fc70290d8718c8159290ac78cb036831fc6b6d4f9391c78aa8f0c8abafe');
+    const raw = JSON.parse(bytes.toString('utf8'));
+    const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
+    expect([old.version, old.pending.length, reg.pending.length]).toEqual(['3.5.22.2', 24, 17]);
+    const keys = ['industry.pack_process_time_share', 'industry.transfer_process_eur', 'industry.silo.underground_preparation_eur_m2', 'industry.wear.upgrade_wear_recovery',
+      'industry.wear.revision_cost', 'industry.wear.revision_life_recovery', 'industry.wear.replacement_install_h'];
+    for (const k of keys) { expect(old.isPending(k)).toBe(true); expect(reg.isPending(k)).toBe(false); }
+    expect(keys.map((k) => reg.param(k))).toEqual([0.4, { olives_eur_kg: 0.01, oil_eur_L: 0.01 }, 200, 0.2, 0.3, 0.25, 24]);
+    expect(reg.param('industry.wear.revision_max_per_asset')).toBe(1);
+    // nessun altro valore cambiato: confronto profondo dopo aver rimosso le chiavi approvate e i metadati di release
+    const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
+    for (const d of [raw, cur]) {
+      delete d.industry.pack_process_time_share; delete d.industry.transfer_process_eur; delete d.industry.silo.underground_preparation_eur_m2;
+      for (const k of ['upgrade_wear_recovery', 'revision_cost', 'revision_life_recovery', 'revision_max_per_asset', 'replacement_install_h']) delete d.industry.wear[k];
+      for (const k of keys) delete d.meta.pending_notes[k];
+      delete d.meta.version; delete d.meta.release_notes;
+    }
+    expect(cur).toEqual(raw);
+  });
+
   it('i mondi legacy restano sul proprio catalogo e in quadratura', async () => {
     await assertWorldsOnCurrentBalance(pool);
     const w = await one<{ version: string; engine_version: string }>(pool,
       'SELECT b.version, w.engine_version FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1', [worldId]);
     expect(w.engine_version).toBe('legacy');
-    expect(w.version).not.toBe('3.5.22.2');
+    expect(w.version).not.toBe('3.5.22.3');
     const companies = await many<{ id: string }>(pool, 'SELECT id FROM companies WHERE world_id = $1', [worldId]);
     for (const c of companies) expect((await reconcile(pool, c.id)).ok).toBe(true);
   });

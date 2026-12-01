@@ -56,6 +56,10 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
   // Aggiornamento periodico dei dati di intestazione (cassa, notifiche): solo letture.
   const reloadShell = shell.reload, reloadNotif = notif.reload;
   useEffect(() => { const t = window.setInterval(() => { reloadShell(); reloadNotif(); }, 30000); return () => window.clearInterval(t); }, [reloadShell, reloadNotif]);
+  // Dopo un'azione confermata la sessione viene aggiornata: la cassa in intestazione si rilegge subito.
+  const reloadRef = useRef(reloadShell); reloadRef.current = reloadShell;
+  const firstMe = useRef(true);
+  useEffect(() => { if (firstMe.current) { firstMe.current = false; return; } reloadRef.current(); }, [me]);
 
   const clock = useMemo(() => ({ offsetMs: shell.data ? offsetFrom(shell.data.serverNow) : 0 }), [shell.data]);
   const markRead = useCallback(async (id: string) => { await post(`/notifications/${id}/read`); reloadNotif(); reloadShell(); }, [reloadNotif, reloadShell]);

@@ -1,0 +1,61 @@
+shot desktop-01-starter-scelta
+PASS desktop: OE-041 età iniziale T 15 anni mostrata
+shot desktop-02-starter-conferma
+PASS desktop: OE-003 stato vuoto motivato
+shot desktop-03-stabilimenti-vuoto
+PASS desktop: OE-016 complesso L1 al prezzo del registro (172.512,50)
+PASS desktop: OE-016 livelli superiori bloccati con motivo
+PASS desktop: OE-058 affitto con canone 10.350,75 e deposito
+PASS desktop: OE-016 nuova costruzione e finanziamento bloccati (S04, M08)
+shot desktop-04-immobili
+shot desktop-05-acquisto-dialogo
+PASS desktop: OE-058 dopo l'acquisto l'affitto è bloccato dal limite sedi
+PASS desktop: OE-016 senza overflow orizzontale
+PASS desktop: OE-003 sede principale con tre edifici
+PASS desktop: intestazione aggiornata dopo l'acquisto (cassa 77.487,50)
+shot desktop-06-stabilimenti
+shot desktop-07-acquisto-macchina
+PASS desktop: OE-017 CR1 installata con area e capacità reali
+PASS desktop: OE-018 FR non acquistabile oltre la liquidità o livello bloccato con motivo
+PASS desktop: OE-017 senza overflow orizzontale
+shot desktop-08-layout
+PASS desktop: OE-019 blocco di 6 vasche neutre; maturazione rinviata a S05; interrati bloccati
+shot desktop-09-silos
+PASS desktop: OE-020 serbatoio inox 10.000 L vuoto, travaso rinviato (OE-067)
+shot desktop-10-cisterne
+PASS desktop: OE-021 blend: ingredienti insufficienti senza olio, conferma disabilitata
+shot desktop-11-blend
+PASS desktop: OE-022 senza linea IM: autorizzazione bloccata con motivo (e M05)
+shot desktop-12-confezionamento
+PASS desktop: nessun errore JavaScript
+shot mobile-01-starter-scelta
+PASS mobile: OE-041 età iniziale T 15 anni mostrata
+shot mobile-02-starter-conferma
+PASS mobile: OE-003 stato vuoto motivato
+shot mobile-03-stabilimenti-vuoto
+PASS mobile: OE-016 complesso L1 al prezzo del registro (172.512,50)
+PASS mobile: OE-016 livelli superiori bloccati con motivo
+PASS mobile: OE-058 affitto con canone 10.350,75 e deposito
+PASS mobile: OE-016 nuova costruzione e finanziamento bloccati (S04, M08)
+shot mobile-04-immobili
+shot mobile-05-acquisto-dialogo
+PASS mobile: OE-058 dopo l'acquisto l'affitto è bloccato dal limite sedi
+PASS mobile: OE-016 senza overflow orizzontale
+PASS mobile: OE-003 sede principale con tre edifici
+PASS mobile: intestazione aggiornata dopo l'acquisto (cassa 77.487,50)
+shot mobile-06-stabilimenti
+shot mobile-07-acquisto-macchina
+PASS mobile: OE-017 CR1 installata con area e capacità reali
+PASS mobile: OE-018 FR non acquistabile oltre la liquidità o livello bloccato con motivo
+PASS mobile: OE-017 senza overflow orizzontale
+shot mobile-08-layout
+PASS mobile: OE-019 blocco di 6 vasche neutre; maturazione rinviata a S05; interrati bloccati
+shot mobile-09-silos
+PASS mobile: OE-020 serbatoio inox 10.000 L vuoto, travaso rinviato (OE-067)
+shot mobile-10-cisterne
+PASS mobile: OE-021 blend: ingredienti insufficienti senza olio, conferma disabilitata
+shot mobile-11-blend
+PASS mobile: OE-022 senza linea IM: autorizzazione bloccata con motivo (e M05)
+shot mobile-12-confezionamento
+PASS mobile: nessun errore JavaScript
+RISULTATO 36/36
