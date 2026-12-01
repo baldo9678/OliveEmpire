@@ -12,6 +12,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT } from './agri-assets';
 import { ASSET_COLS, blockedError, createTanks, footprint, insertAsset, payCapex, prevAsset, siteFor, tankEmpty, type AssetRow } from './industry';
+import { bomHistoricalCost, warehouseOccupiedPlaces } from './warehouse';
 import type pg from 'pg';
 
 /**
@@ -211,12 +212,10 @@ export async function assetCondition(q: Queryable, worldId: string, companyId: s
 }
 
 // ------------------------------------------------------------------------------------------------ magazzino (OE-069, OE-070)
-/** Posti occupati da finiti e packaging: nessuna merce pallettizzata esiste prima di M05 (acquisto packaging, confezionamento). */
-async function warehouseOccupied(_q: Queryable, _siteId: string): Promise<number> { return 0; }
 export async function warehouseState(q: Queryable, w: WorldV3522, siteId: string): Promise<WarehouseSpace & { level: number; occupiedNote: string }> {
   const s = await one<{ warehouse_level: number }>(q, 'SELECT warehouse_level FROM ind_sites WHERE id = $1', [siteId]);
   const reserved = Number((await one<{ r: string }>(q, `SELECT coalesce(sum(places),0)::text AS r FROM ind_warehouse_reservations WHERE site_id = $1 AND state = 'active'`, [siteId])).r);
-  return { ...warehouseSpace(w.reg, s.warehouse_level, await warehouseOccupied(q, siteId), reserved), level: s.warehouse_level, occupiedNote: 'Packaging e finiti pallettizzati entrano in magazzino con M05: nessuna occupazione fittizia.' };
+  return { ...warehouseSpace(w.reg, s.warehouse_level, await warehouseOccupiedPlaces(q, w, siteId), reserved), level: s.warehouse_level, occupiedNote: 'Occupazione fisica effettiva: packaging per SKU e finiti pallettizzati (M05); fusti e IBC all’esterno implicito.' };
 }
 /**
  * Prenotazione atomica dei posti pallet prima dell'avvio (Master §7): lock della sede, verifica dei posti liberi, nessuna
@@ -252,8 +251,8 @@ export async function palletBomView(q: Queryable, worldId: string, companyId: st
       materials: { packEur: money(b.materials.packEur), cartonEur: money(b.materials.cartonEur), palletEur: money(b.materials.palletEur), totalEur: money(b.materials.totalEur), perNetEur: b.materials.perNetEur.toFixed(4) },
       finishedPlaces: b.finishedPlaces, emptyPackPlaces: b.emptyPackPlaces },
     warehouse: sp, need,
-    historicalCost: null,
-    notes: ['Materiali al prezzo base del registro (riferimento); il costo storico effettivo nasce con l’acquisto del packaging (M05).', 'Contenuto, lavorazione e trasporto sono separati dai materiali; chiusura ed etichetta incluse nel costo confezione.',
+    historicalCost: await bomHistoricalCost(q, i.siteId, { [b.formatId]: b.units.toNumber(), carton: b.cartons.toNumber(), pallet: b.pallets.toNumber() }),
+    notes: ['Prezzo base del registro come riferimento; costo storico FIFO dalle scorte di packaging della sede (nessuno scarico in anteprima).', 'Contenuto, lavorazione e trasporto sono separati dai materiali; chiusura ed etichetta incluse nel costo confezione.',
       'Peso lordo e tara dei formati pending (P0-18): nessuna verifica di carico.'],
   };
 }

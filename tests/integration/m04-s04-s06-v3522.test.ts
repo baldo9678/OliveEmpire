@@ -47,7 +47,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await app?.close(); await pool?.end(); });
 
-describe('M04-S04 — magazzino (OE-059), costruzione con SAL (OE-060)', () => {
+describe('M04-S04 — magazzino (OE-059), costruzione senza SAL (OE-060, 3.5.22.4)', () => {
   it('ampliamento indipendente del magazzino: differenza pagata, posti pallet nuovi dopo il completamento', async () => {
     const p = await player('Magazzino'); await capital(p.companyId, '500000.00'); await level(p.companyId, 12);
     const s = ((await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).json() as { siteId: string }).siteId;
@@ -60,35 +60,87 @@ describe('M04-S04 — magazzino (OE-059), costruzione con SAL (OE-060)', () => {
     expect(await balanced(p.companyId)).toBe('0.00');
   });
 
-  it('costruzione: tranche SAL all’avanzamento, sospensione se manca cassa, ripresa e completamento; conta nel limite sedi', async () => {
+  it('costruzione (3.5.22.4, senza SAL): 100% prenotato all’avvio, liquidità prenotata non spendibile, nessun pagamento intermedio, pagamento unico al completamento, nessun doppio pagamento al riavvio del worker', async () => {
     const p = await player('Cantiere'); await level(p.companyId, 50);
     const l = { production: 5, warehouse: 5, office: 5 };
     const q = constructionQuote(reg, l);
-    const pv = (await post(p, '/api/v1/industry/construction/preview', l, null)).json() as { blocked: string | null; totalEur: string; durationH: number };
-    expect([pv.blocked, pv.durationH]).toEqual([null, q.durationH]);
-    const first = q.tranches[0]!.amountEur.toNumber();
-    await capital(p.companyId, (first - 250000 + 1000).toFixed(2)); // FIXTURE: cassa sufficiente per la sola prima tranche
+    const pv = (await post(p, '/api/v1/industry/construction/preview', l, null)).json() as { blocked: string | null; totalEur: string; reservedAtStartEur: string; durationH: number; tranches?: unknown };
+    expect([pv.blocked, pv.durationH, pv.reservedAtStartEur, pv.tranches]).toEqual([null, q.durationH, q.totalEur.toFixed(2), undefined]);
+    // liquidità insufficiente per l'intero costo → rifiuto, nessuna sede creata
+    const short = await post(p, '/api/v1/industry/construction', { districtId: 'IT-NOCELLARA-03', levels: l, expectedTotalEur: pv.totalEur });
+    expect(err(short).error.code).toBe('INSUFFICIENT_FUNDS');
+    expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM ind_sites WHERE company_id = $1`, [p.companyId])).n).toBe('0');
+    await capital(p.companyId, q.totalEur.toFixed(2)); // FIXTURE: cassa = 250.000 + costo totale
+    const cash0 = await acct(p.companyId, '1000');
     const t0 = now;
     const r = await post(p, '/api/v1/industry/construction', { districtId: 'IT-NOCELLARA-03', levels: l, expectedTotalEur: pv.totalEur });
     expect(r.statusCode).toBe(201);
     const siteId = (r.json() as { siteId: string }).siteId;
-    expect(await acct(p.companyId, '1500')).toBeGreaterThan(0); // terreno nella prima tranche
+    const cid = (await one<{ id: string }>(pool, 'SELECT id FROM ind_constructions WHERE site_id = $1', [siteId])).id;
+    expect((await one<{ amount: string; state: string }>(pool, `SELECT amount::text, state FROM cash_reservations WHERE source_type = 'ind_construction' AND source_id = $1`, [cid]))).toEqual({ amount: q.totalEur.toFixed(2), state: 'active' });
+    expect(await acct(p.companyId, '1000')).toBe(cash0); // nessun pagamento all'avvio
+    expect(await acct(p.companyId, '1500')).toBe(0);
+    // la liquidità prenotata non è spendibile
+    await expect(withTx(pool, (tx) => v3522.reserveCashV3522(tx, { worldId, companyId: p.companyId, sourceType: 'test', sourceId: 'spend-reserved', amount: '250001.00' }))).rejects.toThrow(/insufficiente/);
     expect(err(await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).error.details?.reason).toBe('SITE_LIMIT');
-    await goTo(t0 + q.durationH * 0.3 + 0.01);
-    let c = (await get(p, '/api/v1/industry/construction')).json() as { constructions: Array<{ status: string; suspendedReason: string | null; progressH: number }> };
-    expect(c.constructions[0]!.status).toBe('suspended');
-    expect(c.constructions[0]!.suspendedReason).toMatch(/Tranche SAL 2/);
-    await capital(p.companyId, q.totalEur.toFixed(2));
-    await goTo(now + 5); // nessun avanzamento durante la sospensione
-    expect(((await get(p, '/api/v1/industry/construction')).json() as typeof c).constructions[0]!.progressH).toBeCloseTo(q.durationH * 0.3, 1);
-    expect(((await post(p, `/api/v1/industry/sites/${siteId}/construction/resume`, {}, null)).json() as { status: string }).status).toBe('running');
-    await goTo(now + q.durationH * 0.7 + 0.1);
+    // a metà lavori: avanzamento solo temporale, nessuna scrittura
+    await goTo(t0 + q.durationH * 0.5);
+    let c = (await get(p, '/api/v1/industry/construction')).json() as { constructions: Array<{ status: string; progressPct: number; remainingH: number; reservedEur: string; paidEur: string }> };
+    expect(c.constructions[0]).toMatchObject({ status: 'running', reservedEur: q.totalEur.toFixed(2), paidEur: '0.00' });
+    expect(c.constructions[0]!.progressPct).toBeCloseTo(50, 1);
+    expect(c.constructions[0]!.remainingH).toBeCloseTo(q.durationH * 0.5, 2);
+    expect((await many(pool, `SELECT 1 FROM journal_entries WHERE company_id = $1 AND (event_id LIKE 'ind-sal:%' OR event_id LIKE 'ind-construction:%')`, [p.companyId]))).toEqual([]);
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM ind_sites WHERE id = $1', [siteId])).status).toBe('under_construction');
+    await goTo(t0 + q.durationH + 0.01);
     c = (await get(p, '/api/v1/industry/construction')).json() as typeof c;
-    expect(c.constructions[0]!.status).toBe('completed');
+    expect(c.constructions[0]).toMatchObject({ status: 'completed', paidEur: q.totalEur.toFixed(2), reservedEur: '0.00' });
     expect((await one<{ status: string }>(pool, 'SELECT status FROM ind_sites WHERE id = $1', [siteId])).status).toBe('active');
+    const entries = await many<{ event_id: string }>(pool, `SELECT event_id FROM journal_entries WHERE company_id = $1 AND (event_id LIKE 'ind-sal:%' OR event_id LIKE 'ind-construction:%')`, [p.companyId]);
+    expect(entries).toEqual([{ event_id: `ind-construction:${cid}` }]);
     expect(await acct(p.companyId, '1500')).toBeCloseTo(q.landEur.toNumber(), 2);
     expect(await acct(p.companyId, '1520')).toBeCloseTo(q.totalEur.minus(q.landEur).toNumber(), 2);
+    expect(await acct(p.companyId, '1000')).toBeCloseTo(cash0 - q.totalEur.toNumber(), 2); // stesso totale del vecchio SAL, cambia solo il momento
+    // riavvio del worker / evento riconsegnato: nessun secondo pagamento
+    await withTx(pool, (tx) => v3522.constructionStep(tx, siteId, at(now + 1)));
+    await goTo(now + 2);
+    expect(await acct(p.companyId, '1000')).toBeCloseTo(cash0 - q.totalEur.toNumber(), 2);
     expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM storage_locations WHERE company_id = $1 AND type = 'intake_queue'`, [p.companyId])).n).toBe('1');
+    expect(await balanced(p.companyId)).toBe('0.00');
+  });
+
+  it('durata zero: pagamento e attivazione nella stessa transazione; cantiere avviato col vecchio SAL completato senza doppio pagamento del terreno', async () => {
+    const p = await player('CantiereZero');
+    const l = { production: 5, warehouse: 5, office: 5 };
+    const q = constructionQuote(reg, l);
+    await capital(p.companyId, q.totalEur.times(2).toFixed(2));
+    // FIXTURE: nessuna combinazione ammessa del Balance 3.5.22.4 ha durata zero (oltre il livello 4 i *_new_h sono > 0):
+    // il ramo è verificato su un cantiere di prova con durata 0 inserito via SQL.
+    const mk = async (scheme: string, durationH: number, paid: string) => withTx(pool, async (tx) => {
+      const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
+        SELECT $1, $2, 'IT-NOCELLARA-02', 'owned', false, 5, 5, 5, 'under_construction', $3, 1, balance_version_id, $4 FROM worlds WHERE id = $1 RETURNING id`, [worldId, p.companyId, clock.now(), `fixture-${scheme}-${durationH}`]);
+      const c = await one<{ id: string }>(tx, `INSERT INTO ind_constructions(world_id, company_id, site_id, total_eur, land_eur, depreciable_eur, tranches, paid_eur, next_tranche, duration_h, resumed_at, ready_at, idempotency_key, payment_scheme)
+        VALUES ($1,$2,$3,$4,$5,$6,NULL,$7,2,$8,$9,$9,$10,$11) RETURNING id`, [worldId, p.companyId, s.id, q.totalEur.toFixed(2), q.landEur.toFixed(2), q.depreciableEur.toFixed(2), paid, durationH, clock.now(), `fixture-${scheme}-${durationH}`, scheme]);
+      return { siteId: s.id, cid: c.id };
+    });
+    const z = await mk('full_at_completion', 0, '0.00');
+    await withTx(pool, async (tx) => {
+      await v3522.reserveCashV3522(tx, { worldId, companyId: p.companyId, sourceType: 'ind_construction', sourceId: z.cid, amount: q.totalEur.toFixed(2) });
+      await v3522.constructionStep(tx, z.siteId, clock.now());
+    });
+    expect((await one<{ status: string; paid_eur: string }>(pool, 'SELECT status, paid_eur::text FROM ind_constructions WHERE id = $1', [z.cid]))).toEqual({ status: 'completed', paid_eur: q.totalEur.toFixed(2) });
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM ind_sites WHERE id = $1', [z.siteId])).status).toBe('active');
+    // vecchio SAL: 30% già pagato con il terreno; il saldo viene prenotato e pagato al completamento solo come edifici
+    const first = q.totalEur.times(0.3).toDecimalPlaces(2);
+    const lg = await mk('sal_legacy', 10, first.toFixed(2));
+    await withTx(pool, (tx) => postEntry(tx, { companyId: p.companyId, eventId: `ind-sal:${lg.cid}:1`, postingKey: 'capex', effectiveAt: clock.now(), description: 'FIXTURE: prima tranche del vecchio SAL',
+      lines: [{ accountCode: '1500', debit: q.landEur.toFixed(2) }, { accountCode: '1520', debit: first.minus(q.landEur).toFixed(2) }, { accountCode: '1000', credit: first.toFixed(2) }] }));
+    const b1500 = await acct(p.companyId, '1500'); const b1520 = await acct(p.companyId, '1520');
+    await withTx(pool, (tx) => v3522.constructionStep(tx, lg.siteId, clock.now()));
+    expect((await one<{ amount: string }>(pool, `SELECT amount::text FROM cash_reservations WHERE source_type = 'ind_construction' AND source_id = $1 AND state = 'active'`, [lg.cid])).amount).toBe(q.totalEur.minus(first).toFixed(2));
+    await goTo(now + 10.01);
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM ind_constructions WHERE id = $1', [lg.cid])).status).toBe('completed');
+    expect(await acct(p.companyId, '1500')).toBeCloseTo(b1500, 2);
+    expect(await acct(p.companyId, '1520')).toBeCloseTo(b1520 + q.totalEur.minus(first).toNumber(), 2);
     expect(await balanced(p.companyId)).toBe('0.00');
   });
 });
@@ -118,7 +170,7 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
     const m = (await get(p, `/api/v1/industry/sites/${siteId}/silos`)).json() as { tanks: Array<{ kg: number; cultivar: string | null; calibre: string | null; state: string }> };
     const filled = m.tanks.filter((t) => t.kg > 0);
     expect(filled.map((t) => t.kg)).toEqual([3000, 2000]);
-    expect(filled.every((t) => t.cultivar === 'Nocellara' && t.calibre === 'large' && t.state === 'in attesa')).toBe(true);
+    expect(filled.every((t) => t.cultivar === 'Nocellara' && t.calibre === 'large' && t.state.startsWith('crivellate in attesa'))).toBe(true);
     const crm = await one<{ work_h: string; condition: string }>(pool, `SELECT work_h::text, condition::text FROM ind_assets WHERE site_id = $1 AND family = 'CR'`, [siteId]);
     expect(Number(crm.work_h)).toBeGreaterThan(0);
     expect(Number(crm.condition)).toBeLessThan(100);

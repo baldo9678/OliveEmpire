@@ -126,7 +126,7 @@ export function PropertyPage() {
         { key: 'h', header: 'Durata', align: 'right', render: (r) => (r.quote ? `${r.quote.durationH} h reali` : '—') },
         { key: 's', header: 'Azione', render: (r) => r.blocked ? <StatusLabel state="locked" label="Bloccato" reason={r.blocked.reason} /> : <Button variant="secondary" onClick={() => setDlg({ kind: 'expand', siteId: r.siteId, building: r.building })}>Amplia</Button> },
       ]} /> : null}
-      <Card title="Nuova costruzione con SAL"><Button ref={trigger} variant="secondary" onClick={() => setCons(true)}>Preventivo di costruzione</Button><p className="oe-meta">Pagamento a stati di avanzamento; se la liquidità non basta il cantiere si sospende senza perdere quanto pagato.</p></Card>
+      <Card title="Nuova costruzione"><Button ref={trigger} variant="secondary" onClick={() => setCons(true)}>Preventivo di costruzione</Button><p className="oe-meta">Il costo complessivo viene prenotato all’avvio e pagato per intero al completamento; la sede si attiva solo allora.</p></Card>
       <ConstructionsCard />
       {cons ? <ConstructionDialog districtId={dist} onClose={() => setCons(false)} onDone={o.reload} returnFocusRef={trigger} /> : null}
       {[['Finanziamento', d.financing.blocked], ['Vendita sede', d.sale.blocked], ['Centro vendita in affitto', d.retailOnRental.blocked]].map(([l, b]) =>

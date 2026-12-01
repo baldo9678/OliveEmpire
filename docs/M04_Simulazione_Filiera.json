@@ -1,6 +1,6 @@
 {
  "climate": "SYNTHETIC_TEST (seed filiera) — non osservato",
- "balance": "3.5.22.3",
+ "balance": "3.5.22.4",
  "provisional": "DEC-036…DEC-045 provvisorie (utilizzo normale 50%)",
  "report": {
   "Nocellara T": {
@@ -20,7 +20,7 @@
    },
    "jobs": 21,
    "jobsCompleted": 21,
-   "processEur": 4176.91,
+   "processEur": 4176.909999999999,
    "maxWaitH": 2.8215266666666667,
    "machineBusyRealH": 2.83,
    "blocked": [],
@@ -35,7 +35,7 @@
     },
     "afterSorting": {
      "q": 86.88,
-     "avgH": 121.56
+     "avgH": 121.6
     },
     "waitingInSiloH": 70.44,
     "campaignStart": {
@@ -50,18 +50,11 @@
    },
    "siloKg": 49140,
    "siloByCalibre": {
-    "small": 761,
     "large": 41640,
-    "medium": 6740
+    "medium": 6740,
+    "small": 761
    },
    "campaigns": [
-    {
-     "calibre": "small",
-     "tanks": 1,
-     "kg": 761,
-     "costEur": "175.03",
-     "status": 201
-    },
     {
      "calibre": "large",
      "tanks": 14,
@@ -74,6 +67,13 @@
      "tanks": 3,
      "kg": 6740,
      "costEur": "1550.09",
+     "status": 201
+    },
+    {
+     "calibre": "small",
+     "tanks": 1,
+     "kg": 761,
+     "costEur": "175.03",
      "status": 201
     }
    ],
@@ -141,6 +141,38 @@
      "costiFissiDiCassaPerAnnataSenzaProduzione": 11539.1,
      "annateCoperteDallaCassaFinale": 0.61,
      "capexImmobilizzato": 124000
+    },
+    "perNaturaOrizzonte": {
+     "agricoli": 22160.79,
+     "irrigazione": 19698.85,
+     "raccolta": 36000,
+     "lavorazioneIndustriale": 15494.09,
+     "canoni": 31052.25,
+     "manutenzione": 2348.58,
+     "ammortamenti": 7403.85,
+     "altriCosti": 0
+    },
+    "capexOpexScorteCassa": {
+     "capex": {
+      "immobilizzazioniLorde": 124000,
+      "fondoAmmortamento": 7403.85
+     },
+     "opex": {
+      "costiDiPeriodoTotali": 82664.32,
+      "diCuiAmmortamentiNonMonetari": 7403.85
+     },
+     "scorte": {
+      "costoStoricoFine": 51494.09
+     },
+     "cassaPerControparte": {
+      "nota": "positivo = uscita di cassa, negativo = entrata",
+      "canoni": 20701.5,
+      "capex": 124000,
+      "capitale": -250000,
+      "deposito": 2587.69,
+      "opex": 33847.43,
+      "scorte": 61854.88
+     }
     }
    },
    "industryDepreciationEur": 2737.19,
@@ -179,18 +211,18 @@
    "waitingH": 3.11,
    "oilBookValueEur": 13287.689999999999,
    "oilCostPerL": 1.274,
-   "oilQ": 94.68,
+   "oilQ": 95.72,
    "oilClass": "EVO",
-   "phenols": 538,
-   "acidity": 0.144,
+   "phenols": 574,
+   "acidity": 0.134,
    "projection": [
-    "0.5 annate: Q 93.8 EVO",
-    "1 annate: Q 92.9 EVO",
-    "2 annate: Q 91.1 EVO"
+    "0.5 annate: Q 94.6 EVO",
+    "1 annate: Q 93.5 EVO",
+    "2 annate: Q 91.4 EVO"
    ],
    "blend": {
     "ok": true,
-    "q": 93.98,
+    "q": 94.07,
     "cls": "EVO",
     "outputL": 6653.333333333334,
     "totalCostEur": "15147.15",
@@ -256,6 +288,38 @@
      "costiFissiDiCassaPerAnnataSenzaProduzione": 11007.63,
      "annateCoperteDallaCassaFinale": 0.35,
      "capexImmobilizzato": 163000
+    },
+    "perNaturaOrizzonte": {
+     "agricoli": 15269.75,
+     "irrigazione": 20981.12,
+     "raccolta": 7209.85,
+     "lavorazioneIndustriale": 6277.84,
+     "canoni": 31052.25,
+     "manutenzione": 1146.88,
+     "ammortamenti": 5817.09,
+     "altriCosti": 0
+    },
+    "capexOpexScorteCassa": {
+     "capex": {
+      "immobilizzazioniLorde": 163000,
+      "fondoAmmortamento": 5817.09
+     },
+     "opex": {
+      "costiDiPeriodoTotali": 74267.09,
+      "diCuiAmmortamentiNonMonetari": 5817.09
+     },
+     "scorte": {
+      "costoStoricoFine": 22487.69
+     },
+     "cassaPerControparte": {
+      "nota": "positivo = uscita di cassa, negativo = entrata",
+      "canoni": 20701.5,
+      "capex": 163000,
+      "capitale": -250000,
+      "deposito": 2587.69,
+      "opex": 29453.89,
+      "scorte": 30431.55
+     }
     }
    },
    "industryDepreciationEur": 1150.43,

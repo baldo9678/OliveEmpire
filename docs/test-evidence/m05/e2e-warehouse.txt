@@ -1,0 +1,53 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+PASS desktop: OE-060 costo complessivo e liquidità prenotata al 100%, nessuna tranche SAL
+shot desktop-01-costruzione-senza-sal
+oil ok 
+PASS desktop: fixture olio di prova in inox
+PASS desktop: OE-004 inventario per sede con olio disponibile, posti pallet 0/12
+PASS desktop: OE-068 sconto 0,25% per SKU, 2 posti pallet, consegna e note su minimi e credito
+shot desktop-02-acquisto-packaging
+PASS desktop: OE-068 IBC senza sconto e senza posti pallet
+PASS desktop: OE-079 due acquisti in transito con posti riservati; spedizioni in uscita bloccate da P0-09 e P0-18
+PASS desktop: OE-079 senza overflow orizzontale
+shot desktop-03-transito
+deliver ok 2 
+PASS desktop: fixture consegna anticipata degli ordini
+PASS desktop: OE-004 packaging consegnato con costo storico, 2 posti occupati
+shot desktop-04-magazzino
+PASS desktop: travaso in IBC: contenuto 3.000,00 € + contenitore + travaso 10,00 €
+shot desktop-05-travaso-ibc
+PASS desktop: OE-080 un IBC pieno e uno vuoto, resi e riuso bloccati (P0-20, P0-19)
+PASS desktop: OE-080 storia del contenitore (acquistato, riempito)
+PASS desktop: OE-080 senza overflow orizzontale
+shot desktop-06-contenitori
+PASS desktop: OE-071 età, Q, classe e scarto non consentito per olio sfuso
+shot desktop-07-scadenze
+PASS desktop: nessun errore JavaScript
+capital ok 
+PASS mobile: fixture capitale di prova
+PASS mobile: OE-060 costo complessivo e liquidità prenotata al 100%, nessuna tranche SAL
+shot mobile-01-costruzione-senza-sal
+oil ok 
+PASS mobile: fixture olio di prova in inox
+PASS mobile: OE-004 inventario per sede con olio disponibile, posti pallet 0/12
+PASS mobile: OE-068 sconto 0,25% per SKU, 2 posti pallet, consegna e note su minimi e credito
+shot mobile-02-acquisto-packaging
+PASS mobile: OE-068 IBC senza sconto e senza posti pallet
+PASS mobile: OE-079 due acquisti in transito con posti riservati; spedizioni in uscita bloccate da P0-09 e P0-18
+PASS mobile: OE-079 senza overflow orizzontale
+shot mobile-03-transito
+deliver ok 2 
+PASS mobile: fixture consegna anticipata degli ordini
+PASS mobile: OE-004 packaging consegnato con costo storico, 2 posti occupati
+shot mobile-04-magazzino
+PASS mobile: travaso in IBC: contenuto 3.000,00 € + contenitore + travaso 10,00 €
+shot mobile-05-travaso-ibc
+PASS mobile: OE-080 un IBC pieno e uno vuoto, resi e riuso bloccati (P0-20, P0-19)
+PASS mobile: OE-080 storia del contenitore (acquistato, riempito)
+PASS mobile: OE-080 senza overflow orizzontale
+shot mobile-06-contenitori
+PASS mobile: OE-071 età, Q, classe e scarto non consentito per olio sfuso
+shot mobile-07-scadenze
+PASS mobile: nessun errore JavaScript
+RISULTATO 32/32

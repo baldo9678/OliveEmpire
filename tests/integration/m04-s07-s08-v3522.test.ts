@@ -52,10 +52,10 @@ describe('M04-S07 — distinta pallet (OE-069) e saturazione del magazzino (OE-0
   it('distinta reale, posti pallet dal Balance, prenotazione atomica e concorrente senza capacità negativa', async () => {
     const p = await player('Magazzino'); await capital(p.companyId, '300000.00');
     const s = await buySite(p);
-    const bom = (await post(p, `/api/v1/industry/sites/${s}/packaging/bom`, { formatId: 'PK01', netQty: 480 }, null)).json() as { bom: { units: number; cartons: number; pallets: number; materials: { totalEur: string }; finishedPlaces: number }; warehouse: { capacity: number; free: number }; historicalCost: null };
+    const bom = (await post(p, `/api/v1/industry/sites/${s}/packaging/bom`, { formatId: 'PK01', netQty: 480 }, null)).json() as { bom: { units: number; cartons: number; pallets: number; materials: { totalEur: string }; finishedPlaces: number }; warehouse: { capacity: number; free: number }; historicalCost: { complete: boolean; totalEur: string } };
     expect(bom.bom).toMatchObject({ units: 960, cartons: 80, pallets: 1, finishedPlaces: 1, materials: { totalEur: '693.00' } });
     expect(bom.warehouse).toMatchObject({ capacity: 12, free: 12 });
-    expect(bom.historicalCost).toBeNull();
+    expect(bom.historicalCost).toMatchObject({ complete: false, totalEur: '0.00' }); // nessuna scorta di packaging: costo storico FIFO vuoto
     // OE-070: 8.000 L in PK06 = 14 pallet su 12 posti → deficit 2, nessun avvio
     const pv = (await post(p, `/api/v1/industry/sites/${s}/packaging/preview`, { formatId: 'PK06', netQty: 8000 }, null)).json() as { authorize: { blocked: Array<{ reason: string; message: string }> }; need: { deficit: number } };
     expect(pv.need.deficit).toBe(2);

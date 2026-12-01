@@ -1,0 +1,18 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ✓ |integration| tests/integration/m04-s04-s06-v3522.test.ts (9 tests) 3475ms
+   ✓ M04-S04 — magazzino (OE-059), costruzione senza SAL (OE-060, 3.5.22.4) > costruzione (3.5.22.4, senza SAL): 100% prenotato all’avvio, liquidità prenotata non spendibile, nessun pagamento intermedio, pagamento unico al completamento, nessun doppio pagamento al riavvio del worker  313ms
+   ✓ M04-S04 — magazzino (OE-059), costruzione senza SAL (OE-060, 3.5.22.4) > durata zero: pagamento e attivazione nella stessa transazione; cantiere avviato col vecchio SAL completato senza doppio pagamento del terreno  302ms
+   ✓ M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secondarie, Californiana > conferimento → coda CR con capienza delle vasche prenotata; rifiuto atomico se lo spazio non basta; massa e costo conservati  408ms
+   ✓ M04-S06 — molitura, analisi, travaso, collegamento al blend > olio: coda FR → lotto in inox con analisi del server; resa e residuo; travaso 0,01 €/L senza rinnovare l’istantanea  304ms
+ ✓ |integration| tests/integration/m05-warehouse-v3522.test.ts (4 tests) 2742ms
+   ✓ M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIFO (OE-004, OE-068, OE-079) > ordine: sconto per SKU, cassa e posti prenotati, merce in transito non utilizzabile, consegna atomica e idempotente  468ms
+   ✓ M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempimento FIFO, costo storico, nessuna duplicazione (OE-080) > IBC: consumo effettivo del contenitore, lotto con costo di olio + contenitore + travaso, genealogia, concorrenza e idempotenza  312ms
+ ✓ |unit| tests/unit/m05-warehouse.test.ts (6 tests) 6ms
+
+ Test Files  3 passed (3)
+      Tests  19 passed (19)
+   Start at  14:48:30
+   Duration  9.77s (transform 1.66s, setup 0ms, collect 1.24s, tests 6.22s, environment 0ms, prepare 155ms)
+

@@ -58,6 +58,8 @@ Riscrittura prevalente: edifici a livelli (MIG-018), famiglie macchine (MIG-019)
 ## M05 — Magazzino e logistica
 Riuso: `inventory.ts`, `shipments.ts` (arrivo idempotente). Riscrittura packaging (MIG-025) e contenitori (MIG-027). Rimozione autocarro proprio (MIG-026). Bloccati: P0-09, P0-18, P0-19, P0-20.
 
+**Stato 2026-12-01 — M05-S01/S02 implementate nelle parti indipendenti dai quattro P0** (migrazione 0040, `simulation/v3522/warehouse.ts`, `database/services/v3522/warehouse.ts`): inventario fisico per sede, acquisto e stock del packaging con posti pallet effettivi e costo storico FIFO, fusti e IBC individuali con riempimento diretto e storia, scadenze e scarto mensa, transito in ingresso. Bloccati: spedizioni e trasferimenti (P0-09), confezionamento definitivo e peso lordo (P0-18), riuso dei contenitori (P0-19), reso automatico (P0-20). `inventory.ts`/`shipments.ts`/`containers.ts` legacy non riusati (motore v3.5.22 con ubicazioni di sede).
+
 ## M06 — Mercato NPC, P2P, aste
 Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030). Riuso: riserve di cassa e stock, idempotenza.
 

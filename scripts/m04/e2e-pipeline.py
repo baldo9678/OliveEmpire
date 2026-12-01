@@ -1,6 +1,7 @@
 """
+Aggiornato con la 3.5.22.4: il preventivo di costruzione non ha più tranche SAL.
 M04-S04/S05/S06 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) di OE-059 (ampliamento
-magazzino), OE-060 (preventivo costruzione con SAL), OE-061 (coda automatica), OE-062 (esito), OE-019/OE-063 (matrice
+magazzino), OE-060 (preventivo costruzione; senza SAL dalla 3.5.22.4), OE-061 (coda automatica), OE-062 (esito), OE-019/OE-063 (matrice
 vasche e avvio cumulativo), OE-064 (secondarie), OE-066 (analisi olio) e OE-067 (travaso) su stack locale isolato.
 Le olive arrivano da `scripts/m04/e2e-fixture-pipeline.ts` (FIXTURE di sviluppo marcata, retrodatata entro l'annata).
 Uso: python3 scripts/m04/e2e-pipeline.py [BASE_URL] [OUT_DIR] [DATABASE_URL]
@@ -83,8 +84,8 @@ def steps(page, tag, errors):
         page.get_by_label("Distretto della nuova sede").fill("IT-NOCELLARA-01")
         # OE-060
         page.get_by_role("button", name="Preventivo di costruzione").click(); page.wait_for_selector("text=Costruzione nuova sede")
-        dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Tranche SAL 3/")
-        check(f"{tag}: OE-060 preventivo con tre tranche SAL, terreno nella prima, finanziamento M08", dialog(page).get_by_text(re.compile("Tranche SAL 1")).count() >= 1 and dialog(page).get_by_text(re.compile("terreno")).count() >= 1 and dialog(page).get_by_text(re.compile("M08")).count() >= 1)
+        dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/Liquidità prenotata all’avvio/")
+        check(f"{tag}: OE-060 preventivo: costo complessivo, terreno, liquidità prenotata al 100% (3.5.22.4, niente SAL), finanziamento M08", dialog(page).get_by_text(re.compile("Costo complessivo")).count() >= 1 and dialog(page).get_by_text(re.compile("terreno")).count() >= 1 and dialog(page).get_by_text(re.compile("M08")).count() >= 1 and dialog(page).get_by_text(re.compile("Tranche")).count() == 0)
         shot(page, tag, "01-costruzione-sal")
         dialog(page).get_by_label("Produzione (livello)").fill("5"); dialog(page).get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=/non sbloccato al livello giocatore 1/")
         check(f"{tag}: OE-060 produzione L5 bloccata al livello giocatore 1 (conferma disabilitata)", dialog(page).get_by_role("button", name="Avvia cantiere").is_disabled())

@@ -1,6 +1,6 @@
 # M04 — Simulazioni integrate agricoltura → industria (clima SINTETICO DI TEST)
 
-Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.22.3. Liquidità iniziale dello starter, nessun finanziamento, nessun ricavo (vendite M06/M07), sedi in affitto. Decisioni industriali provvisorie DEC-036…DEC-045 applicate. Unica fixture: lotto Leccino di prova per il blend (seconda cultivar non disponibile senza mercato).
+Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.22.4. Liquidità iniziale dello starter, nessun finanziamento, nessun ricavo (vendite M06/M07), sedi in affitto. Decisioni industriali provvisorie DEC-036…DEC-045 applicate. Unica fixture: lotto Leccino di prova per il blend (seconda cultivar non disponibile senza mercato).
 
 ## Nocellara T
 
@@ -24,17 +24,17 @@ Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.2
 | maxWaitH | 2,822 |
 | machineBusyRealH | 2,83 |
 | blocked | [] |
-| qualityStages | {"harvest":{"q":96.25,"avgH":111.33},"delivery":{"q":88.25,"avgH":120},"afterSorting":{"q":86.88,"avgH":121.56},"waitingInSiloH":70.44,"campaignStart":{"q":42.95,"avgH":192},"decayPerH":0.01,"singleApplication":{"lotsChecked":36,"maxRelativeError":0.00000103}} |
+| qualityStages | {"harvest":{"q":96.25,"avgH":111.33},"delivery":{"q":88.25,"avgH":120},"afterSorting":{"q":86.88,"avgH":121.6},"waitingInSiloH":70.44,"campaignStart":{"q":42.95,"avgH":192},"decayPerH":0.01,"singleApplication":{"lotsChecked":36,"maxRelativeError":0.00000103}} |
 | siloKg | 49.140 |
-| siloByCalibre | {"small":761,"large":41640,"medium":6740} |
-| campaigns | [{"calibre":"small","tanks":1,"kg":761,"costEur":"175.03","status":201},{"calibre":"large","tanks":14,"kg":41640,"costEur":"9577.18","status":201},{"calibre":"medium","tanks":3,"kg":6740,"costEur":"1550.09","status":201}] |
+| siloByCalibre | {"large":41640,"medium":6740,"small":761} |
+| campaigns | [{"calibre":"large","tanks":14,"kg":41640,"costEur":"9577.18","status":201},{"calibre":"medium","tanks":3,"kg":6740,"costEur":"1550.09","status":201},{"calibre":"small","tanks":1,"kg":761,"costEur":"175.03","status":201}] |
 | treatedKg | 44.226 |
 | campaignWasteKg | 4915 |
 | avgQTreated | 42,96 |
 | denocciolate | {"inKg":99,"outKg":81,"pitsKg":18,"processEur":"14.88","bookValueEur":125.8899,"costPerKg":1.548} |
 | genealogyDepth | 4 |
 | genealogyRoot | raccolta M03 |
-| riconciliazione | {"costiAgricoli":{"lavorazioni":11800,"materiali":10360.79,"acqua":19698.85,"manutenzioneMezziAnnata1":350,"totale":42209.64},"costiRaccoltaCapitalizzati":36000,"costiIndustrialiCapitalizzati":{"crivellaturaOMolitura":4191.79,"campagneMaturazione":11302.3,"servizioBlend":0},"materialiPackaging":0,"conservazione":0,"ammortamentiAnnata1":{"agricoli":2333.33,"industriali":1386.86},"manutenzioneIndustrialeAnnata1":838.35,"canoneAnnata1":10350.75,"unitaProdotte":44226.407,"costoStoricoAllaProduzione":{"valore":49490.55,"€/kg":1.119},"costoEconomicoPienoAnnata1":{"totale":108613.02,"€/kg":2.456},"costoStoricoInMagazzinoFine":{"FRESH_OLIVES":{"valore":1988.66,"quantita":2873.271},"TABLE_OLIVES":{"valore":49505.43,"quantita":44208.55}},"fixtureEscluse":0,"sostenibilita":{"cassaIniziale":250000,"cassaMinima":7008.5,"cassaFinale":7008.5,"debitiFornitori":10350.75,"depositoRecuperabile":2587.69,"costiFissiDiCassaPerAnnataSenzaProduzione":11539.1,"annateCoperteDallaCassaFinale":0.61,"capexImmobilizzato":124000}} |
+| riconciliazione | {"costiAgricoli":{"lavorazioni":11800,"materiali":10360.79,"acqua":19698.85,"manutenzioneMezziAnnata1":350,"totale":42209.64},"costiRaccoltaCapitalizzati":36000,"costiIndustrialiCapitalizzati":{"crivellaturaOMolitura":4191.79,"campagneMaturazione":11302.3,"servizioBlend":0},"materialiPackaging":0,"conservazione":0,"ammortamentiAnnata1":{"agricoli":2333.33,"industriali":1386.86},"manutenzioneIndustrialeAnnata1":838.35,"canoneAnnata1":10350.75,"unitaProdotte":44226.407,"costoStoricoAllaProduzione":{"valore":49490.55,"€/kg":1.119},"costoEconomicoPienoAnnata1":{"totale":108613.02,"€/kg":2.456},"costoStoricoInMagazzinoFine":{"FRESH_OLIVES":{"valore":1988.66,"quantita":2873.271},"TABLE_OLIVES":{"valore":49505.43,"quantita":44208.55}},"fixtureEscluse":0,"sostenibilita":{"cassaIniziale":250000,"cassaMinima":7008.5,"cassaFinale":7008.5,"debitiFornitori":10350.75,"depositoRecuperabile":2587.69,"costiFissiDiCassaPerAnnataSenzaProduzione":11539.1,"annateCoperteDallaCassaFinale":0.61,"capexImmobilizzato":124000},"perNaturaOrizzonte":{"agricoli":22160.79,"irrigazione":19698.85,"raccolta":36000,"lavorazioneIndustriale":15494.09,"canoni":31052.25,"manutenzione":2348.58,"ammortamenti":7403.85,"altriCosti":0},"capexOpexScorteCassa":{"capex":{"immobilizzazioniLorde":124000,"fondoAmmortamento":7403.85},"opex":{"costiDiPeriodoTotali":82664.32,"diCuiAmmortamentiNonMonetari":7403.85},"scorte":{"costoStoricoFine":51494.09},"cassaPerControparte":{"nota":"positivo = uscita di cassa, negativo = entrata","canoni":20701.5,"capex":124000,"capitale":-250000,"deposito":2587.69,"opex":33847.43,"scorte":61854.88}}} |
 | industryDepreciationEur | 2737,19 |
 | industryMaintenanceEur | 1648,58 |
 | rentTotalEur | 31.052,25 |
@@ -74,14 +74,14 @@ Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.2
 | waitingH | 3,11 |
 | oilBookValueEur | 13.287,69 |
 | oilCostPerL | 1,274 |
-| oilQ | 94,68 |
+| oilQ | 95,72 |
 | oilClass | EVO |
-| phenols | 538 |
-| acidity | 0,144 |
-| projection | ["0.5 annate: Q 93.8 EVO","1 annate: Q 92.9 EVO","2 annate: Q 91.1 EVO"] |
-| blend | {"ok":true,"q":93.98,"cls":"EVO","outputL":6653.333333333334,"totalCostEur":"15147.15","costPerLEur":"2.2766","status":201,"errors":[]} |
+| phenols | 574 |
+| acidity | 0,134 |
+| projection | ["0.5 annate: Q 94.6 EVO","1 annate: Q 93.5 EVO","2 annate: Q 91.4 EVO"] |
+| blend | {"ok":true,"q":94.07,"cls":"EVO","outputL":6653.333333333334,"totalCostEur":"15147.15","costPerLEur":"2.2766","status":201,"errors":[]} |
 | transfer | nessun olio libero o serbatoio per il travaso |
-| riconciliazione | {"costiAgricoli":{"lavorazioni":7325.89,"materiali":7943.86,"acqua":20981.12,"manutenzioneMezziAnnata1":350,"totale":36600.87},"costiRaccoltaCapitalizzati":7209.85,"costiIndustrialiCapitalizzati":{"crivellaturaOMolitura":6077.84,"campagneMaturazione":0,"servizioBlend":200},"materialiPackaging":0,"conservazione":0,"ammortamentiAnnata1":{"agricoli":2333.33,"industriali":683.75},"manutenzioneIndustrialeAnnata1":306.88,"canoneAnnata1":10350.75,"unitaProdotte":10426.717,"costoStoricoAllaProduzione":{"valore":13287.69,"€/L":1.274},"costoEconomicoPienoAnnata1":{"totale":63563.27,"€/L":6.096},"costoStoricoInMagazzinoFine":{"OIL":{"valore":22487.69,"quantita":12413.384}},"fixtureEscluse":9000,"riconciliazioneCostoOlio":{"oliveConsumate":7209.85,"molitura":6077.84,"totale":13287.69,"litri":10426.717,"perLitro":1.274,"quotaRaccoltaPerLitro":0.691,"quotaMolituraPerLitro":0.583,"raccoltaNonConferitaRestaInMagazzino":0},"sostenibilita":{"cassaIniziale":250000,"cassaMinima":3825.37,"cassaFinale":3825.37,"debitiFornitori":10350.75,"depositoRecuperabile":2587.69,"costiFissiDiCassaPerAnnataSenzaProduzione":11007.63,"annateCoperteDallaCassaFinale":0.35,"capexImmobilizzato":163000}} |
+| riconciliazione | {"costiAgricoli":{"lavorazioni":7325.89,"materiali":7943.86,"acqua":20981.12,"manutenzioneMezziAnnata1":350,"totale":36600.87},"costiRaccoltaCapitalizzati":7209.85,"costiIndustrialiCapitalizzati":{"crivellaturaOMolitura":6077.84,"campagneMaturazione":0,"servizioBlend":200},"materialiPackaging":0,"conservazione":0,"ammortamentiAnnata1":{"agricoli":2333.33,"industriali":683.75},"manutenzioneIndustrialeAnnata1":306.88,"canoneAnnata1":10350.75,"unitaProdotte":10426.717,"costoStoricoAllaProduzione":{"valore":13287.69,"€/L":1.274},"costoEconomicoPienoAnnata1":{"totale":63563.27,"€/L":6.096},"costoStoricoInMagazzinoFine":{"OIL":{"valore":22487.69,"quantita":12413.384}},"fixtureEscluse":9000,"riconciliazioneCostoOlio":{"oliveConsumate":7209.85,"molitura":6077.84,"totale":13287.69,"litri":10426.717,"perLitro":1.274,"quotaRaccoltaPerLitro":0.691,"quotaMolituraPerLitro":0.583,"raccoltaNonConferitaRestaInMagazzino":0},"sostenibilita":{"cassaIniziale":250000,"cassaMinima":3825.37,"cassaFinale":3825.37,"debitiFornitori":10350.75,"depositoRecuperabile":2587.69,"costiFissiDiCassaPerAnnataSenzaProduzione":11007.63,"annateCoperteDallaCassaFinale":0.35,"capexImmobilizzato":163000},"perNaturaOrizzonte":{"agricoli":15269.75,"irrigazione":20981.12,"raccolta":7209.85,"lavorazioneIndustriale":6277.84,"canoni":31052.25,"manutenzione":1146.88,"ammortamenti":5817.09,"altriCosti":0},"capexOpexScorteCassa":{"capex":{"immobilizzazioniLorde":163000,"fondoAmmortamento":5817.09},"opex":{"costiDiPeriodoTotali":74267.09,"diCuiAmmortamentiNonMonetari":5817.09},"scorte":{"costoStoricoFine":22487.69},"cassaPerControparte":{"nota":"positivo = uscita di cassa, negativo = entrata","canoni":20701.5,"capex":163000,"capitale":-250000,"deposito":2587.69,"opex":29453.89,"scorte":30431.55}}} |
 | industryDepreciationEur | 1150,43 |
 | industryMaintenanceEur | 446,88 |
 | rentTotalEur | 31.052,25 |

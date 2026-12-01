@@ -850,7 +850,7 @@
         "OE-030"
       ],
       "known_gate_refs_from_navigation": [],
-      "mockup_prompt_reference": "Schermata: Acquisto e ampliamento stabilimenti. Confronta complesso pronto, locazione completa e costruzione. Tre edifici obbligatori; esempio proprietà livello 1: produzione 250 m², magazzino 50 m²/12 posti pallet, ufficio 25 m². Costo base complesso allestito €170.012,50. Ampliamento indipendente solo proprietà; mostra superficie, costi, durata, SAL 30/40/30, finanziamento ammissibile. Nessun affitto singolo o mixed ownership. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
+      "mockup_prompt_reference": "Schermata: Acquisto e ampliamento stabilimenti. Confronta complesso pronto, locazione completa e costruzione. Tre edifici obbligatori; esempio proprietà livello 1: produzione 250 m², magazzino 50 m²/12 posti pallet, ufficio 25 m². Costo base complesso allestito €170.012,50. Ampliamento indipendente solo proprietà; mostra superficie, costi, durata, liquidità prenotata al 100% con pagamento al completamento (3.5.22.4, niente SAL), finanziamento ammissibile. Nessun affitto singolo o mixed ownership. I dati aziendali sono esempi dimostrativi, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
       "mockup_audit": "not_reviewed",
       "implementation_status": "not_implemented",
       "test_status": "not_run"
@@ -2809,10 +2809,10 @@
     },
     {
       "id": "OE-060",
-      "label": "Costruzione nuova sede e SAL",
+      "label": "Costruzione nuova sede",
       "navigation_ref": "OE-060",
       "master_source": "Master § 6, 13; corrispondenti sezioni Balance v3.5.22.",
-      "purpose": "Configurare edifici minimi; SAL e finanziamento finalizzato",
+      "purpose": "Configurare edifici minimi; preventivo completo, liquidità prenotata al 100%, pagamento al completamento (3.5.22.4); finanziamento finalizzato",
       "presentation": "dialog",
       "mockup": "references/ux/OE-060.png",
       "read_model_fields_proposed": [
@@ -2820,8 +2820,10 @@
         "livelli edifici",
         "terreno",
         "costi",
-        "SAL",
-        "avanzamento",
+        "liquidità prenotata",
+        "avanzamento temporale",
+        "tempo residuo",
+        "completamento previsto",
         "credito"
       ],
       "action_intents_proposed": [
@@ -2830,7 +2832,6 @@
         "conferma"
       ],
       "balance_refs": [
-        "property.construction_SAL",
         "property.production_new_h",
         "property.warehouse_new_h",
         "property.office_new_h",
@@ -2852,7 +2853,7 @@
       "context_actions": [],
       "cross_links": [],
       "known_gate_refs_from_navigation": [],
-      "mockup_prompt_reference": "Schermata: Costruzione nuova sede e SAL. Vista progetto nuova sede di proprietà con tre edifici obbligatori, fasi lavori e pagamenti SAL 30/40/30%. Esempio solo edificio produzione livello 5, 3.000 m², costo €1.575.000, tranche €472.500/630.000/472.500; etichetta che ufficio e magazzino sono conteggiati separatamente nel progetto completo. Tempi livello 5 provvisori: 120 ore reali. Mostra stato liquidità e sospensione se non pagato; nessun costo duplicato per terreno. I dati aziendali sono esempi dimostrativi indipendenti, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta.",
+      "mockup_prompt_reference": "Schermata: Costruzione nuova sede. Vista progetto nuova sede di proprietà con tre edifici obbligatori, fasi lavori e pagamenti SAL 30/40/30%. Esempio solo edificio produzione livello 5, 3.000 m², costo €1.575.000, tranche €472.500/630.000/472.500; etichetta che ufficio e magazzino sono conteggiati separatamente nel progetto completo. Tempi livello 5 provvisori: 120 ore reali. Mostra stato liquidità e sospensione se non pagato; nessun costo duplicato per terreno. I dati aziendali sono esempi dimostrativi indipendenti, non nuove regole. Non aggiungere funzioni, campi o valori non richiesti; ometti numeri non specificati invece di inventarli. Genera solo la schermata descritta. [Superato dalla 3.5.22.4: niente fasi di pagamento SAL; solo costo complessivo, liquidità prenotata, avanzamento temporale, tempo residuo e completamento previsto.]",
       "mockup_audit": "not_reviewed",
       "implementation_status": "not_implemented",
       "test_status": "not_run"

@@ -5,9 +5,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.3 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `c0c1a6be7465a32c8a6cd533bd754930d7b4cf9527c50cfa8d903017e2612d7f` |
-| sha256 del file | `c17176a69a163f63122e32d27a815a5519ffb67b59f8aa503e63958eadead76f` |
+| meta.version / schema_version | 3.5.22.4 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `0624519923e483a5c4f1b541629e1978cb2d66ef1bba4fa5fa5a015773af185c` |
+| sha256 del file | `ba7a24608214c0e1aca07a502454b2e9ee6d0091eadfa8fa8d8bb14fba5ee06e` |
 | Esito validazione schema + semantica | **valido** |
 | Parametri pending (bloccanti) | 17 (15 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |

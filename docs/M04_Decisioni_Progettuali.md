@@ -87,6 +87,20 @@ Confermati i parametri già nel Balance 3.5.22.3: P0-03, P0-04, P0-05, P0-06, P0
 | DEC-059 | Magazzino prima di M05 | Posti pallet dal Balance; occupazione 0 dichiarata (non esistono ancora packaging o finiti pallettizzati); prenotazioni atomiche per sede con lock (`reserveWarehousePlaces`); il preventivo di confezionamento mostra il deficit (OE-070) | Bloccare la sezione fino a M05 |
 | DEC-060 | Decadimento delle olive fresche in vasca | Prosegue con la stessa costante fino all'avvio della campagna (nessun doppio conteggio, verificato); è la causa principale della Q 42,96 nella simulazione | Fermare il decadimento all'ingresso in vasca (da approvare: cambierebbe la regola) |
 
+## Decisioni del proprietario del 2026-12-01 (consolidamento M04)
+| ID | Esito | Applicazione |
+|---|---|---|
+| DEC-041 | **Approvata** | Ampliamenti un livello per volta, cassa prenotata all'avvio e pagata al completamento (già implementato) |
+| DEC-045 | **Approvata** | Confezionamento definitivo bloccato finché mancano scorte di packaging e tare: da M05 le scorte esistono; resta il blocco della tara (P0-18) |
+| DEC-047 | **Superata** | Eliminazione definitiva del SAL (Balance/Master **3.5.22.4**): 100% della liquidità prenotato all'avvio, nessun pagamento intermedio, pagamento integrale con iscrizione dell'immobilizzazione e attivazione al completamento; durata zero nella stessa transazione. Cantieri SAL preesistenti nei DB di sviluppo/test marcati `sal_legacy` (migrazione 0039): tranche già pagate conservate, saldo prenotato e pagato al completamento |
+| DEC-051, DEC-053 | Mantenute conformi al Master | Nessuna modifica |
+| DEC-055 | **Approvata** con condizione (nessuna perdita di massa, costi o output già prodotti) | Verificato: la divisione ripartisce riserve del lotto e capienze in quote; massa in vasca + in coda = input (test integrazione) |
+| DEC-056/057/058 | Applicare rigorosamente Master §16 | Nessuna cancellazione silenziosa (serbatoi da svuotare prima della dismissione); rottamazione = `industry.wear.scrap_fraction` 0 del Balance (valore **provvisorio** del Balance, non inventato: «zero salvage proposed»); sostituzione equivalente senza premio storico |
+| DEC-059 | **Sostituita** | Occupazione del magazzino dall'inventario fisico effettivo (M05): packaging per SKU e finiti pallettizzati |
+| P0-08 | Fonte verificata | `industry.wear.replacement_install_h` = 24 è valore normativo della release 3.5.22.3 («owner approvals … P0-08»), non elencato in `meta.provisional_values`: risolto, non provvisorio |
+| DEC-060 | Analisi e proposta | `docs/M04_DEC060_MIGDISC22.md`: implementazione già conforme (decadimento fino all'immersione all'avvio del trattamento, nessuna sovrapposizione); proposto testo chiarificatore del Master, non applicato |
+| MIG-DISC-22 | Analisi e proposta | `docs/M04_DEC060_MIGDISC22.md` e `scripts/m04/maturity-windows.ts`: SS e GR su nere impossibili, olio precoce impossibile per tutte le cultivar; proposta B (classe dalla posizione nella finestra della cultivar) da approvare, nessun coefficiente modificato |
+
 ## Discrepanze nuove
 - **MIG-DISC-19:** esempio del prompt UX OE-016 (170.012,50 €) diverso dalla formula del Master (172.512,50 €).
 - **MIG-DISC-20:** cinque materiali di calibrazione industriale assenti; parità del blend col simulatore originale non verificata. In M04-S04/S06 mancano anche gli archivi di blend e packaging indicati in `references/calibration/`: parità non verificata.

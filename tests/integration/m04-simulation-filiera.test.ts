@@ -275,6 +275,25 @@ describe('M04 — filiera integrata con 250.000 € iniziali (clima sintetico di
       const cashEnd = await cash(c); const fixedCashPerAnnata = rent1 + indMaint1 + agriMaint1;
       rec.sostenibilita = { cassaIniziale: 250000, cassaMinima: r2(Math.min(minCash[c.name] ?? cashEnd, cashEnd)), cassaFinale: r2(cashEnd), debitiFornitori: r2(await acct(c, '2000')), depositoRecuperabile: r2(await acct(c, '1300')),
         costiFissiDiCassaPerAnnataSenzaProduzione: r2(fixedCashPerAnnata), annateCoperteDallaCassaFinale: r2(cashEnd / fixedCashPerAnnata), capexImmobilizzato: r2((await acct(c, '1530')) + (await acct(c, '1510'))) };
+      // Scomposizione per natura sull'intero orizzonte simulato e separazione CAPEX / OPEX / scorte / cassa
+      const exp = async (code: string, where = 'true') => sumL(`a.code = '${code}' AND ${where}`);
+      const agriAll = (await sumL(`e.event_id LIKE 'agri-pass:%' AND a.code = '5100'`));
+      const water = await sumL(`e.event_id LIKE 'agri-water:%' AND a.code = '5100'`);
+      const maintAll = (await sumL(`(e.event_id LIKE 'agri-asset-season:%' OR e.event_id LIKE 'ind-season:%') AND e.posting_key = 'maintenance' AND a.code = '5100'`));
+      const opexAll = Number((await one<{ v: string }>(pool, `SELECT coalesce(sum(l.debit - l.credit),0)::text AS v FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id WHERE e.company_id = $1 AND a.code LIKE '5%'`, [c.companyId])).v);
+      const depAll = await exp('5600'); const rentAll = await exp('5200');
+      const cashBy = await many<{ k: string; v: string }>(pool, `SELECT CASE WHEN a.code IN ('1500','1510','1520','1530') THEN 'capex' WHEN a.code = '1300' THEN 'deposito' WHEN a.code = '1200' THEN 'scorte' WHEN a.code = '5200' THEN 'canoni'
+          WHEN a.code LIKE '5%' THEN 'opex' WHEN a.code = '2000' THEN 'debiti' WHEN a.code = '3000' THEN 'capitale' ELSE a.code END AS k, sum(l.debit - l.credit)::text AS v
+        FROM journal_lines l JOIN accounts a ON a.id = l.account_id JOIN journal_entries e ON e.id = l.entry_id
+        WHERE e.company_id = $1 AND a.code <> '1000' AND EXISTS (SELECT 1 FROM journal_lines x JOIN accounts y ON y.id = x.account_id WHERE x.entry_id = e.id AND y.code = '1000') GROUP BY 1 ORDER BY 1`, [c.companyId]);
+      rec.perNaturaOrizzonte = { agricoli: r2(agriAll), irrigazione: r2(water), raccolta: r2(harvest), lavorazioneIndustriale: r2(indProcess + campaign + blendService), canoni: r2(rentAll), manutenzione: r2(maintAll), ammortamenti: r2(depAll),
+        altriCosti: r2(opexAll - agriAll - water - maintAll - depAll - rentAll) };
+      rec.capexOpexScorteCassa = {
+        capex: { immobilizzazioniLorde: r2((await acct(c, '1500')) + (await acct(c, '1510')) + (await acct(c, '1520')) + (await acct(c, '1530'))), fondoAmmortamento: r2(await acct(c, '1590')) },
+        opex: { costiDiPeriodoTotali: r2(opexAll), diCuiAmmortamentiNonMonetari: r2(depAll) },
+        scorte: { costoStoricoFine: r2(await acct(c, '1200')) },
+        cassaPerControparte: { nota: 'positivo = uscita di cassa, negativo = entrata', ...Object.fromEntries(cashBy.map((x) => [x.k, r2(Number(x.v))])) },
+      };
       report[c.name]!.riconciliazione = rec;
       Object.assign(report[c.name]!, { industryDepreciationEur: Number(ch.dep), industryMaintenanceEur: Number(ch.maint), rentTotalEur: await acct(c, '5200'), payablesEur: await acct(c, '2000'), stockBookValueEur: Number(stock.v), inventoryAccountEur: await acct(c, '1200'),
         cashEnd: await track(c), cashMin: minCash[c.name], notes: notes[c.name] ?? [] });

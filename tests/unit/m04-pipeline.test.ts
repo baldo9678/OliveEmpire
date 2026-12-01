@@ -10,16 +10,14 @@ const reg = loadBalance(); const clock = clockModel(reg);
 const n = (d: { toNumber(): number }) => d.toNumber();
 const C = clock.compression.toNumber();
 
-describe('M04-S04 costruzione con SAL', () => {
-  it('valore del complesso ai livelli scelti, durata = massimo dei cantieri, tranche 30/40/30 dovute a 0/30/70% dei lavori, terreno nella prima', () => {
+describe('M04-S04 costruzione (3.5.22.4, senza SAL)', () => {
+  it('valore del complesso ai livelli scelti, durata = massimo dei cantieri, nessuna tranche', () => {
     const l = { production: 5, warehouse: 5, office: 5 };
     const q = constructionQuote(reg, l);
     expect(n(q.totalEur)).toBe(n(complexValue(reg, l).totalEur));
     expect(q.durationH).toBe(Math.max(120, 96, 120));
-    expect(q.tranches.map((t) => t.dueAtProgress)).toEqual([0, 0.3, 0.7]);
-    expect(q.tranches.reduce((s, t) => s + n(t.amountEur), 0)).toBeCloseTo(n(q.totalEur), 2);
-    expect(n(q.tranches[0]!.amountEur)).toBeCloseTo(n(q.totalEur) * 0.3, 2);
-    expect(q.landInFirst).toBe(true);
+    expect(q).not.toHaveProperty('tranches');
+    expect(() => reg.param('property.construction_SAL')).toThrow(/inesistente/);
   });
 });
 

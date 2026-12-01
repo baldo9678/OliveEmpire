@@ -1,0 +1,14 @@
+# M05-S01/S02 — Decisioni progettuali (interpretazioni, da approvare)
+
+Data 2026-12-01 · Balance/Master 3.5.22.4. Nessun parametro introdotto. Le operazioni dipendenti da P0-09 (distanze), P0-18 (tare), P0-19 (pulizia contenitori) e P0-20 (orario dei resi) restano bloccate con motivo esplicito.
+
+| ID | Tema | Scelta applicata | Alternativa |
+|---|---|---|---|
+| DEC-061 | Credito e minimi fornitore | `market.supplier_credit_cap` e `market.supplier_minimum_by_sku` sono pending: liquidità propria prenotata all'ordine e pagata alla consegna (come gli ordini di materiali agricoli M03); nessun minimo applicato, segnalato nel preventivo | Bloccare gli acquisti fino alla calibrazione |
+| DEC-062 | Costo a destino del packaging | Prezzo base × fattore della fascia fornitore (`market.supplier_tiers`) come costo a destino; nessun costo di tratta (la matrice P0-09 manca e il fornitore NPC non ha ubicazione). Consegna dopo `delivery_h` ore reali | Trasporto separato quando esisterà la matrice |
+| DEC-063 | Sconto packaging | `packaging.discount_nodes` interpolato sulle unità del singolo ordine per SKU, mai cumulato tra ordini; nessuno sconto sotto il primo nodo (1.000 pz) né per fusti e IBC | — |
+| DEC-064 | Posti pallet | Per SKU di packaging `ceil(unità/property.empty_pack_per_pallet)` sulla giacenza; all'ordine si prenota il solo aumento di posti (giacenza + arrivi); alla consegna la prenotazione diventa occupazione. Finiti confezionati `ceil(unità/unità per pallet)`. Fusti e IBC all'esterno implicito (0 posti) | Prenotazione per ordine senza consolidamento |
+| DEC-065 | Fusti e IBC | Contenitori individuali numerati, propri, con storia; riempimento solo diretto da inox (IBC, olio) o da vasca (fusto, olive trattate), contenitore intero, in ordine d'acquisto (FIFO); il costo del contenitore entra per intero nel lotto (cessione con la merce); riuso bloccato fino a P0-19, reso fino a P0-20, cessione con la vendita (M06) | Ammortamento per uso (`container_reuse_reference_uses`) quando il riuso sarà sbloccato |
+| DEC-066 | Stati delle merci | Disponibile = giacenza − riserve; riservato = riserve attive; in lavorazione = lotti impegnati da un lavoro in corso, vasche in maturazione, Californiana prima della sterilizzazione; in transito = ordini in viaggio (non sono lotti finché non arrivano) | — |
+| DEC-067 | Scadenze e scarto mensa | Sconto `mensa.overage_discount_month` per mese anche iniziato oltre `discount_from_month` del metodo, dalla data di trattamento; a scadenza vendita e uso bloccati; scarto contabile manuale del lotto scaduto (5100/1200) una sola volta | Scarto automatico a scadenza |
+| DEC-068 | Confezionamento IM/CF | Distinta con costo storico FIFO dalle scorte reali, senza scarico in anteprima; autorizzazione definitiva ancora bloccata dalla tara (P0-18, DEC-045 approvata) | — |

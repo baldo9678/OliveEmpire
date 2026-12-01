@@ -122,7 +122,7 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = z.object({ districtId: District, levels: LevelsBody, expectedTotalEur: Money.optional() }).parse(req.body);
     return created(reply, await v3522.startConstruction(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, levels: b.levels, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
   });
-  app.get('/api/v1/industry/construction', async (req) => { const { companyId } = await d.requireOnboarded(req); return { constructions: await v3522.constructionsView(pool, companyId) }; });
+  app.get('/api/v1/industry/construction', async (req) => { const { companyId } = await d.requireOnboarded(req); return { constructions: await v3522.constructionsView(pool, companyId, clock.now()) }; });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/construction/resume', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     return v3522.resumeConstruction(pool, { worldId, companyId, siteId: req.params.id, now: clock.now() });
@@ -217,4 +217,38 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = z.object({ expectedTotalEur: Money.optional() }).parse(req.body ?? {});
     return created(reply, await v3522.replaceAsset(pool, { worldId, companyId, userId: user.id, assetId: req.params.id, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
   });
+  // ---------------------------------------------------------------------------------------------- M05-S01/S02 magazzino
+  const PkgBody = z.object({ sku: z.string().regex(/^(PK\d{2}|carton|pallet)$/), units: z.number().int().positive().max(10_000_000), supplierTier: z.string().min(1).max(40) });
+  app.get<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/inventory', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.siteInventory(pool, worldId, companyId, req.params.id, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/packaging/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.pkgOrderPreview(pool, worldId, companyId, { siteId: req.params.id, ...PkgBody.parse(req.body) });
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/packaging', async (req, reply) => {
+    const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    const b = PkgBody.extend({ expectedTotalEur: Money.optional() }).parse(req.body);
+    return created(reply, await v3522.orderPackaging(pool, { worldId, companyId, userId: user.id, request: { siteId: req.params.id, sku: b.sku, units: b.units, supplierTier: b.supplierTier }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+  });
+  const FillBody = z.object({ sourceLotId: z.string().uuid(), formatId: z.enum(['PK04', 'PK08']) });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/fill/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return v3522.previewFill(pool, worldId, companyId, { siteId: req.params.id, ...FillBody.parse(req.body) }, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/fill', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    return created(reply, await v3522.fillContainer(pool, { worldId, companyId, request: { siteId: req.params.id, ...FillBody.parse(req.body) }, idempotencyKey: d.idem(req), now: clock.now() }));
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/warehouse/lots/:id/expiry', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Lotto');
+    return v3522.lotExpiry(pool, worldId, companyId, req.params.id, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/warehouse/lots/:id/scrap', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Lotto');
+    return v3522.scrapExpiredLot(pool, { worldId, companyId, lotId: req.params.id, now: clock.now() });
+  });
+  app.get('/api/v1/warehouse/transit', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.transitView(pool, worldId, companyId); });
+  app.get('/api/v1/warehouse/containers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.containersView(pool, worldId, companyId); });
 }

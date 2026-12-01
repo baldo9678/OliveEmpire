@@ -43,6 +43,40 @@ Data 2026-12-01 · Balance 3.5.22.3 · clima **sintetico di test** (seed `filier
 
 La dotazione basta a impiantare una filiera minima e a lavorare la prima annata, ma senza ricavi (M06/M07) la terza annata parte con un canone già a debito. Non è una dotazione sostenibile senza vendite entro la seconda annata. Nessun ricavo o finanziamento è stato simulato.
 
+## 3-bis. Scomposizione per natura e separazione CAPEX / OPEX / scorte / cassa (intero orizzonte simulato, tre annate aperte)
+Aggiornamento del 2026-12-01 con Balance 3.5.22.4. Nessun parametro, prezzo o dotazione modificati. Il confronto definitivo della sostenibilità si farà dopo l'implementazione delle vendite.
+
+| Natura (€) | Nocellara T | Coratina I |
+|---|---:|---:|
+| Costi agricoli (lavorazioni e materiali consumati) | 22.160,79 | 15.269,75 |
+| Irrigazione (acqua) | 19.698,85 | 20.981,12 |
+| Raccolta (capitalizzata nelle scorte) | 36.000,00 | 7.209,85 |
+| Lavorazione industriale (capitalizzata: CR/FR, campagne, blend) | 15.494,09 | 6.277,84 |
+| Canoni (3 annate) | 31.052,25 | 31.052,25 |
+| Manutenzione (agricola e industriale) | 2.348,58 | 1.146,88 |
+| Ammortamenti | 7.403,85 | 5.817,09 |
+| Altri costi | 0,00 | 0,00 |
+
+| Aggregato (€) | Nocellara T | Coratina I |
+|---|---:|---:|
+| CAPEX lordo immobilizzato (irrigazione e industria) | 124.000,00 | 163.000,00 |
+| Fondo ammortamento | 7.403,85 | 5.817,09 |
+| OPEX di periodo (conti 5xxx) | 82.664,32 | 74.267,09 |
+| di cui ammortamenti non monetari | 7.403,85 | 5.817,09 |
+| Costo storico delle scorte a fine orizzonte | 51.494,09 | 22.487,69 (incluso olio Leccino fixture 9.000) |
+
+| Flussi di cassa per controparte (uscite +, entrate −) | Nocellara T | Coratina I |
+|---|---:|---:|
+| Capitale iniziale | −250.000,00 | −250.000,00 |
+| CAPEX | 124.000,00 | 163.000,00 |
+| Acquisti e costi capitalizzati nelle scorte | 61.854,88 | 30.431,55 |
+| OPEX pagati | 33.847,43 | 29.453,89 |
+| Canoni pagati (il terzo è a debito) | 20.701,50 | 20.701,50 |
+| Deposito cauzionale (recuperabile) | 2.587,69 | 2.587,69 |
+| **Cassa finale** | **7.008,50** | **3.825,37** |
+
+**Eliminazione del SAL e costo delle costruzioni.** Le simulazioni usano sedi in affitto, quindi la decisione non le modifica. Il test d'integrazione di OE-060 (3.5.22.4) verifica che una costruzione L5/L5/L5 iscriva a terreno ed edifici esattamente il totale del preventivo, con un'unica scrittura al completamento e la stessa uscita di cassa complessiva del vecchio SAL. Cambia solo il momento: 100% prenotato all'avvio, nessuna uscita intermedia, pagamento alla fine.
+
 ## 4. Qualità delle olive Nocellara (Q media 42,96)
 | Fase | Q media pesata | Ora media (h dall'epoca) |
 |---|---:|---:|
@@ -55,4 +89,4 @@ La dotazione basta a impiantare una filiera minima e a lavorare la prima annata,
 - Decadimento applicato: `Q·exp(−k·h)` con k = `fresh_decay_real_h` 0,01 × moltiplicatore del metodo manuale 1 = 0,01/h, dal timestamp dell'ultima istantanea; ogni passaggio (consegna, crivellatura, campagna) salva Q e il nuovo timestamp.
 - **Nessuna doppia penalizzazione.** Su 36 lotti trattati la Q all'avvio della campagna coincide con `Q_raccolta·exp(−k·(avvio − raccolta))` con errore relativo massimo 1,0·10⁻⁶ (arrotondamento a 4 decimali a ogni passaggio). La maturazione GR non applica decadimento fresco; dopo il trattamento vale solo la `retention` del metodo.
 - **Causa del 42,96:** 70 h medie di attesa in vasca. Le olive raccolte presto aspettano che la coda CR si esaurisca e che l'ultima raccolta arrivi (la simulazione ha avviato le campagne a 192 h). Con avvio subito dopo la crivellatura la Q sarebbe ≈ 86,9; con avvio appena esaurita la coda (~170 h) ≈ 53.
-- **Decisione da prendere (non modificata):** il Master dice che la coda conserva il decadimento, ma non dice se il decadimento fresco prosegua in vasca prima della campagna. Oggi prosegue: è un'interpretazione, da confermare o correggere (DEC-060).
+- **DEC-060 (2026-12-01):** il proprietario ha stabilito che il fresco decade finché il prodotto non è stabilizzato. L'implementazione è conforme: il decadimento si ferma all'immersione all'avvio del trattamento. Analisi e proposta di testo per il Master in `docs/M04_DEC060_MIGDISC22.md`.

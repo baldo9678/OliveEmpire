@@ -2,13 +2,15 @@
 
 Specifiche consolidate del motore · documento per implementazione
 
-Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.3).
+Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.4).
 
 **Revisione 3.5.22.1 (2026-11-30, approvazioni del proprietario).** Recepisce DEC-012 (età iniziale dello starter), MIG-DISC-07 (concessione starter registro per Arbequina S e Koroneiki S) e P0-02 (durata di installazione dell'impianto irriguo) in §3 e §4; nessun'altra regola è cambiata. La release 3.5.22 precedente resta archiviata in `docs/balance-history/` con il suo hash e non viene riscritta.
 
 **Revisione 3.5.22.2 (2026-11-30, approvazioni del proprietario DEC-028 e P0-26).** Recepisce in §2 la semantica degli offset fenologici e i pesi di traslazione delle finestre operative recuperati dal simulatore agronomico originale, e in §5 lo scheduler cumulativo EDF. Nessun altro valore o regola è cambiato. La release precedente è archiviata in `docs/balance-history/`.
 
 **Revisione 3.5.22.3 (2026-11-30, approvazioni del proprietario P0-03…P0-08 e P0-23).** Recepisce in §6, §7 e §16 la ripartizione tempo/massa dei costi di confezionamento, il costo del travaso diretto, la predisposizione dei silos interrati, il recupero d'usura da upgrade, la revisione strutturale (costo, recupero, massimo una per asset) e la durata della sostituzione. Nessun altro valore o regola è cambiato. La release 3.5.22.2 è archiviata in `docs/balance-history/`.
+
+**Revisione 3.5.22.4 (2026-12-01, decisione del proprietario che supera DEC-047).** Elimina in §6 il pagamento a stati di avanzamento lavori (SAL) delle nuove costruzioni industriali: preventivo completo, prenotazione del 100% della liquidità all'avvio, pagamento integrale e iscrizione dell'immobilizzazione al completamento, attivazione solo al completamento; con durata zero pagamento e attivazione nella stessa transazione. Rimossa la chiave `property.construction_SAL`. Tempi, prezzi e regole di finanziamento (§15) invariati. La release 3.5.22.3 è archiviata in `docs/balance-history/`.
 
 ## 1. Contratto di configurazione e obiettivo
 
@@ -206,7 +208,7 @@ Ogni sede richiede tre edifici separati: produzione, magazzino, uffici; tutti al
 
 Affitto NPC solo complesso completo con i tre edifici dello stesso livello entro limite rental_max_level, produzione vuota, magazzino e ufficio allestiti. Nessun affitto di edificio singolo, nessuna combinazione mista affitto/proprietà dei tre edifici principali. Acquisto complesso pronto entro limite ready_purchase_max_level; livelli superiori nuova costruzione personalizzata con tutti gli edifici minimi. Canone per annata = frazione configurata × valore base completo allestito, deposito frazione del canone, anticipo canone, minimo contrattuale, preavviso e rinnovo; no riscatto. Locatore struttura, conduttore dotazioni proprie. Non ricalcolare retroattivamente canone. Centro vendita su complesso locato non deciso: non consentire costruzione senza policy esplicita.
 
-Solo proprietà può espandere indipendentemente produzione, magazzino, ufficio. Costo espansione `premium * delta costo immobile + delta allestimento`; non riacquistare parte esistente. Conservare capacità esistente durante lavori, nuova attiva dopo completamento. Tempi di costruzione/espansione dal registro, ore reali. SAL quote configurate, terreno prima tranche, sospensione se non pagato; finanziamento finalizzato in limiti banca. Manutenzione su base edificio, ammortamento lineare, terreno non ammortizzato. Relocation con costo su CAPEX base più trasporto, mantenere usura/storico; spostare solo risorse fisicamente disponibili. Non vendere sede con merce, lavori o obblighi non risolti.
+Solo proprietà può espandere indipendentemente produzione, magazzino, ufficio. Costo espansione `premium * delta costo immobile + delta allestimento`; non riacquistare parte esistente. Conservare capacità esistente durante lavori, nuova attiva dopo completamento. Tempi di costruzione/espansione dal registro, ore reali. Nuova costruzione: preventivo completo prima dell'autorizzazione, prenotazione del 100% della liquidità all'avvio del cantiere, nessun pagamento intermedio, pagamento integrale al completamento con iscrizione contestuale dell'immobilizzazione; l'immobile si attiva solo al completamento; con durata zero pagamento e attivazione nella stessa transazione. L'avanzamento mostrato è solo temporale e non genera pagamenti (3.5.22.4). Finanziamento finalizzato in limiti banca. Manutenzione su base edificio, ammortamento lineare, terreno non ammortizzato. Relocation con costo su CAPEX base più trasporto, mantenere usura/storico; spostare solo risorse fisicamente disponibili. Non vendere sede con merce, lavori o obblighi non risolti.
 
 ### Macchine industriali
 

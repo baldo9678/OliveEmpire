@@ -1374,11 +1374,11 @@
     },
     {
       "id": "OE-060",
-      "label": "Costruzione nuova sede e SAL",
+      "label": "Costruzione nuova sede",
       "parent": "OE-016",
       "kind": "dialogo",
       "access": "Costruisci sede",
-      "contract": "Configurare edifici minimi; SAL e finanziamento finalizzato",
+      "contract": "Configurare edifici minimi; preventivo completo, liquidità prenotata al 100%, pagamento al completamento (3.5.22.4); finanziamento finalizzato",
       "source": "Master § 6, 13; corrispondenti sezioni Balance v3.5.22.",
       "mockup": "references/ux/OE-060.png",
       "root": "OE-003",

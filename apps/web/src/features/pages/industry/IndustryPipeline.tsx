@@ -9,7 +9,7 @@ import { SiteTabs } from './IndustryPages';
 import { SaturationPanel } from './IndustryLifecycle';
 
 /**
- * M04-S04/S05/S06 — Costruzione con SAL (OE-060), ricezione e coda (OE-061), esito crivellatura (OE-062), campagne
+ * M04-S04/S05/S06 — Costruzione senza SAL (OE-060, 3.5.22.4), ricezione e coda (OE-061), esito crivellatura (OE-062), campagne
  * (OE-063), secondarie (OE-064), Californiana/ST (OE-065), analisi olio (OE-066), travaso (OE-067). Dati e motivi dal server.
  */
 const fmt = (n: number, d = 1) => formatDecimal(n.toFixed(d));
@@ -29,13 +29,13 @@ function useAction() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-060
-interface CPreview { totalEur: string; landEur: string; durationH: number; tranches: Array<{ index: number; dueAtProgress: number; amountEur: string }>; blocked: string | null; financing: { blocked: string }; rules: string[] }
+interface CPreview { totalEur: string; landEur: string; durationH: number; reservedAtStartEur: string; blocked: string | null; financing: { blocked: string }; rules: string[] }
 export function ConstructionDialog({ districtId, onClose, onDone, returnFocusRef }: { districtId: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [lv, setLv] = useState({ production: 1, warehouse: 1, office: 1 }); const [pv, setPv] = useState<CPreview | null>(null); const [err, setErr] = useState<string | null>(null); const a = useAction();
   async function preview() { setErr(null); try { setPv(await post<CPreview>('/industry/construction/preview', lv)); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
   return (
     <ConfirmDialog open title="Costruzione nuova sede" object={districtId || 'distretto da indicare'} confirmLabel="Avvia cantiere" cancelLabel="Chiudi" submitting={a.busy} onCancel={onClose} returnFocusRef={returnFocusRef}
-      onConfirm={() => void a.run('/industry/construction', { districtId, levels: lv, expectedTotalEur: pv?.totalEur }, 'Cantiere avviato: la prima tranche (terreno incluso) è stata pagata.', onDone)}
+      onConfirm={() => void a.run('/industry/construction', { districtId, levels: lv, expectedTotalEur: pv?.totalEur }, 'Cantiere avviato: l’intero costo è prenotato e sarà pagato al completamento.', onDone)}
       confirmDisabledReason={!districtId ? 'Indica il distretto' : !pv ? 'Calcola prima il preventivo' : pv.blocked ?? undefined}
       summary={<div className="oe-stack">
         {(['production', 'warehouse', 'office'] as const).map((k) => <label key={k} className="oe-field">{k === 'production' ? 'Produzione' : k === 'warehouse' ? 'Magazzino' : 'Ufficio'} (livello)
@@ -43,24 +43,26 @@ export function ConstructionDialog({ districtId, onClose, onDone, returnFocusRef
         <div><Button variant="secondary" onClick={() => void preview()}>Calcola preventivo</Button></div>
         {err ? <Banner tone="warning">{err}</Banner> : null}
         {pv?.blocked ? <Banner tone="warning">{pv.blocked}</Banner> : null}
-        {pv ? <QuoteSummary state="ready" lines={[{ label: 'Valore del complesso', amount: pv.totalEur }, { label: 'di cui terreno (prima tranche)', amount: pv.landEur }, { label: 'Durata', quantity: String(pv.durationH), unit: 'h reali' },
-          ...pv.tranches.map((t) => ({ label: `Tranche SAL ${t.index} (al ${Math.round(t.dueAtProgress * 100)}% dei lavori)`, amount: t.amountEur }))]} warnings={[...pv.rules, pv.financing.blocked]} /> : null}
+        {pv ? <QuoteSummary state="ready" lines={[{ label: 'Costo complessivo', amount: pv.totalEur }, { label: 'di cui terreno', amount: pv.landEur }, { label: 'Liquidità prenotata all’avvio', amount: pv.reservedAtStartEur }, { label: 'Durata', quantity: String(pv.durationH), unit: 'h reali' }]} warnings={[...pv.rules, pv.financing.blocked]} /> : null}
         {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
       </div>} />
   );
 }
 export function ConstructionsCard() {
-  const c = useApi<{ constructions: Array<{ siteId: string; districtId: string; levels: Record<string, number>; totalEur: string; paidEur: string; status: string; durationH: number; progressH: number; readyAt: string | null; suspendedReason: string | null }> }>('/industry/construction');
+  const c = useApi<{ constructions: Array<{ siteId: string; districtId: string; levels: Record<string, number>; totalEur: string; reservedEur: string; status: string; progressPct: number; remainingH: number; readyAt: string | null; suspendedReason: string | null; legacySal: boolean }> }>('/industry/construction');
   const a = useAction();
   if (!c.data?.constructions.length) return null;
   return (
     <Card title="Cantieri">
       <DataTable caption="Cantieri" rows={c.data.constructions} rowId={(x) => x.siteId} columns={[
         { key: 'd', header: 'Sede', render: (x) => `${x.districtId} · P${x.levels.production}/M${x.levels.warehouse}/U${x.levels.office}` },
-        { key: 'p', header: 'Avanzamento', render: (x) => `${fmt((100 * x.progressH) / (x.durationH || 1), 0)}% · pagato ${formatDecimal(x.paidEur)} / ${formatDecimal(x.totalEur)} €` },
-        { key: 's', header: 'Stato', render: (x) => x.status === 'suspended' ? <StatusLabel state="locked" label="Sospeso" reason={x.suspendedReason ?? undefined} /> : x.status === 'completed' ? <StatusLabel state="completed" label="Completato" /> : <StatusLabel state="running" label={`Fine ${utc(x.readyAt)}`} /> },
-        { key: 'a', header: 'Azione', render: (x) => x.status === 'suspended' ? <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${x.siteId}/construction/resume`, {}, 'Cantiere ripreso', c.reload)}>Paga e riprendi</Button> : '—' },
+        { key: 't', header: 'Costo complessivo', align: 'right', render: (x) => <Money value={x.totalEur} /> },
+        { key: 'r', header: 'Liquidità prenotata', align: 'right', render: (x) => <Money value={x.reservedEur} /> },
+        { key: 'p', header: 'Avanzamento (tempo)', render: (x) => (x.status === 'completed' ? '100%' : `${fmt(x.progressPct, 0)}% · ${fmt(x.remainingH, 1)} h residue`) },
+        { key: 's', header: 'Stato', render: (x) => x.status === 'suspended' ? <StatusLabel state="locked" label="In attesa del saldo" reason={x.suspendedReason ?? undefined} /> : x.status === 'completed' ? <StatusLabel state="completed" label="Completato" /> : <StatusLabel state="running" label={`Fine ${utc(x.readyAt)}`} /> },
+        { key: 'a', header: 'Azione', render: (x) => x.status === 'suspended' ? <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${x.siteId}/construction/resume`, {}, 'Cantiere ripreso', c.reload)}>Riprendi</Button> : '—' },
       ]} />
+      <p className="oe-meta">L’avanzamento è solo temporale e non genera pagamenti: il costo si paga per intero al completamento.</p>
       {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
     </Card>
   );

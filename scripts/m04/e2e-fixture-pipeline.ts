@@ -7,7 +7,9 @@
  *              campagna DO sulle grandi a T−24 h, eventi drenati fino ad ora (lavori e campagna completati).
  *   eol      — (M04-S07/S08) storia d'uso pregressa: crivellatrice al 99,99% della vita strutturale, poi 2.000 kg di olive
  *              medie e 1.500 kg da olio conferiti a T−30 h: il lavoro CR si divide, la macchina va a fine vita.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol EMAIL
+ *   oil      — (M05) 2.500 L di olio di prova nel primo serbatoio inox della sede.
+ *   deliver  — (M05) consegna anticipata di prova degli ordini di packaging in transito (scadenza dell'evento portata ad ora).
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -49,7 +51,17 @@ async function main() {
     }
     for (let i = 0; i < 60; i++) { const r = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (r.processed === 0) break; }
     console.log('eol ok');
-  } else throw new Error('modo: capital|olives|eol');
+  } else if (mode === 'oil') {
+    const loc = await one<{ id: string }>(pool, `SELECT st.id FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref JOIN ind_sites s ON s.id = a.site_id WHERE s.company_id = $1 AND st.type = 'inox_tank' ORDER BY a.acquired_at LIMIT 1`, [c.company_id]);
+    await withTx(pool, (tx) => v3522.insertOilLotForTest(tx, { worldId: c.world_id, companyId: c.company_id, locationId: loc.id, cultivar: 'Nocellara', liters: 2500, bookValueEur: '7500.00',
+      analysis: { phenols: 300, oleic: 72, linoleic: 9, palmitic: 13, fruity: 6, bitter: 3, pungent: 3, acidity: 0.2, pv: 6, k232: 1.8, k270: 0.12, deltaK: 0.003, defects: 0, retentionPhenols: 0.9, retentionAroma: 0.9, harmony: 0.9, oxidation: 0.1 }, at: now }));
+    console.log('oil ok');
+  } else if (mode === 'deliver') {
+    const r = await pool.query(`UPDATE scheduled_events e SET execute_at = $2 FROM pkg_orders o WHERE e.type = 'PKG_ORDER_DELIVERY' AND e.payload->>'orderId' = o.id::text AND o.company_id = $1 AND o.status = 'in_transit' AND e.execute_at > $2`, [c.company_id, now]);
+    await pool.query(`UPDATE pkg_orders SET deliver_at = $2 WHERE company_id = $1 AND status = 'in_transit'`, [c.company_id, now]);
+    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    console.log('deliver ok', r.rowCount);
+  } else throw new Error('modo: capital|olives|eol|oil|deliver');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

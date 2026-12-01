@@ -149,23 +149,14 @@ export function stQuote(reg: BalanceRegistry, clock: ClockModel, level: number, 
   return { batches: batches.toNumber(), batchKg: cap.toNumber(), workH, realH, costEur: roundCent(D(kg).times(secondaryProcessEur(reg, 'ST', level))) };
 }
 
-// ------------------------------------------------------------------------------------------------ costruzione con SAL
+// ------------------------------------------------------------------------------------------------ costruzione (3.5.22.4, senza SAL)
 /**
- * Nuova costruzione personalizzata (Master §6): valore = complesso completo ai livelli scelti; durata = massimo dei
- * `*_new_h` dei tre edifici (cantieri paralleli); SAL `property.construction_SAL` pagati all'avanzamento: la tranche i è
- * dovuta quando i lavori hanno raggiunto la somma delle quote precedenti (0, 30%, 70%). Il terreno sta nella prima
- * tranche (DEC-047, interpretazione delle quote configurate).
+ * Nuova costruzione personalizzata (Master §6, 3.5.22.4): valore = complesso completo ai livelli scelti; durata = massimo
+ * dei `*_new_h` dei tre edifici (cantieri paralleli). Nessun SAL: il servizio prenota il 100% all'avvio e paga al completamento.
  */
 export function constructionQuote(reg: BalanceRegistry, l: Levels) {
   const v = complexValue(reg, l);
   const h = Math.max(...(['production', 'warehouse', 'office'] as const).map((k) => reg.param<number[]>(`property.${k}_new_h`)[l[k] - 1]!));
-  const sal = reg.param<number[]>('property.construction_SAL');
-  let cum = 0; let paid = D(0);
-  const tranches = sal.map((f, i) => {
-    const amount = i === sal.length - 1 ? v.totalEur.minus(paid) : roundCent(v.totalEur.times(f));
-    paid = paid.plus(amount);
-    const t = { index: i + 1, fraction: f, dueAtProgress: cum, amountEur: amount };
-    cum += f; return t;
-  });
-  return { totalEur: v.totalEur, landEur: v.landEur, depreciableEur: v.depreciableEur, durationH: h, tranches, landInFirst: v.landEur.lte(tranches[0]!.amountEur) };
+  // 3.5.22.4: nessun SAL — 100% prenotato all'avvio, pagamento integrale al completamento (stesso totale, cambia solo il flusso).
+  return { totalEur: v.totalEur, landEur: v.landEur, depreciableEur: v.depreciableEur, durationH: h };
 }

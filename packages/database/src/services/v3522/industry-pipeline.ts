@@ -19,7 +19,7 @@ import { checkMachineEndOfLife, markEndOfLife } from './industry-lifecycle';
 import type pg from 'pg';
 
 /**
- * M04-S04/S05/S06 — Costruzione con SAL (OE-060), coda automatica delle olive fresche (OE-061), crivellatura e
+ * M04-S04/S05/S06 — Costruzione senza SAL (OE-060, 3.5.22.4; legacy `sal_legacy` solo per i cantieri esistenti), coda automatica delle olive fresche (OE-061), crivellatura e
  * smistamento nelle vasche (OE-062), campagne di maturazione (OE-063), trasformazioni secondarie (OE-064),
  * Californiana/ST (OE-065, autorizzazione bloccata da M05), molitura e analisi (OE-066), travaso diretto (OE-067).
  * Ogni lavoro è persistente: prenota input, output (capienza) e cassa; consuma e produce in una sola transazione al
@@ -36,7 +36,7 @@ async function site(q: Queryable, worldId: string, companyId: string, siteId: st
   if (!s || s.status === 'closed') throw new DomainError('NOT_FOUND', 'Sede inesistente o non dell’azienda');
   return s;
 }
-const activeSite = (s: SiteRow) => { if (s.status !== 'active') throw blockedError('SITE_NOT_ACTIVE', s.status === 'under_construction' ? 'Sede in costruzione' : 'Cantiere sospeso: pagare la tranche SAL'); };
+const activeSite = (s: SiteRow) => { if (s.status !== 'active') throw blockedError('SITE_NOT_ACTIVE', s.status === 'under_construction' ? 'Sede in costruzione' : 'Cantiere in attesa del saldo (avviato col vecchio SAL)'); };
 
 // ------------------------------------------------------------------------------------------------ macchine di famiglia
 interface Mach { id: string; family: string; level: number; condition: string; structural_used_h: string; technical_eur: string }
@@ -331,7 +331,7 @@ export async function siloMatrix(q: Queryable, worldId: string, companyId: strin
     const lots = await tankLots(q, t.location_id);
     const pending = await one<{ r: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS r FROM ind_space_reservations WHERE location_id = $1 AND state = 'active'`, [t.location_id]);
     const kg = lots.reduce((a, l) => a + Number(l.quantity), 0);
-    const state = t.asset_status === 'end_of_life' ? 'fine vita (solo travaso)' : t.status === 'empty' ? 'vuoto' : t.status === 'maturing' ? 'in maturazione' : t.status === 'mature' ? 'maturo' : Number(pending.r) > 0 ? 'in riempimento' : (t.campaign_season ?? 0) >= season ? 'campagna già svolta' : 'in attesa';
+    const state = t.asset_status === 'end_of_life' ? 'fine vita (solo travaso)' : t.status === 'empty' ? 'vuoto' : t.status === 'maturing' ? 'in maturazione' : t.status === 'mature' ? 'maturo' : Number(pending.r) > 0 ? 'in riempimento · fresche, decadimento attivo' : (t.campaign_season ?? 0) >= season ? 'campagna già svolta' : 'crivellate in attesa · decadimento attivo fino all’avvio';
     out.push({ locationId: t.location_id, ord: t.ord, cultivar: t.cultivar, calibre: t.calibre, maturity: t.maturity, status: t.status, state, capacityKg: Number(t.capacity), kg, pendingKg: Number(pending.r), campaignSeason: t.campaign_season,
       lots: lots.map((l) => ({ id: l.id, product: l.product_code, category: l.category_code, kg: Number(l.quantity), bookValueEur: D(l.book_value).toFixed(2), q: l.product_code === TABLE_PRODUCT ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.last_quality_at.getTime()) / H_MS) : decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now),
         method: l.product_code === TABLE_PRODUCT ? (l.attributes.method ?? null) : null, product_name: l.attributes.product ?? null, wip: !!l.attributes.wip, expiresAt: (l as unknown as { expires_at?: Date }).expires_at ?? null })) });
@@ -629,7 +629,7 @@ export async function transferBulk(pool: pg.Pool, i: { worldId: string; companyI
   });
 }
 
-// ------------------------------------------------------------------------------------------------ OE-060 costruzione con SAL
+// ------------------------------------------------------------------------------------------------ OE-060 costruzione (3.5.22.4: 100% prenotato, pagamento al completamento)
 function constructionGate(w: WorldV3522, l: Levels, pl: number): string | null {
   const u = unlockedLevels(w.reg, pl); const IT = { production: 'produzione', warehouse: 'magazzino', office: 'ufficio' } as const;
   for (const k of ['production', 'warehouse', 'office'] as const) {
@@ -643,10 +643,12 @@ function constructionGate(w: WorldV3522, l: Levels, pl: number): string | null {
 export async function constructionPreview(q: Queryable, worldId: string, companyId: string, l: Levels) {
   const w = await loadWorldV3522(q, worldId); const pl = await playerLevel(q, companyId);
   const c = constructionQuote(w.reg, l);
-  return { levels: l, totalEur: money(c.totalEur), landEur: money(c.landEur), durationH: c.durationH, tranches: c.tranches.map((t) => ({ index: t.index, fraction: t.fraction, dueAtProgress: t.dueAtProgress, amountEur: money(t.amountEur) })),
-    blocked: constructionGate(w, l, pl), financing: { blocked: 'Finanziamento finalizzato del SAL con la banca (M08): solo liquidità propria' },
-    rules: ['Tranche pagate all’avanzamento; se la liquidità manca il cantiere si sospende finché la tranche non viene pagata.', 'La sede in costruzione conta nel limite delle sedi.'] };
+  return { levels: l, totalEur: money(c.totalEur), landEur: money(c.landEur), depreciableEur: money(c.depreciableEur), durationH: c.durationH, reservedAtStartEur: money(c.totalEur),
+    blocked: constructionGate(w, l, pl), financing: { blocked: 'Finanziamento finalizzato con la banca (M08): solo liquidità propria' },
+    rules: ['Il 100% del costo viene prenotato all’avvio: nessun pagamento intermedio.', 'Pagamento integrale e iscrizione dell’immobilizzazione al completamento; la sede si attiva solo allora.',
+      'L’avanzamento mostrato è solo temporale e non genera pagamenti.', 'La sede in costruzione conta nel limite delle sedi.'] };
 }
+const CONSTRUCTION_RES = 'ind_construction';
 export async function startConstruction(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; levels: Levels; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
   return withTx(pool, async (tx) => {
     const prev = await maybeOne<{ site_id: string }>(tx, 'SELECT site_id FROM ind_constructions WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
@@ -659,51 +661,57 @@ export async function startConstruction(pool: pg.Pool, i: { worldId: string; com
     const max = maxSites(w.reg, pl, Number(n.hq ?? 1)); if (Number(n.n) >= max) throw blockedError('SITE_LIMIT', `Limite sedi raggiunto (${n.n}/${max}, anche sedi in costruzione)`);
     const c = constructionQuote(w.reg, i.levels);
     if (i.expectedTotalEur && i.expectedTotalEur !== money(c.totalEur)) throw new DomainError('QUOTE_EXPIRED', 'Preventivo cambiato: ricalcolato, conferma di nuovo');
-    const first = c.tranches[0]!.amountEur;
-    if (avail.lt(first)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente per la prima tranche (terreno incluso)', { required: money(first), available: money(avail) });
+    if (avail.lt(c.totalEur)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente per prenotare l’intero costo della costruzione', { required: money(c.totalEur), available: money(avail) });
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
     const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,'owned',$4,$5,$6,$7,'under_construction',$8,$9,$10,$11) RETURNING id`, [i.worldId, i.companyId, i.districtId, n.n === '0', i.levels.production, i.levels.warehouse, i.levels.office, i.now, season, w.balanceVersionId, i.idempotencyKey]);
-    await tx.query(`INSERT INTO ind_constructions(world_id, company_id, site_id, total_eur, land_eur, depreciable_eur, tranches, duration_h, resumed_at, ready_at, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [i.worldId, i.companyId, s.id, money(c.totalEur), money(c.landEur), money(c.depreciableEur), JSON.stringify(c.tranches.map((t) => ({ ...t, amountEur: money(t.amountEur) }))), c.durationH, i.now, new Date(i.now.getTime() + c.durationH * H_MS), i.idempotencyKey]);
-    await constructionStep(tx, s.id, i.now);
-    return { created: true, siteId: s.id, totalEur: money(c.totalEur), durationH: c.durationH };
+    const readyAt = new Date(i.now.getTime() + c.durationH * H_MS);
+    const cid = (await one<{ id: string }>(tx, `INSERT INTO ind_constructions(world_id, company_id, site_id, total_eur, land_eur, depreciable_eur, tranches, duration_h, resumed_at, ready_at, idempotency_key, payment_scheme)
+      VALUES ($1,$2,$3,$4,$5,$6,NULL,$7,$8,$9,$10,'full_at_completion') RETURNING id`, [i.worldId, i.companyId, s.id, money(c.totalEur), money(c.landEur), money(c.depreciableEur), c.durationH, i.now, readyAt, i.idempotencyKey])).id;
+    await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: CONSTRUCTION_RES, sourceId: cid, amount: c.totalEur });
+    if (c.durationH > 0) await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_CONSTRUCTION_STEP', ...eventSpec('IND_CONSTRUCTION_STEP'), executeAt: readyAt, payload: { siteId: s.id }, idempotencyKey: `ind-construction-complete:${cid}` });
+    else await constructionStep(tx, s.id, i.now); // durata zero: pagamento e attivazione nella stessa transazione
+    return { created: true, siteId: s.id, totalEur: money(c.totalEur), reservedEur: money(c.totalEur), durationH: c.durationH, readyAt: readyAt.toISOString() };
   });
 }
-/** Avanzamento del cantiere: paga le tranche dovute (terreno nella prima), sospende se manca cassa, completa alla fine. */
+interface ConstructionRow { id: string; world_id: string; company_id: string; total_eur: string; land_eur: string; paid_eur: string; duration_h: string; progress_h: string; status: string; resumed_at: Date; payment_scheme: string }
+/**
+ * Completamento del cantiere (3.5.22.4): al termine della durata consuma la prenotazione, paga in un'unica scrittura terreno ed
+ * edifici e attiva la sede. Idempotente (stato sotto lock + `event_id` unico): un riavvio del worker non paga due volte.
+ * Cantieri `sal_legacy` (avviati prima della 3.5.22.4): nessuna nuova tranche; il saldo residuo è prenotato alla prima
+ * occasione e pagato al completamento; se la liquidità non basta il cantiere resta in attesa del saldo.
+ */
 export async function constructionStep(tx: Tx, siteId: string, at: Date): Promise<void> {
-  const c = await maybeOne<{ id: string; world_id: string; company_id: string; total_eur: string; land_eur: string; tranches: Array<{ index: number; dueAtProgress: number; amountEur: string }>; paid_eur: string; next_tranche: number; duration_h: string; progress_h: string; status: string; resumed_at: Date }>(tx,
-    `SELECT id, world_id, company_id, total_eur::text, land_eur::text, tranches, paid_eur::text, next_tranche, duration_h::text, progress_h::text, status, resumed_at FROM ind_constructions WHERE site_id = $1 FOR UPDATE`, [siteId]);
+  const c = await maybeOne<ConstructionRow>(tx, `SELECT id, world_id, company_id, total_eur::text, land_eur::text, paid_eur::text, duration_h::text, progress_h::text, status, resumed_at, payment_scheme FROM ind_constructions WHERE site_id = $1 FOR UPDATE`, [siteId]);
   if (!c || c.status !== 'running') return;
   const dur = Number(c.duration_h);
   const progress = Math.min(dur, Number(c.progress_h) + Math.max(0, at.getTime() - c.resumed_at.getTime()) / H_MS);
-  let next = c.next_tranche; let paid = D(c.paid_eur);
-  while (next <= c.tranches.length) {
-    const t = c.tranches[next - 1]!;
-    if (dur > 0 && progress + 1e-9 < t.dueAtProgress * dur) break;
-    const cash = await lockOwnCash(tx, c.company_id);
-    if (cash.lt(t.amountEur)) {
-      await tx.query(`UPDATE ind_constructions SET status = 'suspended', progress_h = $2, next_tranche = $3, paid_eur = $4, suspended_reason = $5, ready_at = NULL WHERE id = $1`, [c.id, progress, next, paid.toFixed(2), `Tranche SAL ${next} non pagata (${t.amountEur} €): cantiere sospeso`]);
+  const due = D(c.total_eur).minus(c.paid_eur);
+  if (c.payment_scheme === 'sal_legacy' && due.gt(0) && !(await maybeOne(tx, `SELECT 1 FROM cash_reservations WHERE company_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [c.company_id, CONSTRUCTION_RES, c.id]))) {
+    if ((await lockOwnCash(tx, c.company_id)).lt(due)) {
+      await tx.query(`UPDATE ind_constructions SET status = 'suspended', progress_h = $2, suspended_reason = $3, ready_at = NULL WHERE id = $1`, [c.id, progress, `Cantiere avviato col vecchio SAL: saldo di ${money(due)} € non prenotabile, in attesa di liquidità`]);
       await tx.query(`UPDATE ind_sites SET status = 'suspended' WHERE id = $1`, [siteId]);
       return;
     }
-    const land = next === 1 ? D(c.land_eur) : D(0);
-    await postEntry(tx, { companyId: c.company_id, eventId: `ind-sal:${c.id}:${next}`, postingKey: 'capex', effectiveAt: at, description: `Costruzione sede: tranche SAL ${next}${next === 1 ? ' (terreno incluso)' : ''}`,
-      lines: [...(land.gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: money(land) }] : []), { accountCode: BUILDING_ACCOUNT, debit: money(D(t.amountEur).minus(land)) }, { accountCode: ACCOUNT.CASH, credit: t.amountEur }] });
-    paid = paid.plus(t.amountEur); next++;
+    await reserveCashV3522(tx, { worldId: c.world_id, companyId: c.company_id, sourceType: CONSTRUCTION_RES, sourceId: c.id, amount: due });
   }
-  if (progress >= dur - 1e-9 && next > c.tranches.length) {
-    await tx.query(`UPDATE ind_constructions SET status = 'completed', progress_h = $2, next_tranche = $3, paid_eur = $4 WHERE id = $1`, [c.id, dur, next, paid.toFixed(2)]);
-    await createIntakeLocation(tx, siteId);
-    await tx.query(`UPDATE ind_sites SET status = 'active', land_eur = $2, building_eur = $3, acquired_at = $4, version = version + 1 WHERE id = $1`, [siteId, c.land_eur, D(c.total_eur).minus(c.land_eur).toFixed(2), at]);
+  if (progress < dur - 1e-9) {
+    const readyAt = new Date(at.getTime() + (dur - progress) * H_MS);
+    await tx.query(`UPDATE ind_constructions SET progress_h = $2, resumed_at = $3, ready_at = $4 WHERE id = $1`, [c.id, progress, at, readyAt]);
+    await scheduleEvent(tx, { worldId: c.world_id, companyId: c.company_id, type: 'IND_CONSTRUCTION_STEP', ...eventSpec('IND_CONSTRUCTION_STEP'), executeAt: readyAt, payload: { siteId }, idempotencyKey: `ind-construction-complete:${c.id}:${readyAt.toISOString()}` });
     return;
   }
-  const nt = c.tranches[next - 1];
-  const nextH = nt ? Math.max(progress, nt.dueAtProgress * dur) : dur;
-  const when = new Date(at.getTime() + (nextH - progress) * H_MS);
-  await tx.query(`UPDATE ind_constructions SET progress_h = $2, resumed_at = $3, next_tranche = $4, paid_eur = $5, ready_at = $6 WHERE id = $1`, [c.id, progress, at, next, paid.toFixed(2), new Date(at.getTime() + (dur - progress) * H_MS)]);
-  await scheduleEvent(tx, { worldId: c.world_id, companyId: c.company_id, type: 'IND_CONSTRUCTION_STEP', ...eventSpec('IND_CONSTRUCTION_STEP'), executeAt: when, payload: { siteId }, idempotencyKey: `ind-sal:${c.id}:${next}:${when.toISOString()}` });
+  if (due.gt(0)) {
+    await consumeCashReservation(tx, c.company_id, CONSTRUCTION_RES, c.id, due);
+    const landDue = c.payment_scheme === 'sal_legacy' ? D(0) : D(c.land_eur); // nel vecchio SAL il terreno era nella prima tranche
+    await postEntry(tx, { companyId: c.company_id, eventId: `ind-construction:${c.id}`, postingKey: 'capex', effectiveAt: at, description: c.payment_scheme === 'sal_legacy' ? 'Costruzione sede completata: saldo del cantiere avviato col vecchio SAL' : 'Costruzione sede completata: pagamento integrale e iscrizione dell’immobilizzazione',
+      lines: [...(landDue.gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: money(landDue) }] : []), { accountCode: BUILDING_ACCOUNT, debit: money(due.minus(landDue)) }, { accountCode: ACCOUNT.CASH, credit: money(due) }] });
+  }
+  await tx.query(`UPDATE ind_constructions SET status = 'completed', progress_h = $2, paid_eur = total_eur, paid_at = $3 WHERE id = $1`, [c.id, dur, at]);
+  await createIntakeLocation(tx, siteId);
+  await tx.query(`UPDATE ind_sites SET status = 'active', land_eur = $2, building_eur = $3, acquired_at = $4, version = version + 1 WHERE id = $1`, [siteId, c.land_eur, D(c.total_eur).minus(c.land_eur).toFixed(2), at]);
 }
+/** Solo cantieri avviati col vecchio SAL rimasti in attesa del saldo: riprende se ora il saldo è prenotabile. */
 export async function resumeConstruction(pool: pg.Pool, i: { worldId: string; companyId: string; siteId: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const c = await maybeOne<{ id: string; status: string }>(tx, `SELECT c.id, c.status FROM ind_constructions c JOIN ind_sites s ON s.id = c.site_id WHERE c.site_id = $1 AND s.company_id = $2 AND s.world_id = $3 FOR UPDATE OF c`, [i.siteId, i.companyId, i.worldId]);
@@ -716,10 +724,17 @@ export async function resumeConstruction(pool: pg.Pool, i: { worldId: string; co
     return { status: s.status };
   });
 }
-export async function constructionsView(q: Queryable, companyId: string) {
-  return (await many<{ site_id: string; district_id: string; production_level: number; warehouse_level: number; office_level: number; total_eur: string; paid_eur: string; tranches: unknown; status: string; duration_h: string; progress_h: string; ready_at: Date | null; suspended_reason: string | null }>(q,
-    `SELECT c.site_id, s.district_id, s.production_level, s.warehouse_level, s.office_level, c.total_eur::text, c.paid_eur::text, c.tranches, c.status, c.duration_h::text, c.progress_h::text, c.ready_at, c.suspended_reason FROM ind_constructions c JOIN ind_sites s ON s.id = c.site_id WHERE c.company_id = $1 ORDER BY c.resumed_at DESC`, [companyId]))
-    .map((c) => ({ siteId: c.site_id, districtId: c.district_id, levels: { production: c.production_level, warehouse: c.warehouse_level, office: c.office_level }, totalEur: c.total_eur, paidEur: c.paid_eur, tranches: c.tranches, status: c.status, durationH: Number(c.duration_h), progressH: Number(c.progress_h), readyAt: c.ready_at?.toISOString() ?? null, suspendedReason: c.suspended_reason }));
+export async function constructionsView(q: Queryable, companyId: string, now: Date) {
+  return (await many<{ id: string; site_id: string; district_id: string; production_level: number; warehouse_level: number; office_level: number; total_eur: string; paid_eur: string; status: string; duration_h: string; progress_h: string; resumed_at: Date; ready_at: Date | null; suspended_reason: string | null; payment_scheme: string; reserved: string | null }>(q,
+    `SELECT c.id, c.site_id, s.district_id, s.production_level, s.warehouse_level, s.office_level, c.total_eur::text, c.paid_eur::text, c.status, c.duration_h::text, c.progress_h::text, c.resumed_at, c.ready_at, c.suspended_reason, c.payment_scheme,
+       (SELECT amount::text FROM cash_reservations r WHERE r.company_id = c.company_id AND r.source_type = 'ind_construction' AND r.source_id = c.id::text AND r.state = 'active') AS reserved
+     FROM ind_constructions c JOIN ind_sites s ON s.id = c.site_id WHERE c.company_id = $1 ORDER BY c.resumed_at DESC`, [companyId]))
+    .map((c) => {
+      const dur = Number(c.duration_h);
+      const prog = c.status === 'running' ? Math.min(dur, Number(c.progress_h) + Math.max(0, now.getTime() - c.resumed_at.getTime()) / H_MS) : c.status === 'completed' ? dur : Number(c.progress_h);
+      return { siteId: c.site_id, districtId: c.district_id, levels: { production: c.production_level, warehouse: c.warehouse_level, office: c.office_level }, totalEur: c.total_eur, reservedEur: c.reserved ?? '0.00', paidEur: c.paid_eur,
+        status: c.status, durationH: dur, progressPct: dur > 0 ? (100 * prog) / dur : 100, remainingH: Math.max(0, dur - prog), readyAt: c.ready_at?.toISOString() ?? null, suspendedReason: c.suspended_reason, legacySal: c.payment_scheme === 'sal_legacy' };
+    });
 }
 
 /**
