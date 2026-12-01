@@ -12,3 +12,4 @@ export * from './oil';
 export * from './pipeline';
 export * from './lifecycle';
 export * from './warehouse';
+export * from './market';

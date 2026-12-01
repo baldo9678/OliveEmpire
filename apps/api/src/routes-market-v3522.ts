@@ -1,0 +1,53 @@
+import { v3522 } from '@olive/database';
+import { DomainError } from '@olive/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { IndustryRouteDeps } from './routes-industry-v3522';
+
+/**
+ * M06 prima tranche — mercato (OE-005), marketplace P2P (OE-023) e aste degli asset in consultazione (OE-024).
+ * Comandi economici con Idempotency-Key; l'acquisto accetta il totale atteso del preventivo e il server ricalcola tutto
+ * alla conferma (P0-22 pending: nessuna durata del preventivo).
+ */
+const Money = z.string().regex(/^\d+\.\d{2}$/);
+const Price = z.string().regex(/^\d+(\.\d{1,4})?$/);
+const Uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
+const uuidOr404 = (id: string, what: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new DomainError('NOT_FOUND', `${what} inesistente`); };
+
+export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps): void {
+  const { pool, clock, worldId } = d;
+  const created = <T extends { created: boolean }>(reply: { code: (n: number) => { send: (b: T) => unknown } }, r: T) => reply.code(r.created ? 201 : 200).send(r);
+  app.get('/api/v1/market/overview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.marketOverview(pool, worldId, companyId, clock.now()); });
+  app.get<{ Querystring: { product?: string; cultivar?: string; kind?: string } }>('/api/v1/market/p2p/listings', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const f = z.object({ product: z.enum(['FRESH_OLIVES', 'OIL', 'TABLE_OLIVES', 'PACKAGING']).optional(), cultivar: z.string().max(40).optional(), kind: z.enum(['fresh', 'bulk_container', 'packaged', 'packaging']).optional() }).parse(req.query ?? {});
+    return v3522.listingsView(pool, worldId, companyId, f, clock.now());
+  });
+  const ListingBody = z.object({ lotId: Uuid, quantity: z.number().positive().max(1e9), unitPriceEur: Price, containerTerms: z.enum(['ceded', 'returnable']).optional() });
+  app.post('/api/v1/market/p2p/listings/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.listingPreview(pool, worldId, companyId, ListingBody.parse(req.body), clock.now()); });
+  app.post('/api/v1/market/p2p/listings', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return created(reply, await v3522.createListing(pool, { worldId, companyId, request: ListingBody.parse(req.body), idempotencyKey: d.idem(req), now: clock.now() }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/p2p/listings/:id/price', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Inserzione');
+    const b = z.object({ unitPriceEur: Price, expectedVersion: z.number().int().min(0).optional() }).parse(req.body);
+    return v3522.updateListingPrice(pool, { companyId, listingId: req.params.id, unitPriceEur: b.unitPriceEur, now: clock.now(), ...(b.expectedVersion !== undefined ? { expectedVersion: b.expectedVersion } : {}) });
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/p2p/listings/:id/withdraw', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Inserzione');
+    return v3522.withdrawListing(pool, { companyId, listingId: req.params.id, now: clock.now() });
+  });
+  const BuyBody = z.object({ quantity: z.number().positive().max(1e9), destSiteId: Uuid });
+  app.post<{ Params: { id: string } }>('/api/v1/market/p2p/listings/:id/quote', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Inserzione');
+    return v3522.purchasePreview(pool, worldId, companyId, { listingId: req.params.id, ...BuyBody.parse(req.body) }, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/p2p/listings/:id/buy', async (req, reply) => {
+    const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Inserzione');
+    const b = BuyBody.extend({ expectedTotalEur: Money.optional() }).parse(req.body);
+    return created(reply, await v3522.acceptListing(pool, { worldId, buyerId: companyId, userId: user.id, request: { listingId: req.params.id, quantity: b.quantity, destSiteId: b.destSiteId }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+  });
+  app.get('/api/v1/market/contracts', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.contractsView(pool, worldId, companyId); });
+  app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId); });
+}

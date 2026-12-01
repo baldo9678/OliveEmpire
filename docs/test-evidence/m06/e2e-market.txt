@@ -1,0 +1,53 @@
+fresh ok 06c1e2c0-c08b-4080-9abe-a5851570a4f2 IT-NOCELLARA-01 
+PASS desktop: fixture olive fresche di prova (3.000 kg)
+PASS desktop: inserzione P2P creata con l'API reale (riserva fisica 2.500 kg)
+PASS desktop: OE-023 le mie inserzioni: attiva, prezzo modificabile
+shot desktop-01-mie-inserzioni
+capital ok 
+PASS desktop: fixture capitale di prova acquirente
+PASS desktop: OE-005 offerte NPC bloccate dal seed (P0-12), trasporto da matrice (P0-09), materiali e packaging disponibili
+PASS desktop: OE-005 ancore di riferimento dichiarate come non offerte
+PASS desktop: OE-005 senza overflow orizzontale
+shot desktop-02-mercato
+PASS desktop: OE-023 preventivo del server: merce 1.275,00 + trasporto locale 7,50 = 1.282,50; residuo 1.000
+PASS desktop: OE-023 conferma d'acquisto non simulata (OE-076 in M06-S02)
+PASS desktop: OE-023 senza overflow orizzontale
+shot desktop-03-p2p-preventivo
+PASS desktop: acquisto con l'API reale: contratto accettato, merce/liquidità riservate
+contracts ok 1 
+PASS desktop: fixture partenza e arrivo anticipato del contratto
+PASS desktop: OE-023 contratto di acquisto consegnato con merce, trasporto e totale
+shot desktop-04-contratti
+shot desktop-06-venditore
+PASS desktop: venditore: residuo 1.000 kg, contratto di vendita consegnato
+PASS desktop: OE-024 asset propri con eleggibilità; pubblicazione e rilanci in M06-S03
+PASS desktop: OE-024 senza overflow orizzontale
+shot desktop-05-aste
+PASS desktop: nessun errore JavaScript
+fresh ok ff758ac7-f007-49d7-a24e-b2103af5167f IT-NOCELLARA-01 
+PASS mobile: fixture olive fresche di prova (3.000 kg)
+PASS mobile: inserzione P2P creata con l'API reale (riserva fisica 2.500 kg)
+PASS mobile: OE-023 le mie inserzioni: attiva, prezzo modificabile
+shot mobile-01-mie-inserzioni
+capital ok 
+PASS mobile: fixture capitale di prova acquirente
+PASS mobile: OE-005 offerte NPC bloccate dal seed (P0-12), trasporto da matrice (P0-09), materiali e packaging disponibili
+PASS mobile: OE-005 ancore di riferimento dichiarate come non offerte
+PASS mobile: OE-005 senza overflow orizzontale
+shot mobile-02-mercato
+PASS mobile: OE-023 preventivo del server: merce 1.275,00 + trasporto locale 7,50 = 1.282,50; residuo 1.000
+PASS mobile: OE-023 conferma d'acquisto non simulata (OE-076 in M06-S02)
+PASS mobile: OE-023 senza overflow orizzontale
+shot mobile-03-p2p-preventivo
+PASS mobile: acquisto con l'API reale: contratto accettato, merce/liquidità riservate
+contracts ok 1 
+PASS mobile: fixture partenza e arrivo anticipato del contratto
+PASS mobile: OE-023 contratto di acquisto consegnato con merce, trasporto e totale
+shot mobile-04-contratti
+shot mobile-06-venditore
+PASS mobile: venditore: residuo 1.000 kg, contratto di vendita consegnato
+PASS mobile: OE-024 asset propri con eleggibilità; pubblicazione e rilanci in M06-S03
+PASS mobile: OE-024 senza overflow orizzontale
+shot mobile-05-aste
+PASS mobile: nessun errore JavaScript
+RISULTATO 34/34

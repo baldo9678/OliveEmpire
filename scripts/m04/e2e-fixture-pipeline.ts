@@ -12,7 +12,9 @@
  *   finish   — (M05, 3.5.22.5) fine anticipata di prova dei confezionamenti in corso (fine lavoro portata ad ora), poi drena.
  *   drain    — elabora gli eventi già dovuti (es. pulizia autorizzata, che non ha durata).
  *   return   — (M05, P0-20) obbligo di reso di prova sul primo IBC vuoto, come lo creerà il contratto di vendita (M06).
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return EMAIL
+ *   fresh    — (M06) 3.000 kg di olive fresche da olio di prova nel campo del distretto dello starter.
+ *   contracts — (M06) arrivo anticipato di prova dei contratti P2P in viaggio (evento di consegna portato ad ora), poi drena.
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -76,7 +78,17 @@ async function main() {
     const ctr = await one<{ id: string }>(pool, `SELECT id FROM pkg_containers WHERE company_id = $1 AND status = 'empty' ORDER BY serial LIMIT 1`, [c.company_id]);
     const r = await withTx(pool, (tx) => v3522.registerContainerReturn(tx, { worldId: c.world_id, companyId: c.company_id, containerId: ctr.id, counterpartyKind: 'NPC', counterpartyRef: 'FIXTURE-distributore', counterpartyDistrict: 'IT-NOCELLARA-03', freightPayer: 'counterparty', dueAt: now, sourceRef: `e2e-fixture-return:${ctr.id}`, at: now }));
     console.log('return ok', r.slotAt);
-  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return');
+  } else if (mode === 'fresh') {
+    const d = await one<{ district_id: string }>(pool, 'SELECT district_id FROM agri_plots WHERE company_id = $1 ORDER BY acquired_at LIMIT 1', [c.company_id]);
+    const id = await withTx(pool, (tx) => v3522.insertFreshLotForTest(tx, { worldId: c.world_id, companyId: c.company_id, districtId: d.district_id, cultivar: 'Nocellara', category: 'oil', kg: 3000, bookValueEur: '1500.00', quality: 90, health: 0.95, maturity: { table: 'turning', oil: 'optimal' }, at: now }));
+    console.log('fresh ok', id, d.district_id);
+  } else if (mode === 'contracts') {
+    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    const r = await pool.query(`UPDATE scheduled_events e SET execute_at = $2 FROM mkt_contracts m WHERE e.type = 'CONTRACT_DELIVERY' AND e.idempotency_key = 'mkt-deliver:' || m.id::text AND m.buyer_company_id = $1 AND m.status = 'in_transit' AND e.status = 'pending'`, [c.company_id, now]);
+    await pool.query(`UPDATE mkt_contracts SET arrive_at = $2 WHERE buyer_company_id = $1 AND status = 'in_transit'`, [c.company_id, now]);
+    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    console.log('contracts ok', r.rowCount);
+  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

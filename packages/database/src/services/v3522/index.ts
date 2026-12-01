@@ -9,6 +9,7 @@ import { completeIrrigationInstall } from './irrigation';
 import { deliverMaterial } from './agri-assets';
 import { completeCleaning, deliverPackaging, processContainerReturns } from './warehouse';
 import { completePack } from './packaging';
+import { departContract, deliverContract } from './market';
 import { maybeOne } from '../../db';
 import { completePass, harvestTick, startPass } from './agri-ops';
 import { agriSlotUpdate } from './agri-season';
@@ -36,6 +37,8 @@ export * from './industry-pipeline';
 export * from './industry-lifecycle';
 export * from './warehouse';
 export * from './packaging';
+export * from './freight';
+export * from './market';
 
 /** Registro completo degli handler v3.5.22 per un worker con `engineVersion: '3.5.22'`. */
 export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
@@ -59,6 +62,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
       if (k?.kind === 'pack') await completePack(tx, id, logicalNow); else await completeIndustryJob(tx, id, logicalNow);
     },
     PKG_CONTAINER_CLEAN: async ({ tx, event, logicalNow }) => { await completeCleaning(tx, String(event.payload.containerId), Number(event.payload.cycle), logicalNow); },
+    MKT_CONTRACT_DEPART: async ({ tx, event, logicalNow }) => { await departContract(tx, String(event.payload.contractId), logicalNow); },
+    CONTRACT_DELIVERY: async ({ tx, event, logicalNow }) => { await deliverContract(tx, String(event.payload.contractId), logicalNow); },
     CONTAINER_RETURN: async ({ tx, event, logicalNow }) => { await processContainerReturns(tx, event.world_id, logicalNow); },
     IND_CAMPAIGN_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCampaign(tx, String(event.payload.campaignId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },

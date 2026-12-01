@@ -65,6 +65,8 @@ Riuso: `inventory.ts`, `shipments.ts` (arrivo idempotente). Riscrittura packagin
 ## M06 — Mercato NPC, P2P, aste
 Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030). Riuso: riserve di cassa e stock, idempotenza.
 
+**Stato 2026-12-01 — M06-S01 implementata** (migrazione 0042, `database/services/v3522/{market,freight}.ts`, `simulation/v3522/market.ts`, rotte `/market/*`, OE-005/OE-023/OE-024): P2P a offerte individuali scelte manualmente, senza scadenza, con riserva di merce, cassa e posti, partenza e consegna come eventi persistenti, ricavo alla partenza, contenitori ceduti o a rendere con obbligo di reso. Eseguibile solo il fresco nello stesso distretto (P0-09); nessuna offerta NPC (P0-12); dialoghi OE-075/076 in S02, aste in S03. Decisioni `docs/M06_Decisioni_Progettuali.md`, proposte P0 `docs/M06_Proposte_Parametri.md` (non applicate).
+
 ## M07 — Commerciale
 Riscrittura CRM/campagne/B2B (MIG-031, 032); retail nuovo (MIG-033); certificazioni adeguate (MIG-034).
 

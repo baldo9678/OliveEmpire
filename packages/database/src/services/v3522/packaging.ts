@@ -139,6 +139,9 @@ async function packPlan(q: Queryable, w: WorldV3522, companyId: string, r: PackR
     const e = packagedTableExpiry(w.reg, w.clock, { method: String(l.attributes.method), product: String(l.attributes.product ?? 'intere'), formatId: f.id, lotExpiresAt: l.expires_at });
     expiresAt = e.expiresAt; expiryNote = e.formatKey ? `Limite del formato ${e.formatKey} (${e.formatMonths} mesi dal trattamento) e del metodo: vale il più breve` : 'Scadenza del metodo (nessun limite di formato nel registro per questa referenza)';
   } else if (l) expiryNote = 'Olio: nessuna scadenza di confezione nel registro; prevalgono classe e analisi';
+  // DEC-070: il formato non può azzerare la vita residua — se il limite del formato è già trascorso dal trattamento, niente confezionato già scaduto
+  if (l && expiresAt && expiresAt.getTime() <= now.getTime() && !(l.expires_at && l.expires_at.getTime() <= now.getTime()))
+    blocked.push({ reason: 'FORMAT_EXPIRY', message: `Il formato ${f.id} ha una vita più breve dell’età del lotto: il confezionato risulterebbe già scaduto; scegli un formato con limite più lungo` });
   const running = await maybeOne<{ id: string; end_at: Date }>(q, `SELECT id, end_at FROM ind_jobs WHERE site_id = $1 AND family = $2 AND kind = 'pack' AND status IN ('running','queued') ORDER BY (status = 'running') DESC, end_at DESC NULLS LAST LIMIT 1`, [s.id, family]);
   return { blocked, s, l, family, line, st, isCA, units, netQty, quote: qq, stq, durationRealH, cfRealH, needs, picks, bomEur, shortages, outPlaces, freedPlaces: freed, space, need, processEur, refKey, expiresAt, expiryNote,
     queuedBehind: running ? { jobId: running.id, endAt: running.end_at?.toISOString() ?? '' } : null };

@@ -181,6 +181,7 @@ export interface FreshDestination {
 const destinations = new Map<string, FreshDestination>();
 export function registerFreshDestination(d: FreshDestination): void { destinations.set(d.key, d); }
 export function unregisterFreshDestination(key: string): void { destinations.delete(key); }
+export const freshDestination = (key: string): FreshDestination | undefined => destinations.get(key);
 registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoio proprio', module: 'M04',
   availability: async () => ({ status: 'unavailable', reason: 'Stabilimenti, code di crivellatura e molitura arrivano con il modulo industria (M04)' }) });
 registerFreshDestination({ key: 'buyer', label: 'Vendita a un compratore effettivo', module: 'M06/M09',

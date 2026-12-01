@@ -21,6 +21,7 @@ import { AnalysisPage, ReceptionPage, SortingResultPage } from './pages/industry
 import { AssetConditionPage } from './pages/industry/IndustryLifecycle';
 import { ContainersPage, LotExpiryPage, TransitPage, WarehousePage } from './pages/warehouse/WarehousePages';
 import { PlotFolderPage } from './pages/land/PlotFolderPage';
+import { AuctionsPage, MarketPage, P2PMarketPage } from './pages/market/MarketPages';
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
 
@@ -69,6 +70,9 @@ export function Routes() {
           case 'OE-071': return <LotExpiryPage />;
           case 'OE-079': return <TransitPage />;
           case 'OE-080': return <ContainersPage />;
+          case 'OE-005': return <MarketPage />;
+          case 'OE-023': return <P2PMarketPage />;
+          case 'OE-024': return <AuctionsPage />;
           case 'OE-055': return <HistoryPage />;
           case 'OE-095': return <PremiumCalendarPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;

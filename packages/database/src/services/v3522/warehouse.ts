@@ -1,7 +1,7 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  ACCOUNT, ageOil, containerCleaningEur, containerUseCharge, eventSpec, finishedPlaces, fifoCost, isContainerFormat, nextEmptyReturnAt, oilQuality, packFormat, packagedOilMode, pkgOrderQuote, pkgPlaces,
+  ACCOUNT, ageOil, containerCleaningEur, containerUseCharge, eventSpec, palletEquivalents, finishedPlaces, fifoCost, isContainerFormat, nextEmptyReturnAt, oilQuality, packFormat, packagedOilMode, pkgOrderQuote, pkgPlaces,
   pkgPlacesDelta, seasonPosition, tableExpiry, tableQualityNow, transferProcessCost, warehouseNeed, type OilAnalysis,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -15,6 +15,7 @@ import { blockedError, siteFor } from './industry';
 import { closeWarehouseReservation, reserveWarehousePlaces, warehouseState } from './industry-lifecycle';
 import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
 import { decayedQuality } from './agri-planning';
+import { freightQuote } from './freight';
 import type pg from 'pg';
 
 /**
@@ -125,7 +126,7 @@ export async function deliverPackaging(tx: Tx, orderId: string, at: Date): Promi
       const v = k === o.units - 1 ? last : each;
       const loc = await one<{ id: string }>(tx, `INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, site_ref) VALUES ($1,$2,'container',$3,$4,'none',$5,$6) RETURNING id`,
         [o.world_id, o.company_id, `${o.sku} ${orderId.slice(0, 8)}-${k + 1}`, f.netto, unit, o.site_id]);
-      const c = await one<{ id: string }>(tx, `INSERT INTO pkg_containers(world_id, company_id, site_id, format_id, location_id, purchase_eur, book_value, order_id, acquired_at) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8) RETURNING id`,
+      const c = await one<{ id: string }>(tx, `INSERT INTO pkg_containers(world_id, company_id, site_id, format_id, location_id, home_location_id, purchase_eur, book_value, order_id, acquired_at) VALUES ($1,$2,$3,$4,$5,$5,$6,$6,$7,$8) RETURNING id`,
         [o.world_id, o.company_id, o.site_id, o.sku, loc.id, v.toString(), orderId, at]);
       const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, attributes)
         VALUES ($1,$2,$3,$4,$5,'unit',1,$6,100,$7,0,$7,$8) RETURNING id`, [o.world_id, o.company_id, loc.id, CONTAINER_PRODUCT, o.sku, v.toString(), at, JSON.stringify({ containerId: c.id, orderId })]);
@@ -303,19 +304,26 @@ export async function scrapExpiredLot(pool: pg.Pool, i: { worldId: string; compa
 export async function transitView(q: Queryable, worldId: string, companyId: string) {
   const rows = await many<{ id: string; site_id: string; district_id: string; sku: string; units: number; total_eur: string; ordered_at: Date; deliver_at: Date; places: number; supplier_tier: string }>(q,
     `SELECT o.id, o.site_id, s.district_id, o.sku, o.units, o.total_eur::text, o.ordered_at, o.deliver_at, o.places, o.supplier_tier FROM pkg_orders o JOIN ind_sites s ON s.id = o.site_id WHERE o.company_id = $1 AND o.world_id = $2 AND o.status = 'in_transit' ORDER BY o.deliver_at`, [companyId, worldId]);
-  return { inbound: rows.map((r) => ({ id: r.id, kind: 'acquisto packaging', origin: `Fornitore ${r.supplier_tier}`, destination: { siteId: r.site_id, districtId: r.district_id }, goods: `${r.sku} × ${r.units}`, valueEur: r.total_eur, orderedAt: r.ordered_at.toISOString(), eta: r.deliver_at.toISOString(), reservedPlaces: r.places })),
-    outbound: [], blocked: [P0_BLOCKS.shipping], notes: ['La merce in transito non è utilizzabile né vendibile; i posti di destinazione sono già riservati.'] };
+  // contratti P2P in viaggio (M06): in ingresso per l'acquirente, in uscita per il venditore
+  const ct = await many<{ id: string; buyer: boolean; district_id: string; site_id: string; quantity: string; total_eur: string; goods_eur: string; departed_at: Date; arrive_at: Date; snapshot: { kind: string; lot: { product: string; cultivar: string | null; formatLabel: string | null }; places: number } }>(q,
+    `SELECT c.id, c.buyer_company_id = $1 AS buyer, s.district_id, c.dest_site_id AS site_id, c.quantity::text, c.total_eur::text, c.goods_eur::text, c.departed_at, c.arrive_at, c.snapshot
+       FROM mkt_contracts c JOIN ind_sites s ON s.id = c.dest_site_id WHERE c.world_id = $2 AND c.status = 'in_transit' AND ($1 IN (c.buyer_company_id, c.seller_company_id)) ORDER BY c.arrive_at`, [companyId, worldId]);
+  const goods = (x: (typeof ct)[number]) => `${x.snapshot.lot.product}${x.snapshot.lot.cultivar ? ` ${x.snapshot.lot.cultivar}` : ''}${x.snapshot.lot.formatLabel ? ` · ${x.snapshot.lot.formatLabel}` : ''} · ${Number(x.quantity)}`;
+  return { inbound: [...rows.map((r) => ({ id: r.id, kind: 'acquisto packaging', origin: `Fornitore ${r.supplier_tier}`, destination: { siteId: r.site_id, districtId: r.district_id }, goods: `${r.sku} × ${r.units}`, valueEur: r.total_eur, orderedAt: r.ordered_at.toISOString(), eta: r.deliver_at.toISOString(), reservedPlaces: r.places })),
+      ...ct.filter((x) => x.buyer).map((x) => ({ id: x.id, kind: 'acquisto P2P', origin: 'Venditore P2P', destination: { siteId: x.site_id, districtId: x.district_id }, goods: goods(x), valueEur: x.total_eur, orderedAt: x.departed_at.toISOString(), eta: x.arrive_at.toISOString(), reservedPlaces: x.snapshot.places }))],
+    outbound: ct.filter((x) => !x.buyer).map((x) => ({ id: x.id, kind: 'vendita P2P', destination: { districtId: x.district_id }, goods: goods(x), valueEur: x.goods_eur, departedAt: x.departed_at.toISOString(), eta: x.arrive_at.toISOString() })),
+    blocked: [P0_BLOCKS.shipping], notes: ['La merce in transito non è utilizzabile né vendibile; i posti di destinazione sono già riservati.', 'Unica tratta oggi quotabile: olive fresche nello stesso distretto (contratti P2P).'] };
 }
 const STATUS_LABEL: Record<string, string> = { empty: 'vuoto (nuovo)', full: 'pieno', dirty: 'vuoto sporco', cleaning: 'in pulizia', clean: 'disponibile per il riutilizzo', at_counterparty: 'presso la controparte (reso previsto)', in_transit: 'in transito', ceded: 'ceduto', retired: 'dismesso' };
 export async function containersView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const cs = await many<{ id: string; serial: string; site_id: string; district_id: string; format_id: string; status: string; purchase_eur: string; book_value: string; pending_cleaning_eur: string; cycle: number; uses: number; acquired_at: Date; lot_id: string | null; lot_qty: string | null; lot_value: string | null; product: string | null; lot_unit: string | null }>(q,
     `SELECT c.id, c.serial::text, c.site_id, s.district_id, c.format_id, c.status, c.purchase_eur::text, c.book_value::text, c.pending_cleaning_eur::text, c.cycle, c.uses, c.acquired_at, l.id AS lot_id, l.quantity::text AS lot_qty, l.book_value::text AS lot_value, l.product_code AS product, l.unit AS lot_unit
-       FROM pkg_containers c JOIN ind_sites s ON s.id = c.site_id LEFT JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER'
+       FROM pkg_containers c JOIN ind_sites s ON s.id = c.site_id LEFT JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER' AND l.company_id = c.company_id
       WHERE c.company_id = $1 AND c.world_id = $2 ORDER BY c.format_id, c.acquired_at, c.serial`, [companyId, worldId]);
   const ev = await many<{ container_id: string; at: Date; kind: string; detail: Record<string, unknown> }>(q, `SELECT container_id, at, kind, detail FROM pkg_container_events WHERE company_id = $1 ORDER BY at, id`, [companyId]);
-  const rets = await many<{ id: string; container_id: string; counterparty_kind: string; counterparty_ref: string; counterparty_district: string | null; freight_payer: string; due_at: Date; slot_at: Date; status: string; blocked_reason: string | null; processed_at: Date | null }>(q,
-    `SELECT id, container_id, counterparty_kind, counterparty_ref, counterparty_district, freight_payer, due_at, slot_at, status, blocked_reason, processed_at FROM pkg_container_returns WHERE company_id = $1 AND world_id = $2 ORDER BY slot_at, id`, [companyId, worldId]);
+  const rets = await many<{ id: string; container_id: string; counterparty_kind: string; counterparty_ref: string; counterparty_district: string | null; freight_payer: string; due_at: Date | null; slot_at: Date | null; status: string; blocked_reason: string | null; processed_at: Date | null }>(q,
+    `SELECT r.id, r.container_id, r.counterparty_kind, coalesce((SELECT c.name FROM companies c WHERE r.counterparty_kind = 'company' AND c.id::text = r.counterparty_ref), r.counterparty_ref) AS counterparty_ref, r.counterparty_district, r.freight_payer, r.due_at, r.slot_at, r.status, r.blocked_reason, r.processed_at FROM pkg_container_returns r WHERE r.company_id = $1 AND r.world_id = $2 ORDER BY r.slot_at NULLS FIRST, r.id`, [companyId, worldId]);
   const pos = seasonPosition(w.clock, w.epoch, now);
   const cleaningPending = w.reg.isPending('packaging.container_cleaning_eur'); const hourPending = w.reg.isPending('clock.empty_return_utc_hour');
   const cleaning = cleaningPending ? {} : w.reg.param<Record<string, number>>('packaging.container_cleaning_eur');
@@ -326,7 +334,7 @@ export async function containersView(q: Queryable, worldId: string, companyId: s
       content: c.lot_id ? { lotId: c.lot_id, product: c.product, quantity: Number(c.lot_qty), unit: c.lot_unit, valueEur: c.lot_value } : null, acquiredAt: c.acquired_at.toISOString(),
       history: ev.filter((e) => e.container_id === c.id).map((e) => ({ at: e.at.toISOString(), kind: e.kind })) })),
     returns: { weekday: w.reg.param<string>('clock.empty_return_weekday'), utcHour: hourPending ? null : w.reg.param<number>('clock.empty_return_utc_hour'), nextSlotAt: hourPending ? null : nextEmptyReturnAt(w.reg, now).toISOString(),
-      obligations: rets.map((r) => ({ id: r.id, containerId: r.container_id, counterparty: `${r.counterparty_kind} ${r.counterparty_ref}`, district: r.counterparty_district, freightPayer: r.freight_payer, dueAt: r.due_at.toISOString(), slotAt: r.slot_at.toISOString(), status: r.status, blockedReason: r.blocked_reason, processedAt: r.processed_at?.toISOString() ?? null })),
+      obligations: rets.map((r) => ({ id: r.id, containerId: r.container_id, counterparty: r.counterparty_kind === 'company' ? `Azienda ${r.counterparty_ref}` : `${r.counterparty_kind} ${r.counterparty_ref}`, district: r.counterparty_district, freightPayer: r.freight_payer, dueAt: r.due_at?.toISOString() ?? null, slotAt: r.slot_at?.toISOString() ?? null, status: r.status, blockedReason: r.blocked_reason, processedAt: r.processed_at?.toISOString() ?? null })),
       blocked: P0_BLOCKS.returnFreight, pending: hourPending ? 'Ora del reso non approvata nello snapshot del mondo (P0-20)' : null },
     reuse: { referenceUses: w.reg.param<number>('packaging.container_reuse_reference_uses'), cleaningEur: cleaning, pending: cleaningPending ? 'Costo di pulizia non approvato nello snapshot del mondo (P0-19)' : null },
     seasonNo: pos.season,
@@ -348,13 +356,27 @@ export async function containerLot(tx: Tx, containerId: string, at: Date): Promi
   await tx.query('UPDATE pkg_containers SET book_value = 0 WHERE id = $1', [containerId]);
   return n.id;
 }
-/** Contenuto esaurito: il contenitore diventa «vuoto sporco» e apre un nuovo ciclo (una pulizia per ciclo). */
-export async function containerEmptied(tx: Tx, containerId: string, companyId: string, at: Date, detail: Record<string, unknown>): Promise<boolean> {
-  const c = await one<{ location_id: string; status: string; cycle: number }>(tx, 'SELECT location_id, status, cycle FROM pkg_containers WHERE id = $1 AND company_id = $2 FOR UPDATE', [containerId, companyId]);
+/**
+ * Contenuto esaurito: un contenitore proprio diventa «vuoto sporco» e apre un nuovo ciclo (una pulizia per ciclo); un
+ * contenitore a rendere presso la controparte fa scattare l'obbligo di reso al primo giovedì 20:00 UTC (P0-20).
+ */
+export async function containerEmptied(tx: Tx, containerId: string, _companyId: string, at: Date, detail: Record<string, unknown>): Promise<boolean> {
+  const c = await one<{ world_id: string; company_id: string; location_id: string; status: string; cycle: number }>(tx, 'SELECT world_id, company_id, location_id, status, cycle FROM pkg_containers WHERE id = $1 FOR UPDATE', [containerId]);
   const left = await one<{ q: string }>(tx, `SELECT coalesce(sum(quantity),0)::text AS q FROM inventory_lots WHERE location_id = $1 AND product_code <> $2 AND status = 'available'`, [c.location_id, CONTAINER_PRODUCT]);
-  if (D(left.q).gt(0) || c.status !== 'full') return false;
+  if (D(left.q).gt(0)) return false;
+  if (c.status === 'at_counterparty') {
+    const r = await maybeOne<{ id: string }>(tx, `SELECT id FROM pkg_container_returns WHERE container_id = $1 AND status = 'awaiting_empty' FOR UPDATE`, [containerId]);
+    if (!r) return false;
+    const w = await loadWorldV3522(tx, c.world_id);
+    const slot = nextEmptyReturnAt(w.reg, at);
+    await tx.query(`UPDATE pkg_container_returns SET status = 'scheduled', due_at = $2, slot_at = $3 WHERE id = $1`, [r.id, at, slot]);
+    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'emptied',$4)`, [containerId, c.company_id, at, JSON.stringify({ ...detail, atCounterparty: true, returnSlotAt: slot.toISOString() })]);
+    await scheduleEvent(tx, { worldId: c.world_id, type: 'CONTAINER_RETURN', ...eventSpec('CONTAINER_RETURN'), executeAt: slot, payload: { slotAt: slot.toISOString() }, idempotencyKey: `container-return:${slot.toISOString()}` });
+    return true;
+  }
+  if (c.status !== 'full') return false;
   await tx.query(`UPDATE pkg_containers SET status = 'dirty', cycle = cycle + 1, version = version + 1 WHERE id = $1`, [containerId]);
-  await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'emptied',$4)`, [containerId, companyId, at, JSON.stringify({ ...detail, cycle: c.cycle + 1 })]);
+  await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'emptied',$4)`, [containerId, c.company_id, at, JSON.stringify({ ...detail, cycle: c.cycle + 1 })]);
   return true;
 }
 export async function cleaningPreview(q: Queryable, worldId: string, companyId: string, containerId: string) {
@@ -437,8 +459,9 @@ export async function registerContainerReturn(tx: Tx, i: { worldId: string; comp
  * carico del proprietario → bloccato finché manca la matrice delle distanze (P0-09). Idempotente: ogni obbligo una volta.
  */
 export async function processContainerReturns(tx: Tx, worldId: string, slotAt: Date): Promise<{ returned: number; blocked: number }> {
-  const due = await many<{ id: string; company_id: string; container_id: string; origin_site_id: string; freight_payer: string; counterparty_kind: string; counterparty_ref: string }>(tx,
-    `SELECT id, company_id, container_id, origin_site_id, freight_payer, counterparty_kind, counterparty_ref FROM pkg_container_returns WHERE world_id = $1 AND status = 'scheduled' AND slot_at <= $2 ORDER BY slot_at, created_at, id FOR UPDATE`, [worldId, slotAt]);
+  const due = await many<{ id: string; company_id: string; container_id: string; origin_site_id: string; freight_payer: string; counterparty_kind: string; counterparty_ref: string; counterparty_district: string | null }>(tx,
+    `SELECT id, company_id, container_id, origin_site_id, freight_payer, counterparty_kind, counterparty_ref, counterparty_district FROM pkg_container_returns WHERE world_id = $1 AND status = 'scheduled' AND slot_at <= $2 ORDER BY slot_at, created_at, id FOR UPDATE`, [worldId, slotAt]);
+  const w = due.length ? await loadWorldV3522(tx, worldId) : null;
   let returned = 0; let blocked = 0;
   for (const r of due) {
     const c = await one<{ status: string; company_id: string; site_id: string }>(tx, 'SELECT status, company_id, site_id FROM pkg_containers WHERE id = $1 FOR UPDATE', [r.container_id]);
@@ -450,9 +473,29 @@ export async function processContainerReturns(tx: Tx, worldId: string, slotAt: D
       await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'return_blocked',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, reason: 'P0-09' })]);
       blocked++; continue;
     }
-    await tx.query(`UPDATE pkg_containers SET status = 'dirty', site_id = $2, cycle = cycle + 1, version = version + 1 WHERE id = $1`, [r.container_id, r.origin_site_id]);
+    // controparte giocatore (contratto P2P a rendere): il trasporto di ritorno è a suo carico e va quotato; senza tratta → bloccato
+    let freightEur = D(0);
+    if (r.counterparty_kind === 'company') {
+      const ct = await one<{ format_id: string }>(tx, 'SELECT format_id FROM pkg_containers WHERE id = $1', [r.container_id]);
+      const origin = await one<{ district_id: string }>(tx, 'SELECT district_id FROM ind_sites WHERE id = $1', [r.origin_site_id]);
+      const fq = freightQuote(w!, { kind: 'containers', fromDistrict: r.counterparty_district ?? '', toDistrict: origin.district_id, palletEq: palletEquivalents(w!.reg, ct.format_id === 'PK08' ? { ibcs: 1 } : { drums: 1 }), purpose: 'return' });
+      if (!fq.ok) {
+        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, fq.reason, slotAt]);
+        await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'return_blocked',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, reason: fq.key })]);
+        blocked++; continue;
+      }
+      const avail = await lockOwnCash(tx, r.counterparty_ref);
+      if (avail.lt(fq.eur)) {
+        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, 'Liquidità della controparte insufficiente per il trasporto di ritorno', slotAt]);
+        blocked++; continue;
+      }
+      freightEur = fq.eur;
+      if (freightEur.gt(0)) await postEntry(tx, { companyId: r.counterparty_ref, eventId: `container-return:${r.id}`, postingKey: 'return_freight', effectiveAt: slotAt, description: 'Trasporto di ritorno del contenitore a rendere (a carico dell’acquirente)',
+        lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(freightEur) }, { accountCode: ACCOUNT.CASH, credit: money(freightEur) }] });
+    }
+    await tx.query(`UPDATE pkg_containers SET status = 'dirty', site_id = $2, location_id = coalesce(home_location_id, location_id), cycle = cycle + 1, version = version + 1 WHERE id = $1`, [r.container_id, r.origin_site_id]);
     await tx.query(`UPDATE pkg_container_returns SET status = 'returned', processed_at = $2 WHERE id = $1`, [r.id, slotAt]);
-    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'returned',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, from: `${r.counterparty_kind} ${r.counterparty_ref}`, siteId: r.origin_site_id })]);
+    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'returned',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, from: `${r.counterparty_kind} ${r.counterparty_ref}`, siteId: r.origin_site_id, freightEur: money(freightEur) })]);
     await writeOutbox(tx, { worldId, companyId: r.company_id, type: 'CONTAINER_RETURNED', aggregateType: 'pkg_container', aggregateId: r.container_id, payload: { returnId: r.id, slotAt: slotAt.toISOString() }, actor: 'engine:3.5.22' });
     returned++;
   }
