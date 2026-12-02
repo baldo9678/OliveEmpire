@@ -77,7 +77,7 @@ async function hqOfficeLevel(q: Queryable, companyId: string): Promise<number> {
   const hq = await maybeOne<{ office_level: number }>(q, `SELECT office_level FROM ind_sites WHERE company_id = $1 AND is_hq AND status = 'active'`, [companyId]);
   return hq?.office_level ?? 1;
 }
-async function siteLimit(q: Queryable, w: WorldV3522, companyId: string, pl: number) {
+export async function siteLimit(q: Queryable, w: WorldV3522, companyId: string, pl: number) {
   const count = (await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM ind_sites WHERE company_id = $1 AND status <> 'closed'`, [companyId])).n; // anche sedi in costruzione o sospese
   return { count: Number(count), max: maxSites(w.reg, pl, await hqOfficeLevel(q, companyId)) };
 }

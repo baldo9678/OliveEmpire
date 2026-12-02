@@ -415,28 +415,21 @@ export async function marketOverview(q: Queryable, worldId: string, companyId: s
     notes: ['Ancore di riferimento del registro (olio sfuso Q90 €/L): non sono offerte né prezzi garantiti.', 'Nessuna disponibilità infinita: le offerte NPC compaiono solo con il seed approvato.'],
   };
 }
-/** OE-024: asset propri ed eleggibilità all'asta (consultazione); pubblicazione e rilanci nella tranche M06-S03. */
-export async function auctionsView(q: Queryable, worldId: string, companyId: string) {
+
+// ------------------------------------------------------------------------------------------------ OE-075: lotti vendibili
+/** Lotti dell'azienda con un'unità vendibile P2P e quantità libera (attributi effettivi dal lotto). */
+export async function sellableLotsView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
-  const ind = await many<{ id: string; site_id: string; district_id: string; kind: string; family: string | null; level: number; status: string; condition: string; structural_used_h: string; busy: boolean; content: boolean }>(q,
-    `SELECT a.id, a.site_id, s.district_id, a.kind, a.family, a.level, a.status, a.condition::text, a.structural_used_h::text,
-       EXISTS (SELECT 1 FROM ind_jobs j WHERE j.site_id = a.site_id AND j.status IN ('running','queued') AND (j.detail->'machines') ? a.id::text) AS busy,
-       EXISTS (SELECT 1 FROM storage_locations st JOIN inventory_lots l ON l.location_id = st.id WHERE st.asset_ref = a.id AND l.status = 'available' AND l.quantity > 0) AS content
-     FROM ind_assets a JOIN ind_sites s ON s.id = a.site_id WHERE a.company_id = $1 AND a.world_id = $2 AND a.status <> 'retired' ORDER BY a.kind, a.family, a.level`, [companyId, worldId]);
-  const agri = await many<{ id: string; district_id: string; machine_id: string; asset: string; tier: string | null }>(q, `SELECT id, district_id, machine_id, asset, tier FROM agri_machine_assets WHERE company_id = $1 AND world_id = $2 ORDER BY acquired_at`, [companyId, worldId]);
-  const plots = await many<{ id: string; district_id: string; sku: string; cultivar: string; ha: string }>(q, `SELECT id, district_id, sku, cultivar, ha::text FROM agri_plots WHERE company_id = $1 AND world_id = $2 ORDER BY acquired_at`, [companyId, worldId]);
-  const reasons = (a: (typeof ind)[number]) => [a.status === 'end_of_life' ? 'Asset a fine vita: niente asta' : null, a.status !== 'active' && a.status !== 'end_of_life' ? 'Asset non operativo (installazione o upgrade)' : null,
-    a.busy ? 'Impegnato da un lavoro in corso o in coda' : null, a.content ? 'Contiene merce' : null].filter(Boolean) as string[];
-  return {
-    auctions: [], params: { durationH: w.reg.param<number>('market.auction_h'), minRaise: w.reg.param<number>('market.auction_min_raise_fraction'),
-      fees: { machine: w.reg.param<number>('market.p2p_fee_machine'), realestate: w.reg.param<number>('market.p2p_fee_realestate'), land: w.reg.param<number>('market.p2p_fee_land') } },
-    eligible: [
-      ...ind.map((a) => ({ id: a.id, type: a.kind === 'machine' ? 'macchina industriale' : a.kind === 'inox' ? 'serbatoio inox' : 'blocco silos', label: `${a.family ?? (a.kind === 'inox' ? 'Inox' : 'Silos')} L${a.level}`, district: a.district_id,
-        condition: Number(a.condition), usedH: Number(a.structural_used_h), reasons: reasons(a), eligible: reasons(a).length === 0 })),
-      ...agri.map((a) => ({ id: a.id, type: 'mezzo agricolo', label: `${a.machine_id}${a.tier ? ` ${a.tier}` : ''}`, district: a.district_id, condition: null, usedH: null, reasons: [] as string[], eligible: true })),
-      ...plots.map((p) => ({ id: p.id, type: 'terreno', label: `${p.sku} · ${p.cultivar} · ${Number(p.ha)} ha`, district: p.district_id, condition: null, usedH: null, reasons: [] as string[], eligible: true })),
-    ],
-    blocked: { reason: 'MODULE', message: 'Pubblicazione, rilanci con liquidità vincolata e chiusura delle aste: tranche M06-S03' },
-    rules: ['Asset individuali solo all’asta, mai a prezzo fisso; durata, rilancio minimo e commissioni dal registro.', 'Niente asta per asset a fine vita, impegnati o con merce; usura e storia non si azzerano.'],
-  };
+  const rows = await many<SrcLot>(q, `SELECT ${SRC} ${SRC_FROM} WHERE l.company_id = $1 AND l.world_id = $2 AND l.status = 'available' AND l.quantity > l.reserved_quantity
+      AND NOT EXISTS (SELECT 1 FROM mkt_listings m WHERE m.lot_id = l.id AND m.status = 'active') ORDER BY l.product_code, l.produced_at`, [companyId, worldId]);
+  const out = [];
+  for (const l of rows) {
+    const u = p2pSellableUnit(w.reg, { product: l.product_code, locationType: l.loc_type, quantity: l.quantity, unit: l.unit, attributes: l.attributes });
+    if ('blocked' in u) continue;
+    const nowQ = lotNow(w, l, now);
+    if (nowQ.blocked.length) continue;
+    if (u.kind === 'bulk_container' && (!l.container_id || l.container_status !== 'full')) continue;
+    out.push({ id: l.id, ...describe(w, l), free: Number(l.quantity) - Number(l.reserved_quantity), q: nowQ.q, cls: nowQ.cls, unitKind: u.kind, step: u.step.toNumber(), maxQty: u.maxQty.toNumber(), unitLabel: u.unitLabel, stepLabel: u.stepLabel, bookValueEur: l.book_value });
+  }
+  return { lots: out };
 }

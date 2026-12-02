@@ -12,6 +12,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { invoiceSupplierCredit, reserveSupplierCredit } from './supplier-credit';
+import { assertMachinesNotAtAuction } from './auctions';
 import type pg from 'pg';
 
 /**
@@ -50,6 +51,7 @@ export async function ownedMachineRows(q: Queryable, companyId: string, ids: str
   const reg = (await loadWorldV3522(q, w.world_id)).reg;
   const rows = await many<{ id: string; machine_id: string; district_id: string }>(q, 'SELECT id, machine_id, district_id FROM agri_machine_assets WHERE company_id = $1 AND id = ANY($2::uuid[])', [companyId, ids]);
   if (rows.length !== new Set(ids).size) throw new DomainError('NOT_FOUND', 'Mezzo inesistente o di un\'altra azienda');
+  await assertMachinesNotAtAuction(q, ids);
   return rows.map((r) => ({ id: r.id, districtId: r.district_id, spec: machineById(reg, r.machine_id)! }));
 }
 

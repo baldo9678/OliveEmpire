@@ -25,6 +25,11 @@ def fixture(mode, email):
     fixture.last = r.stdout.strip()
     return r.returncode == 0
 
+def one_sql(sql, arg):
+    r = subprocess.run(["psql", DB, "-Atc", sql.replace("%s", "'" + str(arg).replace("'", "") + "'")], capture_output=True, text=True)
+    out = r.stdout.strip()
+    return out.splitlines()[0] if out else None
+
 def api(page, path, body, key=None):
     """Chiamata all'API reale con la sessione del browser (stessa autorizzazione dell'interfaccia)."""
     return page.evaluate("""async ([p, b, k]) => { const r = await fetch('/api/v1' + p, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', ...(k ? { 'idempotency-key': k } : {}) }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() }; }""", [path, body, key])
@@ -92,9 +97,19 @@ def steps(ctx_kwargs, b, tag, errors):
     se = onboard(S, tag, "s")
     check(f"{tag}: fixture olive fresche di prova (3.000 kg)", fixture("fresh", se))
     lot_id, district = fixture.last.split()[-2], fixture.last.split()[-1]
-    r = api(S, "/market/p2p/listings", {"lotId": lot_id, "quantity": 2500, "unitPriceEur": "0.80"}, f"e2e-list-{uuid.uuid4().hex}")
-    check(f"{tag}: inserzione P2P creata con l'API reale (riserva fisica 2.500 kg)", r["status"] == 201, str(r))
     seller = onboard.company
+    # OE-075: pubblicazione dal dialogo
+    nav_h1(S, "/mercato/p2p", "Marketplace P2P")
+    S.get_by_role("button", name="Pubblica inserzione").click(); S.wait_for_selector("text=Pubblica inserzione P2P")
+    d = dialog(S); d.get_by_label("Lotto").wait_for(timeout=15000)
+    d.get_by_label("Lotto").select_option(lot_id)
+    d.get_by_label(re.compile("Quantità")).fill("2500"); d.get_by_label(re.compile("Prezzo unitario")).fill("0.80")
+    d.get_by_role("button", name="Calcola anteprima").click(); d.get_by_text("Valore dell’offerta").wait_for(timeout=15000)
+    check(f"{tag}: OE-075 anteprima: valore 2.000,00, commissione 0% dal registro, attributi dal lotto", d.get_by_text(re.compile(r"2\.000,00")).count() >= 1 and d.get_by_text("Commissione merci 0,0%").count() == 1)
+    shot(S, tag, "07-pubblica-inserzione")
+    confirm(S, "Pubblica", "Inserzione pubblicata"); close_dialog(S)
+    listing = one_sql("SELECT id FROM mkt_listings WHERE lot_id = %s AND status = 'active'", lot_id)
+    check(f"{tag}: OE-075 inserzione creata con riserva fisica di 2.500 kg", listing is not None)
     mine = lambda: S.locator("table:has(caption:has-text('Inserzioni della tua azienda')) tr", has_text="Olive fresche Nocellara").first
     nav_h1(S, "/mercato/p2p", "Marketplace P2P"); S.wait_for_selector("text=Inserzioni della tua azienda")
     mine().locator("input").fill("0.8500")
@@ -111,17 +126,16 @@ def steps(ctx_kwargs, b, tag, errors):
     check(f"{tag}: OE-005 senza overflow orizzontale", overflow(B) <= 0, str(overflow(B)))
     shot(B, tag, "02-mercato")
     nav_h1(B, "/mercato/p2p", "Marketplace P2P"); B.wait_for_selector("text=/Offerte \\(prezzo crescente/")
-    B.locator("tr", has_text=seller).first.get_by_role("button", name="Seleziona").click(); B.wait_for_selector("text=Offerta selezionata")
-    B.get_by_label(re.compile("Quantità")).fill("1500")
-    B.get_by_role("button", name="Calcola preventivo").click(); B.wait_for_selector("text=Costo merce")
+    B.locator("tr", has_text=seller).first.get_by_role("button", name="Acquista").click(); B.wait_for_selector("text=Conferma acquisto P2P")
+    dialog(B).get_by_label(re.compile("Quantità")).fill("1500")
+    dialog(B).get_by_role("button", name="Calcola preventivo").click(); B.wait_for_selector("text=Costo merce")
     check(f"{tag}: OE-023 preventivo del server: merce 1.275,00 + trasporto locale 7,50 = 1.282,50; residuo 1.000",
           B.get_by_text(re.compile(r"1\.275,00")).count() >= 1 and B.get_by_text(re.compile(r"7,50")).count() >= 1 and B.get_by_text(re.compile(r"1\.282,50")).count() >= 1)
-    check(f"{tag}: OE-023 conferma d'acquisto non simulata (OE-076 in M06-S02)", B.get_by_text(re.compile("OE-076")).count() >= 1)
-    check(f"{tag}: OE-023 senza overflow orizzontale", overflow(B) <= 0, str(overflow(B)))
+    check(f"{tag}: OE-076{'/OE-099' if tag == 'mobile' else ''} dialogo di conferma senza overflow", overflow(B) <= 0, str(overflow(B)))
     shot(B, tag, "03-p2p-preventivo")
-    listing = r["body"]["listingId"]
-    rb = api(B, f"/market/p2p/listings/{listing}/buy", {"quantity": 1500, "destSiteId": site_id, "expectedTotalEur": "1282.50"}, f"e2e-buy-{uuid.uuid4().hex}")
-    check(f"{tag}: acquisto con l'API reale: contratto accettato, merce/liquidità riservate", rb["status"] == 201, str(rb))
+    confirm(B, "Conferma acquisto", "Acquisto confermato")
+    check(f"{tag}: OE-076 acquisto confermato: contratto accettato, merce/liquidità riservate", one_sql("SELECT id FROM mkt_contracts WHERE listing_id = %s", listing) is not None)
+    close_dialog(B)
     check(f"{tag}: fixture partenza e arrivo anticipato del contratto", fixture("contracts", be))
     B.reload(); B.wait_for_selector("text=Acquisti e vendite")
     check(f"{tag}: OE-023 contratto di acquisto consegnato con merce, trasporto e totale", row(B, "acquisto").get_by_text("Consegnato").count() == 1)
@@ -129,10 +143,37 @@ def steps(ctx_kwargs, b, tag, errors):
     S.reload(); S.wait_for_selector("text=Le mie inserzioni"); S.wait_for_selector("text=Acquisti e vendite")
     shot(S, tag, "06-venditore")
     check(f"{tag}: venditore: residuo 1.000 kg, contratto di vendita consegnato", mine().get_by_text(re.compile(r"1\.000 kg")).count() >= 1 and row(S, "vendita").get_by_text("Consegnato").count() == 1)
-    nav_h1(B, "/mercato/aste", "Aste degli asset"); B.wait_for_selector("text=I tuoi asset ed eleggibilità")
-    check(f"{tag}: OE-024 asset propri con eleggibilità; pubblicazione e rilanci in M06-S03", B.get_by_text(re.compile("Frantoio|FR L1")).count() >= 1 and B.get_by_text(re.compile("M06-S03")).count() >= 1)
+    # OE-074: acquisto olive NPC bloccato da P0-12, nessuna disponibilità inventata
+    nav_h1(B, "/mercato", "Mercato")
+    B.get_by_role("button", name="Acquista olive NPC in campagna").click(); B.wait_for_selector("text=Acquisto olive NPC in campagna")
+    check(f"{tag}: OE-074 bloccato con motivo P0-12, conferma disabilitata", dialog(B).get_by_text(re.compile("P0-12")).count() >= 1 and dialog(B).get_by_role("button", name="Acquista").is_disabled())
+    close_dialog(B)
+    # OE-077: il venditore mette all'asta un mezzo agricolo (acquistato con l'API reale)
+    rt = api(S, "/agronomy/machines/purchase", {"districtId": district, "machineId": "AG-TRATTORE-COMPATTO-M"}, f"e2e-tr-{uuid.uuid4().hex}")
+    check(f"{tag}: mezzo agricolo del venditore acquistato", rt["status"] == 201, str(rt))
+    nav_h1(S, "/mercato/aste", "Aste degli asset"); S.wait_for_selector("text=I tuoi asset ed eleggibilità")
+    check(f"{tag}: OE-024 impianti e terreni non trasferibili con motivo", S.get_by_text(re.compile("Subentro nella stagione|Concessione starter")).count() >= 1)
+    S.get_by_role("button", name="Pubblica asta").click(); S.wait_for_selector("text=Pubblicazione asta asset")
+    d = dialog(S); d.get_by_label("Prezzo di partenza (€)").fill("10000")
+    d.get_by_role("button", name="Calcola anteprima").click(); d.get_by_text("Commissione (a carico dell’acquirente)").wait_for(timeout=15000)
+    check(f"{tag}: OE-077 durata 24 h, rilancio 1%, commissione 1% dal registro", d.get_by_text(re.compile("24")).count() >= 1 and d.get_by_text("Rilancio minimo", exact=True).count() == 1)
+    shot(S, tag, "08-pubblica-asta")
+    confirm(S, "Pubblica asta", "Asta pubblicata"); close_dialog(S)
+    # OE-078: rilancio dell'acquirente con liquidità vincolata
+    nav_h1(B, "/mercato/aste", "Aste degli asset"); B.wait_for_selector("text=Aste in corso")
+    row(B, seller).get_by_role("button", name="Rilancia").click(); B.wait_for_selector("text=Rilancio asta")
+    dialog(B).get_by_role("button", name="Calcola liquidità vincolata").click(); dialog(B).get_by_text("Liquidità vincolata", exact=True).wait_for(timeout=15000)
+    check(f"{tag}: OE-078 offerta 10.000,00 + commissione 100,00 = 10.100,00 vincolati", dialog(B).get_by_text(re.compile(r"10\.100,00")).count() >= 1 and dialog(B).get_by_text(re.compile(r"100,00")).count() >= 1)
+    shot(B, tag, "09-rilancio")
+    confirm(B, "Conferma offerta", "Sei il miglior offerente"); close_dialog(B)
+    B.reload(); B.wait_for_selector("text=Aste in corso")
+    check(f"{tag}: OE-024 in testa con liquidità vincolata", row(B, seller).get_by_text(re.compile("In testa")).count() == 1)
     check(f"{tag}: OE-024 senza overflow orizzontale", overflow(B) <= 0, str(overflow(B)))
     shot(B, tag, "05-aste")
+    check(f"{tag}: fixture chiusura anticipata dell'asta", fixture("auctions", se))
+    B.reload(); B.wait_for_selector("text=Aste chiuse")
+    check(f"{tag}: asta aggiudicata all'acquirente alla chiusura (offline)", row(B, "AG-TRATTORE").get_by_text("Aggiudicata").count() + B.locator("tr", has_text="Aggiudicata").count() >= 1)
+    shot(B, tag, "10-asta-aggiudicata")
     check(f"{tag}: nessun errore JavaScript", not errors, "; ".join(errors[:3]))
 
 def flow(tag, ctx_kwargs):

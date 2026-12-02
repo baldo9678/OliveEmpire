@@ -67,6 +67,8 @@ Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030
 
 **Stato 2026-12-01 — M06-S01 implementata** (migrazione 0042, `database/services/v3522/{market,freight}.ts`, `simulation/v3522/market.ts`, rotte `/market/*`, OE-005/OE-023/OE-024): P2P a offerte individuali scelte manualmente, senza scadenza, con riserva di merce, cassa e posti, partenza e consegna come eventi persistenti, ricavo alla partenza, contenitori ceduti o a rendere con obbligo di reso. Eseguibile solo il fresco nello stesso distretto (P0-09); nessuna offerta NPC (P0-12); dialoghi OE-075/076 in S02, aste in S03. Decisioni `docs/M06_Decisioni_Progettuali.md`, proposte P0 `docs/M06_Proposte_Parametri.md` (non applicate).
 
+**Stato 2026-12-02 — M06 completato (S02/S03)**: dialoghi OE-075/076/099, OE-074 bloccato da P0-12, aste degli asset (migrazione 0044, `auctions.ts`, AUCTION_CLOSE) per mezzi agricoli e immobili; impianti industriali e terreni bloccati con motivo. Decisioni `docs/M06_S02_S03_Decisioni.md`; preparazione M07 `docs/M07_Preparazione.md`.
+
 ## M07 — Commerciale
 Riscrittura CRM/campagne/B2B (MIG-031, 032); retail nuovo (MIG-033); certificazioni adeguate (MIG-034).
 

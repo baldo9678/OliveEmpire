@@ -14,8 +14,9 @@
  *   return   — (M05, P0-20) obbligo di reso di prova sul primo IBC vuoto, come lo creerà il contratto di vendita (M06).
  *   fresh    — (M06) 3.000 kg di olive fresche da olio di prova nel campo del distretto dello starter.
  *   contracts — (M06) arrivo anticipato di prova dei contratti P2P in viaggio (evento di consegna portato ad ora), poi drena.
+ *   auctions — (M06-S03) chiusura anticipata di prova delle aste in corso dell'azienda venditrice (scadenza portata ad ora), poi drena.
  *   supplier — (P0-13) consegna anticipata di prova degli ordini di concimi e fitofarmaci in arrivo, poi drena.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier EMAIL
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -94,7 +95,12 @@ async function main() {
     await pool.query(`UPDATE agri_material_orders SET deliver_at = $2 WHERE company_id = $1 AND status <> 'delivered' AND deliver_at > $2`, [c.company_id, now]);
     for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
     console.log('supplier ok', r.rowCount);
-  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier');
+  } else if (mode === 'auctions') {
+    const r = await pool.query(`UPDATE scheduled_events e SET execute_at = $2 FROM mkt_auctions a WHERE e.type = 'AUCTION_CLOSE' AND e.payload->>'auctionId' = a.id::text AND a.seller_company_id = $1 AND a.status = 'active' AND e.status = 'pending'`, [c.company_id, now]);
+    await pool.query(`UPDATE mkt_auctions SET ends_at = greatest(published_at + interval '1 second', $2) WHERE seller_company_id = $1 AND status = 'active'`, [c.company_id, now]);
+    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    console.log('auctions ok', r.rowCount);
+  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

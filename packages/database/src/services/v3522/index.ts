@@ -11,6 +11,7 @@ import { completeCleaning, deliverPackaging, processContainerReturns } from './w
 import { completePack } from './packaging';
 import { departContract, deliverContract } from './market';
 import { settleSupplierPayable } from './supplier-credit';
+import { closeAuction } from './auctions';
 import { maybeOne } from '../../db';
 import { completePass, harvestTick, startPass } from './agri-ops';
 import { agriSlotUpdate } from './agri-season';
@@ -30,6 +31,7 @@ export * from './agronomy';
 export * from './irrigation';
 export * from './agri-assets';
 export * from './supplier-credit';
+export * from './auctions';
 export * from './agri-ops';
 export * from './agri-season';
 export * from './agri-planning';
@@ -51,6 +53,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     PKG_ORDER_DELIVERY: async ({ tx, event, logicalNow }) => { await deliverPackaging(tx, String(event.payload.orderId), logicalNow); },
     // P0-13: saldo automatico del debito verso fornitore al giorno di saldo (idempotente; se scaduto si riprova la settimana dopo)
     INVOICE_DUE: async ({ tx, event, logicalNow }) => { await settleSupplierPayable(tx, String(event.payload.commitmentId), logicalNow, 'due'); },
+    // M06-S03: chiusura e liquidazione dell'asta (idempotente, offline)
+    AUCTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeAuction(tx, String(event.payload.auctionId), logicalNow); },
     AGRI_PASS_START: async ({ tx, event, logicalNow }) => { await startPass(tx, String(event.payload.passId), logicalNow); },
     AGRI_HARVEST_TICK: async ({ tx, event, logicalNow }) => { await harvestTick(tx, String(event.payload.passId), logicalNow); },
     AGRI_PASS_COMPLETE: async ({ tx, event, logicalNow }) => { await completePass(tx, String(event.payload.passId), logicalNow); },

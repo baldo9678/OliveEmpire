@@ -256,3 +256,23 @@ describe('P0-13 — variazione patrimoniale e debiti scaduti', () => {
 it('valori del registro usati senza fallback', () => {
   expect(D(reg.param<{ prudential_equity_fraction: number }>('market.supplier_credit_cap').prudential_equity_fraction).eq(0.2)).toBe(true);
 });
+
+describe('P0-13 — distinzione tra debiti da credito commerciale e altri debiti operativi', () => {
+  it('manutenzione non pagata per liquidità insufficiente: debito operativo nel conto 2000, nell’esposizione e nel PN, separato dagli impegni di credito', async () => {
+    const M = await player('Credito M');
+    const r = await post(M, '/api/v1/agronomy/machines/purchase', { districtId: 'IT-NOCELLARA-01', machineId: 'AG-TRATTORE-COMPATTO-M' });
+    expect(r.statusCode).toBe(201);
+    // FIXTURE DI TEST: resta 1 € di liquidità, la manutenzione di fine annata non si può pagare
+    await capitalOut(M.companyId, ((await acct(M.companyId, '1000')) - 1).toFixed(2));
+    const pn0 = Number((await view(M)).state.equityEur);
+    await goTo(4 * 168 + 1); // chiusura dell'annata 4
+    const debt = await acct(M.companyId, '2000');
+    expect(debt).toBeGreaterThan(0);
+    const v = await view(M);
+    expect(v.commitments).toHaveLength(0); // nessun impegno di credito commerciale
+    expect(Number((v as unknown as { otherPayablesEur: string }).otherPayablesEur)).toBeCloseTo(debt, 2); // classificato come debito operativo
+    expect(Number(v.state.payablesEur)).toBeCloseTo(debt, 2); // concorre all'esposizione
+    expect(Number(v.state.equityEur)).toBeLessThan(pn0 - debt + 0.01); // tutte le passività riducono il PN (manutenzione + ammortamento)
+    expect(await balanced(M.companyId)).toBe('0.00');
+  });
+});

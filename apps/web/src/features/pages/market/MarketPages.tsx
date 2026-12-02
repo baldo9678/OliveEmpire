@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
+import { BidDialog, BuyListingDialog, NpcOlivesDialog, PublishAuctionDialog, PublishListingDialog, type AuctionRowUi, type EligibleAsset } from './MarketDialogs';
 
 /**
- * M06 prima tranche (M06-S01) — Mercato (OE-005), Marketplace P2P (OE-023), Aste degli asset in consultazione (OE-024).
- * Dati, prezzi e motivi di blocco dal server: nessuna offerta NPC senza seed (P0-12), nessun trasporto senza matrice
- * (P0-09). Pubblicazione (OE-075) e conferma d'acquisto (OE-076) sono dialoghi della tranche M06-S02.
+ * M06 — Mercato (OE-005, con OE-074), Marketplace P2P (OE-023, con OE-075 e OE-076/OE-099), Aste degli asset (OE-024,
+ * con OE-077 e OE-078). Dati, prezzi e motivi di blocco dal server: nessuna offerta NPC senza seed (P0-12), nessun
+ * trasporto senza matrice (P0-09).
  */
 const fmt = (n: number, d = 1) => formatDecimal(n.toFixed(d));
 const utc = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC' : '—');
@@ -22,6 +23,7 @@ interface Blocked { reason: string; key?: string; message: string }
 interface Overview { seasonNo: number; npc: Array<{ category: string; label: string; status: string; blocked?: Blocked; href?: string; note: string | null }>; p2p: { openListings: number }; references: Array<{ cultivar: string; bulkOilQ90EurL: number }>; freight: { blocked: Blocked }; notes: string[] }
 export function MarketPage() {
   const o = useApi<Overview>('/market/overview');
+  const [npc, setNpc] = useState(false); const npcRef = useRef<HTMLButtonElement>(null);
   if (o.error && !o.data) return <ErrorState message={o.error.message} onRetry={o.reload} />;
   if (!o.data) return <LoadingState label="Carico il mercato" />;
   const d = o.data;
@@ -42,6 +44,8 @@ export function MarketPage() {
           { key: 'a', header: '', render: (r) => (r.href ? <Link to={r.href}>Apri</Link> : '—') },
         ]} />
       </Card>
+      <div><Button ref={npcRef} variant="secondary" onClick={() => setNpc(true)}>Acquista olive NPC in campagna</Button></div>
+      {npc ? <NpcOlivesDialog onClose={() => setNpc(false)} returnFocusRef={npcRef} /> : null}
       <LockedAction label="Preventivo di trasporto" kind="parameter" reason={d.freight.blocked.message} />
       {d.references.length ? <Card title="Ancore di riferimento (non offerte)">
         <DataTable caption="Olio sfuso Q90 per cultivar" rows={d.references} rowId={(r) => r.cultivar} columns={[{ key: 'c', header: 'Cultivar', render: (r) => r.cultivar }, { key: 'p', header: '€/L (riferimento Q90)', align: 'right', render: (r) => formatDecimal(r.bulkOilQ90EurL.toFixed(4)) }]} />
@@ -64,13 +68,16 @@ export function P2PMarketPage() {
   const v = useApi<{ listings: Listing[]; mine: Listing[]; blocked: Blocked[]; rules: string[] }>(`/market/p2p/listings${qs ? `?${qs}` : ''}`, [qs]);
   const sites = useApi<{ sites: Array<{ id: string; districtId: string }> }>('/industry/sites');
   const contracts = useApi<{ contracts: Contract[] }>('/market/contracts');
-  const [sel, setSel] = useState<Listing | null>(null);
+  const [sel, setSel] = useState<Listing | null>(null); const [pub, setPub] = useState(false);
+  const pubRef = useRef<HTMLButtonElement>(null); const selRef = useRef<HTMLElement | null>(null);
   if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
   if (!v.data) return <LoadingState label="Carico le offerte" />;
   const d = v.data;
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Marketplace P2P</h1><p className="oe-meta">Offerte individuali di altre aziende: scegli tu offerta e quantità.</p></div><Link to="/mercato">Torna al mercato</Link></div>
+      <div className="oe-page-head"><div><h1>Marketplace P2P</h1><p className="oe-meta">Offerte individuali di altre aziende: scegli tu offerta e quantità.</p></div>
+        <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}><Button ref={pubRef} onClick={() => setPub(true)}>Pubblica inserzione</Button><Link to="/mercato">Torna al mercato</Link></div></div>
+      {pub ? <PublishListingDialog onClose={() => setPub(false)} onDone={v.reload} returnFocusRef={pubRef} /> : null}
       <FilterBar filters={[{ id: 'product', label: 'Prodotto', value: f.product, options: [{ value: '', label: 'Tutti' }, ...Object.entries(PRODUCT).map(([value, label]) => ({ value, label }))] },
         { id: 'kind', label: 'Unità', value: f.kind, options: [{ value: '', label: 'Tutte' }, ...Object.entries(KIND).map(([value, label]) => ({ value, label }))] }]}
         onChange={(id, value) => { setF({ ...f, [id]: value }); setSel(null); }} onReset={() => { setF({ product: '', kind: '' }); setSel(null); }} resultCount={d.listings.length} scopeLabel="prezzo crescente, poi data" />
@@ -80,15 +87,16 @@ export function P2PMarketPage() {
         { key: 'r', header: 'Disponibile', align: 'right', render: (l) => `${fmt(l.remainingQty, 0)} ${unitOf(l.unit)}` }, { key: 'x', header: 'Prezzo', align: 'right', render: (l) => `${formatDecimal(l.unitPriceEur)} €/${unitOf(l.unit)}` },
         { key: 'c', header: 'Contenitore', render: (l) => (l.containerTerms === 'ceded' ? 'ceduto con la merce' : l.containerTerms === 'returnable' ? 'a rendere' : '—') },
         { key: 's', header: 'Stato', render: (l) => (l.commerciable ? <StatusLabel state="completed" label="Commerciabile" /> : <StatusLabel state="locked" label="Non commerciabile" reason={l.notCommerciableReason ?? undefined} />) },
-        { key: 'a', header: '', render: (l) => <Button variant="secondary" onClick={() => setSel(l)}>Seleziona</Button> },
+        { key: 'a', header: '', render: (l) => <Button variant="secondary" onClick={(e) => { selRef.current = e.currentTarget; setSel(l); }} {...(!l.commerciable ? { disabledReason: l.notCommerciableReason ?? 'Non commerciabile' } : {})}>Acquista</Button> },
       ]} /> : <EmptyState title="Nessuna offerta" kind="no_data" message="Le offerte di altre aziende compaiono qui. Nessuna offerta NPC o disponibilità infinita." />}
-      {sel ? <QuotePanel key={sel.id} l={sel} sites={sites.data?.sites ?? []} /> : null}
+      {sel ? <BuyListingDialog key={sel.id} l={{ id: sel.id, seller: sel.seller, kind: sel.kind, unit: sel.unit, stepQty: sel.stepQty, remainingQty: sel.remainingQty, unitPriceEur: sel.unitPriceEur, label: describe(sel) }}
+        sites={sites.data?.sites ?? []} onClose={() => setSel(null)} onDone={() => { v.reload(); contracts.reload(); }} returnFocusRef={selRef} /> : null}
       <Card title="Le mie inserzioni">
         {d.mine.length ? <DataTable caption="Inserzioni della tua azienda" rows={d.mine} rowId={(l) => l.id} columns={[
           { key: 'p', header: 'Merce', render: (l) => describe(l) }, { key: 'o', header: 'Offerta · residuo', align: 'right', render: (l) => `${fmt(l.offeredQty, 0)} · ${fmt(l.remainingQty, 0)} ${unitOf(l.unit)}` },
           { key: 's', header: 'Stato', render: (l) => (l.status === 'active' ? <StatusLabel state="running" label="Attiva" /> : l.status === 'sold_out' ? <StatusLabel state="completed" label="Venduta" /> : <StatusLabel state="unavailable" label="Ritirata" />) },
           { key: 'a', header: 'Prezzo e ritiro', render: (l) => (l.status === 'active' ? <MyListingActions l={l} onDone={v.reload} /> : `${formatDecimal(l.unitPriceEur)} €/${unitOf(l.unit)}`) },
-        ]} /> : <EmptyState title="Nessuna inserzione" kind="no_data" message="La pubblicazione dai lotti del magazzino arriva con il dialogo OE-075 (tranche M06-S02)." />}
+        ]} /> : <EmptyState title="Nessuna inserzione" kind="no_data" message="Pubblica un lotto del magazzino con «Pubblica inserzione»." />}
       </Card>
       <Card title="Contratti">
         {contracts.data?.contracts.length ? <DataTable caption="Acquisti e vendite" rows={contracts.data.contracts} rowId={(c) => c.id} columns={[
@@ -101,29 +109,6 @@ export function P2PMarketPage() {
       {d.blocked.map((b) => <LockedAction key={b.message} label={b.key === 'progression.p2p_anti_wash' ? 'Controlli anti-wash completi' : 'Durata del preventivo'} kind="parameter" reason={b.message} />)}
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
-  );
-}
-function QuotePanel({ l, sites }: { l: Listing; sites: Array<{ id: string; districtId: string }> }) {
-  const [qty, setQty] = useState(String(l.kind === 'fresh' || l.kind === 'packaging' ? Math.min(l.remainingQty, 1000) : l.stepQty)); const [site, setSite] = useState(sites[0]?.id ?? '');
-  const [q, setQ] = useState<Quote | null>(null); const [err, setErr] = useState<string | null>(null);
-  async function quote() { setErr(null); try { setQ(await post<Quote>(`/market/p2p/listings/${l.id}/quote`, { quantity: Number(qty), destSiteId: site })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
-  return (
-    <Card title={`Offerta selezionata: ${describe(l)}`}>
-      <div className="oe-stack">
-        <p className="oe-meta">Venditore {l.seller} · residuo {fmt(l.remainingQty, 0)} {unitOf(l.unit)} · {formatDecimal(l.unitPriceEur)} €/{unitOf(l.unit)}{l.kind !== 'fresh' && l.kind !== 'packaging' ? ` · multipli di ${fmt(l.stepQty, 0)} ${unitOf(l.unit)}` : ''}</p>
-        <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
-          <label className="oe-field">Quantità ({unitOf(l.unit)})<input type="number" min={l.stepQty} step={l.kind === 'fresh' || l.kind === 'packaging' ? 1 : l.stepQty} value={qty} onChange={(e) => { setQty(e.target.value); setQ(null); }} /></label>
-          <label className="oe-field">Sede di destinazione<select value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.length ? sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>) : <option value="">Nessuna sede</option>}</select></label>
-          <Button variant="secondary" onClick={() => void quote()} {...(!site ? { disabledReason: 'Serve una sede di destinazione' } : {})}>Calcola preventivo</Button>
-        </div>
-        {err ? <Banner tone="warning">{err}</Banner> : null}
-        {q ? (q.freight.available && q.totalEur
-          ? <QuoteSummary state="ready" lines={[{ label: 'Costo merce', amount: q.goodsEur }, { label: `Trasporto (${q.freight.basis ?? ''})`, amount: q.freight.eur ?? null }, { label: 'Totale', amount: q.totalEur }, { label: 'Residuo del venditore dopo l’acquisto', quantity: fmt(q.remainingAfter, 0), unit: unitOf(l.unit) }]} warnings={q.rules} />
-          : <QuoteSummary state="unavailable" lines={[]} reason={`Preventivo non disponibile: ${q.freight.reason ?? q.blocked.map((b) => b.message).join('; ')}`} />) : null}
-        {q?.blocked.length ? <Banner tone="warning">{q.blocked.map((b) => b.message).join(' · ')}</Banner> : null}
-        <LockedAction label="Conferma acquisto" kind="not_implemented" reason="Dialogo di conferma OE-076 nella tranche M06-S02; il server riserva merce, liquidità e spazio solo alla conferma." />
-      </div>
-    </Card>
   );
 }
 function MyListingActions({ l, onDone }: { l: Listing; onDone: () => void }) {
@@ -141,26 +126,49 @@ function MyListingActions({ l, onDone }: { l: Listing; onDone: () => void }) {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-024
-interface Auctions { auctions: unknown[]; params: { durationH: number; minRaise: number; fees: { machine: number; realestate: number; land: number } };
-  eligible: Array<{ id: string; type: string; label: string; district: string; condition: number | null; usedH: number | null; reasons: string[]; eligible: boolean }>; blocked: Blocked; rules: string[] }
+interface AuctionUi extends AuctionRowUi { assetType: string; district: string; mine: boolean; leading: boolean; bidsCount: number; status: string; startPriceEur: string; myReservedEur: string | null; canCancel: boolean; result: { outcome?: string; reasons?: string[]; priceEur?: string } | null }
+interface Auctions { auctions: AuctionUi[]; params: { durationH: number; minRaise: number; fees: { machine: number; realestate: number; land: number } }; eligible: EligibleAsset[]; rules: string[] }
+const STATUS: Record<string, [string, string]> = { active: ['running', 'In corso'], sold: ['completed', 'Aggiudicata'], unsold: ['unavailable', 'Senza offerte'], cancelled: ['unavailable', 'Ritirata'], void: ['failed', 'Nulla (gravami)'] };
 export function AuctionsPage() {
   const a = useApi<Auctions>('/market/auctions');
+  const [pub, setPub] = useState(false); const [bid, setBid] = useState<AuctionUi | null>(null); const [msg, setMsg] = useState<string | null>(null);
+  const pubRef = useRef<HTMLButtonElement>(null); const bidRef = useRef<HTMLElement | null>(null);
   if (a.error && !a.data) return <ErrorState message={a.error.message} onRetry={a.reload} />;
   if (!a.data) return <LoadingState label="Carico le aste" />;
   const d = a.data;
+  async function cancel(x: AuctionUi) { try { await post(`/market/auctions/${x.id}/cancel`, {}); setMsg('Asta ritirata'); a.reload(); } catch (e) { setMsg(msgOf(e, 'Ritiro non riuscito')); } }
+  const active = d.auctions.filter((x) => x.status === 'active'); const past = d.auctions.filter((x) => x.status !== 'active');
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Aste degli asset</h1><p className="oe-meta">Durata {d.params.durationH} h reali · rilancio minimo {fmt(d.params.minRaise * 100, 0)}% · commissioni macchine {fmt(d.params.fees.machine * 100, 0)}%, immobili {fmt(d.params.fees.realestate * 100, 0)}%, terreni {fmt(d.params.fees.land * 100, 0)}%</p></div><Link to="/mercato">Torna al mercato</Link></div>
-      <EmptyState title="Nessuna asta in corso" kind="no_data" message="Le aste compaiono qui quando la pubblicazione sarà attiva (tranche M06-S03)." />
+      <div className="oe-page-head"><div><h1>Aste degli asset</h1><p className="oe-meta">Durata {d.params.durationH} h reali · rilancio minimo {fmt(d.params.minRaise * 100, 0)}% · commissioni macchine {fmt(d.params.fees.machine * 100, 0)}%, immobili {fmt(d.params.fees.realestate * 100, 0)}%, terreni {fmt(d.params.fees.land * 100, 0)}% (a carico dell’acquirente)</p></div>
+        <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}><Button ref={pubRef} onClick={() => setPub(true)}>Pubblica asta</Button><Link to="/mercato">Torna al mercato</Link></div></div>
+      {pub ? <PublishAuctionDialog assets={d.eligible} onClose={() => setPub(false)} onDone={a.reload} returnFocusRef={pubRef} /> : null}
+      {bid ? <BidDialog a={bid} onClose={() => setBid(null)} onDone={a.reload} returnFocusRef={bidRef} /> : null}
+      {msg ? <Banner tone="info">{msg}</Banner> : null}
+      <Card title="Aste in corso">
+        {active.length ? <DataTable caption="Aste in corso" rows={active} rowId={(x) => x.id} columns={[
+          { key: 'l', header: 'Asset', render: (x) => `${x.label} · ${x.district}` }, { key: 'v', header: 'Venditore', render: (x) => (x.mine ? 'La tua azienda' : x.seller) },
+          { key: 'b', header: 'Miglior offerta', align: 'right', render: (x) => (x.bestBidEur ? <Money value={x.bestBidEur} /> : <span className="oe-meta">da <Money value={x.startPriceEur} /></span>) },
+          { key: 'n', header: 'Offerte', align: 'right', render: (x) => String(x.bidsCount) }, { key: 'e', header: 'Chiusura', render: (x) => utc(x.endsAt) },
+          { key: 's', header: 'Stato', render: (x) => (x.leading ? <StatusLabel state="completed" label={`In testa · vincolati ${formatDecimal(x.myReservedEur ?? '0')} €`} /> : <StatusLabel state="running" label="In corso" />) },
+          { key: 'a', header: '', render: (x) => (x.mine ? (x.canCancel ? <Button variant="secondary" onClick={() => void cancel(x)}>Ritira</Button> : <span className="oe-meta">Niente ritiro dopo la prima offerta</span>)
+            : <Button variant="secondary" onClick={(e) => { bidRef.current = e.currentTarget; setBid(x); }} {...(x.leading ? { disabledReason: 'Sei già il miglior offerente' } : {})}>Rilancia</Button>) },
+        ]} /> : <EmptyState title="Nessuna asta in corso" kind="no_data" message="Le aste di altre aziende e le tue compaiono qui." />}
+      </Card>
+      {past.length ? <Card title="Aste chiuse (tue o con tue offerte)">
+        <DataTable caption="Aste chiuse" rows={past} rowId={(x) => x.id} columns={[
+          { key: 'l', header: 'Asset', render: (x) => x.label }, { key: 's', header: 'Esito', render: (x) => { const s = STATUS[x.status] ?? ['unavailable', x.status]; return <StatusLabel state={s[0] as 'completed'} label={s[1]} reason={x.result?.reasons?.join('; ')} />; } },
+          { key: 'p', header: 'Prezzo', align: 'right', render: (x) => (x.result?.priceEur ? <Money value={x.result.priceEur} /> : '—') }, { key: 'm', header: 'Ruolo', render: (x) => (x.mine ? 'venditore' : 'offerente') },
+          { key: 'r', header: 'Motivo', render: (x) => x.result?.reasons?.join('; ') ?? '—' },
+        ]} />
+      </Card> : null}
       <Card title="I tuoi asset ed eleggibilità">
         {d.eligible.length ? <DataTable caption="Asset propri" rows={d.eligible} rowId={(x) => x.id} columns={[
           { key: 't', header: 'Tipo', render: (x) => x.type }, { key: 'l', header: 'Asset', render: (x) => x.label }, { key: 'd', header: 'Distretto', render: (x) => x.district },
-          { key: 'c', header: 'Condizione', align: 'right', render: (x) => (x.condition === null ? '—' : `${fmt(x.condition, 0)}%`) },
           { key: 'e', header: 'Eleggibilità', render: (x) => (x.eligible ? <StatusLabel state="completed" label="Eleggibile" /> : <StatusLabel state="locked" label="Non eleggibile" reason={x.reasons.join('; ')} />) },
           { key: 'r', header: 'Motivo', render: (x) => x.reasons.join('; ') || '—' },
-        ]} /> : <EmptyState title="Nessun asset" kind="no_data" message="Terreni, sedi, macchine e mezzi della tua azienda compaiono qui." />}
+        ]} /> : <EmptyState title="Nessun asset" kind="no_data" message="Sedi, mezzi agricoli, impianti e terreni della tua azienda compaiono qui." />}
       </Card>
-      <LockedAction label="Pubblica asset e rilancia" kind="not_implemented" reason={d.blocked.message} />
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );

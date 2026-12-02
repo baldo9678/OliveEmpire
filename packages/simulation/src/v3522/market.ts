@@ -90,3 +90,18 @@ export function npcEquilibriumPrice(reg: BalanceRegistry, i: { segment: string; 
   const price = i.previous === undefined ? target : D(Math.exp((1 - w) * Math.log(D(i.previous).toNumber()) + w * Math.log(target.toNumber())));
   return { ratio, target, price, noOffer: i.offer <= 0 };
 }
+
+// ------------------------------------------------------------------------------------------------ aste (M06-S03)
+/**
+ * Offerta minima ammessa (Master §11): la prima offerta parte dal prezzo del venditore; le successive superano la migliore
+ * di almeno `market.auction_min_raise_fraction`, arrotondato per eccesso al centesimo.
+ */
+export function auctionMinNextBid(startPriceEur: DecimalLike, bestBidEur: DecimalLike | null, minRaiseFraction: DecimalLike): Decimal {
+  if (bestBidEur === null) return D(startPriceEur).toDecimalPlaces(2, 0);
+  return D(bestBidEur).times(D(1).plus(D(minRaiseFraction))).toDecimalPlaces(2, 0);
+}
+/** Commissione per tipo di asset (snapshot all'apertura) e liquidità vincolata dell'offerente = offerta + commissione. */
+export function auctionBidReservation(bidEur: DecimalLike, feeRate: DecimalLike): { feeEur: Decimal; reservedEur: Decimal } {
+  const fee = D(bidEur).times(D(feeRate)).toDecimalPlaces(2, 0);
+  return { feeEur: fee, reservedEur: D(bidEur).plus(fee) };
+}

@@ -49,7 +49,29 @@ export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps)
     return created(reply, await v3522.acceptListing(pool, { worldId, buyerId: companyId, userId: user.id, request: { listingId: req.params.id, quantity: b.quantity, destSiteId: b.destSiteId }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
   });
   app.get('/api/v1/market/contracts', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.contractsView(pool, worldId, companyId); });
-  app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId); });
+  app.get('/api/v1/market/p2p/sellable-lots', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.sellableLotsView(pool, worldId, companyId, clock.now()); });
+  // M06-S03: aste degli asset (OE-024, OE-077, OE-078)
+  app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId, clock.now()); });
+  const AuctionBody = z.object({ assetType: z.enum(['agri_machine', 'site']), assetId: Uuid, startPriceEur: Money });
+  app.post('/api/v1/market/auctions/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionPublishPreview(pool, worldId, companyId, AuctionBody.parse(req.body), clock.now()); });
+  app.post('/api/v1/market/auctions', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return created(reply, await v3522.publishAuction(pool, { worldId, companyId, request: AuctionBody.parse(req.body), idempotencyKey: d.idem(req), now: clock.now() }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/auctions/:id/cancel', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asta');
+    return v3522.cancelAuction(pool, { companyId, auctionId: req.params.id, now: clock.now() });
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/auctions/:id/bid/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asta');
+    const b = z.object({ amountEur: Money.optional() }).parse(req.body ?? {});
+    return v3522.bidPreview(pool, worldId, companyId, req.params.id, b.amountEur ?? null, clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/market/auctions/:id/bid', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asta');
+    const b = z.object({ amountEur: Money }).parse(req.body);
+    return created(reply, await v3522.placeBid(pool, { worldId, bidderId: companyId, auctionId: req.params.id, amountEur: b.amountEur, idempotencyKey: d.idem(req), now: clock.now() }));
+  });
   // P0-13 (3.5.22.6): credito fornitori e scadenze (OE-081), separato dal fido bancario (M08)
   app.get('/api/v1/finance/supplier-credit', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.supplierCreditView(pool, worldId, companyId); });
   app.post<{ Params: { id: string } }>('/api/v1/finance/supplier-credit/:id/pay', async (req, reply) => {
