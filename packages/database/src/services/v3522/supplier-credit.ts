@@ -37,19 +37,70 @@ export async function prudentialEquity(q: Queryable, companyId: string): Promise
 }
 
 /** Esposizione aperta verso i fornitori: credito prenotato non fatturato + saldo del conto debiti fornitori. */
-export async function supplierExposure(q: Queryable, companyId: string): Promise<{ reserved: Decimal; payables: Decimal; total: Decimal; overdue: number }> {
+export async function supplierExposure(q: Queryable, companyId: string): Promise<{ reserved: Decimal; payables: Decimal; tradePayables: Decimal; otherPayables: Decimal; total: Decimal; overdue: number }> {
   const r = await one<{ reserved: string; overdue: string }>(q, `SELECT coalesce(sum(amount_eur) FILTER (WHERE status = 'reserved'),0)::text AS reserved,
     count(*) FILTER (WHERE overdue)::text AS overdue FROM supplier_credit_commitments WHERE company_id = $1 AND status <> 'settled'`, [companyId]);
-  const p = await maybeOne<{ b: string }>(q, `SELECT balance::text AS b FROM accounts WHERE company_id = $1 AND code = $2`, [companyId, SUPPLIER_PAYABLE]);
-  const payables = D(p?.b ?? 0).gt(0) ? D(p!.b) : D(0);
-  const reserved = D(r.reserved);
-  return { reserved, payables, total: reserved.plus(payables), overdue: Number(r.overdue) };
+  // sottoregistro (riconciliato con il conto 2000): credito commerciale utilizzato vs altri debiti operativi
+  const p = await one<{ trade: string; other: string }>(q, `SELECT coalesce(sum(residual_eur) FILTER (WHERE origin = 'trade_credit'),0)::text AS trade,
+    coalesce(sum(residual_eur) FILTER (WHERE origin <> 'trade_credit'),0)::text AS other FROM v3522_supplier_payables WHERE company_id = $1 AND status = 'open'`, [companyId]);
+  const reserved = D(r.reserved); const trade = D(p.trade); const other = D(p.other); const payables = trade.plus(other);
+  return { reserved, payables, tradePayables: trade, otherPayables: other, total: reserved.plus(payables), overdue: Number(r.overdue) };
+}
+
+// ------------------------------------------------------------------------------------------------ sottoregistro debiti
+export type PayableOrigin = 'trade_credit' | 'agri_maintenance' | 'industry_maintenance' | 'lease_rent';
+/**
+ * Apre un'obbligazione nel sottoregistro, nella stessa transazione della scrittura in avere del conto 2000.
+ * Idempotente per (azienda, origine, riferimento). La scadenza esiste solo per il credito commerciale.
+ */
+export async function openPayable(tx: Tx, o: { worldId: string; companyId: string; origin: PayableOrigin; sourceRef: string; description: string; amount: string; at: Date; dueAt?: Date | null }): Promise<string> {
+  const r = await maybeOne<{ id: string }>(tx, `INSERT INTO v3522_supplier_payables(world_id, company_id, origin, source_ref, description, initial_eur, residual_eur, opened_at, due_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8) ON CONFLICT (company_id, origin, source_ref) DO NOTHING RETURNING id`, [o.worldId, o.companyId, o.origin, o.sourceRef, o.description, o.amount, o.at, o.dueAt ?? null]);
+  if (r) return r.id;
+  return (await one<{ id: string }>(tx, 'SELECT id FROM v3522_supplier_payables WHERE company_id = $1 AND origin = $2 AND source_ref = $3', [o.companyId, o.origin, o.sourceRef])).id;
+}
+/** Pagamento integrale del residuo (dare 2000, avere 1000) con riga di pagamento; niente interessi né penalità. */
+async function payResidual(tx: Tx, payableId: string, at: Date, how: 'due' | 'early' | 'manual', posting?: { eventId: string; postingKey: string; description: string }) {
+  const p = await one<{ id: string; world_id: string; company_id: string; origin: string; source_ref: string; residual_eur: string; status: string }>(tx,
+    'SELECT id, world_id, company_id, origin, source_ref, residual_eur::text, status FROM v3522_supplier_payables WHERE id = $1 FOR UPDATE', [payableId]);
+  if (p.status === 'settled') return false;
+  const n = (await one<{ n: string }>(tx, 'SELECT count(*)::text AS n FROM v3522_supplier_payable_payments WHERE payable_id = $1', [p.id])).n;
+  const ev = posting ?? { eventId: `supplier-payable:${p.id}`, postingKey: `payment:${Number(n) + 1}`, description: 'Pagamento debito verso fornitore' };
+  await postEntry(tx, { companyId: p.company_id, eventId: ev.eventId, postingKey: ev.postingKey, effectiveAt: at, description: ev.description,
+    lines: [{ accountCode: SUPPLIER_PAYABLE, debit: p.residual_eur }, { accountCode: ACCOUNT.CASH, credit: p.residual_eur }] });
+  await tx.query(`INSERT INTO v3522_supplier_payable_payments(payable_id, amount_eur, paid_at, how, posting_ref) VALUES ($1,$2,$3,$4,$5)`, [p.id, p.residual_eur, at, how, `${ev.eventId}#${ev.postingKey}`]);
+  await tx.query(`UPDATE v3522_supplier_payables SET residual_eur = 0, status = 'settled', overdue = false WHERE id = $1`, [p.id]);
+  if (p.origin === 'lease_rent') await tx.query('UPDATE ind_leases SET unpaid_eur = greatest(unpaid_eur - $2, 0) WHERE id = $1', [p.source_ref.split(':')[0], p.residual_eur]);
+  return true;
+}
+/** Saldo su richiesta di un'obbligazione (qualsiasi origine). Credito commerciale → saldo anticipato dell'impegno. */
+export async function payPayable(pool: pg.Pool, i: { companyId: string; payableId: string; now: Date }) {
+  return withTx(pool, async (tx) => {
+    if (!/^[0-9a-f-]{36}$/i.test(i.payableId)) throw new DomainError('NOT_FOUND', 'Debito inesistente');
+    const p = await maybeOne<{ company_id: string; origin: string; source_ref: string; residual_eur: string; status: string }>(tx, 'SELECT company_id, origin, source_ref, residual_eur::text, status FROM v3522_supplier_payables WHERE id = $1', [i.payableId]);
+    if (!p || p.company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Debito inesistente');
+    if (p.status === 'settled') return { payableId: i.payableId, settled: true, created: false };
+    if (p.origin === 'trade_credit' && /^[0-9a-f-]{36}$/i.test(p.source_ref)) {
+      const r = await settleSupplierPayable(tx, p.source_ref, i.now, 'early');
+      return { payableId: i.payableId, settled: true, created: r === 'settled' };
+    }
+    const free = await lockOwnCash(tx, i.companyId);
+    if (free.lt(p.residual_eur)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità libera insufficiente per il saldo', { required: p.residual_eur, available: money(free) });
+    const done = await payResidual(tx, i.payableId, i.now, 'manual');
+    return { payableId: i.payableId, settled: true, created: done };
+  });
+}
+/** Riconciliazione sottoregistro ↔ conto 2000 (deve essere zero). */
+export async function reconcilePayables(q: Queryable, companyId: string) {
+  const r = await one<{ ledger: string; sub: string }>(q, `SELECT coalesce((SELECT balance FROM accounts WHERE company_id = $1 AND code = $2),0)::text AS ledger,
+    coalesce((SELECT sum(residual_eur) FROM v3522_supplier_payables WHERE company_id = $1 AND status = 'open'),0)::text AS sub`, [companyId, SUPPLIER_PAYABLE]);
+  return { ledgerEur: r.ledger, subledgerEur: r.sub, diffEur: money(D(r.ledger).minus(r.sub)) };
 }
 
 export type CreditState =
   | { status: 'pending'; reason: string; key: string }
   | { status: 'ok' | 'blocked'; reason: string | null; score: number; advance: string; balanceDay: string; equityEur: string; ceilingEur: string;
-    exposureEur: string; reservedEur: string; payablesEur: string; availableEur: string; overdue: number };
+    exposureEur: string; reservedEur: string; payablesEur: string; tradePayablesEur: string; otherPayablesEur: string; availableEur: string; overdue: number };
 
 /** Stato del credito fornitori dell'azienda. `blocked`: nessun nuovo utilizzo (patrimonio insufficiente o debiti scaduti). */
 export async function supplierCreditState(q: Queryable, w: WorldV3522, companyId: string): Promise<CreditState> {
@@ -63,7 +114,7 @@ export async function supplierCreditState(q: Queryable, w: WorldV3522, companyId
   else if (available.lte(0)) reason = 'Massimale raggiunto: l’esposizione aperta copre il 20% del patrimonio prudenziale';
   else if (t.advance.gte(1)) reason = 'Anticipo del 100% per il punteggio attuale: nessun credito';
   return { status: reason ? 'blocked' : 'ok', reason, score, advance: t.advance.toString(), balanceDay: t.balanceDay, equityEur: money(equity), ceilingEur: money(ceiling),
-    exposureEur: money(ex.total), reservedEur: money(ex.reserved), payablesEur: money(ex.payables), availableEur: reason ? '0.00' : money(available), overdue: ex.overdue };
+    exposureEur: money(ex.total), reservedEur: money(ex.reserved), payablesEur: money(ex.payables), tradePayablesEur: money(ex.tradePayables), otherPayablesEur: money(ex.otherPayables), availableEur: reason ? '0.00' : money(available), overdue: ex.overdue };
 }
 
 /** Ripartizione liquidità/credito per un ordine (preventivo). `useCredit=false` → tutto in liquidità. */
@@ -121,7 +172,8 @@ export async function invoiceSupplierCredit(tx: Tx, w: WorldV3522, companyId: st
   if (!c) return D(0);
   if (c.status !== 'reserved') return D(c.amount_eur);
   const due = supplierBalanceDue(w.epoch, at, c.terms.balanceDay);
-  await tx.query(`UPDATE supplier_credit_commitments SET status = 'payable', invoiced_at = $2, due_at = $3 WHERE id = $1`, [c.id, at, due]);
+  const pid = await openPayable(tx, { worldId: w.id, companyId, origin: 'trade_credit', sourceRef: c.id, description: `Credito commerciale (${sourceType === 'pkg_order' ? 'packaging' : 'concimi e fitofarmaci'})`, amount: c.amount_eur, at, dueAt: due });
+  await tx.query(`UPDATE supplier_credit_commitments SET status = 'payable', invoiced_at = $2, due_at = $3, payable_id = $4 WHERE id = $1`, [c.id, at, due, pid]);
   await scheduleEvent(tx, { worldId: w.id, companyId, type: 'INVOICE_DUE', ...eventSpec('INVOICE_DUE'), executeAt: due, payload: { commitmentId: c.id }, idempotencyKey: `supplier-due:${c.id}:${due.toISOString()}` });
   return D(c.amount_eur);
 }
@@ -143,12 +195,13 @@ export async function settleSupplierPayable(tx: Tx, commitmentId: string, at: Da
     const w = await loadWorldV3522(tx, c.world_id);
     const next = supplierBalanceDue(w.epoch, at, c.terms.balanceDay);
     await tx.query('UPDATE supplier_credit_commitments SET overdue = true WHERE id = $1', [c.id]);
+    await tx.query(`UPDATE v3522_supplier_payables SET overdue = true WHERE origin = 'trade_credit' AND source_ref = $1 AND company_id = $2`, [c.id, c.company_id]);
     await scheduleEvent(tx, { worldId: c.world_id, companyId: c.company_id, type: 'INVOICE_DUE', ...eventSpec('INVOICE_DUE'), executeAt: next, payload: { commitmentId: c.id }, idempotencyKey: `supplier-due:${c.id}:${next.toISOString()}` });
     await writeOutbox(tx, { worldId: c.world_id, companyId: c.company_id, type: 'SUPPLIER_PAYABLE_OVERDUE', aggregateType: 'supplier_credit', aggregateId: c.id, payload: { amountEur: c.amount_eur, retryAt: next.toISOString() }, actor: 'engine:3.5.22' });
     return 'overdue';
   }
-  await postEntry(tx, { companyId: c.company_id, eventId: `supplier-credit:${c.id}`, postingKey: 'settle', effectiveAt: at, description: `Saldo debito verso fornitore (${how === 'due' ? 'scadenza' : 'anticipato'})`,
-    lines: [{ accountCode: SUPPLIER_PAYABLE, debit: c.amount_eur }, { accountCode: ACCOUNT.CASH, credit: c.amount_eur }] });
+  const pid = await openPayable(tx, { worldId: c.world_id, companyId: c.company_id, origin: 'trade_credit', sourceRef: c.id, description: 'Credito commerciale', amount: c.amount_eur, at });
+  await payResidual(tx, pid, at, how, { eventId: `supplier-credit:${c.id}`, postingKey: 'settle', description: `Saldo debito verso fornitore (${how === 'due' ? 'scadenza' : 'anticipato'})` });
   await tx.query(`UPDATE supplier_credit_commitments SET status = 'settled', settled_at = $2, settled_how = $3, overdue = false WHERE id = $1`, [c.id, at, how]);
   await writeOutbox(tx, { worldId: c.world_id, companyId: c.company_id, type: 'SUPPLIER_PAYABLE_SETTLED', aggregateType: 'supplier_credit', aggregateId: c.id, payload: { amountEur: c.amount_eur, how }, actor: 'engine:3.5.22' });
   return 'settled';
@@ -173,19 +226,26 @@ export async function supplierCreditView(q: Queryable, worldId: string, companyI
        coalesce((SELECT 'Packaging ' || p.sku || ' × ' || p.units FROM pkg_orders p WHERE c.source_type = 'pkg_order' AND p.id = c.source_id),
                 (SELECT m.sku || ' ' || trim(to_char(m.qty_kg, 'FM999G999G990D##')) || ' kg' FROM agri_material_orders m WHERE c.source_type = 'agri_material' AND m.id = c.source_id)) AS label
      FROM supplier_credit_commitments c WHERE c.company_id = $1 ORDER BY (c.status = 'settled'), coalesce(c.due_at, c.reserved_at), c.reserved_at`, [companyId]);
-  const other = await one<{ b: string }>(q, `SELECT coalesce((SELECT balance FROM accounts WHERE company_id = $1 AND code = $2),0)::text AS b`, [companyId, SUPPLIER_PAYABLE]);
-  const commitmentPayables = rows.filter((r) => r.status === 'payable').reduce((s, r) => s.plus(r.amount_eur), D(0));
+  const ex = await supplierExposure(q, companyId);
+  const payables = await many<{ id: string; origin: string; description: string; initial_eur: string; residual_eur: string; opened_at: Date; due_at: Date | null; status: string; overdue: boolean; paid: string }>(q,
+    `SELECT p.id, p.origin, p.description, p.initial_eur::text, p.residual_eur::text, p.opened_at, p.due_at, p.status, p.overdue,
+       coalesce((SELECT sum(amount_eur) FROM v3522_supplier_payable_payments x WHERE x.payable_id = p.id),0)::text AS paid
+     FROM v3522_supplier_payables p WHERE p.company_id = $1 ORDER BY (p.status = 'settled'), p.due_at NULLS LAST, p.opened_at`, [companyId]);
   return {
     state,
     commitments: rows.map((r) => ({ id: r.id, sourceType: r.source_type, sourceId: r.source_id, label: r.label ?? r.source_type, amountEur: r.amount_eur, status: r.status,
       reservedAt: r.reserved_at.toISOString(), invoicedAt: r.invoiced_at?.toISOString() ?? null, dueAt: r.due_at?.toISOString() ?? null, overdue: r.overdue,
       settledAt: r.settled_at?.toISOString() ?? null, settledHow: r.settled_how })),
     // debiti verso fornitori nati fuori dagli ordini a credito (es. manutenzioni non pagate per liquidità insufficiente): contano nell'esposizione
-    otherPayablesEur: money(D(other.b).minus(commitmentPayables).gt(0) ? D(other.b).minus(commitmentPayables) : D(0)),
+    otherPayablesEur: money(ex.otherPayables),
+    payables: payables.map((p) => ({ id: p.id, origin: p.origin, description: p.description, initialEur: p.initial_eur, residualEur: p.residual_eur, paidEur: money(D(p.paid)),
+      openedAt: p.opened_at.toISOString(), dueAt: p.due_at?.toISOString() ?? null, status: p.status, overdue: p.overdue })),
+    reconciliation: await reconcilePayables(q, companyId),
     rules: [
       'Massimale unico per azienda, condiviso tra tutti i fornitori: 20% del patrimonio prudenziale positivo meno l’esposizione aperta (Balance 3.5.22.6).',
       'Patrimonio prudenziale = attività − fondi ammortamento − passività a valori di libro (Master §13), senza rivalutazione.',
-      'Esposizione aperta = credito prenotato sugli ordini non ancora consegnati + debiti verso fornitori non saldati.',
+      'Esposizione aperta = credito prenotato sugli ordini non ancora consegnati + debiti verso fornitori non saldati (credito commerciale e altri debiti operativi, dal sottoregistro riconciliato con il conto 2000).',
+      'I debiti operativi (manutenzioni, canoni non pagati) non hanno scadenza né interessi: si saldano su richiesta.',
       'Anticipo minimo e giorno di saldo dal punteggio di affidabilità commerciale; saldo automatico all’inizio del giorno di saldo (calendario del mondo, UTC).',
       'Se la liquidità libera non basta alla scadenza il debito resta aperto e scaduto (nessun interesse); i nuovi utilizzi sono bloccati fino al saldo.',
       'Separato dal fido bancario (Finanza, M08).',

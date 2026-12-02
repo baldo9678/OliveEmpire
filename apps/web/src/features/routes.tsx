@@ -25,6 +25,7 @@ import { AuctionsPage, MarketPage, P2PMarketPage } from './pages/market/MarketPa
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
 import { SupplierCreditPage } from './pages/finance/SupplierCredit';
+import { CampaignsPage, CatalogPage, CommercialPage } from './pages/commercial/CommercialPages';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -73,6 +74,9 @@ export function Routes() {
           case 'OE-081': return <SupplierCreditPage />;
           case 'OE-080': return <ContainersPage />;
           case 'OE-005': return <MarketPage />;
+          case 'OE-006': return <CommercialPage />;
+          case 'OE-025': return <CatalogPage />;
+          case 'OE-026': return <CampaignsPage />;
           case 'OE-023': return <P2PMarketPage />;
           case 'OE-024': return <AuctionsPage />;
           case 'OE-055': return <HistoryPage />;

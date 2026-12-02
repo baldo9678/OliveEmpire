@@ -36,7 +36,9 @@ export function SupplierPaymentSummary({ payment, useCredit, onUseCredit }: { pa
 // ------------------------------------------------------------------------------------------------ OE-081
 interface State { status: 'ok' | 'blocked' | 'pending'; reason: string | null; key?: string; score?: number; advance?: string; balanceDay?: string; equityEur?: string; ceilingEur?: string; exposureEur?: string; reservedEur?: string; payablesEur?: string; availableEur?: string; overdue?: number }
 interface Row { id: string; label: string; amountEur: string; status: 'reserved' | 'payable' | 'settled'; reservedAt: string; invoicedAt: string | null; dueAt: string | null; overdue: boolean; settledAt: string | null; settledHow: 'due' | 'early' | null }
-interface View { state: State; commitments: Row[]; otherPayablesEur: string; rules: string[] }
+interface Payable { id: string; origin: string; description: string; initialEur: string; residualEur: string; paidEur: string; openedAt: string; dueAt: string | null; status: 'open' | 'settled'; overdue: boolean }
+interface View { state: State & { tradePayablesEur?: string; otherPayablesEur?: string }; commitments: Row[]; otherPayablesEur: string; payables: Payable[]; reconciliation: { ledgerEur: string; subledgerEur: string; diffEur: string }; rules: string[] }
+const ORIGIN: Record<string, string> = { trade_credit: 'Credito commerciale', agri_maintenance: 'Manutenzione agricola', industry_maintenance: 'Manutenzione industriale', lease_rent: 'Canone di locazione', backfill_unclassified: 'Pregresso non classificato' };
 
 const STATUS: Record<Row['status'], string> = { reserved: 'Prenotato (ordine in arrivo)', payable: 'Debito aperto', settled: 'Saldato' };
 
@@ -45,10 +47,10 @@ export function SupplierCreditPage() {
   const { refresh } = useSession();
   const [busy, setBusy] = useState<string | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const keys = useRef(new Map<string, string>());
-  async function pay(r: Row) {
-    const k = keys.current.get(r.id) ?? `supplier-pay-${crypto.randomUUID()}`; keys.current.set(r.id, k);
-    setBusy(r.id); setMsg(null);
-    try { await post(`/finance/supplier-credit/${r.id}/pay`, {}, { 'Idempotency-Key': k }); await refresh(); v.reload(); setMsg({ tone: 'info', text: 'Debito saldato: credito disponibile ripristinato.' }); }
+  async function pay(id: string, url: string) {
+    const k = keys.current.get(id) ?? `supplier-pay-${crypto.randomUUID()}`; keys.current.set(id, k);
+    setBusy(id); setMsg(null);
+    try { await post(url, {}, { 'Idempotency-Key': k }); await refresh(); v.reload(); setMsg({ tone: 'info', text: 'Debito saldato: credito disponibile ripristinato.' }); }
     catch (e) { setMsg({ tone: 'warning', text: e instanceof ApiError ? e.message : 'Pagamento non riuscito' }); } finally { setBusy(null); }
   }
   if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
@@ -82,8 +84,21 @@ export function SupplierCreditPage() {
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
       <Card title="Impegni e debiti aperti">
         {open.length ? <DataTable caption="Impegni e debiti aperti" rows={open} rowId={(r) => r.id} columns={[...columns, { key: 'x', header: 'Azione', render: (r: Row) => r.status === 'payable'
-          ? <Button variant="secondary" loading={busy === r.id} onClick={() => void pay(r)}>Salda ora</Button>
+          ? <Button variant="secondary" loading={busy === r.id} onClick={() => void pay(r.id, `/finance/supplier-credit/${r.id}/pay`)}>Salda ora</Button>
           : <span className="oe-meta">Il debito nasce alla consegna</span> }]} /> : <EmptyState title="Nessun impegno aperto" kind="no_data" message="Gli ordini di packaging e di concimi o fitofarmaci possono usare il credito fornitori." />}
+      </Card>
+      <Card title="Debiti verso fornitori (sottoregistro)">
+        <p className="oe-meta">Credito commerciale utilizzato <Money value={v.data.state.tradePayablesEur ?? null} /> · altri debiti operativi <Money value={v.data.state.otherPayablesEur ?? v.data.otherPayablesEur} /> · riconciliazione con il conto 2000: {v.data.reconciliation.diffEur === '0.00' ? 'in quadratura' : `differenza ${v.data.reconciliation.diffEur} €`}</p>
+        {v.data.payables.length ? <DataTable caption="Obbligazioni verso fornitori" rows={v.data.payables} rowId={(p) => p.id} columns={[
+          { key: 'o', header: 'Origine', render: (p: Payable) => `${ORIGIN[p.origin] ?? p.origin} · ${p.description}` },
+          { key: 'i', header: 'Iniziale', align: 'right' as const, render: (p: Payable) => <Money value={p.initialEur} /> },
+          { key: 'p', header: 'Pagato', align: 'right' as const, render: (p: Payable) => <Money value={p.paidEur} /> },
+          { key: 'r', header: 'Residuo', align: 'right' as const, render: (p: Payable) => <Money value={p.residualEur} /> },
+          { key: 'a', header: 'Apertura', render: (p: Payable) => formatDateTimeUtc(p.openedAt) },
+          { key: 'd', header: 'Scadenza', render: (p: Payable) => (p.dueAt ? formatDateTimeUtc(p.dueAt) : 'nessuna') },
+          { key: 's', header: 'Stato', render: (p: Payable) => <StatusLabel state={p.overdue ? 'failed' : p.status === 'settled' ? 'completed' : 'running'} label={p.overdue ? 'Scaduto' : p.status === 'settled' ? 'Saldato' : 'Aperto'} /> },
+          { key: 'x', header: 'Azione', render: (p: Payable) => (p.status === 'open' ? <Button variant="secondary" loading={busy === p.id} onClick={() => void pay(p.id, `/finance/supplier-payables/${p.id}/pay`)}>Salda</Button> : '—') },
+        ]} /> : <EmptyState title="Nessun debito verso fornitori" kind="no_data" message="Le obbligazioni nascono alla consegna degli ordini a credito o da manutenzioni e canoni non pagati." />}
       </Card>
       {closed.length ? <Card title="Saldati"><DataTable caption="Debiti saldati" rows={closed} rowId={(r) => r.id} columns={columns} /></Card> : null}
       <Card title="Regole"><ul>{rules.map((r) => <li key={r}>{r}</li>)}</ul></Card>

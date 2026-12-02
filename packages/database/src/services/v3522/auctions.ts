@@ -7,7 +7,7 @@ import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
-import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
+import { ACCUMULATED_DEPRECIATION_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
 import { BUILDING_ACCOUNT, LAND_ACCOUNT, playerLevel, siteLimit } from './industry';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from './reservations';
@@ -23,11 +23,13 @@ import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from
  * - Chiusura persistente (AUCTION_CLOSE, offline): il miglior offerente acquisisce automaticamente.
  * - Tipi trasferibili oggi: mezzi agricoli (restano nel loro distretto, nessun trasporto) e immobili di proprietà senza
  *   impianti installati. Impianti industriali (trasporto/installazione, P0-09) e terreni (subentro di stagione) bloccati.
- * - Contabilità del venditore: incasso, storno del costo e del fondo; differenza in 5600 come rettifica di valore
- *   (piano dei conti invariato; proposta di conti dedicati in docs/M06_S02_S03_Decisioni.md).
+ * - Contabilità del venditore: incasso, storno del costo e del fondo; differenza su 4950 Plusvalenze o 5950
+ *   Minusvalenze da cessione cespiti (decisione del proprietario, 3.5.22.7).
  *   Acquirente: costo = offerta + commissione, capitalizzato nel conto dell'asset. La commissione esce dal sistema.
  */
 export type AuctionAssetType = 'agri_machine' | 'site';
+/** Decisione del proprietario 2026-12-02 (3.5.22.7): plus/minusvalenze su conti dedicati; 5600 solo ammortamenti. */
+export const GAIN_ACCOUNT = '4950'; export const LOSS_ACCOUNT = '5950';
 const BID_RES = 'auction_bid';
 const money = (d: Decimal) => toMoneyString(d);
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -97,7 +99,7 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
   const ev = `auction:${a.id}`;
   const season = seasonPosition(w.clock, w.epoch, at).season;
   let assetAccountLines: Array<{ accountCode: string; credit?: string; debit?: string }> = []; let book = D(0);
-  let buyerLines: Array<{ accountCode: string; debit: string }> = [];
+  let buyerLines: Array<{ accountCode: string; debit: string }> = []; let zeroBasis = false;
   if (a.asset_type === 'agri_machine') {
     const m = await one<{ capex_eur: string; depreciated_eur: string; life_annate: number; acquired_at: Date; origin_acquired_at: Date | null }>(tx, 'SELECT capex_eur::text, depreciated_eur::text, life_annate, acquired_at, origin_acquired_at FROM agri_machine_assets WHERE id = $1 FOR UPDATE', [a.asset_id]);
     const remaining = await machineRemainingLife(tx, a.asset_id, m.life_annate);
@@ -114,6 +116,8 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
       ...(D(s.depreciated_eur).gt(0) ? [{ accountCode: ACCUMULATED_DEPRECIATION_ACCOUNT, debit: s.depreciated_eur }] : [])];
     // ripartizione del costo d'acquisto tra terreno e fabbricato in proporzione ai valori netti di libro del venditore
     const cost = priceEur.plus(feeEur);
+    // base nulla (valori netti di libro a zero): nessuna proporzione disponibile → tutto al fabbricato, segnalato nell'esito
+    zeroBasis = !book.gt(0);
     const landShare = book.gt(0) ? cost.times(landBook).div(book).toDecimalPlaces(2, 1) : D(0);
     const building = cost.minus(landShare);
     buyerLines = [...(landShare.gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: money(landShare) }] : []), ...(building.gt(0) ? [{ accountCode: BUILDING_ACCOUNT, debit: money(building) }] : [])];
@@ -126,12 +130,12 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
   // venditore: incasso dell'offerta, storno del cespite; differenza come rettifica di valore (5600)
   const diff = priceEur.minus(book);
   await postEntry(tx, { companyId: a.seller_company_id, eventId: ev, postingKey: 'seller', effectiveAt: at, description: `Cessione all’asta (${a.asset_type === 'site' ? 'immobile' : 'mezzo agricolo'})`,
-    lines: [{ accountCode: '1000', debit: money(priceEur) }, ...assetAccountLines, ...(diff.gt(0) ? [{ accountCode: DEPRECIATION_ACCOUNT, credit: money(diff) }] : diff.lt(0) ? [{ accountCode: DEPRECIATION_ACCOUNT, debit: money(diff.neg()) }] : [])] });
+    lines: [{ accountCode: '1000', debit: money(priceEur) }, ...assetAccountLines, ...(diff.gt(0) ? [{ accountCode: GAIN_ACCOUNT, credit: money(diff) }] : diff.lt(0) ? [{ accountCode: LOSS_ACCOUNT, debit: money(diff.neg()) }] : [])] });
   // acquirente: costo = offerta + commissione, pagato con la liquidità vincolata
   await consumeCashReservation(tx, buyerId, BID_RES, (await one<{ id: string }>(tx, 'SELECT best_bid_id AS id FROM mkt_auctions WHERE id = $1', [a.id])).id, money(priceEur.plus(feeEur)));
   await postEntry(tx, { companyId: buyerId, eventId: ev, postingKey: 'buyer', effectiveAt: at, description: `Acquisto all’asta (${a.asset_type === 'site' ? 'immobile' : 'mezzo agricolo'}), commissione inclusa`,
     lines: [...buyerLines, { accountCode: '1000', credit: money(priceEur.plus(feeEur)) }] });
-  return { bookEur: book, resultEur: diff };
+  return { bookEur: book, resultEur: diff, zeroBasis };
 }
 
 // ------------------------------------------------------------------------------------------------ pubblicazione (OE-077)
@@ -281,7 +285,9 @@ export async function closeAuction(tx: Tx, auctionId: string, at: Date): Promise
   const bid = await one<{ amount_eur: string; fee_eur: string }>(tx, 'SELECT amount_eur::text, fee_eur::text FROM mkt_auction_bids WHERE id = $1', [best.id]);
   const r = await transferAsset(tx, w, a, best.bidder_company_id, D(bid.amount_eur), D(bid.fee_eur), at);
   await tx.query(`UPDATE mkt_auction_bids SET status = 'won' WHERE id = $1`, [best.id]);
-  return finish('sold', { outcome: 'sold', buyerCompanyId: best.bidder_company_id, priceEur: bid.amount_eur, feeEur: bid.fee_eur, sellerBookEur: money(r.bookEur), sellerResultEur: money(r.resultEur) });
+  if (r.zeroBasis) await writeOutbox(tx, { worldId: a.world_id, companyId: best.bidder_company_id, type: 'AUCTION_ZERO_BASIS', aggregateType: 'mkt_auction', aggregateId: a.id, payload: { message: 'Valori di libro del venditore nulli: costo attribuito interamente al fabbricato, da verificare' }, actor: 'engine:3.5.22' });
+  return finish('sold', { outcome: 'sold', buyerCompanyId: best.bidder_company_id, priceEur: bid.amount_eur, feeEur: bid.fee_eur, sellerBookEur: money(r.bookEur), sellerResultEur: money(r.resultEur),
+    ...(r.zeroBasis ? { warning: 'Base nulla: ripartizione terreno/fabbricato non determinabile, costo attribuito al fabbricato' } : {}) });
 }
 
 // ------------------------------------------------------------------------------------------------ OE-024
@@ -316,7 +322,7 @@ export async function auctionsView(q: Queryable, worldId: string, companyId: str
       reasons: ['Trasporto e reinstallazione presso l’acquirente senza preventivo (matrice delle distanze P0-09 e costi di installazione da approvare)'], eligible: false, snapshot: {} });
   for (const p of await many<{ id: string; sku: string; cultivar: string; ha: string; district_id: string; origin: string }>(q, `SELECT id, sku, cultivar, ha::text, district_id, origin FROM agri_plots WHERE company_id = $1 AND world_id = $2 ORDER BY acquired_at`, [companyId, worldId]))
     elig.push({ id: p.id, type: 'terreno', assetType: null, label: `${p.sku} · ${p.cultivar} · ${Number(p.ha)} ha`, district: p.district_id,
-      reasons: [p.origin === 'starter_grant' ? 'Concessione starter: cessione da approvare' : 'Subentro nella stagione agronomica (raccolto pendente, irrigazione, contatore territoriale) da approvare'], eligible: false, snapshot: {} });
+      reasons: [p.origin === 'starter_grant' ? 'Concessione starter gratuita: non cedibile, vendibile o messa all’asta' : 'Regole di subentro nella campagna agricola da approvare (procedura proposta in docs/M07_S01_Decisioni.md)'], eligible: false, snapshot: {} });
   return {
     auctions: rows.map(dto),
     params: { durationH: w.reg.param<number>('market.auction_h'), minRaise: w.reg.param<number>('market.auction_min_raise_fraction'),

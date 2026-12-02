@@ -50,6 +50,12 @@ export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps)
   });
   app.get('/api/v1/market/contracts', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.contractsView(pool, worldId, companyId); });
   app.get('/api/v1/market/p2p/sellable-lots', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.sellableLotsView(pool, worldId, companyId, clock.now()); });
+  // sottoregistro debiti verso fornitori (3.5.22.7): saldo su richiesta di qualsiasi obbligazione aperta
+  app.post<{ Params: { id: string } }>('/api/v1/finance/supplier-payables/:id/pay', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Debito');
+    d.idem(req);
+    return created(reply, await v3522.payPayable(pool, { companyId, payableId: req.params.id, now: clock.now() }));
+  });
   // M06-S03: aste degli asset (OE-024, OE-077, OE-078)
   app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId, clock.now()); });
   const AuctionBody = z.object({ assetType: z.enum(['agri_machine', 'site']), assetId: Uuid, startPriceEur: Money });

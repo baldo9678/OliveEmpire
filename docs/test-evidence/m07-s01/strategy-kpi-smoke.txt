@@ -1,0 +1,31 @@
+{
+  "company": "Mercato M06 b 141e8c",
+  "cash": 159105,
+  "pnContabile": 450000,
+  "pnVsStart": 200000,
+  "startCapital": 250000,
+  "revenue": {
+    "agricoli": 0,
+    "industriali": 0,
+    "finiti": 0,
+    "plusvalenze": 0
+  },
+  "costs": {
+    "venduto": 0,
+    "diretti": 0,
+    "affitti": 0,
+    "ammortamenti": 0,
+    "ricerca": 0,
+    "perdite_scorte": 0,
+    "minusvalenze": 0
+  },
+  "risultato": 0,
+  "roeSuCapitaleIniziale": 0,
+  "debitiFornitori": {
+    "creditoCommerciale": 0,
+    "operativi": 0
+  },
+  "debitiFinanziari": 0,
+  "debitiTributari": 0,
+  "indebitamento": 0
+}

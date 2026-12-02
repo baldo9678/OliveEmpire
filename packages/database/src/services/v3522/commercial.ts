@@ -1,0 +1,158 @@
+import { DomainError } from '@olive/shared';
+import { D } from '@olive/simulation';
+import { campaignPreview, districtDemandBounds, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
+import type pg from 'pg';
+import { many, maybeOne, one, withTx, type Queryable } from '../../db';
+import { loadWorldV3522, type WorldV3522 } from './context';
+
+/**
+ * M07-S01 — Commerciale (OE-006), Catalogo commerciale (OE-025), Campagne marketing (OE-026). Master §10.
+ * - Domanda: bacini per distretto e tipo di cliente dal registro; senza P0-15 solo intervalli (tutti piccoli/tutti grandi).
+ * - Catalogo: referenze del registro, attivabili solo con prodotto reale in magazzino; compatibilità per segmento
+ *   (Q, classe, reputazione, brand) e WTP/probabilità d'acquisto dal registro; nessuna vendita garantita.
+ * - Campagne: preventivo con CPC a saturazione e conversione; l'autorizzazione crea clienti individuali e richiede la
+ *   distribuzione delle taglie (P0-15) e il CRM (M07-S02): bloccata con motivo.
+ * Reputazione: non ancora tracciata per azienda → `commercial.rep_initial`. Brand/awareness: nessun investimento → 0.
+ */
+const CHANNELS_LABEL: Record<string, string> = { diretta: 'Vendita diretta', ecommerce: 'E-commerce', HoReCa: 'HoReCa', GDO: 'GDO', distributore: 'Distributore', private_label: 'Private label' };
+export const COMMERCIAL_BLOCKS = {
+  sizes: { reason: 'PARAMETER_PENDING', key: 'commercial.customer_size_distribution', message: 'Distribuzione delle taglie dei clienti non approvata (P0-15): nessun cliente individuale, domanda solo come intervallo' },
+  aggregation: { reason: 'PARAMETER_PENDING', key: 'commercial.b2b_aggregation_min_window_h', message: 'Finestra di aggregazione HoReCa sotto-pallet non approvata (P0-16)' },
+  retailRental: { reason: 'PARAMETER_PENDING', key: 'commercial.retail.rental_site_permission', message: 'Centro vendita su complesso in affitto non deciso (P0-17)' },
+  freight: { reason: 'PARAMETER_PENDING', key: 'logistics.distance_matrix_km', message: 'Spedizioni B2B fuori distretto senza matrice delle distanze (P0-09)' },
+} as const;
+
+async function companyState(q: Queryable, w: WorldV3522, companyId: string) {
+  const districts = (await many<{ d: string }>(q, `SELECT DISTINCT d FROM (SELECT district_id AS d FROM agri_plots WHERE company_id = $1 UNION SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active') x ORDER BY d`, [companyId])).map((r) => r.d);
+  return { districts, rep: w.reg.param<number>('commercial.rep_initial'), brand: 0, awareness: 0 };
+}
+
+// ------------------------------------------------------------------------------------------------ referenze
+interface RefInfo { key: string; cultivar: string; method: string; product: string; line: string; formatId: string; oil: boolean; formatLabel: string; netPerUnit: number; unit: 'L' | 'kg'; allowed: string[] }
+function references(w: WorldV3522): RefInfo[] {
+  const table = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference');
+  return Object.entries(table).map(([key, allowed]) => {
+    const [cultivar, method, product, line, formatId] = key.split('|') as [string, string, string, string, string];
+    const f = packFormat(w.reg, formatId);
+    const oil = line === 'IM';
+    return { key, cultivar, method, product, line, formatId, oil, formatLabel: f?.formato ?? formatId, netPerUnit: Number(f?.netto ?? 0), unit: oil ? 'L' : 'kg', allowed };
+  });
+}
+async function realStock(q: Queryable, companyId: string) {
+  const rows = await many<{ ref: string; units: string; free: string; q: string; cls: string | null }>(q,
+    `SELECT l.attributes->>'reference' AS ref, sum(floor(l.quantity / nullif((l.attributes->>'netPerUnit')::numeric, 0)))::text AS units,
+       sum(floor((l.quantity - l.reserved_quantity) / nullif((l.attributes->>'netPerUnit')::numeric, 0)))::text AS free, max(l.quality_score)::text AS q,
+       max(l.attributes->>'cls') AS cls
+     FROM inventory_lots l WHERE l.company_id = $1 AND l.status = 'available' AND l.quantity > 0 AND l.attributes ? 'reference' AND (l.expires_at IS NULL OR l.expires_at > now())
+     GROUP BY l.attributes->>'reference'`, [companyId]);
+  return new Map(rows.map((r) => [r.ref, { units: Number(r.units), free: Number(r.free), q: Number(r.q), cls: r.cls }]));
+}
+function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string | null } | undefined, cs: { rep: number; brand: number }, priceEur: number | null, channels: string[]) {
+  if (!r.oil) {
+    const ref = w.reg.param<Array<{ cultivar: string; method: string; product: string; seed_output_eur_kg: number }>>('mensa.reference_prices').find((x) => x.cultivar === r.cultivar && x.method === r.method);
+    return { segments: [], tableReferenceEurKg: ref?.seed_output_eur_kg ?? null, note: 'Segmenti WTP definiti solo per l’olio (oil.blend.segments): per le olive il riferimento è il prezzo sfuso del registro' };
+  }
+  if (!st) return { segments: [], tableReferenceEurKg: null, note: 'Nessun prodotto reale: compatibilità calcolata sul lotto disponibile' };
+  const perL = priceEur && r.netPerUnit > 0 ? priceEur / r.netPerUnit : null;
+  return {
+    tableReferenceEurKg: null, note: null,
+    segments: oilSegments(w.reg).map((seg) => {
+      const reasons = segmentEligibility(seg, { q: st.q, cls: st.cls, rep: cs.rep, brand: cs.brand });
+      const byChannel = channels.map((ch) => wtpChannel(ch)).filter((c): c is string => !!c).filter((c, i, a) => a.indexOf(c) === i).map((ch) => {
+        const wtp = wtpMedianEurL(w.reg, seg, ch, { q: st.q, rep: cs.rep, brand: cs.brand });
+        return { channel: ch, wtpMedianEurL: Number(wtp.toFixed(4)), probability: perL ? Number(purchaseProbability(w.reg, perL, wtp).toFixed(4)) : null };
+      });
+      return { segment: seg.name, eligible: reasons.length === 0, reasons, audienceFraction: seg.audience_fraction, byChannel };
+    }),
+  };
+}
+
+export async function catalogView(q: Queryable, worldId: string, companyId: string, f: { product?: string; onlyReal?: boolean }) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId); const stock = await realStock(q, companyId);
+  const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; channels: string[]; version: number; updated_at: Date }>(q,
+    'SELECT id, reference_key, status, unit_price_eur::text, channels, version, updated_at FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
+  const commission = w.reg.param<Record<string, number>>('packaging.commission');
+  const margin = w.reg.param<Record<string, number>>('oil.blend.reference_margin');
+  const rows = references(w).filter((r) => (!f.product || (f.product === 'oil' ? r.oil : !r.oil)) && (!f.onlyReal || stock.has(r.key) || items.has(r.key))).map((r) => {
+    const st = stock.get(r.key); const it = items.get(r.key);
+    return {
+      key: r.key, cultivar: r.cultivar, method: r.method, product: r.product, line: r.line, formatId: r.formatId, formatLabel: r.formatLabel, netPerUnit: r.netPerUnit, unit: r.unit, oil: r.oil,
+      allowedChannels: r.allowed.map((c) => ({ id: c, label: CHANNELS_LABEL[c] ?? c, commission: commission[c === 'HoReCa' ? 'HoReCa_agent' : c] ?? null, referenceMargin: margin[wtpChannel(c) ?? ''] ?? null })),
+      stock: st ? { units: st.units, freeUnits: st.free, bestQ: st.q, cls: st.cls } : null,
+      item: it ? { id: it.id, status: it.status, unitPriceEur: it.unit_price_eur, channels: it.channels, version: it.version, updatedAt: it.updated_at.toISOString() } : null,
+      activatable: !!st && st.free > 0, blockedReason: !st ? 'Nessun prodotto reale in magazzino: la referenza non si può promettere' : st.free <= 0 ? 'Prodotto interamente riservato' : null,
+      compatibility: compatibility(w, r, st, cs, it ? Number(it.unit_price_eur) : null, it?.channels ?? r.allowed),
+    };
+  }).sort((a, b) => Number(!!b.item) - Number(!!a.item) || Number(!!b.stock) - Number(!!a.stock) || a.key.localeCompare(b.key));
+  return { references: rows, company: cs, rules: [
+    'Solo referenze del registro e prodotti reali: il catalogo non crea domanda, ordini né vendite.',
+    'Prezzo per confezione libero e positivo; canali tra quelli ammessi dalla referenza; commissioni di canale dal registro (packaging.commission).',
+    'Compatibilità per segmento da Q, classe, reputazione e brand; Premium e Luxury richiedono EVO. WTP e probabilità d’acquisto sono stime, non vendite.',
+    `Reputazione attuale ${cs.rep} (iniziale del registro: storico non ancora tracciato); brand 0 (nessun investimento).`] };
+}
+
+export interface CatalogRequest { referenceKey: string; status: 'active' | 'inactive'; unitPriceEur: string; channels: string[]; expectedVersion?: number }
+export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; companyId: string; request: CatalogRequest; now: Date }) {
+  return withTx(pool, async (tx) => {
+    const w = await loadWorldV3522(tx, i.worldId);
+    const r = references(w).find((x) => x.key === i.request.referenceKey);
+    if (!r) throw new DomainError('NOT_FOUND', 'Referenza non prevista nel registro');
+    const price = D(i.request.unitPriceEur);
+    if (!price.gt(0)) throw new DomainError('VALIDATION_ERROR', 'Prezzo positivo obbligatorio');
+    const ch = [...new Set(i.request.channels)];
+    if (!ch.length || ch.some((c) => !r.allowed.includes(c))) throw new DomainError('VALIDATION_ERROR', 'Canali non ammessi per la referenza', { allowed: r.allowed });
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`catalog:${i.companyId}:${r.key}`]);
+    const prev = await maybeOne<{ id: string; status: string; unit_price_eur: string; channels: string[]; version: number }>(tx, 'SELECT id, status, unit_price_eur::text, channels, version FROM com_catalog_items WHERE company_id = $1 AND reference_key = $2 FOR UPDATE', [i.companyId, r.key]);
+    if (prev && i.request.expectedVersion !== undefined && prev.version !== i.request.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Referenza modificata nel frattempo: ricarica e conferma di nuovo', { version: prev.version });
+    if (i.request.status === 'active') {
+      const st = (await realStock(tx, i.companyId)).get(r.key);
+      if (!st || st.free <= 0) throw new DomainError('ACTION_BLOCKED', 'Nessun prodotto reale disponibile: referenza non attivabile', { reason: 'NO_REAL_PRODUCT' });
+    }
+    const same = prev && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
+    if (same) return { id: prev.id, version: prev.version, created: false };
+    const row = prev
+      ? await one<{ id: string; version: number }>(tx, 'UPDATE com_catalog_items SET status = $2, unit_price_eur = $3, channels = $4, version = version + 1, updated_at = $5 WHERE id = $1 RETURNING id, version', [prev.id, i.request.status, price.toFixed(4), ch, i.now])
+      : await one<{ id: string; version: number }>(tx, 'INSERT INTO com_catalog_items(world_id, company_id, reference_key, status, unit_price_eur, channels, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id, version', [w.id, i.companyId, r.key, i.request.status, price.toFixed(4), ch, i.now]);
+    return { id: row.id, version: row.version, created: true };
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ OE-006
+export async function commercialOverview(q: Queryable, worldId: string, companyId: string) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId);
+  const cat = await one<{ active: string; total: string }>(q, `SELECT count(*) FILTER (WHERE status = 'active')::text AS active, count(*)::text AS total FROM com_catalog_items WHERE company_id = $1`, [companyId]);
+  const revenue = await one<{ r: string }>(q, `SELECT coalesce(sum(balance),0)::text AS r FROM accounts WHERE company_id = $1 AND code IN ('4000','4100','4200')`, [companyId]);
+  return {
+    company: cs, catalog: { active: Number(cat.active), total: Number(cat.total) },
+    revenueEur: revenue.r,
+    demand: { perDistrict: cs.districts.map((d) => ({ district: d, types: districtDemandBounds(w.reg) })), blocked: COMMERCIAL_BLOCKS.sizes },
+    channels: Object.entries(w.reg.param<Record<string, number>>('packaging.commission')).map(([id, c]) => ({ id, commission: c })),
+    geoFactors: w.reg.param<number[]>('commercial.geo_factor'),
+    sections: [
+      { id: 'catalog', label: 'Catalogo', href: '/commerciale/catalogo', status: 'available' },
+      { id: 'campaigns', label: 'Campagne', href: '/commerciale/campagne', status: 'available' },
+      { id: 'crm', label: 'CRM e agenti', status: 'locked', reason: 'Tranche M07-S02; clienti individuali richiedono P0-15' },
+      { id: 'b2b', label: 'Commesse B2B', status: 'locked', reason: 'Tranche M07-S02/S04; spedizioni fuori distretto bloccate da P0-09, aggregazione HoReCa da P0-16' },
+      { id: 'retail', label: 'Vendita diretta', status: 'locked', reason: 'Tranche M07-S02/S04; su complessi in affitto P0-17' },
+    ],
+    rules: ['Bacini finiti e persistenti per distretto e tipo di cliente, non moltiplicati per cultivar, SKU, campagne o sede.', 'Nessuna vendita, cliente o domanda inventati: senza P0-15 la domanda è mostrata solo come intervallo.'],
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ OE-026
+export interface MarketingCampaignRequest { kind: 'social' | 'search'; budgetEur: number; district: string; geoIndex: number }
+export async function campaignPlan(q: Queryable, worldId: string, companyId: string, r: MarketingCampaignRequest) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId);
+  const types = w.reg.param<Record<string, { min_budget: number; duration_annate?: number; aov_reference_eur?: number }>>('commercial.campaign_types');
+  const geo = w.reg.param<number[]>('commercial.geo_factor');
+  const blocked: string[] = [];
+  if (!cs.districts.includes(r.district)) blocked.push('Distretto senza presenza aziendale (terreni o sedi)');
+  if (!Number.isInteger(r.geoIndex) || r.geoIndex < 0 || r.geoIndex >= geo.length) throw new DomainError('VALIDATION_ERROR', 'Fattore geografico non previsto');
+  const t = types[r.kind]!;
+  if (r.budgetEur < t.min_budget) blocked.push(`Budget minimo ${t.min_budget} €`);
+  const pool = w.reg.param<Record<string, number>>('commercial.pool_per_district').Privato ?? 0;
+  const pv = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: geo[r.geoIndex]!, awareness: cs.awareness, rep: cs.rep });
+  return { preview: pv, durationAnnate: t.duration_annate ?? null, aovReferenceEur: t.aov_reference_eur ?? null, geoFactors: geo, blocked,
+    authorize: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Autorizzazione bloccata: le conversioni creano clienti individuali persistenti (taglia P0-15, CRM M07-S02). Nessuna spesa simulata senza effetti.' },
+    rules: ['Spesa = integrale del CPC marginale sulla quota di bacino raggiunta; nessun pubblico infinito.', 'Search è un sottoinsieme deterministico del pubblico Social del distretto.', 'Conversioni attese ≠ vendite: richiedono catalogo compatibile, prezzo e disponibilità.'] };
+}

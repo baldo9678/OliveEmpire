@@ -29,6 +29,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '4100', name: 'Ricavi industriali', type: 'revenue' },
   { code: '4200', name: 'Ricavi prodotti finiti', type: 'revenue' },
   { code: '4900', name: 'Premi e donazioni (causale separata)', type: 'revenue' },
+  { code: '4950', name: 'Plusvalenze da cessione cespiti', type: 'revenue' },
   { code: '5000', name: 'Costo del venduto', type: 'expense' },
   { code: '5100', name: 'Costi operativi diretti non capitalizzati', type: 'expense' },
   { code: '5200', name: 'Canoni di locazione', type: 'expense' },
@@ -36,6 +37,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '5700', name: 'Ricerca e sviluppo', type: 'expense' },
   { code: '5800', name: 'Perdite su scorte deperite', type: 'expense' },
   { code: '5900', name: 'Imposte', type: 'expense' },
+  { code: '5950', name: 'Minusvalenze da cessione cespiti', type: 'expense' },
 ];
 
 export const ACCOUNT = { CASH: '1000', EQUITY_CAPITAL: '3000' } as const;

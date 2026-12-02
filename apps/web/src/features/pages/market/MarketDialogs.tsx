@@ -100,7 +100,7 @@ export function BuyListingDialog({ l, sites, onClose, onDone, returnFocusRef }: 
         <div><Button variant="secondary" onClick={() => void quote()} {...(!site ? { disabledReason: 'Serve una sede di destinazione' } : {})}>Calcola preventivo</Button></div>
         {err ? <Banner tone="warning">{err}</Banner> : null}
         {q ? (q.freight.available && q.totalEur
-          ? <QuoteSummary state="ready" lines={[{ label: 'Costo merce', amount: q.goodsEur }, { label: `Trasporto (${q.freight.basis ?? ''})`, amount: q.freight.eur ?? null }, { label: 'Totale', amount: q.totalEur }, { label: 'Residuo del venditore dopo l’acquisto', quantity: fmt(q.remainingAfter, 0), unit: unitOf(l.unit) }]} warnings={q.rules} />
+          ? <QuoteSummary state="ready" lines={[{ label: 'Costo merce', amount: q.goodsEur }, { label: `Trasporto (${q.freight.basis ?? ''})`, amount: q.freight.eur ?? null }, { label: 'Totale', amount: q.totalEur }, { label: 'Residuo del venditore dopo l’acquisto', quantity: String(q.remainingAfter), unit: unitOf(l.unit) }]} warnings={q.rules} />
           : <QuoteSummary state="unavailable" lines={[]} reason={`Preventivo non disponibile: ${q.freight.reason ?? q.blocked.map((b) => b.message).join('; ')}`} />) : null}
         {q?.blocked.length ? <Banner tone="warning">{q.blocked.map((b) => b.message).join(' · ')}</Banner> : null}
         {done ? <Banner tone="info">{done}</Banner> : null}

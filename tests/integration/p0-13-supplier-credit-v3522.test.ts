@@ -97,6 +97,11 @@ describe('P0-13 — massimale condiviso, ripartizione anticipo/credito, debito a
     expect(s).toMatchObject({ reservedEur: '0.00', payablesEur: '50000.00', exposureEur: '50000.00', equityEur: '250000.00' }); // acquisto a credito: PN invariato
     const v = await view(A);
     expect(v.commitments.every((c) => c.status === 'payable' && c.dueAt === '2026-12-02T00:00:00.000Z')).toBe(true); // mercoledì, calendario del mondo
+    // sottoregistro: credito commerciale utilizzato distinto, con scadenza, riconciliato con il conto 2000
+    const subA = (await view(A)) as unknown as { payables: Array<{ origin: string; dueAt: string | null }>; reconciliation: { diffEur: string }; state: { tradePayablesEur: string; otherPayablesEur: string } };
+    expect(subA.payables.every((p) => p.origin === 'trade_credit' && p.dueAt === '2026-12-02T00:00:00.000Z')).toBe(true);
+    expect(subA.state).toMatchObject({ tradePayablesEur: '50000.00', otherPayablesEur: '0.00' });
+    expect(subA.reconciliation.diffEur).toBe('0.00');
     expect(await balanced(A.companyId)).toBe('0.00');
 
     // scadenza: saldo automatico (INVOICE_DUE), disponibilità ripristinata
@@ -107,6 +112,7 @@ describe('P0-13 — massimale condiviso, ripartizione anticipo/credito, debito a
     s = (await view(A)).state;
     expect(s).toMatchObject({ status: 'ok', exposureEur: '0.00', availableEur: '50000.00' });
     expect((await view(A)).commitments.every((c) => c.status === 'settled' && c.settledHow === 'due')).toBe(true);
+    expect(((await view(A)) as unknown as { reconciliation: { diffEur: string } }).reconciliation.diffEur).toBe('0.00');
     // replay: nessun doppio pagamento
     for (const c of (await view(A)).commitments) expect(await withTx(pool, (tx) => v3522.settleSupplierPayable(tx, c.id, at(49), 'due'))).toBe('already');
     expect(await acct(A.companyId, '2000')).toBe(0);
@@ -273,6 +279,29 @@ describe('P0-13 — distinzione tra debiti da credito commerciale e altri debiti
     expect(Number((v as unknown as { otherPayablesEur: string }).otherPayablesEur)).toBeCloseTo(debt, 2); // classificato come debito operativo
     expect(Number(v.state.payablesEur)).toBeCloseTo(debt, 2); // concorre all'esposizione
     expect(Number(v.state.equityEur)).toBeLessThan(pn0 - debt + 0.01); // tutte le passività riducono il PN (manutenzione + ammortamento)
+    expect(await balanced(M.companyId)).toBe('0.00');
+    // sottoregistro (3.5.22.7): obbligazione operativa senza scadenza, riconciliata con il conto 2000, saldabile su richiesta
+    type Pay = { id: string; origin: string; initialEur: string; residualEur: string; paidEur: string; dueAt: string | null; status: string };
+    const sub = (await view(M)) as unknown as { payables: Pay[]; reconciliation: { diffEur: string }; state: { tradePayablesEur: string; otherPayablesEur: string } };
+    expect(sub.payables.length).toBeGreaterThanOrEqual(1);
+    for (const p of sub.payables) expect(p).toMatchObject({ origin: 'agri_maintenance', dueAt: null, status: 'open', paidEur: '0.00' });
+    expect(sub.payables.reduce((t, p) => t + Number(p.residualEur), 0)).toBeCloseTo(debt, 2);
+    expect(sub.reconciliation.diffEur).toBe('0.00');
+    expect(sub.state).toMatchObject({ tradePayablesEur: '0.00' });
+    const pid = sub.payables[0]!.id;
+    expect(err(await post(M, `/api/v1/finance/supplier-payables/${pid}/pay`, {})).error.code).toBe('INSUFFICIENT_FUNDS'); // 1 € di liquidità
+    await capitalIn(M.companyId, '10000.00');
+    const k = key();
+    const p1 = await post(M, `/api/v1/finance/supplier-payables/${pid}/pay`, {}, k);
+    const p2 = await post(M, `/api/v1/finance/supplier-payables/${pid}/pay`, {}, k);
+    expect([p1.statusCode, p2.statusCode]).toEqual([201, 200]);
+    for (const p of sub.payables.slice(1)) expect((await post(M, `/api/v1/finance/supplier-payables/${p.id}/pay`, {})).statusCode).toBe(201);
+    expect(await acct(M.companyId, '2000')).toBe(0);
+    const after = (await view(M)) as unknown as { payables: Pay[]; reconciliation: { diffEur: string }; state: { otherPayablesEur: string } };
+    for (const p of after.payables) expect(p).toMatchObject({ status: 'settled', residualEur: '0.00' });
+    expect(after.payables.reduce((t, p) => t + Number(p.paidEur), 0)).toBeCloseTo(debt, 2);
+    expect(after.reconciliation.diffEur).toBe('0.00');
+    expect(after.state.otherPayablesEur).toBe('0.00');
     expect(await balanced(M.companyId)).toBe('0.00');
   });
 });

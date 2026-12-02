@@ -15,6 +15,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
+import { openPayable } from './supplier-credit';
 import { checkTanksEndOfLife, logMaintenance } from './industry-lifecycle';
 import type pg from 'pg';
 
@@ -266,6 +267,7 @@ export async function onSeasonOpenIndustry(tx: Tx, worldId: string, seasonNo: nu
     await postEntry(tx, { companyId: l.company_id, eventId: `ind-lease:${l.site_id}:${seasonNo}`, postingKey: 'rent', effectiveAt: at, description: `Canone di locazione annata ${seasonNo}`,
       lines: [{ accountCode: RENT_ACCOUNT, debit: l.rent_eur_season }, { accountCode: credit, credit: l.rent_eur_season }] });
     await tx.query(`UPDATE ind_leases SET paid_through_season_no = $2, unpaid_eur = unpaid_eur + $3 WHERE id = $1`, [l.id, seasonNo, credit === ACCOUNT.CASH ? '0' : l.rent_eur_season]);
+    if (credit !== ACCOUNT.CASH) await openPayable(tx, { worldId, companyId: l.company_id, origin: 'lease_rent', sourceRef: `${l.id}:${seasonNo}`, description: `Canone di locazione annata ${seasonNo} non pagato`, amount: l.rent_eur_season, at });
   }
 }
 
@@ -576,6 +578,7 @@ export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo:
       const cash = await lockOwnCash(tx, companyId);
       await postEntry(tx, { companyId, eventId: ev, postingKey: 'maintenance', effectiveAt: at, description: `Manutenzione ${label} annata ${seasonNo}`,
         lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(maint) }, { accountCode: cash.gte(maint) ? ACCOUNT.CASH : SUPPLIER_PAYABLE_ACCOUNT, credit: money(maint) }] });
+      if (!cash.gte(maint)) await openPayable(tx, { worldId, companyId, origin: 'industry_maintenance', sourceRef: `${type}:${id}:${seasonNo}`, description: `Manutenzione ${label} annata ${seasonNo} non pagata`, amount: money(maint), at });
     }
   };
   for (const s of await many<SiteRow>(tx, `SELECT ${SITE_COLS} FROM ind_sites WHERE world_id = $1 AND status = 'active' AND tenure = 'owned' AND acquired_season_no <= $2 ORDER BY id`, [worldId, seasonNo])) {

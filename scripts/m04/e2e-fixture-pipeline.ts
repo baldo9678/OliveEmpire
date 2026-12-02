@@ -15,8 +15,9 @@
  *   fresh    — (M06) 3.000 kg di olive fresche da olio di prova nel campo del distretto dello starter.
  *   contracts — (M06) arrivo anticipato di prova dei contratti P2P in viaggio (evento di consegna portato ad ora), poi drena.
  *   auctions — (M06-S03) chiusura anticipata di prova delle aste in corso dell'azienda venditrice (scadenza portata ad ora), poi drena.
+ *   packaged — (M07) FIXTURE DI TEST: 600 bottiglie da 1 L di olio EVO Nocellara confezionato (referenza del registro) nel deposito del distretto starter.
  *   supplier — (P0-13) consegna anticipata di prova degli ordini di concimi e fitofarmaci in arrivo, poi drena.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions EMAIL
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -100,7 +101,15 @@ async function main() {
     await pool.query(`UPDATE mkt_auctions SET ends_at = greatest(published_at + interval '1 second', $2) WHERE seller_company_id = $1 AND status = 'active'`, [c.company_id, now]);
     for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
     console.log('auctions ok', r.rowCount);
-  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions');
+  } else if (mode === 'packaged') {
+    const d = await one<{ d: string }>(pool, 'SELECT district_id AS d FROM agri_plots WHERE company_id = $1 ORDER BY acquired_at LIMIT 1', [c.company_id]);
+    const id = await withTx(pool, async (tx) => {
+      const loc = await v3522.ensureLocation(tx, c.world_id, c.company_id, d.d, 'agri_depot');
+      return (await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, attributes)
+        VALUES ($1,$2,$3,'OIL','EVO','kg',600,2400,88,$4,0,$4,'Nocellara',1,$5) RETURNING id`, [c.world_id, c.company_id, loc, now, JSON.stringify({ reference: 'Nocellara|IM|olio GDO|IM|PK06', formatId: 'PK06', netPerUnit: 1, units: 600, cls: 'EVO', pack: true, fixture: 'FIXTURE DI TEST' })])).id;
+    });
+    console.log('packaged ok', id);
+  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

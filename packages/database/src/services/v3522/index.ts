@@ -77,3 +77,4 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
 }
+export * from './commercial';

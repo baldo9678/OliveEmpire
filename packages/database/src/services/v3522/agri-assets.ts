@@ -11,7 +11,7 @@ import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
-import { invoiceSupplierCredit, reserveSupplierCredit } from './supplier-credit';
+import { invoiceSupplierCredit, openPayable, reserveSupplierCredit } from './supplier-credit';
 import { assertMachinesNotAtAuction } from './auctions';
 import type pg from 'pg';
 
@@ -228,6 +228,7 @@ export async function chargeAgriAssetsForSeason(tx: Tx, worldId: string, seasonN
       const credit = cash.gte(maint) ? ACCOUNT.CASH : SUPPLIER_PAYABLE_ACCOUNT;
       await postEntry(tx, { companyId: it.companyId, eventId: ev, postingKey: 'maintenance', effectiveAt: at, description: `Manutenzione ${it.type === 'machine' ? 'mezzo agricolo' : 'impianto irriguo'} annata ${seasonNo}`,
         lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: toMoneyString(maint) }, { accountCode: credit, credit: toMoneyString(maint) }] });
+      if (credit === SUPPLIER_PAYABLE_ACCOUNT) await openPayable(tx, { worldId, companyId: it.companyId, origin: 'agri_maintenance', sourceRef: `${it.type}:${it.id}:${seasonNo}`, description: `Manutenzione ${it.type === 'machine' ? 'mezzo agricolo' : 'impianto irriguo'} annata ${seasonNo} non pagata`, amount: toMoneyString(maint), at });
     }
   }
   return n;

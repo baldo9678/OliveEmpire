@@ -113,7 +113,10 @@ describe('M06-S03 — asta di un mezzo agricolo', () => {
     expect(buyerCash0 - (await acct(winner.companyId, '1000'))).toBeCloseTo(10_201, 2);
     expect(await acct(S.companyId, '1530')).toBe(0);
     expect(await acct(winner.companyId, '1530')).toBeCloseTo(10_201, 2);
-    expect(await acct(S.companyId, '5600')).toBeCloseTo(Number(tractor.capexEur) - 10_100, 2); // valore di libro − prezzo come rettifica (piano dei conti invariato)
+    // 3.5.22.7: minusvalenza (valore di libro − prezzo) su 5950; 5600 resta solo ammortamenti
+    const loss = Number(tractor.capexEur) - 10_100;
+    expect(await acct(S.companyId, loss > 0 ? '5950' : '4950')).toBeCloseTo(Math.abs(loss), 2);
+    expect(await acct(S.companyId, '5600')).toBe(0);
     for (const c of [S, B1, B2, B3]) expect(await balanced(c.companyId)).toBe('0.00');
     expect(await reservedCash(winner.companyId)).toBe(0);
     // idempotenza della chiusura
@@ -167,6 +170,7 @@ describe('M06-S03 — asta di un immobile', () => {
     const s = await one<{ company_id: string; land_eur: string; building_eur: string; depreciated_eur: string; transfers: number }>(pool, 'SELECT company_id, land_eur::text, building_eur::text, depreciated_eur::text, transfers FROM ind_sites WHERE id = $1', [free.id]);
     expect(s).toMatchObject({ company_id: B.companyId, depreciated_eur: '0.00', transfers: 1 });
     expect(Number(s.land_eur) + Number(s.building_eur)).toBeCloseTo(1020, 2);
+    expect(await acct(S.companyId, '5950')).toBeCloseTo(book - 1000, 2); // minusvalenza sull'immobile
     if (Number(free.land_eur) > 0) expect(Number(s.land_eur) / 1020).toBeCloseTo(Number(free.land_eur) / book, 2);
     expect((await many(pool, 'SELECT 1 FROM storage_locations WHERE site_ref = $1 AND company_id <> $2', [free.id, B.companyId])).length).toBe(0);
     expect(await balanced(S.companyId)).toBe('0.00'); expect(await balanced(B.companyId)).toBe('0.00');

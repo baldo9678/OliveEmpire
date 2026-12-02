@@ -69,6 +69,8 @@ Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030
 
 **Stato 2026-12-02 — M06 completato (S02/S03)**: dialoghi OE-075/076/099, OE-074 bloccato da P0-12, aste degli asset (migrazione 0044, `auctions.ts`, AUCTION_CLOSE) per mezzi agricoli e immobili; impianti industriali e terreni bloccati con motivo. Decisioni `docs/M06_S02_S03_Decisioni.md`; preparazione M07 `docs/M07_Preparazione.md`.
 
+**Stato 2026-12-02 — M07-S01 implementata** (Balance/Master 3.5.22.7, migrazioni 0045/0046): Commerciale OE-006, Catalogo OE-025, Campagne OE-026 (preventivo); sottoregistro dei debiti verso fornitori; conti 4950/5950. Decisioni e proposte `docs/M07_S01_Decisioni.md`.
+
 ## M07 — Commerciale
 Riscrittura CRM/campagne/B2B (MIG-031, 032); retail nuovo (MIG-033); certificazioni adeguate (MIG-034).
 
