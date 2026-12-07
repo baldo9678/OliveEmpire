@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire/apps/web
+
+ ✓ tests/design-system.test.tsx (11 tests) 50ms
+ ✓ tests/navigation.test.ts (4 tests) 23ms
+ ✓ tests/land-ui.test.tsx (4 tests) 20ms
+ ✓ tests/guards.test.ts (5 tests) 5ms
+
+ Test Files  4 passed (4)
+      Tests  24 passed (24)
+   Start at  18:30:27
+   Duration  1.60s (transform 253ms, setup 0ms, collect 690ms, tests 97ms, environment 1ms, prepare 269ms)
+

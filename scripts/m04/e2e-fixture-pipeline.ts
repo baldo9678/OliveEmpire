@@ -16,8 +16,9 @@
  *   contracts — (M06) arrivo anticipato di prova dei contratti P2P in viaggio (evento di consegna portato ad ora), poi drena.
  *   auctions — (M06-S03) chiusura anticipata di prova delle aste in corso dell'azienda venditrice (scadenza portata ad ora), poi drena.
  *   packaged — (M07) FIXTURE DI TEST: 600 bottiglie da 1 L di olio EVO Nocellara confezionato (referenza del registro) nel deposito del distretto starter.
+ *   b2b — (M07-S02) FIXTURE DI TEST: due clienti e due offerte B2B (`origin = 'test_fixture'`) sulla referenza del lotto `packaged`.
  *   supplier — (P0-13) consegna anticipata di prova degli ordini di concimi e fitofarmaci in arrivo, poi drena.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged EMAIL
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -109,7 +110,15 @@ async function main() {
         VALUES ($1,$2,$3,'OIL','EVO','kg',600,2400,88,$4,0,$4,'Nocellara',1,$5) RETURNING id`, [c.world_id, c.company_id, loc, now, JSON.stringify({ reference: 'Nocellara|IM|olio GDO|IM|PK06', formatId: 'PK06', netPerUnit: 1, units: 600, cls: 'EVO', pack: true, fixture: 'FIXTURE DI TEST' })])).id;
     });
     console.log('packaged ok', id);
-  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged');
+  } else if (mode === 'b2b') {
+    const d = await one<{ d: string }>(pool, 'SELECT district_id AS d FROM agri_plots WHERE company_id = $1 ORDER BY acquired_at LIMIT 1', [c.company_id]);
+    for (const [type, units, q] of [['GDO', 400, 85], ['Grossista', 150, null]] as const) {
+      const cu = await one<{ id: string }>(pool, `INSERT INTO com_customers(world_id, district_id, customer_type, size_class, origin) VALUES ($1,$2,$3,'medium','test_fixture') RETURNING id`, [c.world_id, d.d, type]);
+      await pool.query(`INSERT INTO com_b2b_orders(world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur, q_min, offered_at, due_at, origin)
+        VALUES ($1,$2,$3,$4,'Nocellara|IM|olio GDO|IM|PK06',$5,'6.5000',$6,$7,$8,'test_fixture')`, [c.world_id, c.company_id, cu.id, type === 'GDO' ? 'GDO' : 'distributore', units, q, now, new Date(now.getTime() + 72 * H)]);
+    }
+    console.log('b2b ok');
+  } else throw new Error('modo: capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b');
   await pool.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

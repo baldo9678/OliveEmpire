@@ -1,0 +1,2 @@
+[m00:validate] Balance 3.5.22.8 valido — hash f1b4efe7194d2c3b55be4a2adbd43a9017b2d883799672404330deccec55a993; pending 13; non applicabili 90; categorie legacy 420 (mapped 375, tecnologia_ritirata 45)
+EXIT 0

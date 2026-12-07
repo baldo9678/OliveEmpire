@@ -36,3 +36,58 @@ describe('M07-S01 — fondamenta commerciali', () => {
     expect(campaignPreview(reg, { kind: 'social', budgetEur: 0, poolProspects: 20000, geoFactor: 1, awareness: 0, rep: 50 }).clicks).toBe(0);
   });
 });
+
+describe('M07-S02 — riproducibilità senza eliminare la casualità', async () => {
+  const { syntheticSeasonClimate } = await import('@olive/simulation/v3522');
+  const { loadBalance: lb } = await import('@olive/balance/v3522');
+  const r = lb();
+  it('stesso seed e annata → clima identico; seed o annata diversi → realizzazioni diverse', () => {
+    const a = syntheticSeasonClimate(r, 'sim5', 4); const b = syntheticSeasonClimate(r, 'sim5', 4);
+    expect(b).toEqual(a);
+    const sig = (x: typeof a) => x.map((d) => d.annualRainMm.toFixed(3)).join('|');
+    expect(sig(syntheticSeasonClimate(r, 'sim6', 4))).not.toBe(sig(a));
+    expect(sig(syntheticSeasonClimate(r, 'sim5', 3))).not.toBe(sig(a));
+  });
+});
+
+describe('M07-S02 — funzioni pure CRM, B2B, retail', async () => {
+  const s = await import('@olive/simulation/v3522');
+  const { loadBalance: lb } = await import('@olive/balance/v3522');
+  const r = lb();
+  it('capienza ufficio, organico agenti, penalità a scaglioni non sommate', () => {
+    expect(s.officeCrmCapacity(r, 2)).toEqual({ clients: 100, prospects: 250 });
+    expect(() => s.officeCrmCapacity(r, 0)).toThrow();
+    const p = s.agentPlan(r, [{ type: 'Locale', count: 2 }, { type: 'Regionale', count: 1 }], { prospectCapacity: 250, prospectsInCrm: 100 });
+    expect(p).toMatchObject({ fixedEurAnnata: 4500, prospectsAnnata: 140, prospectCapacityFree: 150, withinCapacity: true });
+    expect(p.expectedConversions).toBeCloseTo(60 * 0.15 + 80 * 0.12, 9);
+    expect([0, 5.9, 6, 23.9, 24, 500].map((h) => s.b2bPenaltyFraction(r, h))).toEqual([0, 0, 0.02, 0.02, 0.05, 0.05]);
+    expect(s.b2bPenaltyFraction(r, 3, true)).toBe(0.1);
+  });
+  it('allocazione B2B per priorità, compatibilità, confezioni intere, senza superare il libero', () => {
+    const out = s.allocateB2B([
+      { id: 'b', priority: 2, referenceKey: 'R', units: 5, netPerUnit: 0.75, qMin: null, dueAt: 100 },
+      { id: 'a', priority: 1, referenceKey: 'R', units: 3, netPerUnit: 0.75, qMin: 90, dueAt: 100 },
+      { id: 'x', priority: 3, referenceKey: 'S', units: 1, netPerUnit: 1, qMin: null, dueAt: 100 },
+    ], [{ id: 'l1', referenceKey: 'R', free: 2.0, quality: 95, expiresAt: null }, { id: 'l2', referenceKey: 'R', free: 3.0, quality: 80, expiresAt: null }, { id: 'l3', referenceKey: 'R', free: 9, quality: 99, expiresAt: 50 }]);
+    expect(out.coverage).toEqual({ a: 2, b: 4, x: 0 }); // l1: 2 confezioni intere ad a (Qmin 90); l2: 4 a b; l3 scade prima della consegna
+    expect(out.assignments.reduce((acc, x) => acc + x.quantity, 0)).toBeCloseTo(4.5, 9);
+  });
+  it('retail: moltiplicatore di domanda e ripartizione con riporto senza arretrato', () => {
+    expect(s.retailDemandMultiplier(r, 10, 10)).toBe(1);
+    expect(s.retailDemandMultiplier(r, 5, 10)).toBe(1.5); // min(1,5; 0,5^-1,5 = 2,83)
+    expect(s.retailDemandMultiplier(r, 12, 10)).toBeCloseTo(1.2 ** -2.5, 12);
+    expect(() => s.retailDemandMultiplier(r, 0, 10)).toThrow();
+    const t = s.retailTickAllocation([{ sku: 'A', demandUnits: 3, stockUnits: 10, carry: 0.6 }, { sku: 'B', demandUnits: 1, stockUnits: 0, carry: 0.9 }], 2);
+    expect(t).toEqual([{ sku: 'A', sold: 2, carry: expect.closeTo(0.6, 9) }, { sku: 'B', sold: 0, carry: 0 }]);
+    expect(s.retailLevels(r)[0]).toEqual({ level: 1, areaM2: 25, capexEur: 15000, stockPallet: 5, throughputPalletAnnata: 25, opexEurAnnata: 1000 });
+  });
+});
+
+describe('M07-S02 — rumore analitico dell’olio riproducibile per seed', async () => {
+  const rng = await import('../../packages/simulation/src/rng');
+  it('stessa chiave (seed del mondo + ordinale di molitura) → stesso valore; seed diverso → valore diverso', () => {
+    expect(rng.lognormalMeanOne('sim5:mill:1:phenols', 0.2)).toBe(rng.lognormalMeanOne('sim5:mill:1:phenols', 0.2));
+    expect(rng.lognormalMeanOne('sim6:mill:1:phenols', 0.2)).not.toBe(rng.lognormalMeanOne('sim5:mill:1:phenols', 0.2));
+    expect(rng.lognormalMeanOne('sim5:mill:2:phenols', 0.2)).not.toBe(rng.lognormalMeanOne('sim5:mill:1:phenols', 0.2));
+  });
+});

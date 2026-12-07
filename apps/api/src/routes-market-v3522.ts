@@ -58,7 +58,7 @@ export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps)
   });
   // M06-S03: aste degli asset (OE-024, OE-077, OE-078)
   app.get('/api/v1/market/auctions', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionsView(pool, worldId, companyId, clock.now()); });
-  const AuctionBody = z.object({ assetType: z.enum(['agri_machine', 'site']), assetId: Uuid, startPriceEur: Money });
+  const AuctionBody = z.object({ assetType: z.enum(['agri_machine', 'site', 'agri_plot']), assetId: Uuid, startPriceEur: Money });
   app.post('/api/v1/market/auctions/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.auctionPublishPreview(pool, worldId, companyId, AuctionBody.parse(req.body), clock.now()); });
   app.post('/api/v1/market/auctions', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req);

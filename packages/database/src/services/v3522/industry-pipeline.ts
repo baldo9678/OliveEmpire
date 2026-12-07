@@ -248,7 +248,10 @@ export async function completeIndustryJob(tx: Tx, jobId: string, at: Date): Prom
   } else {
     const waitingH = Math.max(0, j.start_at.getTime() - l.produced_at.getTime()) / H_MS;
     const dmg = Number(l.decay_per_hour) / w.reg.param<number>('agriculture.harvest.fresh_decay_real_h');
-    const gen = { lotKey: j.id, cultivar: l.cultivar_code, health: Number(l.attributes.health), freshDecayPerH: w.reg.param<number>('agriculture.harvest.fresh_decay_real_h'), damageMultiplier: dmg, waitingH, millCondition, maturity: l.attributes.maturity!.oil };
+    // Riproducibilità (M07-S02): rumore analitico dal seed del mondo e dall'ordinale della molitura nel mondo, non
+    // dall'UUID casuale del lavoro → stesso seed e stesse decisioni, stessa analisi; seed diversi, analisi diverse.
+    const ord = await one<{ seed: string; n: string }>(tx, `SELECT w.seed, (SELECT count(*) FROM ind_jobs x WHERE x.world_id = w.id AND x.kind = 'fr' AND x.seq <= (SELECT seq FROM ind_jobs WHERE id = $1))::text AS n FROM worlds w WHERE w.id = $2`, [j.id, j.world_id]);
+    const gen = { lotKey: `${ord.seed}:mill:${ord.n}`, cultivar: l.cultivar_code, health: Number(l.attributes.health), freshDecayPerH: w.reg.param<number>('agriculture.harvest.fresh_decay_real_h'), damageMultiplier: dmg, waitingH, millCondition, maturity: l.attributes.maturity!.oil };
     const a = generateOilLot(w.reg, gen); const Q = oilQuality(w.reg, a);
     const y = oilYield(w.reg, l.cultivar_code, l.attributes.maturity!.oil, j.quantity);
     const total = resv.reduce((s, r) => s.plus(r.quantity), D(0));
@@ -460,9 +463,9 @@ async function secondaryPlan(q: Queryable, w: WorldV3522, s: SiteRow, r: Seconda
   if (chain.outKg.minus(kg).gt(await freeCapacity(q, l.location_id))) blocked.push('Capienza della vasca insufficiente per l’aumento di massa (ingredienti)');
   return { l, blocked, plan: { method, product: r.product, kg, chain, levels }, oil };
 }
-export async function previewSecondary(q: Queryable, worldId: string, companyId: string, r: SecondaryRequest) {
+export async function previewSecondary(q: Queryable, worldId: string, companyId: string, r: SecondaryRequest, now: Date) {
   const s = await site(q, worldId, companyId, r.siteId); const w = await loadWorldV3522(q, worldId);
-  const p = await secondaryPlan(q, w, s, r, new Date());
+  const p = await secondaryPlan(q, w, s, r, now); // istante logico del mondo, non l'orologio reale
   const c = p.plan?.chain;
   const oilEur = p.oil.reduce((a, o) => a + o.liters * o.unitCost, 0);
   return { blocked: p.blocked, method: p.plan?.method ?? null, product: r.product,

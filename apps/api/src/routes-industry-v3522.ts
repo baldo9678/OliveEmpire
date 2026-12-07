@@ -172,7 +172,7 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/secondary/preview', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     const b = SecondaryBody.parse(req.body);
-    return v3522.previewSecondary(pool, worldId, companyId, { siteId: req.params.id, lotId: b.lotId, product: b.product, ...(b.kg ? { kg: b.kg } : {}) });
+    return v3522.previewSecondary(pool, worldId, companyId, { siteId: req.params.id, lotId: b.lotId, product: b.product, ...(b.kg ? { kg: b.kg } : {}) }, clock.now());
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/secondary', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');

@@ -155,7 +155,9 @@ export async function ensureSeasonRow(tx: Tx, w: WorldV3522, plotId: string, sea
 export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, slot: number, at: Date): Promise<number> {
   const w = await loadWorldV3522(tx, worldId); const reg = w.reg;
   const plots = await many<{ id: string; company_id: string; district_id: string; cultivar: string; tech: Tech; ha: string }>(tx,
-    'SELECT id, company_id, district_id, cultivar, tech, ha::text FROM agri_plots WHERE world_id = $1 ORDER BY id', [worldId]);
+    // Riproducibilità: gli appezzamenti della stessa azienda competono per la liquidità (acqua). Ordine per attributi
+    // di gioco (acquisizione, distretto, cultivar, tecnica, superficie), l'UUID solo tra appezzamenti economicamente identici.
+    'SELECT id, company_id, district_id, cultivar, tech, ha::text FROM agri_plots WHERE world_id = $1 ORDER BY company_id, acquired_at, district_id, cultivar, tech, ha, id', [worldId]);
   const climate = new Map((await many<{ district_id: string; rain_slots: string[]; et_shape: string[]; drought_class: number; heat: string }>(tx,
     'SELECT district_id, rain_slots::text[], et_shape::text[], drought_class, heat::text FROM world_climate WHERE world_id = $1 AND season_no = $2', [worldId, seasonNo])).map((c) => [c.district_id, c]));
   const eff = reg.param<number>('agriculture.climate.irrigation_efficiency');

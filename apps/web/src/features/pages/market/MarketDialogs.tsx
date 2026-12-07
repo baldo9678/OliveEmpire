@@ -109,7 +109,7 @@ export function BuyListingDialog({ l, sites, onClose, onDone, returnFocusRef }: 
 }
 
 // ------------------------------------------------------------------------------------------------ OE-077
-export interface EligibleAsset { id: string; type: string; assetType: 'agri_machine' | 'site' | null; label: string; district: string; reasons: string[]; eligible: boolean; snapshot: Record<string, unknown> }
+export interface EligibleAsset { id: string; type: string; assetType: 'agri_machine' | 'site' | 'agri_plot' | null; label: string; district: string; reasons: string[]; eligible: boolean; snapshot: Record<string, unknown> }
 interface AuctionPv { asset: { label: string; district: string; bookEur?: string; landEur?: string; buildingNetEur?: string; remainingLifeAnnate?: number }; durationH: number; endsAt: string; minRaiseFraction: number; feeRate: number; blocked: string[]; rules: string[] }
 export function PublishAuctionDialog({ assets, onClose, onDone, returnFocusRef }: { assets: EligibleAsset[]; onClose: () => void; onDone: () => void; returnFocusRef: FocusRef }) {
   const ok = assets.filter((a) => a.eligible && a.assetType);
@@ -130,8 +130,11 @@ export function PublishAuctionDialog({ assets, onClose, onDone, returnFocusRef }
       summary={<div className="oe-stack">
         {!ok.length ? <Banner tone="info">Nessun asset eleggibile: vedi i motivi nell’elenco dei tuoi asset.</Banner> : <>
           <label className="oe-field">Asset<select value={id} onChange={(e) => { setId(e.target.value); setPv(null); setDone(null); }}>{ok.map((x) => <option key={x.id} value={x.id}>{`${x.type} · ${x.label} · ${x.district}`}</option>)}</select></label>
-          {a ? <AssetCard code={a.assetType === 'site' ? 'SEDE' : String(a.snapshot.machineId ?? 'MEZZO')} title={a.label} subtitle={`${a.type} · ${a.district}`}
-            meta={[...(a.snapshot.bookEur ? [{ label: 'Valore di libro', value: <Money value={String(a.snapshot.bookEur)} /> }] : []), ...(a.snapshot.remainingLifeAnnate !== undefined ? [{ label: 'Vita residua', value: `${String(a.snapshot.remainingLifeAnnate)} annate` }] : [])]} /> : null}
+          {a ? <AssetCard code={a.assetType === 'site' ? 'SEDE' : a.assetType === 'agri_plot' ? String(a.snapshot.sku ?? 'TERRENO') : String(a.snapshot.machineId ?? 'MEZZO')} title={a.label} subtitle={`${a.type} · ${a.district}`}
+            meta={[...(a.snapshot.bookEur ? [{ label: 'Valore di libro', value: <Money value={String(a.snapshot.bookEur)} /> }] : []), ...(a.snapshot.remainingLifeAnnate !== undefined ? [{ label: 'Vita residua', value: `${String(a.snapshot.remainingLifeAnnate)} annate` }] : []),
+              ...(a.assetType === 'agri_plot' ? [{ label: 'Terreno a libro', value: <Money value={String(a.snapshot.landBookEur)} /> }, { label: 'Migliorie nette', value: <Money value={String(a.snapshot.improvementsBookEur)} /> },
+                { label: 'Età', value: `${String(a.snapshot.ageAnnate)} annate` }, { label: 'Salute / fertilità', value: `${fmt(Number(a.snapshot.health), 3)} / ${fmt(Number(a.snapshot.fertility), 3)}` }, { label: 'Riserve', value: fmt(Number(a.snapshot.reserves), 1) },
+                { label: 'Subentro', value: a.snapshot.basis === 'harvest_closed' ? 'raccolto dell’annata chiuso' : 'annata non avviata' }] : [])]} /> : null}
           <label className="oe-field">Prezzo di partenza (€)<input type="number" min={0.01} step={0.01} value={price} onChange={(e) => { setPrice(e.target.value); setPv(null); setDone(null); }} /></label>
           <div><Button variant="secondary" onClick={() => void preview()} {...(!price ? { disabledReason: 'Indica il prezzo di partenza' } : {})}>Calcola anteprima</Button></div>
         </>}

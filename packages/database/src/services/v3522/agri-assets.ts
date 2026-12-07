@@ -196,22 +196,24 @@ export async function materialStock(q: Queryable, companyId: string, districtId?
  */
 export async function chargeAgriAssetsForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<number> {
   const w = await loadWorldV3522(tx, worldId);
-  const items: Array<{ type: 'machine' | 'irrigation'; id: string; companyId: string; capex: string; life: number; depreciated: string; maintFrac: number }> = [];
+  /** `capex`: base dell'ammortamento (costo del proprietario); `maintBase`: base della manutenzione (costo fisico; per i mezzi coincide). */
+  const items: Array<{ type: 'machine' | 'irrigation'; id: string; companyId: string; capex: string; maintBase?: string; life: number; depreciated: string; maintFrac: number }> = [];
   for (const m of await many<{ id: string; company_id: string; capex_eur: string; life_annate: number; depreciated_eur: string }>(tx,
     'SELECT id, company_id, capex_eur::text, life_annate, depreciated_eur::text FROM agri_machine_assets WHERE world_id = $1 AND acquired_season_no <= $2', [worldId, seasonNo])) {
     items.push({ type: 'machine', id: m.id, companyId: m.company_id, capex: m.capex_eur, life: m.life_annate, depreciated: m.depreciated_eur, maintFrac: w.reg.param<number>('agriculture.maintenance_asset_fraction') });
   }
-  for (const r of await many<{ plot_id: string; company_id: string; capex_eur: string; depreciated_eur: string; installed_at: Date }>(tx,
-    `SELECT i.plot_id, i.company_id, i.capex_eur::text, i.depreciated_eur::text, i.installed_at FROM agri_irrigation i WHERE i.world_id = $1 AND i.status = 'installed'`, [worldId])) {
+  for (const r of await many<{ plot_id: string; company_id: string; capex_eur: string; owner_cost_eur: string | null; depreciated_eur: string; installed_at: Date; life_annate: number | null }>(tx,
+    `SELECT i.plot_id, i.company_id, i.capex_eur::text, i.owner_cost_eur::text, i.depreciated_eur::text, i.installed_at, i.life_annate FROM agri_irrigation i WHERE i.world_id = $1 AND i.status = 'installed'`, [worldId])) {
     if (seasonPosition(w.clock, w.epoch, r.installed_at).season > seasonNo) continue;
-    items.push({ type: 'irrigation', id: r.plot_id, companyId: r.company_id, capex: r.capex_eur, life: w.reg.param<number>('agriculture.irrigation.life_annate'), depreciated: r.depreciated_eur, maintFrac: w.reg.param<number>('agriculture.irrigation.maintenance_fraction') });
+    // dopo una cessione del terreno: vita residua (M07-S02)
+    items.push({ type: 'irrigation', id: r.plot_id, companyId: r.company_id, capex: r.owner_cost_eur ?? r.capex_eur, maintBase: r.capex_eur, life: r.life_annate ?? w.reg.param<number>('agriculture.irrigation.life_annate'), depreciated: r.depreciated_eur, maintFrac: w.reg.param<number>('agriculture.irrigation.maintenance_fraction') });
   }
   let n = 0;
   for (const it of items) {
     const dep = D(it.capex).div(it.life).toDecimalPlaces(2);
     const residual = D(it.capex).minus(it.depreciated);
     const depNow = dep.lt(residual) ? dep : residual;
-    const maint = D(it.capex).times(it.maintFrac).toDecimalPlaces(2);
+    const maint = D(it.maintBase ?? it.capex).times(it.maintFrac).toDecimalPlaces(2);
     const ins = await maybeOne<{ asset_id: string }>(tx,
       `INSERT INTO agri_asset_season_charges(asset_type, asset_id, season_no, company_id, depreciation_eur, maintenance_eur) VALUES ($1,$2,$3,$4,$5,$6)
        ON CONFLICT DO NOTHING RETURNING asset_id`, [it.type, it.id, seasonNo, it.companyId, toMoneyString(depNow), toMoneyString(maint)]);

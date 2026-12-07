@@ -1,13 +1,13 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { auctionBidReservation, auctionMinNextBid, eventSpec, machineById, seasonPosition, unlockedLevels } from '@olive/simulation/v3522';
+import { auctionBidReservation, auctionMinNextBid, districtById, eventSpec, machineById, plotAge, seasonPosition, unlockedLevels } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
-import { ACCUMULATED_DEPRECIATION_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
+import { ACCUMULATED_DEPRECIATION_ACCOUNT, IRRIGATION_ASSET_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
 import { BUILDING_ACCOUNT, LAND_ACCOUNT, playerLevel, siteLimit } from './industry';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from './reservations';
@@ -21,13 +21,15 @@ import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from
  * - La migliore offerta vincola la liquidità dell'offerente (offerta + commissione, che il Master chiede di verificare
  *   lato acquirente); superata → rilascio contestuale. Niente ritiro dopo la prima offerta.
  * - Chiusura persistente (AUCTION_CLOSE, offline): il miglior offerente acquisisce automaticamente.
- * - Tipi trasferibili oggi: mezzi agricoli (restano nel loro distretto, nessun trasporto) e immobili di proprietà senza
- *   impianti installati. Impianti industriali (trasporto/installazione, P0-09) e terreni (subentro di stagione) bloccati.
+ * - Tipi trasferibili oggi: mezzi agricoli (restano nel loro distretto, nessun trasporto), immobili di proprietà senza
+ *   impianti installati e terreni acquistati (procedura di subentro approvata 2026-12-02, vedi `plotInfo`). Impianti
+ *   industriali (trasporto/installazione, P0-09) bloccati; la concessione starter non è mai cedibile.
  * - Contabilità del venditore: incasso, storno del costo e del fondo; differenza su 4950 Plusvalenze o 5950
  *   Minusvalenze da cessione cespiti (decisione del proprietario, 3.5.22.7).
  *   Acquirente: costo = offerta + commissione, capitalizzato nel conto dell'asset. La commissione esce dal sistema.
  */
-export type AuctionAssetType = 'agri_machine' | 'site';
+export type AuctionAssetType = 'agri_machine' | 'site' | 'agri_plot';
+const LAND_ACCOUNT_AGRI = '1500';
 /** Decisione del proprietario 2026-12-02 (3.5.22.7): plus/minusvalenze su conti dedicati; 5600 solo ammortamenti. */
 export const GAIN_ACCOUNT = '4950'; export const LOSS_ACCOUNT = '5950';
 const BID_RES = 'auction_bid';
@@ -37,8 +39,14 @@ const UUID = /^[0-9a-f-]{36}$/i;
 interface AssetInfo { assetType: AuctionAssetType; id: string; companyId: string; districtId: string; label: string; snapshot: Record<string, unknown>; feeKey: string; blockers: string[] }
 
 // ------------------------------------------------------------------------------------------------ adattatori per tipo
+/**
+ * Vita residua: `life_annate` vale dall'annata di acquisizione dell'attuale proprietario (dopo un'asta è già la vita
+ * residua), quindi si contano solo le chiusure d'annata da quell'annata in poi. Correzione M07-S02: prima si contavano
+ * anche le annate del venditore, già sottratte al trasferimento (doppio conteggio dopo una cessione).
+ */
 async function machineRemainingLife(q: Queryable, id: string, life: number): Promise<number> {
-  const r = await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM agri_asset_season_charges WHERE asset_type = 'machine' AND asset_id = $1`, [id]);
+  const r = await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM agri_asset_season_charges c JOIN agri_machine_assets m ON m.id = c.asset_id
+     WHERE c.asset_type = 'machine' AND c.asset_id = $1 AND c.season_no >= m.acquired_season_no`, [id]);
   return life - Number(r.n);
 }
 async function machineInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock: boolean): Promise<AssetInfo | null> {
@@ -82,9 +90,59 @@ async function siteInfo(q: Queryable, w: WorldV3522, id: string, lock: boolean):
     snapshot: { levels: { production: s.production_level, warehouse: s.warehouse_level, office: s.office_level }, landEur: s.land_eur, buildingNetEur: money(D(s.building_eur).minus(s.depreciated_eur)),
       originAcquiredAt: (s.origin_acquired_at ?? s.acquired_at).toISOString(), transfers: s.transfers } };
 }
+/** Valori di libro dell'appezzamento: terreno (1500), impianto irriguo netto e rinnovi capitalizzati (1510). */
+async function plotBook(q: Queryable, plotId: string) {
+  const p = await one<{ land: string; renewals: string; irr_capex: string | null; irr_dep: string | null; irr_status: string | null }>(q,
+    `SELECT coalesce(p.land_book_eur, (SELECT total_eur FROM land_purchases WHERE plot_id = p.id), 0)::text AS land,
+            (coalesce(p.renewal_book_eur, 0) + coalesce((SELECT sum(r.cost_eur) FROM agri_renewals r WHERE r.plot_id = p.id AND r.status = 'completed' AND r.completed_at > coalesce(p.owner_since_at, '-infinity')), 0))::text AS renewals,
+            coalesce(i.owner_cost_eur, i.capex_eur)::text AS irr_capex, i.depreciated_eur::text AS irr_dep, i.status AS irr_status
+       FROM agri_plots p LEFT JOIN agri_irrigation i ON i.plot_id = p.id WHERE p.id = $1`, [plotId]);
+  const irrInstalled = p.irr_status === 'installed';
+  return { land: D(p.land), renewals: D(p.renewals), irrCapex: D(irrInstalled ? p.irr_capex! : 0), irrDep: D(irrInstalled ? p.irr_dep! : 0), irrInstalled };
+}
+
+/**
+ * Procedura di subentro (approvata dal proprietario 2026-12-02). Cessione ammessa solo:
+ * - «fuori stagione»: annata dell'appezzamento non ancora avviata (nessun passaggio eseguito o autorizzato, nulla
+ *   raccolto) → l'acquirente subentra nell'intera annata; oppure
+ * - «raccolto chiuso»: raccolta dell'annata completata → l'annata resta chiusa alla raccolta anche per l'acquirente.
+ * Lo stato biologico (età, salute, fertilità, riserve, acqua, storico) passa invariato; la concessione starter mai.
+ */
+async function plotInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock: boolean): Promise<AssetInfo | null> {
+  const p = await maybeOne<{ id: string; company_id: string; world_id: string; district_id: string; sku: string; cultivar: string; tech: string; ha: string; purchase_age: number; acquired_season_no: number; origin: string; transfers: number }>(q,
+    `SELECT id, company_id, world_id, district_id, sku, cultivar, tech, ha::text, purchase_age, acquired_season_no, origin, transfers FROM agri_plots WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
+  if (!p || p.world_id !== w.id) return null;
+  const season = seasonPosition(w.clock, w.epoch, now).season;
+  const st = await one<{ health: string; fertility: string; reserves: string; renewed_season_no: number | null; renewal_age: number | null }>(q,
+    `SELECT health::text, fertility::text, reserves::text, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [p.id]);
+  const blockers: string[] = [];
+  if (p.origin === 'starter_grant') blockers.push('Concessione starter gratuita: non cedibile, vendibile o messa all’asta');
+  if (await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND status IN ('proposed','authorized','running','blocked')`, [p.id])) blockers.push('Lavorazioni agricole autorizzate o in corso');
+  if (await maybeOne(q, `SELECT 1 FROM agri_renewals WHERE plot_id = $1 AND status = 'running'`, [p.id])) blockers.push('Rinnovo dell’impianto arboreo in corso');
+  if (await maybeOne(q, `SELECT 1 FROM agri_irrigation WHERE plot_id = $1 AND status = 'installing'`, [p.id])) blockers.push('Impianto irriguo in installazione');
+  if (await maybeOne(q, `SELECT 1 FROM resource_bookings WHERE resource_key = $1 AND state = 'active' AND upper(period) > $2`, [`plot:${p.id}`, now])) blockers.push('Appezzamento impegnato da una lavorazione');
+  const ps = await maybeOne<{ harvested_kg: string; harvest_closed: boolean }>(q, 'SELECT harvested_kg::text, harvest_closed FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2', [p.id, season]);
+  const harvested = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND kind = 'harvest' AND status = 'completed'`, [p.id, season]);
+  const worked = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND status = 'completed'`, [p.id, season]);
+  const basis: 'before_season_work' | 'harvest_closed' | null = harvested || ps?.harvest_closed ? 'harvest_closed' : !worked && Number(ps?.harvested_kg ?? 0) === 0 ? 'before_season_work' : null;
+  if (!basis) blockers.push(`Annata ${season} avviata e raccolto non chiuso: cessione solo prima delle lavorazioni dell’annata o a raccolta completata`);
+  const book = await plotBook(q, p.id);
+  const age = plotAge(p.purchase_age, p.acquired_season_no, season, { seasonNo: st.renewed_season_no, age: st.renewal_age });
+  return { assetType: 'agri_plot', id: p.id, companyId: p.company_id, districtId: p.district_id, feeKey: 'market.p2p_fee_land', blockers,
+    label: `${p.sku} · ${p.cultivar} ${p.tech} · ${Number(p.ha)} ha`,
+    snapshot: { sku: p.sku, cultivar: p.cultivar, tech: p.tech, ha: p.ha, ageAnnate: age, seasonNo: season, basis, health: Number(st.health), fertility: Number(st.fertility), reserves: Number(st.reserves),
+      irrigation: book.irrInstalled, landBookEur: money(book.land), improvementsBookEur: money(book.renewals.plus(book.irrCapex).minus(book.irrDep)), transfers: p.transfers } };
+}
 async function assetInfo(q: Queryable, w: WorldV3522, type: AuctionAssetType, id: string, now: Date, lock = false): Promise<AssetInfo | null> {
   if (!UUID.test(id)) return null;
-  return type === 'agri_machine' ? machineInfo(q, w, id, now, lock) : type === 'site' ? siteInfo(q, w, id, lock) : null;
+  return type === 'agri_machine' ? machineInfo(q, w, id, now, lock) : type === 'site' ? siteInfo(q, w, id, lock) : type === 'agri_plot' ? plotInfo(q, w, id, now, lock) : null;
+}
+
+/** L'appezzamento in un'asta attiva non riceve nuove lavorazioni, rinnovi o impianti (chiamato dai flussi agricoli). */
+export async function assertPlotsNotAtAuction(q: Queryable, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  if (await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_type = 'agri_plot' AND status = 'active' AND asset_id = ANY($1::uuid[])`, [ids]))
+    throw new DomainError('ACTION_BLOCKED', 'Terreno in asta: nessuna nuova lavorazione fino alla chiusura', { reason: 'AUCTION_ACTIVE' });
 }
 
 /** Il mezzo in un'asta attiva non può essere usato in nuovi passaggi (chiamato da ownedMachineRows). */
@@ -92,6 +150,49 @@ export async function assertMachinesNotAtAuction(q: Queryable, ids: string[]): P
   if (!ids.length) return;
   if (await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_type = 'agri_machine' AND status = 'active' AND asset_id = ANY($1::uuid[])`, [ids]))
     throw new DomainError('ACTION_BLOCKED', 'Mezzo in asta: non utilizzabile fino alla chiusura', { reason: 'AUCTION_ACTIVE' });
+}
+
+const ASSET_LABEL: Record<AuctionAssetType, string> = { agri_machine: 'mezzo agricolo', site: 'immobile', agri_plot: 'terreno' };
+
+/**
+ * Subentro nel terreno: registri proprietari aggiornati nella stessa transazione della liquidazione. Stato biologico,
+ * età (età d'acquisto e annata originali), acqua, storico di lavorazioni e stagioni restano sull'appezzamento; i
+ * contatori NPC non cambiano; la superficie controllata del distretto non cambia (passa solo di mano).
+ * Costo dell'acquirente ripartito tra terreno, impianto irriguo e rinnovi sui valori netti del venditore.
+ */
+async function transferPlot(tx: Tx, w: WorldV3522, a: { id: string; asset_id: string; seller_company_id: string }, buyerId: string, priceEur: Decimal, feeEur: Decimal, at: Date, season: number) {
+  const info = (await plotInfo(tx, w, a.asset_id, at, true))!;
+  const b = await plotBook(tx, a.asset_id);
+  const irrNet = b.irrCapex.minus(b.irrDep);
+  const book = b.land.plus(irrNet).plus(b.renewals);
+  const sellerLines: Array<{ accountCode: string; credit?: string; debit?: string }> = [
+    ...(b.land.gt(0) ? [{ accountCode: LAND_ACCOUNT_AGRI, credit: money(b.land) }] : []),
+    ...(b.irrCapex.gt(0) ? [{ accountCode: IRRIGATION_ASSET_ACCOUNT, credit: money(b.irrCapex) }] : []),
+    ...(b.irrDep.gt(0) ? [{ accountCode: ACCUMULATED_DEPRECIATION_ACCOUNT, debit: money(b.irrDep) }] : []),
+    ...(b.renewals.gt(0) ? [{ accountCode: IRRIGATION_ASSET_ACCOUNT, credit: money(b.renewals) }] : []),
+  ];
+  const cost = priceEur.plus(feeEur);
+  const zeroBasis = !book.gt(0);
+  // ripartizione proporzionale; arrotondamento sul terreno; base nulla → tutto al terreno (non ammortizzabile), segnalato
+  const irrShare = book.gt(0) ? cost.times(irrNet).div(book).toDecimalPlaces(2, 1) : D(0);
+  const renShare = book.gt(0) ? cost.times(b.renewals).div(book).toDecimalPlaces(2, 1) : D(0);
+  const landShare = cost.minus(irrShare).minus(renShare);
+  const buyerLines = [...(landShare.gt(0) ? [{ accountCode: LAND_ACCOUNT_AGRI, debit: money(landShare) }] : []),
+    ...(irrShare.plus(renShare).gt(0) ? [{ accountCode: IRRIGATION_ASSET_ACCOUNT, debit: money(irrShare.plus(renShare)) }] : [])];
+  if (b.irrInstalled) {
+    const used = await one<{ n: string }>(tx, `SELECT count(*)::text AS n FROM agri_asset_season_charges WHERE asset_type = 'irrigation' AND asset_id = $1`, [a.asset_id]);
+    const remaining = Math.max(1, w.reg.param<number>('agriculture.irrigation.life_annate') - Number(used.n));
+    await tx.query(`UPDATE agri_irrigation SET company_id = $2, owner_cost_eur = $3, depreciated_eur = 0, life_annate = $4, transfers = transfers + 1 WHERE plot_id = $1`, [a.asset_id, buyerId, money(irrShare), remaining]);
+  }
+  await tx.query(`UPDATE agri_plots SET company_id = $2, land_book_eur = $3, renewal_book_eur = $4, owner_since_at = $5, transfers = transfers + 1 WHERE id = $1`,
+    [a.asset_id, buyerId, money(landShare), money(renShare), at]);
+  // raccolto chiuso: l'annata resta chiusa alla raccolta anche per l'acquirente (nessun secondo raccolto)
+  if (info.snapshot.basis === 'harvest_closed') await tx.query('UPDATE agri_plot_seasons SET harvest_closed = true WHERE plot_id = $1 AND season_no = $2', [a.asset_id, season]);
+  await tx.query('UPDATE district_land_ledger SET version = version + 1 WHERE world_id = $1 AND district_id = $2', [w.id, info.districtId]);
+  const bid = await one<{ amount_eur: string; fee_eur: string }>(tx, 'SELECT b.amount_eur::text, b.fee_eur::text FROM mkt_auctions a JOIN mkt_auction_bids b ON b.id = a.best_bid_id WHERE a.id = $1', [a.id]);
+  await tx.query(`INSERT INTO agri_plot_transfers(world_id, plot_id, auction_id, seller_company_id, buyer_company_id, season_no, basis, state_snapshot, price_eur, fee_eur, transferred_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [w.id, a.asset_id, a.id, a.seller_company_id, buyerId, season, info.snapshot.basis, JSON.stringify(info.snapshot), bid.amount_eur, bid.fee_eur, at]);
+  return { book, sellerLines, buyerLines, zeroBasis };
 }
 
 /** Trasferimento della proprietà con le scritture del venditore e dell'acquirente. */
@@ -109,6 +210,9 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
     buyerLines = [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: money(cost) }];
     await tx.query(`UPDATE agri_machine_assets SET company_id = $2, capex_eur = $3, depreciated_eur = 0, life_annate = $4, acquired_at = $5, acquired_season_no = $6,
         origin_acquired_at = coalesce(origin_acquired_at, acquired_at), transfers = transfers + 1 WHERE id = $1`, [a.asset_id, buyerId, money(cost), remaining, at, season]);
+  } else if (a.asset_type === 'agri_plot') {
+    const r = await transferPlot(tx, w, a, buyerId, priceEur, feeEur, at, season);
+    book = r.book; assetAccountLines = r.sellerLines; buyerLines = r.buyerLines; zeroBasis = r.zeroBasis;
   } else {
     const s = await one<{ land_eur: string; building_eur: string; depreciated_eur: string }>(tx, 'SELECT land_eur::text, building_eur::text, depreciated_eur::text FROM ind_sites WHERE id = $1 FOR UPDATE', [a.asset_id]);
     const landBook = D(s.land_eur); const buildBook = D(s.building_eur).minus(s.depreciated_eur); book = landBook.plus(buildBook);
@@ -129,11 +233,11 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
   }
   // venditore: incasso dell'offerta, storno del cespite; differenza come rettifica di valore (5600)
   const diff = priceEur.minus(book);
-  await postEntry(tx, { companyId: a.seller_company_id, eventId: ev, postingKey: 'seller', effectiveAt: at, description: `Cessione all’asta (${a.asset_type === 'site' ? 'immobile' : 'mezzo agricolo'})`,
+  await postEntry(tx, { companyId: a.seller_company_id, eventId: ev, postingKey: 'seller', effectiveAt: at, description: `Cessione all’asta (${ASSET_LABEL[a.asset_type]})`,
     lines: [{ accountCode: '1000', debit: money(priceEur) }, ...assetAccountLines, ...(diff.gt(0) ? [{ accountCode: GAIN_ACCOUNT, credit: money(diff) }] : diff.lt(0) ? [{ accountCode: LOSS_ACCOUNT, debit: money(diff.neg()) }] : [])] });
   // acquirente: costo = offerta + commissione, pagato con la liquidità vincolata
   await consumeCashReservation(tx, buyerId, BID_RES, (await one<{ id: string }>(tx, 'SELECT best_bid_id AS id FROM mkt_auctions WHERE id = $1', [a.id])).id, money(priceEur.plus(feeEur)));
-  await postEntry(tx, { companyId: buyerId, eventId: ev, postingKey: 'buyer', effectiveAt: at, description: `Acquisto all’asta (${a.asset_type === 'site' ? 'immobile' : 'mezzo agricolo'}), commissione inclusa`,
+  await postEntry(tx, { companyId: buyerId, eventId: ev, postingKey: 'buyer', effectiveAt: at, description: `Acquisto all’asta (${ASSET_LABEL[a.asset_type]}), commissione inclusa`,
     lines: [...buyerLines, { accountCode: '1000', credit: money(priceEur.plus(feeEur)) }] });
   return { bookEur: book, resultEur: diff, zeroBasis };
 }
@@ -141,7 +245,7 @@ async function transferAsset(tx: Tx, w: WorldV3522, a: { id: string; asset_type:
 // ------------------------------------------------------------------------------------------------ pubblicazione (OE-077)
 export interface AuctionRequest { assetType: AuctionAssetType; assetId: string; startPriceEur: string }
 async function publishPlan(q: Queryable, w: WorldV3522, companyId: string, r: AuctionRequest, now: Date, lock: boolean) {
-  if (r.assetType !== 'agri_machine' && r.assetType !== 'site') throw new DomainError('VALIDATION_ERROR', 'Tipo di asset non vendibile all’asta in questa versione');
+  if (r.assetType !== 'agri_machine' && r.assetType !== 'site' && r.assetType !== 'agri_plot') throw new DomainError('VALIDATION_ERROR', 'Tipo di asset non vendibile all’asta in questa versione');
   const a = await assetInfo(q, w, r.assetType, r.assetId, now, lock);
   if (!a || a.companyId !== companyId) throw new DomainError('NOT_FOUND', 'Asset inesistente o di un’altra azienda');
   const blockers = [...a.blockers];
@@ -157,7 +261,8 @@ export async function auctionPublishPreview(q: Queryable, worldId: string, compa
   return { asset: { type: p.a.assetType, id: p.a.id, label: p.a.label, district: p.a.districtId, ...p.a.snapshot }, startPriceEur: r.startPriceEur, durationH: p.durationH, endsAt: p.endsAt.toISOString(),
     minRaiseFraction: p.minRaise, feeRate: p.feeRate, feeKey: p.a.feeKey, blocked: p.blockers,
     rules: ['Durata, rilancio minimo e commissione dal registro, fissati all’apertura.', 'Nessun ritiro dopo la prima offerta; senza offerte l’asset torna disponibile alla chiusura.',
-      'La commissione è a carico dell’acquirente e vincolata con la sua offerta.', 'Il mezzo in asta non è utilizzabile; storia, età e vita residua passano all’acquirente.'] };
+      'La commissione è a carico dell’acquirente e vincolata con la sua offerta.', 'Il mezzo in asta non è utilizzabile; storia, età e vita residua passano all’acquirente.',
+      'Terreni: cessione solo prima delle lavorazioni dell’annata o a raccolta completata; stato biologico, età, impianto irriguo e storico passano invariati; un solo raccolto per annata.'] };
 }
 export async function publishAuction(pool: pg.Pool, i: { worldId: string; companyId: string; request: AuctionRequest; idempotencyKey: string; now: Date }) {
   return withTx(pool, async (tx) => {
@@ -197,6 +302,13 @@ async function bestBid(q: Queryable, a: AuctionRow) {
 }
 /** Vincoli dell'acquirente (Master §11: unlock, limiti): per gli immobili limite sedi e livelli sbloccati. */
 async function buyerBlockers(q: Queryable, w: WorldV3522, a: AuctionRow, buyerId: string): Promise<string[]> {
+  if (a.asset_type === 'agri_plot') { // limite antitrust (Master §3, `land.company_area_cap`): quota dell'area nominale del distretto
+    const p = await one<{ district_id: string; ha: string }>(q, 'SELECT district_id, ha::text FROM agri_plots WHERE id = $1', [a.asset_id]);
+    const d = districtById(w.reg, p.district_id)!;
+    const own = await one<{ ha: string }>(q, 'SELECT coalesce(sum(ha),0)::text AS ha FROM agri_plots WHERE world_id = $1 AND company_id = $2 AND district_id = $3', [w.id, buyerId, p.district_id]);
+    const share = D(own.ha).plus(p.ha).div(d.nominalHa); const cap = D(w.reg.param<number>('land.company_area_cap'));
+    return share.gt(cap) ? [`Limite aziendale del distretto superato (${share.times(100).toFixed(2)}% > ${cap.times(100).toFixed(0)}% dell’area nominale)`] : [];
+  }
   if (a.asset_type !== 'site') return [];
   const b: string[] = [];
   const pl = await playerLevel(q, buyerId); const lim = await siteLimit(q, w, buyerId, pl);
@@ -274,6 +386,10 @@ export async function closeAuction(tx: Tx, auctionId: string, at: Date): Promise
     return status;
   };
   if (!best) return finish('unsold', { outcome: 'unsold', reason: 'Nessuna offerta: asset disponibile al venditore' });
+  if (a.asset_type === 'agri_plot') { // stesso ordine di lock dell'acquisto NPC: azienda → registro del distretto → cassa
+    await tx.query('SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', [best.bidder_company_id]);
+    await tx.query('SELECT 1 FROM district_land_ledger WHERE world_id = $1 AND district_id = $2 FOR UPDATE', [a.world_id, a.district_id]);
+  }
   await lockOwnCash(tx, best.bidder_company_id);
   const info = await assetInfo(tx, w, a.asset_type, a.asset_id, at, true);
   const blockers = !info ? ['Asset non più esistente'] : info.companyId !== a.seller_company_id ? ['Asset non più del venditore'] : [...info.blockers, ...await buyerBlockers(tx, w, a, best.bidder_company_id)];
@@ -320,9 +436,11 @@ export async function auctionsView(q: Queryable, worldId: string, companyId: str
   for (const a of await many<{ id: string; kind: string; family: string | null; level: number; district_id: string }>(q, `SELECT a.id, a.kind, a.family, a.level, s.district_id FROM ind_assets a JOIN ind_sites s ON s.id = a.site_id WHERE a.company_id = $1 AND a.world_id = $2 AND a.status <> 'retired' ORDER BY a.kind, a.family, a.level`, [companyId, worldId]))
     elig.push({ id: a.id, type: a.kind === 'machine' ? 'macchina industriale' : a.kind === 'inox' ? 'serbatoio inox' : 'blocco silos', assetType: null, label: `${a.family ?? (a.kind === 'inox' ? 'Inox' : 'Silos')} L${a.level}`, district: a.district_id,
       reasons: ['Trasporto e reinstallazione presso l’acquirente senza preventivo (matrice delle distanze P0-09 e costi di installazione da approvare)'], eligible: false, snapshot: {} });
-  for (const p of await many<{ id: string; sku: string; cultivar: string; ha: string; district_id: string; origin: string }>(q, `SELECT id, sku, cultivar, ha::text, district_id, origin FROM agri_plots WHERE company_id = $1 AND world_id = $2 ORDER BY acquired_at`, [companyId, worldId]))
-    elig.push({ id: p.id, type: 'terreno', assetType: null, label: `${p.sku} · ${p.cultivar} · ${Number(p.ha)} ha`, district: p.district_id,
-      reasons: [p.origin === 'starter_grant' ? 'Concessione starter gratuita: non cedibile, vendibile o messa all’asta' : 'Regole di subentro nella campagna agricola da approvare (procedura proposta in docs/M07_S01_Decisioni.md)'], eligible: false, snapshot: {} });
+  for (const p of await many<{ id: string }>(q, 'SELECT id FROM agri_plots WHERE company_id = $1 AND world_id = $2 ORDER BY acquired_at, id', [companyId, worldId])) {
+    const i = (await plotInfo(q, w, p.id, now, false))!; const active = rows.some((r) => r.status === 'active' && r.asset_id === p.id);
+    const reasons = [...i.blockers, ...(active ? ['Già in asta'] : [])];
+    elig.push({ id: i.id, type: 'terreno', assetType: 'agri_plot', label: i.label, district: i.districtId, reasons, eligible: !reasons.length, snapshot: i.snapshot });
+  }
   return {
     auctions: rows.map(dto),
     params: { durationH: w.reg.param<number>('market.auction_h'), minRaise: w.reg.param<number>('market.auction_min_raise_fraction'),

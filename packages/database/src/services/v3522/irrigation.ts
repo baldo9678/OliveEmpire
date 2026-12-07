@@ -8,6 +8,7 @@ import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522 } from './context';
+import { assertPlotsNotAtAuction } from './auctions';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { lockOwnCash } from '../context';
 import type pg from 'pg';
@@ -99,6 +100,7 @@ export async function installIrrigation(pool: pg.Pool, i: InstallIrrigationInput
       if (prev.plot_id !== i.plotId) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro terreno');
       return { created: false, irrigation: await irrigationForPlot(tx, i.plotId) };
     }
+    await assertPlotsNotAtAuction(tx, [plot.id]); // M07-S02: terreno in asta, nessun nuovo impianto
     const cur = await irrigationForPlot(tx, i.plotId);
     if (cur.status !== 'none') throw new DomainError('IRRIGATION_ALREADY_INSTALLED', cur.status === 'installed' ? 'Il terreno ha già un impianto irriguo' : 'Installazione già in corso su questo terreno');
     const { plan, blocked } = planOrBlock(w.reg, plot.ha);

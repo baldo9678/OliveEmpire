@@ -135,6 +135,21 @@ describe('Simulazione integrata di 5 annate (clima sintetico di test)', () => {
         expect(Number(ps.harvested_kg) + Number(ps.lost_kg)).toBeCloseTo(Number(ps.crop_yield_kg), 2);
       }
     }
+    if (process.env.SIM5_DUMP) {
+      const noc = cos[0]!;
+      const led = await many<{ at: string; d: string; amt: string; ev: string }>(pool, `SELECT e.effective_at::text AS at, e.description AS d, (l.debit - l.credit)::text AS amt, e.event_id AS ev FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+        WHERE e.company_id = $1 AND a.code = '1000' ORDER BY e.effective_at, e.created_at, e.id`, [noc.companyId]);
+      const evs = await many(pool, `SELECT type, execute_at::text, priority, status, payload::text FROM scheduled_events WHERE world_id = $1 ORDER BY execute_at, priority, id`, [worldId]);
+      // impronta per il confronto tra esecuzioni (riproducibilità): saldi di tutti i conti, lotti con quantità e qualità
+      const fp = [];
+      for (const c of cos) {
+        const acc = await many<{ code: string; b: string }>(pool, 'SELECT code, balance::text AS b FROM accounts WHERE company_id = $1 AND balance <> 0 ORDER BY code', [c.companyId]);
+        const lots = await many<{ p: string; st: string; q: string; qs: string | null; bv: string }>(pool, `SELECT product_code AS p, status AS st, quantity::text AS q, quality_score::text AS qs, book_value::text AS bv FROM inventory_lots WHERE company_id = $1 ORDER BY product_code, status, quantity, quality_score, book_value`, [c.companyId]);
+        const je = await one<{ n: string; d: string }>(pool, 'SELECT count(DISTINCT e.id)::text AS n, coalesce(sum(l.debit),0)::text AS d FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id WHERE e.company_id = $1', [c.companyId]);
+        fp.push({ starter: c.name, accounts: acc, lots, journal: je });
+      }
+      writeFileSync(process.env.SIM5_DUMP, JSON.stringify({ fp, led: led.map((x) => ({ at: x.at, d: x.d, amt: x.amt })), evs: evs.map((e) => ({ ...(e as object), payload: undefined })) }, null, 1));
+    }
     for (const c of cos) {
       expect((await one<{ d: string }>(pool, 'SELECT (coalesce(sum(debit),0) - coalesce(sum(credit),0))::text AS d FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id WHERE e.company_id = $1', [c.companyId])).d).toBe('0.00');
       expect(await withTx(pool, (tx) => v3522.inventoryInvariantViolations(tx, c.companyId))).toEqual([]);

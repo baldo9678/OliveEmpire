@@ -10,6 +10,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { onPackagedOutput } from './commercial-s02';
 import { INVENTORY_ACCOUNT } from './agri-assets';
 import { blockedError, siteFor } from './industry';
 import { closeWarehouseReservation, reserveWarehousePlaces, warehouseState } from './industry-lifecycle';
@@ -266,6 +267,8 @@ export async function completePack(tx: Tx, jobId: string, at: Date): Promise<boo
   if (src.container_id) await containerEmptied(tx, src.container_id, j.company_id, at, { jobId: j.id });
   await tx.query(`UPDATE ind_jobs SET status = 'completed', work_h = $2, detail = detail || $3::jsonb WHERE id = $1`, [j.id, workH.toFixed(4), JSON.stringify({ outputs: [{ lotId: out.id, qty: Number(j.quantity) }], valueEur: value.toFixed(4) })]);
   await writeOutbox(tx, { worldId: j.world_id, companyId: j.company_id, type: 'PACK_JOB_COMPLETED', aggregateType: 'ind_job', aggregateId: j.id, payload: { lotId: out.id, formatId: d.formatId, units: d.units }, actor: 'engine:3.5.22' });
+  // M07-S02: l'output confezionato con referenza è riservato subito alle commesse B2B aperte (priorità, compatibilità)
+  if (d.reference) await onPackagedOutput(tx, w, j.company_id);
   await pumpPack(tx, w, j.site_id, j.family, at);
   return true;
 }

@@ -1,0 +1,77 @@
+fresh ok 02f7b471-25f4-4008-99a0-fccb05eaab18 IT-NOCELLARA-01 
+PASS desktop: fixture olive fresche di prova (3.000 kg)
+PASS desktop: OE-075 anteprima: valore 2.000,00, commissione 0% dal registro, attributi dal lotto
+shot desktop-07-pubblica-inserzione
+PASS desktop: OE-075 inserzione creata con riserva fisica di 2.500 kg
+PASS desktop: OE-023 le mie inserzioni: attiva, prezzo modificabile
+shot desktop-01-mie-inserzioni
+capital ok 
+PASS desktop: fixture capitale di prova acquirente
+PASS desktop: OE-005 offerte NPC bloccate dal seed (P0-12), trasporto da matrice (P0-09), materiali e packaging disponibili
+PASS desktop: OE-005 ancore di riferimento dichiarate come non offerte
+PASS desktop: OE-005 senza overflow orizzontale
+shot desktop-02-mercato
+PASS desktop: OE-023 preventivo del server: merce 1.275,00 + trasporto locale 7,50 = 1.282,50; residuo 1.000
+PASS desktop: OE-076 dialogo di conferma senza overflow
+shot desktop-03-p2p-preventivo
+PASS desktop: OE-076 acquisto confermato: contratto accettato, merce/liquidità riservate
+contracts ok 1 
+PASS desktop: fixture partenza e arrivo anticipato del contratto
+PASS desktop: OE-023 contratto di acquisto consegnato con merce, trasporto e totale
+shot desktop-04-contratti
+shot desktop-06-venditore
+PASS desktop: venditore: residuo 1.000 kg, contratto di vendita consegnato
+PASS desktop: OE-074 bloccato con motivo P0-12, conferma disabilitata
+PASS desktop: mezzo agricolo del venditore acquistato
+PASS desktop: OE-024 impianti e terreni non trasferibili con motivo
+PASS desktop: OE-077 durata 24 h, rilancio 1%, commissione 1% dal registro
+shot desktop-08-pubblica-asta
+PASS desktop: OE-078 offerta 10.000,00 + commissione 100,00 = 10.100,00 vincolati
+shot desktop-09-rilancio
+PASS desktop: OE-024 in testa con liquidità vincolata
+PASS desktop: OE-024 senza overflow orizzontale
+shot desktop-05-aste
+auctions ok 1 
+PASS desktop: fixture chiusura anticipata dell'asta
+PASS desktop: asta aggiudicata all'acquirente alla chiusura (offline)
+shot desktop-10-asta-aggiudicata
+PASS desktop: nessun errore JavaScript
+fresh ok 8069e7d8-418f-4b9f-a7b4-23c8626a57ed IT-NOCELLARA-01 
+PASS mobile: fixture olive fresche di prova (3.000 kg)
+PASS mobile: OE-075 anteprima: valore 2.000,00, commissione 0% dal registro, attributi dal lotto
+shot mobile-07-pubblica-inserzione
+PASS mobile: OE-075 inserzione creata con riserva fisica di 2.500 kg
+PASS mobile: OE-023 le mie inserzioni: attiva, prezzo modificabile
+shot mobile-01-mie-inserzioni
+capital ok 
+PASS mobile: fixture capitale di prova acquirente
+PASS mobile: OE-005 offerte NPC bloccate dal seed (P0-12), trasporto da matrice (P0-09), materiali e packaging disponibili
+PASS mobile: OE-005 ancore di riferimento dichiarate come non offerte
+PASS mobile: OE-005 senza overflow orizzontale
+shot mobile-02-mercato
+PASS mobile: OE-023 preventivo del server: merce 1.275,00 + trasporto locale 7,50 = 1.282,50; residuo 1.000
+PASS mobile: OE-076/OE-099 dialogo di conferma senza overflow
+shot mobile-03-p2p-preventivo
+PASS mobile: OE-076 acquisto confermato: contratto accettato, merce/liquidità riservate
+contracts ok 1 
+PASS mobile: fixture partenza e arrivo anticipato del contratto
+PASS mobile: OE-023 contratto di acquisto consegnato con merce, trasporto e totale
+shot mobile-04-contratti
+shot mobile-06-venditore
+PASS mobile: venditore: residuo 1.000 kg, contratto di vendita consegnato
+PASS mobile: OE-074 bloccato con motivo P0-12, conferma disabilitata
+PASS mobile: mezzo agricolo del venditore acquistato
+PASS mobile: OE-024 impianti e terreni non trasferibili con motivo
+PASS mobile: OE-077 durata 24 h, rilancio 1%, commissione 1% dal registro
+shot mobile-08-pubblica-asta
+PASS mobile: OE-078 offerta 10.000,00 + commissione 100,00 = 10.100,00 vincolati
+shot mobile-09-rilancio
+PASS mobile: OE-024 in testa con liquidità vincolata
+PASS mobile: OE-024 senza overflow orizzontale
+shot mobile-05-aste
+auctions ok 1 
+PASS mobile: fixture chiusura anticipata dell'asta
+PASS mobile: asta aggiudicata all'acquirente alla chiusura (offline)
+shot mobile-10-asta-aggiudicata
+PASS mobile: nessun errore JavaScript
+RISULTATO 48/48

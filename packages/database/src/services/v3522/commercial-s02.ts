@@ -1,0 +1,208 @@
+import { DomainError } from '@olive/shared';
+import { agentPlan, agentTypes, allocateB2B, b2bPenaltyFraction, officeCrmCapacity, packFormat, retailLevels, seasonPosition } from '@olive/simulation/v3522';
+import type pg from 'pg';
+import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { writeOutbox } from '../outbox';
+import { loadWorldV3522, type WorldV3522 } from './context';
+import { COMMERCIAL_BLOCKS } from './commercial';
+import { reserveLot } from './reservations';
+
+/**
+ * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
+ * Implementato ciò che non dipende dai parametri sospesi:
+ * - CRM unico aziendale e deduplicato (vincolo per azienda e cliente), capienza degli uffici di tutte le sedi attive.
+ * - Agenti: catalogo, costo, capienza e conversione attesa; l'assunzione resta bloccata da P0-15 (i prospect generati
+ *   sono clienti individuali con taglia): nessun costo senza effetti.
+ * - Commesse B2B: accettazione (obbligo) e rifiuto senza penale, coda riordinabile con versione, riserva dell'output
+ *   all'ordine compatibile di priorità più alta con riallocazione deterministica; spedizione bloccata da P0-09.
+ *   Le offerte nascono dal CRM (P0-15) e dall'aggregazione (P0-16): nessuna offerta inventata.
+ * - Centro vendita: livelli dal registro; costruzione bloccata (durata assente dal registro, MIG-DISC-26) e vendite
+ *   bloccate da P0-15; su sedi in affitto P0-17.
+ */
+export const B2B_RES = 'b2b_order';
+const DISPATCH_BLOCK = COMMERCIAL_BLOCKS.freight.message.replace('fuori distretto', 'di confezionato (anche nel distretto)');
+
+async function activeSites(q: Queryable, companyId: string) {
+  return many<{ id: string; district_id: string; office_level: number; tenure: string; is_hq: boolean }>(q,
+    `SELECT id, district_id, office_level, tenure, is_hq FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY is_hq DESC, acquired_at, id`, [companyId]);
+}
+
+// ------------------------------------------------------------------------------------------------ OE-027
+export async function crmView(q: Queryable, worldId: string, companyId: string) {
+  const w = await loadWorldV3522(q, worldId);
+  const sites = await activeSites(q, companyId);
+  const offices = sites.map((s) => ({ siteId: s.id, district: s.district_id, hq: s.is_hq, officeLevel: s.office_level, ...officeCrmCapacity(w.reg, s.office_level) }));
+  const cap = { clients: offices.reduce((a, o) => a + o.clients, 0), prospects: offices.reduce((a, o) => a + o.prospects, 0) };
+  const entries = await many<{ id: string; stage: string; first_channel: string; district_id: string; customer_type: string; size_class: string; satisfaction: string | null; seasons_with_purchases: number; last_purchase_season_no: number | null }>(q,
+    `SELECT e.id, e.stage, e.first_channel, c.district_id, c.customer_type, c.size_class, e.satisfaction::text, e.seasons_with_purchases, e.last_purchase_season_no
+       FROM com_crm_entries e JOIN com_customers c ON c.id = e.customer_id WHERE e.company_id = $1 ORDER BY c.district_id, c.customer_type, e.created_at, e.id`, [companyId]);
+  const used = { clients: entries.filter((e) => e.stage === 'client').length, prospects: entries.filter((e) => e.stage === 'prospect' || e.stage === 'lead').length };
+  return {
+    offices, capacity: cap, used,
+    entries: entries.map((e) => ({ id: e.id, stage: e.stage, channel: e.first_channel, district: e.district_id, type: e.customer_type, size: e.size_class, satisfaction: e.satisfaction === null ? null : Number(e.satisfaction), loyal: e.seasons_with_purchases >= 2, lastPurchaseSeason: e.last_purchase_season_no })),
+    agents: agentTypes(w.reg).map((a) => ({ type: a.type, fixedEurAnnata: a.fixed_eur_annate, commission: a.commission, prospectsAnnata: a.prospects_annate, conversion: a.conversion })),
+    hire: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Assunzione bloccata: i prospect degli agenti sono clienti individuali con taglia (P0-15). Nessun costo fisso senza effetti.' },
+    rules: ['Un solo CRM aziendale: lo stesso cliente non si duplica tra canali, agenti e campagne.', 'Capienza CRM = somma degli uffici delle sedi attive (HQ coordina); agenti e campagne non la superano.',
+      'Le commissioni degli agenti si applicano al valore incassato, senza duplicarsi con la commissione di canale.', 'Cliente fidelizzato se acquista in annate differenti.'],
+  };
+}
+
+export async function agentsPreview(q: Queryable, worldId: string, companyId: string, staff: Array<{ type: string; count: number }>) {
+  const w = await loadWorldV3522(q, worldId);
+  const v = await crmView(q, worldId, companyId);
+  let plan;
+  try { plan = agentPlan(w.reg, staff, { prospectCapacity: v.capacity.prospects, prospectsInCrm: v.used.prospects }); } catch (e) { throw new DomainError('VALIDATION_ERROR', (e as Error).message); }
+  const blocked: string[] = [];
+  if (!v.offices.length) blocked.push('Nessuna sede attiva con ufficio: capienza CRM nulla');
+  if (!plan.withinCapacity) blocked.push(`Prospect per annata (${plan.prospectsAnnata}) oltre la capienza libera del CRM (${plan.prospectCapacityFree})`);
+  return { plan, blocked, confirm: { blocked: COMMERCIAL_BLOCKS.sizes, message: v.hire.message } };
+}
+
+// ------------------------------------------------------------------------------------------------ OE-028
+interface OrderRow { id: string; world_id: string; company_id: string; customer_id: string; channel: string; reference_key: string; units: number; unit_price_eur: string; q_min: string | null; offered_at: Date; due_at: Date; status: string; priority: number | null; decision_key: string | null; blocked_reason: string | null; version: number }
+const ORDER_COLS = 'id, world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur::text, q_min::text, offered_at, due_at, status, priority, decision_key, blocked_reason, version';
+const netPerUnit = (w: WorldV3522, key: string): number => {
+  const formatId = key.split('|')[4]!;
+  const f = packFormat(w.reg, formatId);
+  if (!f || !(Number(f.netto) > 0)) throw new DomainError('VALIDATION_ERROR', `Formato ${formatId} non previsto`);
+  return Number(f.netto);
+};
+async function lockQueue(tx: Tx, companyId: string) {
+  await tx.query('INSERT INTO com_b2b_queue(company_id) VALUES ($1) ON CONFLICT DO NOTHING', [companyId]);
+  return one<{ version: number; alloc_epoch: number }>(tx, 'SELECT version, alloc_epoch FROM com_b2b_queue WHERE company_id = $1 FOR UPDATE', [companyId]);
+}
+
+/**
+ * Riallocazione deterministica delle riserve B2B dell'azienda: rilascio di tutte le riserve degli ordini non spediti,
+ * nuova epoca, allocazione in ordine di priorità (`allocateB2B`) sui lotti confezionati liberi, esclusi quelli del
+ * centro vendita (nessun prelievo dallo stock retail). Ordine dei lotti: scadenza, produzione, creazione, id.
+ * Ordine integralmente coperto → `covered`; la partenza automatica attende la logistica (P0-09).
+ */
+export async function reallocateB2B(tx: Tx, w: WorldV3522, companyId: string): Promise<{ covered: string[] }> {
+  const qrow = await lockQueue(tx, companyId);
+  const orders = await many<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId]);
+  // lock dei lotti candidati in ordine di id (nessun deadlock con altre riserve), poi rilascio e nuova allocazione
+  await tx.query(`SELECT id FROM inventory_lots WHERE company_id = $1 AND attributes ? 'reference' ORDER BY id FOR UPDATE`, [companyId]);
+  await tx.query(`UPDATE inventory_reservations SET state = 'released', updated_at = now() WHERE company_id = $1 AND source_type = $2 AND state = 'active'`, [companyId, B2B_RES]);
+  const epoch = qrow.alloc_epoch + 1;
+  await tx.query('UPDATE com_b2b_queue SET alloc_epoch = $2 WHERE company_id = $1', [companyId, epoch]);
+  if (!orders.length) return { covered: [] };
+  const lots = await many<{ id: string; ref: string; free: string; quality: string; expires_at: Date | null }>(tx,
+    `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.quality_score::text AS quality, l.expires_at
+       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id
+      WHERE l.company_id = $1 AND l.status = 'available' AND l.attributes ? 'reference' AND l.quantity > l.reserved_quantity AND s.type <> 'retail_center'
+      ORDER BY l.expires_at NULLS LAST, l.produced_at, l.created_at, l.id`, [companyId]);
+  const res = allocateB2B(orders.map((o) => ({ id: o.id, priority: o.priority!, referenceKey: o.reference_key, units: o.units, netPerUnit: netPerUnit(w, o.reference_key), qMin: o.q_min === null ? null : Number(o.q_min), dueAt: o.due_at.getTime() })),
+    lots.map((l) => ({ id: l.id, referenceKey: l.ref, free: Number(l.free), quality: Number(l.quality), expiresAt: l.expires_at?.getTime() ?? null })));
+  for (const a of res.assignments) await reserveLot(tx, { worldId: w.id, companyId, lotId: a.lotId, sourceType: B2B_RES, sourceId: `${a.orderId}#${epoch}`, quantity: a.quantity.toFixed(6) });
+  const covered: string[] = [];
+  for (const o of orders) {
+    const full = (res.coverage[o.id] ?? 0) >= o.units;
+    const status = full ? 'covered' : 'accepted';
+    if (full) covered.push(o.id);
+    await tx.query(`UPDATE com_b2b_orders SET status = $2, blocked_reason = $3, version = version + CASE WHEN status <> $2 THEN 1 ELSE 0 END WHERE id = $1`, [o.id, status, full ? DISPATCH_BLOCK : null]);
+  }
+  return { covered };
+}
+
+async function coverageOf(q: Queryable, companyId: string): Promise<Map<string, number>> {
+  const rows = await many<{ order_id: string; qty: string }>(q, `SELECT split_part(source_id, '#', 1) AS order_id, sum(quantity)::text AS qty FROM inventory_reservations
+     WHERE company_id = $1 AND source_type = $2 AND state = 'active' GROUP BY 1`, [companyId, B2B_RES]);
+  return new Map(rows.map((r) => [r.order_id, Number(r.qty)]));
+}
+
+export async function b2bView(q: Queryable, worldId: string, companyId: string, now: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const rows = await many<OrderRow & { customer_type: string; district_id: string }>(q, `SELECT ${ORDER_COLS.split(', ').map((c) => `o.${c}`).join(', ')}, c.customer_type, c.district_id
+     FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.company_id = $1 ORDER BY (o.status IN ('accepted','covered')) DESC, o.priority NULLS LAST, o.due_at, o.offered_at, o.id`, [companyId]);
+  const cov = await coverageOf(q, companyId);
+  const queue = await maybeOne<{ version: number }>(q, 'SELECT version FROM com_b2b_queue WHERE company_id = $1', [companyId]);
+  const dto = (o: (typeof rows)[number]) => {
+    const npu = netPerUnit(w, o.reference_key); const reservedUnits = Math.floor(((cov.get(o.id) ?? 0) + 1e-9) / npu);
+    const delayH = (now.getTime() - o.due_at.getTime()) / 3_600_000;
+    return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits,
+      unitPriceEur: o.unit_price_eur, valueEur: (Number(o.unit_price_eur) * o.units).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: o.due_at.toISOString(),
+      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version };
+  };
+  return {
+    offers: rows.filter((o) => o.status === 'offered').map(dto),
+    queue: rows.filter((o) => o.status === 'accepted' || o.status === 'covered').map(dto),
+    closed: rows.filter((o) => !['offered', 'accepted', 'covered'].includes(o.status)).map(dto),
+    queueVersion: queue?.version ?? 1,
+    penalties: { tiers: w.reg.param<Array<{ after_h: number; fraction: number }>>('commercial.b2b_penalty'), failure: w.reg.param<number>('commercial.b2b_failure_penalty') },
+    blocks: { offers: [COMMERCIAL_BLOCKS.sizes, COMMERCIAL_BLOCKS.aggregation], dispatch: { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } },
+    rules: ['Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
+      'Partenza automatica solo a ordine integralmente coperto; nessuna produzione forzata.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
+  };
+}
+
+async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; orderId: string; decision: 'accept' | 'reject'; idempotencyKey: string; now: Date }) {
+  return withTx(pool, async (tx) => {
+    const w = await loadWorldV3522(tx, i.worldId);
+    const qrow = await lockQueue(tx, i.companyId);
+    const o = await maybeOne<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE id = $1 AND world_id = $2 FOR UPDATE`, [i.orderId, i.worldId]);
+    if (!o || o.company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Offerta inesistente');
+    const target = i.decision === 'accept' ? ['accepted', 'covered'] : ['rejected'];
+    if (o.decision_key === i.idempotencyKey) {
+      if (!target.includes(o.status)) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un’altra decisione');
+      return { created: false, orderId: o.id, status: o.status };
+    }
+    if (o.status !== 'offered') throw new DomainError('VALIDATION_ERROR', 'Offerta già decisa');
+    if (i.decision === 'accept') {
+      if (o.due_at.getTime() <= i.now.getTime()) throw new DomainError('ACTION_BLOCKED', 'Consegna già scaduta: offerta non accettabile', { reason: 'OFFER_EXPIRED' });
+      const allowed = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference')[o.reference_key];
+      if (!allowed) throw new DomainError('ACTION_BLOCKED', 'Referenza non prevista nel registro', { reason: 'REFERENCE_NOT_ALLOWED' });
+      const next = await one<{ p: number }>(tx, `SELECT coalesce(max(priority), 0) + 1 AS p FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`, [i.companyId]);
+      await tx.query(`UPDATE com_b2b_orders SET status = 'accepted', priority = $2, decided_at = $3, decision_key = $4, version = version + 1 WHERE id = $1`, [o.id, next.p, i.now, i.idempotencyKey]);
+      await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
+      await reallocateB2B(tx, w, i.companyId);
+    } else {
+      await tx.query(`UPDATE com_b2b_orders SET status = 'rejected', decided_at = $2, decision_key = $3, version = version + 1 WHERE id = $1`, [o.id, i.now, i.idempotencyKey]);
+    }
+    const st = await one<{ status: string }>(tx, 'SELECT status FROM com_b2b_orders WHERE id = $1', [o.id]);
+    await writeOutbox(tx, { worldId: w.id, companyId: i.companyId, type: i.decision === 'accept' ? 'B2B_ORDER_ACCEPTED' : 'B2B_OFFER_REJECTED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { status: st.status }, actor: 'engine:3.5.22' });
+    return { created: true, orderId: o.id, status: st.status };
+  });
+}
+export const acceptB2BOffer = (pool: pg.Pool, i: { worldId: string; companyId: string; orderId: string; idempotencyKey: string; now: Date }) => decide(pool, { ...i, decision: 'accept' });
+export const rejectB2BOffer = (pool: pg.Pool, i: { worldId: string; companyId: string; orderId: string; idempotencyKey: string; now: Date }) => decide(pool, { ...i, decision: 'reject' });
+
+/** Riordino della coda (lista completa degli ordini aperti, versione ottimistica) e riallocazione delle riserve non spedite. */
+export async function reorderB2BQueue(pool: pg.Pool, i: { worldId: string; companyId: string; orderIds: string[]; expectedVersion: number }) {
+  return withTx(pool, async (tx) => {
+    const w = await loadWorldV3522(tx, i.worldId);
+    const qrow = await lockQueue(tx, i.companyId);
+    if (qrow.version !== i.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Coda modificata nel frattempo: ricarica e riordina di nuovo', { version: qrow.version });
+    const open = await many<{ id: string }>(tx, `SELECT id FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [i.companyId]);
+    const ids = new Set(open.map((o) => o.id));
+    if (i.orderIds.length !== ids.size || new Set(i.orderIds).size !== ids.size || i.orderIds.some((x) => !ids.has(x))) throw new DomainError('VALIDATION_ERROR', 'Indicare tutti e soli gli ordini aperti della coda, una volta ciascuno');
+    // priorità temporanee negative per non violare l'unicità durante l'aggiornamento
+    await tx.query(`UPDATE com_b2b_orders SET priority = -priority WHERE company_id = $1 AND status IN ('accepted','covered')`, [i.companyId]);
+    for (const [k, id] of i.orderIds.entries()) await tx.query('UPDATE com_b2b_orders SET priority = $2, version = version + 1 WHERE id = $1', [id, k + 1]);
+    await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
+    const r = await reallocateB2B(tx, w, i.companyId);
+    return { version: qrow.version + 1, covered: r.covered };
+  });
+}
+
+/** Aggancio: nuovo output confezionato → riserva alle commesse aperte (anche offline, dentro l'evento di produzione). */
+export async function onPackagedOutput(tx: Tx, w: WorldV3522, companyId: string): Promise<void> {
+  if (await maybeOne(tx, `SELECT 1 FROM com_b2b_orders WHERE company_id = $1 AND status = 'accepted'`, [companyId])) await reallocateB2B(tx, w, companyId);
+}
+
+// ------------------------------------------------------------------------------------------------ OE-029
+export async function retailView(q: Queryable, worldId: string, companyId: string, now: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const sites = await activeSites(q, companyId);
+  const buildBlock = { reason: 'PARAMETER_PENDING', key: 'commercial.retail (durata di costruzione)', message: 'Durata di costruzione del centro vendita assente dal registro (MIG-DISC-26): nessuna costruzione istantanea o durata inventata' };
+  return {
+    season: seasonPosition(w.clock, w.epoch, now).season,
+    levels: retailLevels(w.reg),
+    elasticities: { discount: w.reg.param<number>('commercial.retail.discount_elasticity'), premium: w.reg.param<number>('commercial.retail.premium_elasticity'), maxDemandMultiplier: w.reg.param<number>('commercial.retail.max_demand_multiplier') },
+    sites: sites.map((s) => ({ siteId: s.id, district: s.district_id, hq: s.is_hq, tenure: s.tenure, center: null as null,
+      blocked: s.tenure === 'owned' ? [buildBlock] : [COMMERCIAL_BLOCKS.retailRental, buildBlock] })),
+    sales: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Vendite passive bloccate: la domanda del tick deriva dai clienti individuali del bacino (P0-15).' },
+    rules: ['Edificio opzionale condiviso fisico/e-commerce; capacità di stock e throughput dal registro.', 'Trasferimento manuale e fisico dal magazzino; nessun rifornimento automatico; nessun prelievo per il B2B.',
+      'R = prezzo/riferimento NPC: R ≤ 1 → min(max_demand_multiplier, R^−elasticità sconto); R > 1 → R^−elasticità premium.', 'Incasso al click sul centro: credito già guadagnato, nessun secondo ricavo.'],
+  };
+}

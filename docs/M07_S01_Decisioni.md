@@ -13,7 +13,7 @@ Balance/Master 3.5.22.7, che recepisce solo le decisioni autorizzate su aste e d
 | Concessione starter non cedibile | OE-024 mostra «non cedibile, vendibile o messa all'asta»; nessun percorso di cessione |
 | Terreni acquistati cedibili dopo regole di subentro | Ancora bloccati; procedura proposta nella sezione 2 |
 
-## 2. Procedura proposta per la cessione dei terreni (non applicata)
+## 2. Procedura per la cessione dei terreni (approvata il 2026-12-02, applicata in M07-S02 e 3.5.22.8: vedi `docs/M07_S02_Decisioni.md` §2)
 
 Obiettivo: nessuna duplicazione del raccolto, nessuna rigenerazione delle riserve biologiche, nessun azzeramento di età o stato agronomico.
 
@@ -107,7 +107,7 @@ Calibrazione storica: nessuna; il Master v3.5.21 tratta l'affitto solo come comp
 
 | P0 | Effetto su M07 |
 |---|---|
-| P0-09 (distanze) | **Tutte** le consegne B2B di confezionato sono bloccate, anche nello stesso distretto: il registro ha una tariffa locale solo per il fresco (`market.local_fresh_eur_kg`). Il centro vendita nella stessa sede non richiede trasporto (trasferimento interno). Decisione necessaria: consentire il ritiro dal magazzino a cura del cliente B2B nello stesso distretto, oppure attendere P0-09 |
+| P0-09 (distanze) | **Tutte** le consegne B2B di confezionato sono bloccate, anche nello stesso distretto: il registro ha una tariffa locale solo per il fresco (`market.local_fresh_eur_kg`). Il centro vendita nella stessa sede non richiede trasporto (trasferimento interno). Decisione necessaria: consentire il ritiro dal magazzino a cura del cliente B2B nello stesso distretto, oppure attendere P0-09. **Decisione 2026-12-02: blocco mantenuto, nessun ritiro diretto temporaneo** |
 | P0-12 (seed NPC) | Non blocca il catalogo né il retail. `R = prezzo/riferimento NPC` si può calcolare con `P_cons = C_ref/(1 − reference_margin − commissione)` senza l'offerta NPC. Blocca solo gli acquisti di olive NPC |
 | P0-21 (rating) | Blocca lo score GDO e private label (`gdo_private_score_weights`, che include solidità e rating): contratti GDO e private label in S02/S04. HoReCa, grossisti e retail non dipendono dal rating |
 

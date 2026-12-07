@@ -78,3 +78,4 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
   };
 }
 export * from './commercial';
+export * from './commercial-s02';

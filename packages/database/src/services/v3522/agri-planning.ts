@@ -9,6 +9,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522 } from './context';
+import { assertPlotsNotAtAuction } from './auctions';
 import { bookResources, consumeCashReservation, releaseResources, reserveCashV3522 } from './reservations';
 import { IRRIGATION_ASSET_ACCOUNT } from './agri-assets';
 import { cropNow, treatmentQuote, type OperationQuote, type TreatmentRequest } from './agri-ops';
@@ -133,6 +134,7 @@ export async function startRenewal(pool: pg.Pool, i: { worldId: string; companyI
     const prev = await maybeOne<{ id: string; plot_id: string }>(tx, 'SELECT id, plot_id FROM agri_renewals WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.plot_id !== i.plotId) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro terreno'); return { created: false, renewalId: prev.id }; }
     await tx.query('SELECT 1 FROM agri_plots WHERE id = $1 FOR UPDATE', [i.plotId]);
+    await assertPlotsNotAtAuction(tx, [i.plotId]); // M07-S02: terreno in asta, nessun rinnovo
     const q = await renewalQuote(tx, i.worldId, i.companyId, i.plotId, i.now);
     if (q.blocked) throw new DomainError(q.blocked.code === 'INSUFFICIENT_FUNDS' ? 'INSUFFICIENT_FUNDS' : q.blocked.code === 'RESOURCE_BUSY' ? 'RESOURCE_BUSY' : 'VALIDATION_ERROR', q.blocked.reason);
     if (i.expectedCostEur && i.expectedCostEur !== q.costEur) throw new DomainError('QUOTE_EXPIRED', 'Preventivo cambiato: ricalcolato, conferma di nuovo');

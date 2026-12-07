@@ -54,7 +54,8 @@ describe('M07-S01 — OE-006 domanda e canali', () => {
     expect(priv).toMatchObject({ prospects: 20000, oilL: { minTotal: 100000, maxTotal: 600000 } }); // 20.000 × [5, 30] L
     expect(o.demand.perDistrict[0]!.types.find((t) => t.type === 'Bar')!.oilL).toBeNull(); // il Bar non compra olio
     expect(o.demand.blocked.key).toBe('commercial.customer_size_distribution');
-    expect(o.sections.filter((s) => s.status === 'locked').map((s) => s.id)).toEqual(['crm', 'b2b', 'retail']);
+    // M07-S02: CRM, commesse e vendita diretta raggiungibili, con i blocchi residui dichiarati nel motivo
+    expect(o.sections.filter((s) => ['crm', 'b2b', 'retail'].includes(s.id)).every((s) => s.status === 'available')).toBe(true);
     // un solo bacino per distretto: due aziende vedono lo stesso bacino, non moltiplicato
     const B = await player('Comm B');
     const ob = (await get(B, '/api/v1/commercial/overview')).json() as typeof o;

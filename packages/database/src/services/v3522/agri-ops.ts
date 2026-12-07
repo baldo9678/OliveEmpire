@@ -15,6 +15,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { assertPlotsNotAtAuction } from './auctions';
 import { bookResources, consumeCashReservation, consumeReservedLot, releaseLotReservation, releaseResources, reserveCashV3522, reserveLot } from './reservations';
 import { DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT, ensureLocation, ownedMachineRows } from './agri-assets';
 import { ensureSeasonRow } from './agri-season';
@@ -39,6 +40,7 @@ async function lockPlots(tx: Tx, worldId: string, companyId: string, districtId:
      WHERE world_id = $1 AND company_id = $2 AND id = ANY($3::uuid[]) ORDER BY id FOR UPDATE`, [worldId, companyId, ids]);
   if (rows.length !== new Set(ids).size) throw new DomainError('NOT_FOUND', 'Appezzamento inesistente o non di proprietà dell’azienda');
   if (rows.some((r) => r.district_id !== districtId)) throw new DomainError('DISTRICT_MISMATCH', 'Selezione cumulativa ammessa solo nello stesso distretto');
+  await assertPlotsNotAtAuction(tx, rows.map((r) => r.id));
   return rows;
 }
 const plants = (reg: BalanceRegistry, p: PlotRow) => Math.round(Number(p.ha) * plantsPerHa(reg, p.tech));
@@ -298,7 +300,9 @@ export async function harvestQuote(tx: Tx, worldId: string, companyId: string, r
     const detail: Record<string, unknown> = { method: req.method, destination: req.destination, qTablePenalty: penalty };
     let pre: string | undefined; let kg = 0; let durationH = 1e-6; let workH = 0; let cost = 0; let resources: string[] = [];
     const cr = await cropNow(tx, w, p.id, c.season);
-    if (!window) pre = 'Cultivar senza uso mensa: destinazione mensa non disponibile';
+    const closedByTransfer = await maybeOne(tx, 'SELECT 1 FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2 AND harvest_closed', [p.id, c.season]);
+    if (closedByTransfer) pre = 'Raccolto dell’annata già chiuso prima del subentro: un solo raccolto per appezzamento e annata';
+    else if (!window) pre = 'Cultivar senza uso mensa: destinazione mensa non disponibile';
     else if (!harvestCompatible(req.method, p.tech)) pre = req.method === 'overrow' ? 'Scavallante solo su superintensivo' : 'Scuotitore compatibile solo con T e I';
     else if (!cr) pre = 'Stato colturale non ancora calcolabile (fioritura o estate senza bilancio idrico)';
     else if (cr.harvestableKg <= 0) pre = 'Nessun frutto raccoglibile';

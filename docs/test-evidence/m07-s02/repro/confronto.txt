@@ -1,0 +1,15 @@
+Prima della correzione (UUID come criterio di parità): isolato ×3 vs gruppo m03
+iso2.json 0 []
+iso3.json 0 []
+suite1.json 7 [('Nocellara T', 4, 'cropKg', 8167, 8388), ('Nocellara T', 4, 'lostKg', 8167, 8388), ('Nocellara T', 4, 'waterEur', 26, 543), ('Nocellara T', 4, 'waterM3', 92, 1938), ('Nocellara T', 4, 'reserves', 46.1, 46), ('Nocellara T', 5, 'cropKg', 6343, 6340), ('Nocellara T', 5, 'lostKg', 6343, 6340)]
+m03set.json 7 [('Nocellara T', 4, 'cropKg', 8167, 8388), ('Nocellara T', 4, 'lostKg', 8167, 8388), ('Nocellara T', 4, 'waterEur', 26, 543), ('Nocellara T', 4, 'waterM3', 92, 1938), ('Nocellara T', 4, 'reserves', 46.1, 46), ('Nocellara T', 5, 'cropKg', 6343, 6340), ('Nocellara T', 5, 'lostKg', 6343, 6340)]
+
+Dopo la correzione (sequenza di programmazione): isolato ×3, gruppo m03, suite completa
+fix_iso2: righe annata diverse=0 impronta (conti, lotti, giornale) diversa per=nessuno movimenti cassa Nocellara diversi=0
+fix_iso3: righe annata diverse=0 impronta (conti, lotti, giornale) diversa per=nessuno movimenti cassa Nocellara diversi=0
+fix_m03: righe annata diverse=0 impronta (conti, lotti, giornale) diversa per=nessuno movimenti cassa Nocellara diversi=0
+suite_fix: righe annata diverse=0 impronta (conti, lotti, giornale) diversa per=nessuno movimenti cassa Nocellara diversi=0
+
+M04 (filiera) — causa residua: rumore analitico dell'olio con chiave = UUID del lavoro di molitura.
+Prima: HEAD, suite e tre isolate tutte diverse su Coratina (oilQ 95,88 / 95,70 / 95,38 / 95,40 / 97,15).
+Dopo (chiave = seed del mondo + ordinale di molitura nel mondo): isolato ×3, gruppo m04 e suite completa identici.

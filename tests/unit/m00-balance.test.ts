@@ -22,7 +22,7 @@ const rejects = (mutate: (d: Record<string, any>) => void, pattern: RegExp) => {
 
 describe('M00: caricamento e identità del Balance v3.5.22', () => {
   it('il JSON normativo è valido, versione 3.5.22.5 schema 1, tutte le sezioni presenti', () => {
-    expect(reg.version).toBe('3.5.22.7');
+    expect(reg.version).toBe('3.5.22.8');
     expect(reg.schemaVersion).toBe(1);
     for (const s of REQUIRED_SECTIONS) expect(reg.document).toHaveProperty(s);
     expect(reg.hash).toMatch(/^[0-9a-f]{64}$/);

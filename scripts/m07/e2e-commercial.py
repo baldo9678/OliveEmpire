@@ -64,7 +64,7 @@ def run(tag, ctx_kwargs):
             nav_h1(page, "/commerciale", "Commerciale"); page.wait_for_selector("text=Bacino di domanda per distretto")
             check(f"{tag} OE-006 bacino Privato 20.000 prospect, olio 100.000–600.000 L (intervallo)", page.locator("tr", has_text="Privato").get_by_text(re.compile(r"100\.000–600\.000 L")).count() == 1)
             check(f"{tag} OE-006 clienti attivi non disponibili con motivo P0-15", page.get_by_text(re.compile("P0-15")).count() >= 1)
-            check(f"{tag} OE-006 CRM, B2B e retail bloccati con motivo", page.locator("tr", has_text="Commesse B2B").get_by_text("Bloccata").count() == 1)
+            check(f"{tag} OE-006 CRM, B2B e retail raggiungibili con i blocchi residui nel motivo (M07-S02)", page.locator("tr", has_text="Commesse B2B").get_by_text("Disponibile").count() == 1 and page.locator("tr", has_text="Commesse B2B").get_by_text(re.compile("P0-09")).count() == 1)
             check(f"{tag} OE-006 senza overflow", overflow(page) <= 0, str(overflow(page)))
             shot(page, tag, "01-commerciale")
             nav_h1(page, "/commerciale/catalogo", "Catalogo commerciale")

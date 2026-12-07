@@ -38,13 +38,14 @@ function references(w: WorldV3522): RefInfo[] {
     return { key, cultivar, method, product, line, formatId, oil, formatLabel: f?.formato ?? formatId, netPerUnit: Number(f?.netto ?? 0), unit: oil ? 'L' : 'kg', allowed };
   });
 }
-async function realStock(q: Queryable, companyId: string) {
+/** Scorte reali vendibili all'istante logico del mondo (mai l'orologio del database: riproducibilità). */
+async function realStock(q: Queryable, companyId: string, now: Date) {
   const rows = await many<{ ref: string; units: string; free: string; q: string; cls: string | null }>(q,
     `SELECT l.attributes->>'reference' AS ref, sum(floor(l.quantity / nullif((l.attributes->>'netPerUnit')::numeric, 0)))::text AS units,
        sum(floor((l.quantity - l.reserved_quantity) / nullif((l.attributes->>'netPerUnit')::numeric, 0)))::text AS free, max(l.quality_score)::text AS q,
        max(l.attributes->>'cls') AS cls
-     FROM inventory_lots l WHERE l.company_id = $1 AND l.status = 'available' AND l.quantity > 0 AND l.attributes ? 'reference' AND (l.expires_at IS NULL OR l.expires_at > now())
-     GROUP BY l.attributes->>'reference'`, [companyId]);
+     FROM inventory_lots l WHERE l.company_id = $1 AND l.status = 'available' AND l.quantity > 0 AND l.attributes ? 'reference' AND (l.expires_at IS NULL OR l.expires_at > $2)
+     GROUP BY l.attributes->>'reference'`, [companyId, now]);
   return new Map(rows.map((r) => [r.ref, { units: Number(r.units), free: Number(r.free), q: Number(r.q), cls: r.cls }]));
 }
 function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string | null } | undefined, cs: { rep: number; brand: number }, priceEur: number | null, channels: string[]) {
@@ -67,8 +68,8 @@ function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string |
   };
 }
 
-export async function catalogView(q: Queryable, worldId: string, companyId: string, f: { product?: string; onlyReal?: boolean }) {
-  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId); const stock = await realStock(q, companyId);
+export async function catalogView(q: Queryable, worldId: string, companyId: string, f: { product?: string; onlyReal?: boolean }, now: Date) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId); const stock = await realStock(q, companyId, now);
   const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; channels: string[]; version: number; updated_at: Date }>(q,
     'SELECT id, reference_key, status, unit_price_eur::text, channels, version, updated_at FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
   const commission = w.reg.param<Record<string, number>>('packaging.commission');
@@ -105,7 +106,7 @@ export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; com
     const prev = await maybeOne<{ id: string; status: string; unit_price_eur: string; channels: string[]; version: number }>(tx, 'SELECT id, status, unit_price_eur::text, channels, version FROM com_catalog_items WHERE company_id = $1 AND reference_key = $2 FOR UPDATE', [i.companyId, r.key]);
     if (prev && i.request.expectedVersion !== undefined && prev.version !== i.request.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Referenza modificata nel frattempo: ricarica e conferma di nuovo', { version: prev.version });
     if (i.request.status === 'active') {
-      const st = (await realStock(tx, i.companyId)).get(r.key);
+      const st = (await realStock(tx, i.companyId, i.now)).get(r.key);
       if (!st || st.free <= 0) throw new DomainError('ACTION_BLOCKED', 'Nessun prodotto reale disponibile: referenza non attivabile', { reason: 'NO_REAL_PRODUCT' });
     }
     const same = prev && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
@@ -131,9 +132,9 @@ export async function commercialOverview(q: Queryable, worldId: string, companyI
     sections: [
       { id: 'catalog', label: 'Catalogo', href: '/commerciale/catalogo', status: 'available' },
       { id: 'campaigns', label: 'Campagne', href: '/commerciale/campagne', status: 'available' },
-      { id: 'crm', label: 'CRM e agenti', status: 'locked', reason: 'Tranche M07-S02; clienti individuali richiedono P0-15' },
-      { id: 'b2b', label: 'Commesse B2B', status: 'locked', reason: 'Tranche M07-S02/S04; spedizioni fuori distretto bloccate da P0-09, aggregazione HoReCa da P0-16' },
-      { id: 'retail', label: 'Vendita diretta', status: 'locked', reason: 'Tranche M07-S02/S04; su complessi in affitto P0-17' },
+      { id: 'crm', label: 'CRM e agenti', href: '/commerciale/crm', status: 'available', reason: 'Capienza uffici e agenti consultabili; clienti e assunzioni bloccati da P0-15' },
+      { id: 'b2b', label: 'Commesse B2B', href: '/commerciale/commesse', status: 'available', reason: 'Coda, priorità e riserve operative; offerte da P0-15/P0-16, spedizioni da P0-09' },
+      { id: 'retail', label: 'Vendita diretta', href: '/commerciale/retail', status: 'available', reason: 'Livelli consultabili; costruzione (MIG-DISC-26), vendite (P0-15) e sedi in affitto (P0-17) bloccate' },
     ],
     rules: ['Bacini finiti e persistenti per distretto e tipo di cliente, non moltiplicati per cultivar, SKU, campagne o sede.', 'Nessuna vendita, cliente o domanda inventati: senza P0-15 la domanda è mostrata solo come intervallo.'],
   };

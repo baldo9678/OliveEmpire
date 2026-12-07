@@ -252,7 +252,7 @@ export async function giveLeaseNotice(pool: pg.Pool, i: { worldId: string; compa
 /** Apertura d'annata: canone anticipato delle locazioni attive o fine contratto con restituzione del deposito. */
 export async function onSeasonOpenIndustry(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const leases = await many<{ id: string; company_id: string; site_id: string; rent_eur_season: string; deposit_eur: string; paid_through_season_no: number; end_season_no: number | null }>(tx,
-    `SELECT id, company_id, site_id, rent_eur_season::text, deposit_eur::text, paid_through_season_no, end_season_no FROM ind_leases WHERE world_id = $1 AND status = 'active' ORDER BY id FOR UPDATE`, [worldId]);
+    `SELECT id, company_id, site_id, rent_eur_season::text, deposit_eur::text, paid_through_season_no, end_season_no FROM ind_leases WHERE world_id = $1 AND status = 'active' ORDER BY company_id, start_season_no, level, rent_eur_season, id FOR UPDATE`, [worldId]);
   for (const l of leases) {
     if (l.end_season_no !== null && seasonNo > l.end_season_no) {
       await postEntry(tx, { companyId: l.company_id, eventId: `ind-lease-end:${l.id}`, postingKey: 'deposit_refund', effectiveAt: at, description: 'Fine locazione: restituzione deposito',

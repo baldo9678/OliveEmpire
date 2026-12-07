@@ -105,7 +105,8 @@ export async function requeueOrphanedEvents(pool: pg.Pool, engineVersion: string
 }
 
 /**
- * Prende in carico il prossimo evento dovuto in ordine (execute_at, priority, id).
+ * Prende in carico il prossimo evento dovuto in ordine (execute_at, priority, seq): a parità di istante e priorità vale l'ordine di programmazione
+ * (sequenza monotona, migrazione 0047), non l'UUID casuale — riproducibilità a parità di seed e decisioni.
  * Barriere per mondo: un evento globale (chiusura/apertura annata, prezzi) non parte
  * finché esistono eventi precedenti dello stesso mondo non conclusi, e nessun evento
  * successivo parte prima di una barriera precedente (§21).
@@ -131,9 +132,9 @@ export async function claimNext(
                WHERE b.world_id = e.world_id
                  AND b.status IN ('pending','running')
                  AND (b.is_barrier OR e.is_barrier)
-                 AND (b.execute_at, b.priority, b.id) < (e.execute_at, e.priority, e.id)
+                 AND (b.execute_at, b.priority, b.seq) < (e.execute_at, e.priority, e.seq)
             )
-          ORDER BY e.execute_at, e.priority, e.id
+          ORDER BY e.execute_at, e.priority, e.seq
           LIMIT 1
           FOR UPDATE SKIP LOCKED
        )
