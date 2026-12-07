@@ -10,12 +10,13 @@ import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { creditEquityBase, creditRulesActive, refreshCreditStatus } from './credit';
 
 /**
  * Credito fornitori (P0-13 approvato, Balance/Master 3.5.22.6).
  *
- * - Patrimonio prudenziale = PN contabile del Master §13 dal ledger: attività − fondi ammortamento − passività,
- *   a valori di libro (costo storico, nessuna rivalutazione automatica). Nessun altro criterio di valorizzazione.
+ * - Base: patrimonio prudenziale definitivo (3.5.22.10, DEC-148; `credit.ts`): PN contabile − svalutazione prudenziale
+ *   delle scorte impegnate su contratti accettati; per i mondi su snapshot anteriori resta il PN contabile.
  * - Esposizione aperta = credito prenotato sugli ordini non ancora fatturati + debiti verso fornitori (conto 2000) non saldati.
  * - Disponibile = max(0, 0,20 × max(patrimonio, 0) − esposizione). Massimale unico per azienda, condiviso tra i fornitori.
  * - Prenotazione atomica: sotto lo stesso lock della cassa dell'azienda (riga del conto 1000), quindi due ordini
@@ -30,10 +31,14 @@ const CAP_KEY = 'market.supplier_credit_cap';
 const money = (d: Decimal) => toMoneyString(d);
 
 /** PN contabile (Master §13) dai saldi proiettati dei conti: attivi − fondi ammortamento − passività. */
-export async function prudentialEquity(q: Queryable, companyId: string): Promise<Decimal> {
+export async function bookEquity(q: Queryable, companyId: string): Promise<Decimal> {
   const r = await one<{ pn: string }>(q, `SELECT (coalesce(sum(CASE WHEN type = 'asset' THEN balance WHEN type IN ('contra_asset','liability') THEN -balance ELSE 0 END),0))::text AS pn
     FROM accounts WHERE company_id = $1`, [companyId]);
   return D(r.pn);
+}
+/** Base del massimale P0-13: patrimonio prudenziale (3.5.22.10) o PN contabile per gli snapshot anteriori. */
+export async function prudentialEquity(q: Queryable, w: WorldV3522, companyId: string): Promise<Decimal> {
+  return creditRulesActive(w) ? creditEquityBase(q, w, companyId) : bookEquity(q, companyId);
 }
 
 /** Esposizione aperta verso i fornitori: credito prenotato non fatturato + saldo del conto debiti fornitori. */
@@ -106,7 +111,7 @@ export type CreditState =
 export async function supplierCreditState(q: Queryable, w: WorldV3522, companyId: string): Promise<CreditState> {
   if (w.reg.isPending(CAP_KEY)) return { status: 'pending', key: CAP_KEY, reason: 'Massimale del credito fornitori non presente nello snapshot del mondo: pagamento con liquidità propria' };
   const score = supplierScoreInitial(w.reg); const t = supplierCreditTerms(w.reg, score);
-  const equity = await prudentialEquity(q, companyId); const ex = await supplierExposure(q, companyId);
+  const equity = await prudentialEquity(q, w, companyId); const ex = await supplierExposure(q, companyId);
   const ceiling = supplierCreditCeiling(w.reg, equity); const available = supplierCreditAvailable(w.reg, equity, ex.total);
   let reason: string | null = null;
   if (equity.lte(0)) reason = 'Patrimonio prudenziale nullo o negativo: nessun nuovo credito';
@@ -197,12 +202,14 @@ export async function settleSupplierPayable(tx: Tx, commitmentId: string, at: Da
     await tx.query('UPDATE supplier_credit_commitments SET overdue = true WHERE id = $1', [c.id]);
     await tx.query(`UPDATE v3522_supplier_payables SET overdue = true WHERE origin = 'trade_credit' AND source_ref = $1 AND company_id = $2`, [c.id, c.company_id]);
     await scheduleEvent(tx, { worldId: c.world_id, companyId: c.company_id, type: 'INVOICE_DUE', ...eventSpec('INVOICE_DUE'), executeAt: next, payload: { commitmentId: c.id }, idempotencyKey: `supplier-due:${c.id}:${next.toISOString()}` });
+    await refreshCreditStatus(tx, c.world_id, c.company_id, at);
     await writeOutbox(tx, { worldId: c.world_id, companyId: c.company_id, type: 'SUPPLIER_PAYABLE_OVERDUE', aggregateType: 'supplier_credit', aggregateId: c.id, payload: { amountEur: c.amount_eur, retryAt: next.toISOString() }, actor: 'engine:3.5.22' });
     return 'overdue';
   }
   const pid = await openPayable(tx, { worldId: c.world_id, companyId: c.company_id, origin: 'trade_credit', sourceRef: c.id, description: 'Credito commerciale', amount: c.amount_eur, at });
   await payResidual(tx, pid, at, how, { eventId: `supplier-credit:${c.id}`, postingKey: 'settle', description: `Saldo debito verso fornitore (${how === 'due' ? 'scadenza' : 'anticipato'})` });
   await tx.query(`UPDATE supplier_credit_commitments SET status = 'settled', settled_at = $2, settled_how = $3, overdue = false WHERE id = $1`, [c.id, at, how]);
+  await refreshCreditStatus(tx, c.world_id, c.company_id, at);
   await writeOutbox(tx, { worldId: c.world_id, companyId: c.company_id, type: 'SUPPLIER_PAYABLE_SETTLED', aggregateType: 'supplier_credit', aggregateId: c.id, payload: { amountEur: c.amount_eur, how }, actor: 'engine:3.5.22' });
   return 'settled';
 }
@@ -243,7 +250,8 @@ export async function supplierCreditView(q: Queryable, worldId: string, companyI
     reconciliation: await reconcilePayables(q, companyId),
     rules: [
       'Massimale unico per azienda, condiviso tra tutti i fornitori: 20% del patrimonio prudenziale positivo meno l’esposizione aperta (Balance 3.5.22.6).',
-      'Base provvisoria del massimale: PN contabile = attività − fondi ammortamento − passività a valori di libro (Master §13), senza rivalutazione; il patrimonio prudenziale definitivo attende approvazione.',
+      creditRulesActive(w) ? 'Base del massimale: patrimonio prudenziale (3.5.22.10) = PN contabile − svalutazione prudenziale delle scorte impegnate su contratti con realizzo inferiore al costo; nessuna rivalutazione, concessione starter a zero, passività integralmente dedotte. Se il patrimonio diminuisce si bloccano i nuovi utilizzi oltre il massimale, senza rimborso anticipato dei debiti esistenti.'
+        : 'Base del massimale per lo snapshot del mondo: PN contabile = attività − fondi ammortamento − passività a valori di libro (Master §13).',
       'Esposizione aperta = credito prenotato sugli ordini non ancora consegnati + debiti verso fornitori non saldati (credito commerciale e altri debiti operativi, dal sottoregistro riconciliato con il conto 2000).',
       'I debiti operativi (manutenzioni, canoni non pagati) non hanno scadenza né interessi: si saldano su richiesta.',
       'Anticipo minimo e giorno di saldo dal punteggio di affidabilità commerciale; saldo automatico all’inizio del giorno di saldo (calendario del mondo, UTC).',

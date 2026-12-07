@@ -12,6 +12,7 @@ import { chargeIndustryForSeason, onSeasonOpenIndustry } from './industry';
 import { chargeRetailForSeason } from './retail';
 import { closeFinanceForSeason } from './finance';
 import { assessTaxesForSeason } from './taxes';
+import { rateCompaniesForSeason } from './credit';
 import type pg from 'pg';
 
 /**
@@ -89,6 +90,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await chargeRetailForSeason(tx, worldId, seasonNo, logicalNow);
   await assessTaxesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S02: imposta d'annata prima dell'istantanea
   await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata
+  await rateCompaniesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S03: rating d'annata (P0-21) sull'istantanea
   await tx.query(`UPDATE seasons SET status = 'closed', closed_at = $3 WHERE world_id = $1 AND season_no = $2`, [worldId, seasonNo, logicalNow]);
   await scheduleEvent(tx, { worldId, type: 'SEASON_OPEN', ...eventSpec('SEASON_OPEN'), executeAt: logicalNow, payload: { seasonNo: seasonNo + 1 }, idempotencyKey: `season-open:${seasonNo + 1}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_CLOSED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`, payload: { seasonNo }, actor });

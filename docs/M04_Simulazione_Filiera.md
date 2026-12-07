@@ -1,6 +1,6 @@
 # M04 — Simulazioni integrate agricoltura → industria (clima SINTETICO DI TEST)
 
-Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.22.9. Liquidità iniziale dello starter, nessun finanziamento, nessun ricavo (vendite M06/M07), sedi in affitto. Decisioni industriali provvisorie DEC-036…DEC-045 applicate. Unica fixture: lotto Leccino di prova per il blend (seconda cultivar non disponibile senza mercato).
+Generato da `tests/integration/m04-simulation-filiera.test.ts` sul Balance 3.5.22.10. Liquidità iniziale dello starter, nessun finanziamento, nessun ricavo (vendite M06/M07), sedi in affitto. Decisioni industriali provvisorie DEC-036…DEC-045 applicate. Unica fixture: lotto Leccino di prova per il blend (seconda cultivar non disponibile senza mercato).
 
 ## Nocellara T
 

@@ -62,3 +62,8 @@ Nessun altro valore è cambiato. Anticipi e giorni di saldo per punteggio (`mark
 ## Evidenze
 
 Vedi `docs/test-evidence/2026-12-02_P0-13.md`.
+
+## Aggiornamento 3.5.22.10 (M08-S03, 2026-12-07)
+
+Definizione operativa approvata: `credito_fornitori_disponibile = max(0, 0,20 × max(patrimonio_prudenziale, 0) − esposizione_commerciale_aperta)`.
+Il patrimonio prudenziale definitivo (DEC-148 approvata: liquidità nominale, crediti netti, scorte al minore tra costo e realizzo da contratti accettati, immobilizzazioni nette, concessione starter a zero, passività integralmente dedotte, nessun haircut; svalutazione prudenziale senza scritture) sostituisce il PN contabile come base. Con una diminuzione patrimoniale si bloccano i nuovi utilizzi oltre il massimale, senza rimborso anticipato automatico dei debiti esistenti. I mondi su snapshot anteriori alla 3.5.22.10 restano sul PN contabile. Prove: integr. m08-s03 (base del massimale = patrimonio prudenziale), p0-13-supplier-credit-v3522.

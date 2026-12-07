@@ -56,19 +56,21 @@ describe('Preventivi di credito (OE-030) e fido', () => {
     expect(frenchInstallment(D(1000), 0, 4).toFixed(2)).toBe('250.00');
     expect(frenchInstallment(D(150000), 0.035, 20).toFixed(2)).toBe('10554.16');
   });
-  it('finalità senza prodotto assegnato: bloccata, nessun tasso inventato', () => {
-    const q = loanQuote(reg, { purpose: 'grove_renewal', assetPriceEur: D(10000), requestedEur: D(5000), durationAnnate: 5, equityEur: D(100000), committedEur: D(0), availableCashEur: D(20000) });
-    expect(q.product).toBeNull(); expect(q.rate).toBeNull(); expect(q.installmentEur).toBeNull();
-    expect(q.blocks.map((x) => x.code)).toContain('PRODUCT_UNDEFINED');
-    expect(() => loanQuote(reg, { purpose: 'yacht', assetPriceEur: D(1), requestedEur: D(1), durationAnnate: 5, equityEur: D(1), committedEur: D(0), availableCashEur: D(1) })).toThrow();
+  const ctx = (o: Partial<import('@olive/simulation/v3522').CreditContext> = {}) => ({ rating: 'BBB', ratingDynamic: true, prudentialEquityEur: D(100000), committedEur: D(0), availableCashEur: D(20000),
+    averageOperatingCashFlow: D(50000), existingServiceEur: D(0), collateral: null, assetLifeAnnate: null, stateBlocks: [], ...o });
+  it('3.5.22.10: rinnovo arboreo = finanziamento strumentale; finalità ignota rifiutata', () => {
+    const q = loanQuote(reg, { purpose: 'grove_renewal', assetPriceEur: D(10000), requestedEur: D(5000), durationAnnate: 5 }, ctx());
+    expect(q.product).toBe('equipment'); expect(q.rate).toBe(0.04);
+    expect(q.blocks).toEqual([]);
+    expect(() => loanQuote(reg, { purpose: 'yacht', assetPriceEur: D(1), requestedEur: D(1), durationAnnate: 5 }, ctx())).toThrow();
   });
-  it('cap complessivo con PN negativo = 0', () => {
-    const q = loanQuote(reg, { purpose: 'new_machine', assetPriceEur: D(10000), requestedEur: D(8000), durationAnnate: 5, equityEur: D(-5000), committedEur: D(0), availableCashEur: D(5000) });
+  it('cap complessivo sul patrimonio prudenziale: negativo → 0', () => {
+    const q = loanQuote(reg, { purpose: 'new_machine', assetPriceEur: D(10000), requestedEur: D(8000), durationAnnate: 5 }, ctx({ prudentialEquityEur: D(-5000), availableCashEur: D(5000) }));
     expect(q.globalCapEur).toBe('0.00');
     expect(q.checks.find((c) => c.key === 'cap')!.ok).toBe(false);
   });
-  it('fido: base startup senza annate chiuse; media delle ultime annate; limite DSCR non calcolabile', () => {
-    const st = revolvingTerms(reg, { equityEur: D(200000), closedAnnateRevenue: [], committedEur: D(0) });
+  it('fido: base startup senza annate chiuse; media delle ultime annate; limite DSCR non calcolabile senza storico', () => {
+    const st = revolvingTerms(reg, { equityEur: D(200000), closedAnnateRevenue: [], committedEur: D(0), dynamic: true, averageOperatingCashFlow: null });
     expect(st).toMatchObject({ revenueBasis: 'startup', revenueTermEur: '50000.00', equityTermEur: '100000.00', dscrTermEur: null, upperBoundEur: '50000.00' });
     const av = revolvingTerms(reg, { equityEur: D(200000), closedAnnateRevenue: [D(10), D(100000), D(200000), D(300000), D(400000)], committedEur: D(0) });
     expect(av).toMatchObject({ revenueBasis: 'average', annateUsed: 4, averageRevenueEur: '250000.00', revenueTermEur: '125000.00' });

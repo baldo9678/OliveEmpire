@@ -74,7 +74,7 @@ export function SupplierCreditPage() {
             <KPI label="Credito disponibile" value={{ status: 'available', value: <Money value={s.availableEur ?? null} /> }} scope="Tutti i fornitori" />
             <KPI label="Massimale" value={{ status: 'available', value: <Money value={s.ceilingEur ?? null} /> }} scope="20% della base patrimoniale" />
             <KPI label="Esposizione aperta" value={{ status: 'available', value: <Money value={s.exposureEur ?? null} /> }} scope="Prenotato + debiti" />
-            <KPI label="Base del massimale" value={{ status: 'available', value: <Money value={s.equityEur ?? null} /> }} scope="PN contabile, base provvisoria del patrimonio prudenziale (valori di libro)" />
+            <KPI label="Base del massimale" value={{ status: 'available', value: <Money value={s.equityEur ?? null} /> }} scope="Patrimonio prudenziale (3.5.22.10): PN contabile − svalutazione prudenziale delle scorte impegnate" />
           </div>
           {s.reason ? <Banner tone="warning">{s.reason}</Banner> : null}
           <Card title="Condizioni attuali">

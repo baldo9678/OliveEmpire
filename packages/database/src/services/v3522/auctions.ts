@@ -9,6 +9,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, IRRIGATION_ASSET_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
 import { BUILDING_ACCOUNT, LAND_ACCOUNT, playerLevel, siteLimit } from './industry';
+import { encumbranceBlocker } from './loans';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from './reservations';
 
@@ -85,6 +86,7 @@ async function siteInfo(q: Queryable, w: WorldV3522, id: string, lock: boolean):
     [`SELECT 1 FROM storage_locations st JOIN pkg_containers c ON c.location_id = st.id OR c.home_location_id = st.id WHERE st.site_ref = $1`, 'Contenitori della sede (fusti/IBC): non trasferibili senza trasporto'],
   ];
   for (const [sql, msg] of checks) if (await maybeOne(q, sql, [s.id])) blockers.push(msg);
+  { const enc = await encumbranceBlocker(q, s.id); if (enc) blockers.push(enc); } // M08-S03: estinzione del gravame prima della cessione
   return { assetType: 'site', id: s.id, companyId: s.company_id, districtId: s.district_id, feeKey: 'market.p2p_fee_realestate', blockers,
     label: `Sede P${s.production_level}/M${s.warehouse_level}/U${s.office_level}`,
     snapshot: { levels: { production: s.production_level, warehouse: s.warehouse_level, office: s.office_level }, landEur: s.land_eur, buildingNetEur: money(D(s.building_eur).minus(s.depreciated_eur)),
@@ -125,6 +127,7 @@ async function plotInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock
   const harvested = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND kind = 'harvest' AND status = 'completed'`, [p.id, season]);
   const worked = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND status = 'completed'`, [p.id, season]);
   const basis: 'before_season_work' | 'harvest_closed' | null = harvested || ps?.harvest_closed ? 'harvest_closed' : !worked && Number(ps?.harvested_kg ?? 0) === 0 ? 'before_season_work' : null;
+  { const enc = await encumbranceBlocker(q, p.id); if (enc) blockers.push(enc); } // M08-S03
   if (!basis) blockers.push(`Annata ${season} avviata e raccolto non chiuso: cessione solo prima delle lavorazioni dell’annata o a raccolta completata`);
   const book = await plotBook(q, p.id);
   const age = plotAge(p.purchase_age, p.acquired_season_no, season, { seasonNo: st.renewed_season_no, age: st.renewal_age });

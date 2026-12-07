@@ -211,7 +211,7 @@ describe('P0-13 — variazione patrimoniale e debiti scaduti', () => {
     expect((small.json() as { creditEur: string }).creditEur).toBe('0.00'); // nuovo ordine solo in liquidità
     // patrimonio negativo
     // patrimonio negativo: perdita di prova con passività tributaria di prova (non è un debito verso fornitori)
-    await fixture(F.companyId, [{ accountCode: '5100', debit: (await v3522.prudentialEquity(pool, F.companyId)).plus(1000).toFixed(2) }, { accountCode: '2200', credit: (await v3522.prudentialEquity(pool, F.companyId)).plus(1000).toFixed(2) }]);
+    await fixture(F.companyId, [{ accountCode: '5100', debit: (await v3522.bookEquity(pool, F.companyId)).plus(1000).toFixed(2) }, { accountCode: '2200', credit: (await v3522.bookEquity(pool, F.companyId)).plus(1000).toFixed(2) }]);
     s = (await view(F)).state;
     expect(Number(s.equityEur)).toBeLessThan(0);
     expect(s).toMatchObject({ status: 'blocked', ceilingEur: '0.00', availableEur: '0.00', reason: 'Patrimonio prudenziale nullo o negativo: nessun nuovo credito' });

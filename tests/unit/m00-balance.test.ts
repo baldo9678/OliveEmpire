@@ -22,7 +22,7 @@ const rejects = (mutate: (d: Record<string, any>) => void, pattern: RegExp) => {
 
 describe('M00: caricamento e identità del Balance v3.5.22', () => {
   it('il JSON normativo è valido, versione 3.5.22.5 schema 1, tutte le sezioni presenti', () => {
-    expect(reg.version).toBe('3.5.22.9');
+    expect(reg.version).toBe('3.5.22.10');
     expect(reg.schemaVersion).toBe(1);
     for (const s of REQUIRED_SECTIONS) expect(reg.document).toHaveProperty(s);
     expect(reg.hash).toMatch(/^[0-9a-f]{64}$/);
@@ -84,8 +84,8 @@ describe('M00: rifiuto di configurazioni incompatibili', () => {
 });
 
 describe('M00: parametri pending espliciti e bloccanti, nessun fallback', () => {
-  it('10 parametri pending (P0-02 risolto con la 3.5.22.1, P0-26 con la 3.5.22.2, P0-03…P0-08 e P0-23 con la 3.5.22.3, P0-18…P0-20 con la 3.5.22.5, P0-13 con la 3.5.22.6, P0-15…P0-17 con la 3.5.22.9), ciascuno bloccante con errore esplicito', () => {
-    expect(reg.pending.length).toBe(10);
+  it('9 parametri pending (P0-02 risolto con la 3.5.22.1, P0-26 con la 3.5.22.2, P0-03…P0-08 e P0-23 con la 3.5.22.3, P0-18…P0-20 con la 3.5.22.5, P0-13 con la 3.5.22.6, P0-15…P0-17 con la 3.5.22.9, P0-21 con la 3.5.22.10), ciascuno bloccante con errore esplicito', () => {
+    expect(reg.pending.length).toBe(9);
     expect(reg.isPending('agriculture.irrigation.installation_h')).toBe(false);
     for (const p of reg.pending) {
       expect(reg.isPending(p.key)).toBe(true);

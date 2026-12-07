@@ -17,6 +17,7 @@ import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
 import { openPayable } from './supplier-credit';
 import { closeRetailForLeaseEnd } from './retail';
+import { commitFinancing, settlePurchase, type FinancingRequest } from './loans';
 import { checkTanksEndOfLife, logMaintenance } from './industry-lifecycle';
 import type pg from 'pg';
 
@@ -168,7 +169,7 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
   return {
     playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, expansions,
     construction: { blocked: null, route: '/stabilimenti/costruzione' },
-    financing: { blocked: block('MODULE', 'Finanziamenti finalizzati non ancora attivi (M08, P0-21 e parametri del credito da approvare): solo liquidità propria, prenotata all’avvio e pagata al completamento') },
+    financing: { blocked: null, note: 'Mutuo o finanziamento strumentale richiesto nella conferma dell’acquisto (sede, ampliamento, macchina, silos, upgrade): garanzia il bene acquistato, erogazione diretta al fornitore al completamento.' },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
     retailOnRental: { blocked: null, route: '/commerciale/retail', note: 'Centro vendita consentito anche su complesso in affitto (3.5.22.9, variante A): ammortamento entro la durata residua, residuo a 5950 alla cessazione' },
     rules: ['Affitto solo di complessi completi con tre edifici dello stesso livello; nessun affitto di edificio singolo, nessuna proprietà mista, nessun riscatto.',
@@ -179,12 +180,12 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
 async function requireDistrict(w: WorldV3522, districtId: string) { if (!districtById(w.reg, districtId)) throw new DomainError('NOT_FOUND', 'Distretto inesistente'); }
 
 /** Acquisto atomico di un complesso pronto (tre edifici dello stesso livello): terreno 1500, edifici 1520, cassa 1000. */
-export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; level: number; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; level: number; idempotencyKey: string; now: Date; expectedTotalEur?: string; financing?: FinancingRequest }) {
   return withTx(pool, async (tx) => {
+    await lockOwnCash(tx, i.companyId); // serializza le operazioni economiche dell'azienda prima del controllo d'idempotenza
     const prev = await maybeOne<{ id: string; district_id: string; production_level: number; tenure: string }>(tx, 'SELECT id, district_id, production_level, tenure FROM ind_sites WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.district_id !== i.districtId || prev.production_level !== i.level || prev.tenure !== 'owned') throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro acquisto'); return { created: false, siteId: prev.id }; }
     const w = await loadWorldV3522(tx, i.worldId); await requireDistrict(w, i.districtId);
-    await lockOwnCash(tx, i.companyId); // serializza le operazioni economiche dell'azienda
     const pl = await playerLevel(tx, i.companyId); const unl = unlockedLevels(w.reg, pl);
     if (!Number.isInteger(i.level) || i.level < 1 || i.level > w.reg.param<number>('property.ready_purchase_max_level')) throw new DomainError('VALIDATION_ERROR', 'Livello non acquistabile pronto: oltre si costruisce (OE-060)');
     if (i.level > Math.min(unl.production, unl.warehouse, unl.office)) throw blockedError('LEVEL_LOCKED', `Livello ${i.level} non sbloccato al livello giocatore ${pl}`);
@@ -193,14 +194,17 @@ export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: st
     const c = complexValue(w.reg, { production: i.level, warehouse: i.level, office: i.level });
     if (i.expectedTotalEur && i.expectedTotalEur !== money(c.totalEur)) throw new DomainError('QUOTE_EXPIRED', 'Prezzo cambiato: ricalcolato, conferma di nuovo');
     const avail = await lockOwnCash(tx, i.companyId);
-    if (avail.lt(c.totalEur)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: money(c.totalEur), available: money(avail) });
+    if (!i.financing && avail.lt(c.totalEur)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: money(c.totalEur), available: money(avail) });
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
     const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, land_eur, building_eur, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,'owned',$4,$5,$5,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [i.worldId, i.companyId, i.districtId, lim.count === 0, i.level, money(c.landEur), money(c.depreciableEur), i.now, season, w.balanceVersionId, i.idempotencyKey]);
     await createIntakeLocation(tx, s.id);
-    await postEntry(tx, { companyId: i.companyId, eventId: `ind-site:${s.id}`, postingKey: 'capex', effectiveAt: i.now, description: `Acquisto complesso industriale livello ${i.level} (${i.districtId})`,
-      lines: [{ accountCode: LAND_ACCOUNT, debit: money(c.landEur) }, { accountCode: BUILDING_ACCOUNT, debit: money(c.depreciableEur) }, { accountCode: ACCOUNT.CASH, credit: money(c.totalEur) }] });
+    if (i.financing) await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'building', assetAccount: BUILDING_ACCOUNT, sourceType: 'ind_site', sourceRef: s.id, assetPriceEur: money(c.totalEur),
+      assetLifeAnnate: w.reg.param<number>('property.life_building_annate'), collateral: { kind: 'site', assetRef: s.id, componentRef: s.id, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, i.financing, i.now);
+    const pay = await settlePurchase(tx, { companyId: i.companyId, sourceType: 'ind_site', sourceRef: s.id, totalEur: money(c.totalEur), at: i.now, cash: null, verify: { owned: true } });
+    await postEntry(tx, { companyId: i.companyId, eventId: `ind-site:${s.id}`, postingKey: 'capex', effectiveAt: i.now, description: `Acquisto complesso industriale livello ${i.level} (${i.districtId})${pay.loanId ? ' con mutuo immobiliare' : ''}`,
+      lines: [{ accountCode: LAND_ACCOUNT, debit: money(c.landEur) }, { accountCode: BUILDING_ACCOUNT, debit: money(c.depreciableEur) }, ...pay.lines] });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_SITE_BOUGHT', aggregateType: 'ind_site', aggregateId: s.id, payload: { level: i.level, districtId: i.districtId, totalEur: money(c.totalEur) }, actor: `user:${i.userId}` });
     return { created: true, siteId: s.id, totalEur: money(c.totalEur) };
   });
@@ -274,7 +278,7 @@ export async function onSeasonOpenIndustry(tx: Tx, worldId: string, seasonNo: nu
 }
 
 /** Ampliamento indipendente di produzione o ufficio (solo proprietà); predisposizione interrata opzionale sulla produzione. */
-export async function startExpansion(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; building: BuildingKind; undergroundPrepM2?: number; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function startExpansion(pool: pg.Pool, i: { financing?: FinancingRequest; worldId: string; companyId: string; userId: string; siteId: string; building: BuildingKind; undergroundPrepM2?: number; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
   return withTx(pool, async (tx) => {
     const prev = await maybeOne<{ id: string; site_id: string; building: string }>(tx, 'SELECT id, site_id, building FROM ind_expansions WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.site_id !== i.siteId || prev.building !== i.building) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata'); return { created: false, expansionId: prev.id }; }
@@ -302,8 +306,13 @@ export async function startExpansion(pool: pg.Pool, i: { worldId: string; compan
     const e = await one<{ id: string }>(tx, `INSERT INTO ind_expansions(world_id, company_id, site_id, building, from_level, to_level, land_eur, building_eur, prep_m2, prep_eur, started_at, ready_at, idempotency_key)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
       [i.worldId, i.companyId, s.id, i.building, L, L + 1, money(qte.landEur), money(qte.buildingEur), prepM2.toString(), money(prepEur), i.now, readyAt, i.idempotencyKey]);
-    const res = await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: SRC.expansion, sourceId: e.id, amount: money(total) });
-    await tx.query('UPDATE ind_expansions SET cash_reservation_id = $2 WHERE id = $1', [e.id, res]);
+    if (i.financing) { // M08-S03: mutuo con l'ampliamento (garanzia: l'ampliamento sulla sede di proprietà); prenotata la sola quota propria
+      await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'building', assetAccount: BUILDING_ACCOUNT, sourceType: SRC.expansion, sourceRef: e.id, assetPriceEur: money(total),
+        assetLifeAnnate: w.reg.param<number>('property.life_building_annate'), collateral: { kind: 'site_expansion', assetRef: s.id, componentRef: e.id, owned: s.tenure === 'owned', starterConcession: false, onRentedProperty: s.tenure !== 'owned', bookValueEur: null } }, i.financing, i.now);
+    } else {
+      const res = await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: SRC.expansion, sourceId: e.id, amount: money(total) });
+      await tx.query('UPDATE ind_expansions SET cash_reservation_id = $2 WHERE id = $1', [e.id, res]);
+    }
     if (qte.durationH === 0) await completeExpansion(tx, e.id, i.now);
     else await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_EXPANSION_COMPLETE', ...eventSpec('IND_EXPANSION_COMPLETE'), executeAt: readyAt, payload: { expansionId: e.id }, idempotencyKey: `ind-expansion:${e.id}` });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_EXPANSION_STARTED', aggregateType: 'ind_site', aggregateId: s.id, payload: { building: i.building, toLevel: L + 1, totalEur: money(total) }, actor: `user:${i.userId}` });
@@ -316,9 +325,10 @@ export async function completeExpansion(tx: Tx, expansionId: string, at: Date): 
   if (!e || e.status === 'completed') return false;
   await lockOwnCash(tx, e.company_id);
   const build = D(e.building_eur).plus(e.prep_eur);
-  await consumeCashReservation(tx, e.company_id, SRC.expansion, expansionId, D(e.land_eur).plus(build).toFixed(2));
-  await postEntry(tx, { companyId: e.company_id, eventId: `ind-expansion:${expansionId}`, postingKey: 'capex', effectiveAt: at, description: `Ampliamento ${e.building} al livello ${e.to_level}${D(e.prep_m2).gt(0) ? ` con predisposizione interrata ${e.prep_m2} m²` : ''}`,
-    lines: [...(D(e.land_eur).gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: e.land_eur }] : []), { accountCode: BUILDING_ACCOUNT, debit: money(build) }, { accountCode: ACCOUNT.CASH, credit: money(D(e.land_eur).plus(build)) }] });
+  const site = await one<{ tenure: string }>(tx, 'SELECT tenure FROM ind_sites WHERE id = $1', [e.site_id]);
+  const pay = await settlePurchase(tx, { companyId: e.company_id, sourceType: SRC.expansion, sourceRef: expansionId, totalEur: D(e.land_eur).plus(build).toFixed(2), at, cash: { sourceType: SRC.expansion, sourceId: expansionId }, verify: { owned: site.tenure === 'owned' } });
+  await postEntry(tx, { companyId: e.company_id, eventId: `ind-expansion:${expansionId}`, postingKey: 'capex', effectiveAt: at, description: `Ampliamento ${e.building} al livello ${e.to_level}${D(e.prep_m2).gt(0) ? ` con predisposizione interrata ${e.prep_m2} m²` : ''}${pay.loanId ? ' con mutuo immobiliare' : ''}`,
+    lines: [...(D(e.land_eur).gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: e.land_eur }] : []), { accountCode: BUILDING_ACCOUNT, debit: money(build) }, ...pay.lines] });
   await tx.query(`UPDATE ind_sites SET ${e.building}_level = $2, land_eur = land_eur + $3, building_eur = building_eur + $4, underground_prepared_m2 = underground_prepared_m2 + $5, version = version + 1 WHERE id = $1`,
     [e.site_id, e.to_level, e.land_eur, money(build), e.prep_m2]);
   await tx.query(`UPDATE ind_expansions SET status = 'completed' WHERE id = $1`, [expansionId]);
@@ -326,7 +336,7 @@ export async function completeExpansion(tx: Tx, expansionId: string, at: Date): 
 }
 
 // ------------------------------------------------------------------------------------------------ OE-017 / OE-018 layout e macchine
-async function historicalCapacity(q: Queryable, companyId: string, family: string): Promise<Decimal> {
+export async function historicalCapacity(q: Queryable, companyId: string, family: string): Promise<Decimal> {
   return D((await one<{ c: string }>(q, `SELECT coalesce(sum(capacity_counted),0)::text AS c FROM ind_assets WHERE company_id = $1 AND family = $2`, [companyId, family])).c);
 }
 function machineBuyGate(w: WorldV3522, s: SiteRow, family: string, level: number, pl: number, assets: AssetRow[], free: Decimal): Blocked {
@@ -404,8 +414,17 @@ export async function payCapex(tx: Tx, companyId: string, eventId: string, at: D
   await postEntry(tx, { companyId, eventId, postingKey: 'capex', effectiveAt: at, description, lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: money(amount) }, { accountCode: ACCOUNT.CASH, credit: money(amount) }] });
 }
 
+/** Pagamento di un acquisto industriale immediato, in contanti o con finanziamento strumentale (garanzia: il bene acquistato). */
+export async function payCapexFinanced(tx: Tx, worldId: string, companyId: string, assetId: string, at: Date, amount: Decimal, description: string, financing: FinancingRequest | undefined, f: { purpose: string; assetLifeAnnate: number | null }) {
+  if (!financing) return payCapex(tx, companyId, `ind-asset:${assetId}`, at, amount, description);
+  await commitFinancing(tx, worldId, companyId, { purpose: f.purpose, assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: 'ind_asset', sourceRef: assetId, assetPriceEur: money(amount), assetLifeAnnate: f.assetLifeAnnate,
+    collateral: { kind: 'ind_asset', assetRef: assetId, componentRef: assetId, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, financing, at);
+  const pay = await settlePurchase(tx, { companyId, sourceType: 'ind_asset', sourceRef: assetId, totalEur: money(amount), at, cash: null, verify: { owned: true } });
+  await postEntry(tx, { companyId, eventId: `ind-asset:${assetId}`, postingKey: 'capex', effectiveAt: at, description: `${description} con finanziamento strumentale`, lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: money(amount) }, ...pay.lines] });
+}
+
 /** Acquisto NPC di una macchina (OE-018): livelli diretti sbloccati, slot, limite d'edificio, area; prezzo tecnico × premio storico. */
-export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; family: string; level: number; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; family: string; level: number; idempotencyKey: string; now: Date; expectedTotalEur?: string; financing?: FinancingRequest }) {
   return withTx(pool, async (tx) => {
     const p = await prevAsset(tx, i.companyId, i.idempotencyKey, { siteId: i.siteId, kind: 'machine', family: i.family, level: i.level });
     if (p) return { created: false, assetId: p.id };
@@ -422,7 +441,8 @@ export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; 
     const readyAt = installH > 0 ? new Date(i.now.getTime() + installH * H_MS) : null;
     const a = await insertAsset(tx, w, { companyId: i.companyId, siteId: s.id, kind: 'machine', family: i.family, level: i.level, areaM2: machineArea(w.reg, i.family, i.level), status: readyAt ? 'installing' : 'active',
       readyAt, capacityCounted: D(machineNominal(w.reg, i.family, i.level)), technical: qte.technicalEur, capex: qte.totalEur, premium: qte.premiumFactor, now: i.now, idempotencyKey: i.idempotencyKey });
-    await payCapex(tx, i.companyId, `ind-asset:${a.id}`, i.now, qte.totalEur, `Acquisto macchina ${i.family}${i.level} (premio storico ×${qte.premiumFactor.toFixed(4)})`);
+    await payCapexFinanced(tx, i.worldId, i.companyId, a.id, i.now, qte.totalEur, `Acquisto macchina ${i.family}${i.level} (premio storico ×${qte.premiumFactor.toFixed(4)})`, i.financing,
+      { purpose: 'new_machine', assetLifeAnnate: null });
     if (readyAt) await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_ASSET_READY', ...eventSpec('IND_ASSET_READY'), executeAt: readyAt, payload: { assetId: a.id }, idempotencyKey: `ind-asset-ready:${a.id}` });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_MACHINE_BOUGHT', aggregateType: 'ind_asset', aggregateId: a.id, payload: { family: i.family, level: i.level, totalEur: money(qte.totalEur) }, actor: `user:${i.userId}` });
     return { created: true, assetId: a.id, totalEur: money(qte.totalEur), readyAt: readyAt?.toISOString() ?? null };
@@ -449,7 +469,7 @@ export async function createTanks(tx: Tx, w: WorldV3522, companyId: string, asse
   }
 }
 /** Blocco silos (sei vasche neutre) o serbatoio inox: solo area effettiva, nessuno slot macchina; interrato con predisposizione. */
-export async function buyTank(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; kind: 'silo_block' | 'inox'; level: number; underground?: boolean; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+export async function buyTank(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; kind: 'silo_block' | 'inox'; level: number; underground?: boolean; idempotencyKey: string; now: Date; expectedTotalEur?: string; financing?: FinancingRequest }) {
   return withTx(pool, async (tx) => {
     const p = await prevAsset(tx, i.companyId, i.idempotencyKey, { siteId: i.siteId, kind: i.kind, family: null, level: i.level });
     if (p) return { created: false, assetId: p.id };
@@ -470,7 +490,9 @@ export async function buyTank(pool: pg.Pool, i: { worldId: string; companyId: st
     if (i.expectedTotalEur && i.expectedTotalEur !== money(capex)) throw new DomainError('QUOTE_EXPIRED', 'Prezzo cambiato: ricalcolato, conferma di nuovo');
     const a = await insertAsset(tx, w, { companyId: i.companyId, siteId: s.id, kind: i.kind, family: null, level: i.level, underground: ug, areaM2: area, undergroundM2: spec?.undergroundM2 ?? D(0), status: 'active', readyAt: null,
       capacityCounted: D(0), technical, capex, premium: D(1), now: i.now, idempotencyKey: i.idempotencyKey });
-    await payCapex(tx, i.companyId, `ind-asset:${a.id}`, i.now, capex, i.kind === 'inox' ? `Serbatoio inox livello ${i.level}` : `Blocco silos livello ${i.level}${ug ? ' interrato' : ''}`);
+    if (i.financing && i.kind === 'inox') throw blockedError('NOT_FINANCEABLE', 'Serbatoio inox: nessuna finalità di credito nel registro (finance.ltv)');
+    await payCapexFinanced(tx, i.worldId, i.companyId, a.id, i.now, capex, i.kind === 'inox' ? `Serbatoio inox livello ${i.level}` : `Blocco silos livello ${i.level}${ug ? ' interrato' : ''}`, i.financing,
+      { purpose: 'silo', assetLifeAnnate: w.reg.param<number>('industry.silo.life_annate') });
     await createTanks(tx, w, i.companyId, a.id, i.kind, i.level, ug, s.district_id);
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_TANK_BOUGHT', aggregateType: 'ind_asset', aggregateId: a.id, payload: { kind: i.kind, level: i.level, totalEur: money(capex) }, actor: `user:${i.userId}` });
     return { created: true, assetId: a.id, totalEur: money(capex) };
@@ -478,7 +500,7 @@ export async function buyTank(pool: pg.Pool, i: { worldId: string; companyId: st
 }
 
 /** Upgrade di macchina (a differenza) o di serbatoio (solo vuoto): area nuova riservata, cassa prenotata, attivo al completamento. */
-export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; assetId: string; idempotencyKey: string; now: Date; expectedCostEur?: string }) {
+export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; assetId: string; idempotencyKey: string; now: Date; expectedCostEur?: string; financing?: FinancingRequest }) {
   return withTx(pool, async (tx) => {
     const prev = await maybeOne<{ id: string; asset_id: string }>(tx, 'SELECT id, asset_id FROM ind_upgrades WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.asset_id !== i.assetId) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata'); return { created: false, upgradeId: prev.id }; }
@@ -506,8 +528,14 @@ export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; com
     const readyAt = new Date(i.now.getTime() + durationH * H_MS);
     const u = await one<{ id: string }>(tx, `INSERT INTO ind_upgrades(world_id, company_id, asset_id, from_level, to_level, cost_eur, area_after_m2, started_at, ready_at, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [i.worldId, i.companyId, a.id, a.level, to, money(cost), area.toString(), i.now, readyAt, i.idempotencyKey]);
-    const res = await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: SRC.upgrade, sourceId: u.id, amount: money(cost) });
-    await tx.query('UPDATE ind_upgrades SET cash_reservation_id = $2 WHERE id = $1', [u.id, res]);
+    if (i.financing) { // M08-S03: finanziamento strumentale dell'upgrade (garanzia: il solo upgrade, nessun rifinanziamento del bene già posseduto)
+      const life = a.kind === 'machine' ? null : Math.max(0, w.reg.param<number>(a.kind === 'silo_block' ? 'industry.silo.life_annate' : 'industry.inox.life_annate') - (seasonPosition(w.clock, w.epoch, i.now).season - a.acquired_season_no));
+      await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'upgrade', assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: SRC.upgrade, sourceRef: u.id, assetPriceEur: money(cost), assetLifeAnnate: life,
+        collateral: { kind: 'asset_upgrade', assetRef: a.id, componentRef: u.id, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, i.financing, i.now);
+    } else {
+      const res = await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: SRC.upgrade, sourceId: u.id, amount: money(cost) });
+      await tx.query('UPDATE ind_upgrades SET cash_reservation_id = $2 WHERE id = $1', [u.id, res]);
+    }
     await tx.query(`UPDATE ind_assets SET status = 'upgrading', ready_at = $2, version = version + 1 WHERE id = $1`, [a.id, readyAt]);
     if (durationH === 0) await completeAssetUpgrade(tx, u.id, i.now);
     else await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_UPGRADE_COMPLETE', ...eventSpec('IND_UPGRADE_COMPLETE'), executeAt: readyAt, payload: { upgradeId: u.id }, idempotencyKey: `ind-upgrade:${u.id}` });
@@ -522,9 +550,9 @@ export async function completeAssetUpgrade(tx: Tx, upgradeId: string, at: Date):
   const a = await one<AssetRow>(tx, `SELECT ${ASSET_COLS} FROM ind_assets WHERE id = $1 FOR UPDATE`, [u.asset_id]);
   const w = await loadWorldV3522(tx, u.world_id);
   await lockOwnCash(tx, u.company_id);
-  await consumeCashReservation(tx, u.company_id, SRC.upgrade, upgradeId, u.cost_eur);
-  await postEntry(tx, { companyId: u.company_id, eventId: `ind-upgrade:${upgradeId}`, postingKey: 'capex', effectiveAt: at, description: `Upgrade ${a.family ?? a.kind} al livello ${u.to_level}`,
-    lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: u.cost_eur }, { accountCode: ACCOUNT.CASH, credit: u.cost_eur }] });
+  const pay = await settlePurchase(tx, { companyId: u.company_id, sourceType: SRC.upgrade, sourceRef: upgradeId, totalEur: u.cost_eur, at, cash: { sourceType: SRC.upgrade, sourceId: upgradeId }, verify: { owned: true } });
+  await postEntry(tx, { companyId: u.company_id, eventId: `ind-upgrade:${upgradeId}`, postingKey: 'capex', effectiveAt: at, description: `Upgrade ${a.family ?? a.kind} al livello ${u.to_level}${pay.loanId ? ' con finanziamento strumentale' : ''}`,
+    lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: u.cost_eur }, ...pay.lines] });
   const technical = a.kind === 'machine' ? machineTechnicalCost(w.reg, a.family!, u.to_level) : a.kind === 'silo_block' ? siloBlockSpec(w.reg, u.to_level, a.underground).technicalEur : inoxSpec(w.reg, u.to_level).capexEur;
   const usedAfter = a.kind === 'machine' ? structuralAfterUpgrade(w.reg, a.structural_used_h) : D(a.structural_used_h);
   const ug = a.kind === 'silo_block' ? siloBlockSpec(w.reg, u.to_level, a.underground).undergroundM2 : D(a.underground_m2);

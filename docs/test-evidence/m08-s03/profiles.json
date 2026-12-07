@@ -1,0 +1,1663 @@
+{
+  "rows": [
+    {
+      "profile": "1. Startup senza storico",
+      "input": {
+        "name": "1. Startup senza storico",
+        "prevClass": null,
+        "closedAnnate": 0,
+        "cashEur": 250000,
+        "assetsEur": 250000,
+        "liabilitiesEur": 0,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 0,
+        "ocf": [],
+        "revenue": [],
+        "existingServiceEur": 0,
+        "obligations": [],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "building",
+          "priceEur": 172512.5,
+          "principalEur": 120000,
+          "annate": 10,
+          "collateral": "site",
+          "life": 30
+        }
+      },
+      "pn": 250000,
+      "pe": 250000,
+      "ratingStart": "BBB",
+      "ratingEnd": "BBB",
+      "score": 65,
+      "reason": "startup",
+      "P": 100,
+      "S": 100,
+      "E": 100,
+      "dscrHist": null,
+      "dscrProspective": null,
+      "supplierCreditEur": 50000,
+      "capEur": 250000,
+      "fidoUpperBoundEur": 50000,
+      "fidoBlocks": [
+        "DSCR_NO_HISTORY",
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 120000,
+      "approvedEur": 0,
+      "collateralFinanceableEur": "138010.00",
+      "installmentEur": "14428.96",
+      "rate": 0.035,
+      "residualCashEur": 250000,
+      "approved": false,
+      "reasons": [
+        "DSCR prospettico ≥ 1.35: DSCR non dimostrabile: nessuna annata chiusa con flussi documentati (procedura startup da approvare)"
+      ]
+    },
+    {
+      "profile": "2. Agricola patrimonializzata",
+      "input": {
+        "name": "2. Agricola patrimonializzata",
+        "prevClass": "BBB",
+        "closedAnnate": 3,
+        "cashEur": 120000,
+        "assetsEur": 720000,
+        "liabilitiesEur": 50000,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 30000,
+        "ocf": [
+          90000,
+          110000,
+          100000
+        ],
+        "revenue": [
+          300000,
+          320000,
+          310000
+        ],
+        "existingServiceEur": 0,
+        "obligations": [
+          {
+            "amount": 4000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 4000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 4000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 4000,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 4000,
+            "dueH": 40,
+            "paidH": 40
+          },
+          {
+            "amount": 4000,
+            "dueH": 50,
+            "paidH": 50
+          },
+          {
+            "amount": 4000,
+            "dueH": 60,
+            "paidH": 60
+          },
+          {
+            "amount": 4000,
+            "dueH": 70,
+            "paidH": 70
+          },
+          {
+            "amount": 4000,
+            "dueH": 80,
+            "paidH": 80
+          },
+          {
+            "amount": 4000,
+            "dueH": 90,
+            "paidH": 90
+          },
+          {
+            "amount": 4000,
+            "dueH": 100,
+            "paidH": 100
+          },
+          {
+            "amount": 4000,
+            "dueH": 110,
+            "paidH": 110
+          }
+        ],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "land",
+          "priceEur": 200000,
+          "principalEur": 110000,
+          "annate": 15,
+          "collateral": "land_plot",
+          "life": null
+        }
+      },
+      "pn": 670000,
+      "pe": 670000,
+      "ratingStart": "BBB",
+      "ratingEnd": "A",
+      "score": 100,
+      "reason": "one_class_limit",
+      "P": 100,
+      "S": 100,
+      "E": 100,
+      "dscrHist": null,
+      "dscrProspective": 10.852668260705526,
+      "supplierCreditEur": 104000,
+      "capEur": 737000,
+      "fidoUpperBoundEur": 155000,
+      "fidoBlocks": [
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 110000,
+      "approvedEur": 110000,
+      "collateralFinanceableEur": "160000.00",
+      "installmentEur": "9214.32",
+      "rate": 0.03,
+      "residualCashEur": 30000,
+      "approved": true,
+      "reasons": []
+    },
+    {
+      "profile": "3. Industriale con leva",
+      "input": {
+        "name": "3. Industriale con leva",
+        "prevClass": "BBB",
+        "closedAnnate": 3,
+        "cashEur": 100000,
+        "assetsEur": 900000,
+        "liabilitiesEur": 560000,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 40000,
+        "ocf": [
+          95000,
+          105000,
+          100000
+        ],
+        "revenue": [
+          600000,
+          650000,
+          640000
+        ],
+        "existingServiceEur": 70000,
+        "obligations": [
+          {
+            "amount": 23000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 23000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 23000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 23000,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 23000,
+            "dueH": 40,
+            "paidH": 40
+          },
+          {
+            "amount": 23000,
+            "dueH": 50,
+            "paidH": 50
+          },
+          {
+            "amount": 23000,
+            "dueH": 60,
+            "paidH": 60
+          },
+          {
+            "amount": 23000,
+            "dueH": 70,
+            "paidH": 70
+          },
+          {
+            "amount": 23000,
+            "dueH": 80,
+            "paidH": 80
+          }
+        ],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "new_machine",
+          "priceEur": 150000,
+          "principalEur": 100000,
+          "annate": 7,
+          "collateral": "ind_asset",
+          "life": null
+        }
+      },
+      "pn": 340000,
+      "pe": 340000,
+      "ratingStart": "BBB",
+      "ratingEnd": "A",
+      "score": 80.43,
+      "reason": "computed",
+      "P": 100,
+      "S": 64.59183673469387,
+      "E": 71.29629629629629,
+      "dscrHist": 1.4285714285714286,
+      "dscrProspective": 1.1580179217158262,
+      "supplierCreditEur": 28000,
+      "capEur": 374000,
+      "fidoUpperBoundEur": 0,
+      "fidoBlocks": [
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 100000,
+      "approvedEur": 0,
+      "collateralFinanceableEur": "120000.00",
+      "installmentEur": "16354.45",
+      "rate": 0.035,
+      "residualCashEur": 100000,
+      "approved": false,
+      "reasons": [
+        "Margine del cap bancario: cap 374000.00 € = max(0, patrimonio prudenziale 340000.00) × 1.1 (rating A); impegnato 520000.00 €",
+        "DSCR prospettico ≥ 1.3: DSCR prospettico 1.16 sotto il minimo 1.3 della classe"
+      ]
+    },
+    {
+      "profile": "4. Commerciale con crediti verso clienti",
+      "input": {
+        "name": "4. Commerciale con crediti verso clienti",
+        "prevClass": "BBB",
+        "closedAnnate": 3,
+        "cashEur": 60000,
+        "assetsEur": 410000,
+        "liabilitiesEur": 120000,
+        "nrvWriteDownEur": 15000,
+        "supplierExposureEur": 50000,
+        "ocf": [
+          60000,
+          70000,
+          65000
+        ],
+        "revenue": [
+          500000,
+          520000,
+          540000
+        ],
+        "existingServiceEur": 0,
+        "obligations": [
+          {
+            "amount": 100,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 100,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 100,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 100,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 100,
+            "dueH": 40,
+            "paidH": 40
+          },
+          {
+            "amount": 100,
+            "dueH": 50,
+            "paidH": 50
+          },
+          {
+            "amount": 100,
+            "dueH": 60,
+            "paidH": 60
+          },
+          {
+            "amount": 100,
+            "dueH": 70,
+            "paidH": 70
+          },
+          {
+            "amount": 100,
+            "dueH": 80,
+            "paidH": 80
+          },
+          {
+            "amount": 100,
+            "dueH": 90,
+            "paidH": 90
+          },
+          {
+            "amount": 100,
+            "dueH": 100,
+            "paidH": 100
+          },
+          {
+            "amount": 100,
+            "dueH": 110,
+            "paidH": 110
+          },
+          {
+            "amount": 100,
+            "dueH": 120,
+            "paidH": 120
+          },
+          {
+            "amount": 100,
+            "dueH": 130,
+            "paidH": 130
+          },
+          {
+            "amount": 100,
+            "dueH": 140,
+            "paidH": 140
+          },
+          {
+            "amount": 100,
+            "dueH": 150,
+            "paidH": 150
+          },
+          {
+            "amount": 100,
+            "dueH": 160,
+            "paidH": 160
+          },
+          {
+            "amount": 100,
+            "dueH": 170,
+            "paidH": 170
+          },
+          {
+            "amount": 100,
+            "dueH": 180,
+            "paidH": 180
+          },
+          {
+            "amount": 100,
+            "dueH": 190,
+            "paidH": 190
+          },
+          {
+            "amount": 100,
+            "dueH": 200,
+            "paidH": 200
+          },
+          {
+            "amount": 100,
+            "dueH": 210,
+            "paidH": 210
+          },
+          {
+            "amount": 100,
+            "dueH": 220,
+            "paidH": 220
+          },
+          {
+            "amount": 100,
+            "dueH": 230,
+            "paidH": 230
+          },
+          {
+            "amount": 100,
+            "dueH": 240,
+            "paidH": 240
+          },
+          {
+            "amount": 100,
+            "dueH": 250,
+            "paidH": 250
+          },
+          {
+            "amount": 100,
+            "dueH": 260,
+            "paidH": 260
+          },
+          {
+            "amount": 100,
+            "dueH": 270,
+            "paidH": 270
+          },
+          {
+            "amount": 100,
+            "dueH": 280,
+            "paidH": 280
+          },
+          {
+            "amount": 100,
+            "dueH": 290,
+            "paidH": 290
+          },
+          {
+            "amount": 100,
+            "dueH": 300,
+            "paidH": 300
+          },
+          {
+            "amount": 100,
+            "dueH": 310,
+            "paidH": 310
+          },
+          {
+            "amount": 100,
+            "dueH": 320,
+            "paidH": 320
+          },
+          {
+            "amount": 100,
+            "dueH": 330,
+            "paidH": 330
+          },
+          {
+            "amount": 100,
+            "dueH": 340,
+            "paidH": 340
+          },
+          {
+            "amount": 100,
+            "dueH": 350,
+            "paidH": 350
+          },
+          {
+            "amount": 100,
+            "dueH": 360,
+            "paidH": 360
+          },
+          {
+            "amount": 100,
+            "dueH": 370,
+            "paidH": 370
+          },
+          {
+            "amount": 100,
+            "dueH": 380,
+            "paidH": 380
+          },
+          {
+            "amount": 100,
+            "dueH": 390,
+            "paidH": 390
+          },
+          {
+            "amount": 100,
+            "dueH": 400,
+            "paidH": 400
+          },
+          {
+            "amount": 100,
+            "dueH": 410,
+            "paidH": 410
+          },
+          {
+            "amount": 100,
+            "dueH": 420,
+            "paidH": 420
+          },
+          {
+            "amount": 100,
+            "dueH": 430,
+            "paidH": 430
+          },
+          {
+            "amount": 100,
+            "dueH": 440,
+            "paidH": 440
+          },
+          {
+            "amount": 100,
+            "dueH": 450,
+            "paidH": 450
+          },
+          {
+            "amount": 100,
+            "dueH": 460,
+            "paidH": 460
+          },
+          {
+            "amount": 100,
+            "dueH": 470,
+            "paidH": 470
+          },
+          {
+            "amount": 100,
+            "dueH": 480,
+            "paidH": 480
+          },
+          {
+            "amount": 100,
+            "dueH": 490,
+            "paidH": 490
+          },
+          {
+            "amount": 100,
+            "dueH": 500,
+            "paidH": 500
+          },
+          {
+            "amount": 100,
+            "dueH": 510,
+            "paidH": 510
+          },
+          {
+            "amount": 100,
+            "dueH": 520,
+            "paidH": 520
+          },
+          {
+            "amount": 100,
+            "dueH": 530,
+            "paidH": 530
+          },
+          {
+            "amount": 100,
+            "dueH": 540,
+            "paidH": 540
+          },
+          {
+            "amount": 100,
+            "dueH": 550,
+            "paidH": 550
+          },
+          {
+            "amount": 100,
+            "dueH": 560,
+            "paidH": 560
+          },
+          {
+            "amount": 100,
+            "dueH": 570,
+            "paidH": 570
+          },
+          {
+            "amount": 100,
+            "dueH": 580,
+            "paidH": 580
+          },
+          {
+            "amount": 100,
+            "dueH": 590,
+            "paidH": 590
+          },
+          {
+            "amount": 100,
+            "dueH": 600,
+            "paidH": 600
+          },
+          {
+            "amount": 100,
+            "dueH": 610,
+            "paidH": 610
+          },
+          {
+            "amount": 100,
+            "dueH": 620,
+            "paidH": 620
+          },
+          {
+            "amount": 100,
+            "dueH": 630,
+            "paidH": 630
+          },
+          {
+            "amount": 100,
+            "dueH": 640,
+            "paidH": 640
+          },
+          {
+            "amount": 100,
+            "dueH": 650,
+            "paidH": 650
+          },
+          {
+            "amount": 100,
+            "dueH": 660,
+            "paidH": 660
+          },
+          {
+            "amount": 100,
+            "dueH": 670,
+            "paidH": 670
+          },
+          {
+            "amount": 100,
+            "dueH": 680,
+            "paidH": 680
+          },
+          {
+            "amount": 100,
+            "dueH": 690,
+            "paidH": 690
+          },
+          {
+            "amount": 100,
+            "dueH": 700,
+            "paidH": 700
+          },
+          {
+            "amount": 100,
+            "dueH": 710,
+            "paidH": 710
+          },
+          {
+            "amount": 100,
+            "dueH": 720,
+            "paidH": 720
+          },
+          {
+            "amount": 100,
+            "dueH": 730,
+            "paidH": 730
+          },
+          {
+            "amount": 100,
+            "dueH": 740,
+            "paidH": 740
+          },
+          {
+            "amount": 100,
+            "dueH": 750,
+            "paidH": 750
+          },
+          {
+            "amount": 100,
+            "dueH": 760,
+            "paidH": 760
+          },
+          {
+            "amount": 100,
+            "dueH": 770,
+            "paidH": 770
+          },
+          {
+            "amount": 100,
+            "dueH": 780,
+            "paidH": 780
+          },
+          {
+            "amount": 100,
+            "dueH": 790,
+            "paidH": 790
+          },
+          {
+            "amount": 100,
+            "dueH": 800,
+            "paidH": 800
+          },
+          {
+            "amount": 100,
+            "dueH": 810,
+            "paidH": 810
+          },
+          {
+            "amount": 100,
+            "dueH": 820,
+            "paidH": 820
+          },
+          {
+            "amount": 100,
+            "dueH": 830,
+            "paidH": 830
+          },
+          {
+            "amount": 100,
+            "dueH": 840,
+            "paidH": 840
+          },
+          {
+            "amount": 100,
+            "dueH": 850,
+            "paidH": 850
+          },
+          {
+            "amount": 100,
+            "dueH": 860,
+            "paidH": 860
+          },
+          {
+            "amount": 100,
+            "dueH": 870,
+            "paidH": 870
+          },
+          {
+            "amount": 100,
+            "dueH": 880,
+            "paidH": 880
+          },
+          {
+            "amount": 100,
+            "dueH": 890,
+            "paidH": 890
+          },
+          {
+            "amount": 100,
+            "dueH": 900,
+            "paidH": 900
+          },
+          {
+            "amount": 100,
+            "dueH": 910,
+            "paidH": 910
+          },
+          {
+            "amount": 100,
+            "dueH": 920,
+            "paidH": 920
+          },
+          {
+            "amount": 100,
+            "dueH": 930,
+            "paidH": 930
+          },
+          {
+            "amount": 100,
+            "dueH": 940,
+            "paidH": 940
+          },
+          {
+            "amount": 100,
+            "dueH": 950,
+            "paidH": 950
+          },
+          {
+            "amount": 100,
+            "dueH": 960,
+            "paidH": 960
+          },
+          {
+            "amount": 100,
+            "dueH": 970,
+            "paidH": 970
+          },
+          {
+            "amount": 100,
+            "dueH": 980,
+            "paidH": 980
+          },
+          {
+            "amount": 100,
+            "dueH": 990,
+            "paidH": 990
+          },
+          {
+            "amount": 100,
+            "dueH": 1000,
+            "paidH": 1000
+          },
+          {
+            "amount": 100,
+            "dueH": 1010,
+            "paidH": 1010
+          },
+          {
+            "amount": 100,
+            "dueH": 1020,
+            "paidH": 1020
+          },
+          {
+            "amount": 100,
+            "dueH": 1030,
+            "paidH": 1030
+          },
+          {
+            "amount": 100,
+            "dueH": 1040,
+            "paidH": 1040
+          },
+          {
+            "amount": 100,
+            "dueH": 1050,
+            "paidH": 1050
+          },
+          {
+            "amount": 100,
+            "dueH": 1060,
+            "paidH": 1060
+          },
+          {
+            "amount": 100,
+            "dueH": 1070,
+            "paidH": 1070
+          },
+          {
+            "amount": 100,
+            "dueH": 1080,
+            "paidH": 1080
+          },
+          {
+            "amount": 100,
+            "dueH": 1090,
+            "paidH": 1090
+          },
+          {
+            "amount": 100,
+            "dueH": 1100,
+            "paidH": 1100
+          },
+          {
+            "amount": 100,
+            "dueH": 1110,
+            "paidH": 1110
+          },
+          {
+            "amount": 100,
+            "dueH": 1120,
+            "paidH": 1120
+          },
+          {
+            "amount": 100,
+            "dueH": 1130,
+            "paidH": 1130
+          },
+          {
+            "amount": 100,
+            "dueH": 1140,
+            "paidH": 1140
+          },
+          {
+            "amount": 100,
+            "dueH": 1150,
+            "paidH": 1150
+          },
+          {
+            "amount": 100,
+            "dueH": 1160,
+            "paidH": 1160
+          },
+          {
+            "amount": 100,
+            "dueH": 1170,
+            "paidH": 1170
+          },
+          {
+            "amount": 100,
+            "dueH": 1180,
+            "paidH": 1180
+          },
+          {
+            "amount": 100,
+            "dueH": 1190,
+            "paidH": 1190
+          },
+          {
+            "amount": 100,
+            "dueH": 1200,
+            "paidH": 1200
+          },
+          {
+            "amount": 100,
+            "dueH": 1210,
+            "paidH": 1210
+          },
+          {
+            "amount": 100,
+            "dueH": 1220,
+            "paidH": 1220
+          },
+          {
+            "amount": 100,
+            "dueH": 1230,
+            "paidH": 1230
+          },
+          {
+            "amount": 100,
+            "dueH": 1240,
+            "paidH": 1240
+          },
+          {
+            "amount": 100,
+            "dueH": 1250,
+            "paidH": 1250
+          },
+          {
+            "amount": 100,
+            "dueH": 1260,
+            "paidH": 1260
+          },
+          {
+            "amount": 100,
+            "dueH": 1270,
+            "paidH": 1270
+          },
+          {
+            "amount": 100,
+            "dueH": 1280,
+            "paidH": 1280
+          },
+          {
+            "amount": 100,
+            "dueH": 1290,
+            "paidH": 1290
+          },
+          {
+            "amount": 100,
+            "dueH": 1300,
+            "paidH": 1300
+          },
+          {
+            "amount": 100,
+            "dueH": 1310,
+            "paidH": 1310
+          },
+          {
+            "amount": 100,
+            "dueH": 1320,
+            "paidH": 1320
+          },
+          {
+            "amount": 100,
+            "dueH": 1330,
+            "paidH": 1330
+          },
+          {
+            "amount": 100,
+            "dueH": 1340,
+            "paidH": 1340
+          },
+          {
+            "amount": 100,
+            "dueH": 1350,
+            "paidH": 1350
+          },
+          {
+            "amount": 100,
+            "dueH": 1360,
+            "paidH": 1360
+          },
+          {
+            "amount": 100,
+            "dueH": 1370,
+            "paidH": 1370
+          },
+          {
+            "amount": 100,
+            "dueH": 1380,
+            "paidH": 1380
+          },
+          {
+            "amount": 100,
+            "dueH": 1390,
+            "paidH": 1390
+          },
+          {
+            "amount": 100,
+            "dueH": 1400,
+            "paidH": 1400
+          },
+          {
+            "amount": 100,
+            "dueH": 1410,
+            "paidH": 1410
+          },
+          {
+            "amount": 100,
+            "dueH": 1420,
+            "paidH": 1420
+          },
+          {
+            "amount": 100,
+            "dueH": 1430,
+            "paidH": 1430
+          },
+          {
+            "amount": 100,
+            "dueH": 1440,
+            "paidH": 1440
+          },
+          {
+            "amount": 100,
+            "dueH": 1450,
+            "paidH": 1450
+          },
+          {
+            "amount": 100,
+            "dueH": 1460,
+            "paidH": 1460
+          },
+          {
+            "amount": 100,
+            "dueH": 1470,
+            "paidH": 1470
+          },
+          {
+            "amount": 100,
+            "dueH": 1480,
+            "paidH": 1480
+          },
+          {
+            "amount": 100,
+            "dueH": 1490,
+            "paidH": 1490
+          },
+          {
+            "amount": 100,
+            "dueH": 1500,
+            "paidH": 1500
+          },
+          {
+            "amount": 100,
+            "dueH": 1510,
+            "paidH": 1510
+          },
+          {
+            "amount": 100,
+            "dueH": 1520,
+            "paidH": 1520
+          },
+          {
+            "amount": 100,
+            "dueH": 1530,
+            "paidH": 1530
+          },
+          {
+            "amount": 100,
+            "dueH": 1540,
+            "paidH": 1540
+          },
+          {
+            "amount": 100,
+            "dueH": 1550,
+            "paidH": 1550
+          },
+          {
+            "amount": 100,
+            "dueH": 1560,
+            "paidH": 1560
+          },
+          {
+            "amount": 100,
+            "dueH": 1570,
+            "paidH": 1570
+          },
+          {
+            "amount": 100,
+            "dueH": 1580,
+            "paidH": 1580
+          },
+          {
+            "amount": 100,
+            "dueH": 1590,
+            "paidH": 1590
+          },
+          {
+            "amount": 100,
+            "dueH": 1600,
+            "paidH": 1600
+          },
+          {
+            "amount": 100,
+            "dueH": 1610,
+            "paidH": 1610
+          },
+          {
+            "amount": 100,
+            "dueH": 1620,
+            "paidH": 1620
+          },
+          {
+            "amount": 100,
+            "dueH": 1630,
+            "paidH": 1630
+          },
+          {
+            "amount": 100,
+            "dueH": 1640,
+            "paidH": 1640
+          },
+          {
+            "amount": 100,
+            "dueH": 1650,
+            "paidH": 1650
+          },
+          {
+            "amount": 100,
+            "dueH": 1660,
+            "paidH": 1660
+          },
+          {
+            "amount": 100,
+            "dueH": 1670,
+            "paidH": 1670
+          },
+          {
+            "amount": 100,
+            "dueH": 1680,
+            "paidH": 1680
+          },
+          {
+            "amount": 100,
+            "dueH": 1690,
+            "paidH": 1690
+          },
+          {
+            "amount": 100,
+            "dueH": 1700,
+            "paidH": 1700
+          },
+          {
+            "amount": 100,
+            "dueH": 1710,
+            "paidH": 1710
+          },
+          {
+            "amount": 100,
+            "dueH": 1720,
+            "paidH": 1720
+          },
+          {
+            "amount": 100,
+            "dueH": 1730,
+            "paidH": 1730
+          },
+          {
+            "amount": 100,
+            "dueH": 1740,
+            "paidH": 1740
+          },
+          {
+            "amount": 100,
+            "dueH": 1750,
+            "paidH": 1750
+          },
+          {
+            "amount": 100,
+            "dueH": 1760,
+            "paidH": 1760
+          },
+          {
+            "amount": 100,
+            "dueH": 1770,
+            "paidH": 1770
+          },
+          {
+            "amount": 100,
+            "dueH": 1780,
+            "paidH": 1780
+          },
+          {
+            "amount": 100,
+            "dueH": 1790,
+            "paidH": 1790
+          },
+          {
+            "amount": 100,
+            "dueH": 1800,
+            "paidH": 1800
+          },
+          {
+            "amount": 100,
+            "dueH": 1810,
+            "paidH": 1810
+          },
+          {
+            "amount": 100,
+            "dueH": 1820,
+            "paidH": 1820
+          },
+          {
+            "amount": 100,
+            "dueH": 1830,
+            "paidH": 1830
+          },
+          {
+            "amount": 100,
+            "dueH": 1840,
+            "paidH": 1840
+          },
+          {
+            "amount": 100,
+            "dueH": 1850,
+            "paidH": 1850
+          },
+          {
+            "amount": 100,
+            "dueH": 1860,
+            "paidH": 1860
+          },
+          {
+            "amount": 100,
+            "dueH": 1870,
+            "paidH": 1870
+          },
+          {
+            "amount": 100,
+            "dueH": 1880,
+            "paidH": 1880
+          },
+          {
+            "amount": 100,
+            "dueH": 1890,
+            "paidH": 1890
+          },
+          {
+            "amount": 100,
+            "dueH": 0,
+            "paidH": 12
+          },
+          {
+            "amount": 100,
+            "dueH": 1,
+            "paidH": 13
+          },
+          {
+            "amount": 100,
+            "dueH": 2,
+            "paidH": 14
+          },
+          {
+            "amount": 100,
+            "dueH": 3,
+            "paidH": 15
+          },
+          {
+            "amount": 100,
+            "dueH": 4,
+            "paidH": 16
+          },
+          {
+            "amount": 100,
+            "dueH": 5,
+            "paidH": 17
+          },
+          {
+            "amount": 100,
+            "dueH": 6,
+            "paidH": 18
+          },
+          {
+            "amount": 100,
+            "dueH": 7,
+            "paidH": 19
+          },
+          {
+            "amount": 100,
+            "dueH": 8,
+            "paidH": 20
+          },
+          {
+            "amount": 100,
+            "dueH": 9,
+            "paidH": 21
+          },
+          {
+            "amount": 10000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 10000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 10000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 10000,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 10000,
+            "dueH": 40,
+            "paidH": 40
+          }
+        ],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "building",
+          "priceEur": 120000,
+          "principalEur": 90000,
+          "annate": 15,
+          "collateral": "site_expansion",
+          "life": 30
+        }
+      },
+      "pn": 290000,
+      "pe": 275000,
+      "ratingStart": "BBB",
+      "ratingEnd": "A",
+      "score": 99.71,
+      "reason": "one_class_limit",
+      "P": 99.28571428571429,
+      "S": 100,
+      "E": 100,
+      "dscrHist": null,
+      "dscrProspective": 8.621842007116058,
+      "supplierCreditEur": 5000,
+      "capEur": 302500,
+      "fidoUpperBoundEur": 137500,
+      "fidoBlocks": [
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 90000,
+      "approvedEur": 90000,
+      "collateralFinanceableEur": "96000.00",
+      "installmentEur": "7538.99",
+      "rate": 0.03,
+      "residualCashEur": 30000,
+      "approved": true,
+      "reasons": []
+    },
+    {
+      "profile": "5. Redditizia ma illiquida",
+      "input": {
+        "name": "5. Redditizia ma illiquida",
+        "prevClass": "A",
+        "closedAnnate": 2,
+        "cashEur": 5000,
+        "assetsEur": 700000,
+        "liabilitiesEur": 200000,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 20000,
+        "ocf": [
+          80000,
+          90000
+        ],
+        "revenue": [
+          400000,
+          420000
+        ],
+        "existingServiceEur": 30000,
+        "obligations": [
+          {
+            "amount": 10000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 10000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 10000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 10000,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 10000,
+            "dueH": 40,
+            "paidH": 40
+          },
+          {
+            "amount": 10000,
+            "dueH": 50,
+            "paidH": 50
+          }
+        ],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "silo",
+          "priceEur": 18000,
+          "principalEur": 10000,
+          "annate": 5,
+          "collateral": "ind_asset",
+          "life": 40
+        }
+      },
+      "pn": 500000,
+      "pe": 500000,
+      "ratingStart": "A",
+      "ratingEnd": "AA",
+      "score": 99.13,
+      "reason": "one_class_limit",
+      "P": 100,
+      "S": 97.5,
+      "E": 100,
+      "dscrHist": 2.8333333333333335,
+      "dscrProspective": 2.6411011625424905,
+      "supplierCreditEur": 80000,
+      "capEur": 650000,
+      "fidoUpperBoundEur": 205000,
+      "fidoBlocks": [
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 10000,
+      "approvedEur": 0,
+      "collateralFinanceableEur": "14400.00",
+      "installmentEur": "2183.55",
+      "rate": 0.03,
+      "residualCashEur": 5000,
+      "approved": false,
+      "reasons": [
+        "Quota propria dalla liquidità disponibile (mai dal fido): quota propria 8000.00 €, disponibile 5000.00 €"
+      ]
+    },
+    {
+      "profile": "6. In perdita",
+      "input": {
+        "name": "6. In perdita",
+        "prevClass": "BBB",
+        "closedAnnate": 3,
+        "cashEur": 80000,
+        "assetsEur": 400000,
+        "liabilitiesEur": 150000,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 10000,
+        "ocf": [
+          -20000,
+          -10000,
+          -15000
+        ],
+        "revenue": [
+          150000,
+          140000,
+          130000
+        ],
+        "existingServiceEur": 25000,
+        "obligations": [
+          {
+            "amount": 8000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 8000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 8000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 8000,
+            "dueH": 30,
+            "paidH": 30
+          },
+          {
+            "amount": 8000,
+            "dueH": 40,
+            "paidH": 40
+          },
+          {
+            "amount": 8000,
+            "dueH": 50,
+            "paidH": 50
+          }
+        ],
+        "arrearsEur": 0,
+        "arrearsH": 0,
+        "request": {
+          "purpose": "upgrade",
+          "priceEur": 40000,
+          "principalEur": 28000,
+          "annate": 5,
+          "collateral": "asset_upgrade",
+          "life": null
+        }
+      },
+      "pn": 250000,
+      "pe": 250000,
+      "ratingStart": "BBB",
+      "ratingEnd": "BBB",
+      "score": 65,
+      "reason": "computed",
+      "P": 100,
+      "S": 0,
+      "E": 100,
+      "dscrHist": -0.6,
+      "dscrProspective": -0.47939313925010985,
+      "supplierCreditEur": 40000,
+      "capEur": 250000,
+      "fidoUpperBoundEur": 0,
+      "fidoBlocks": [
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 28000,
+      "approvedEur": 0,
+      "collateralFinanceableEur": "28000.00",
+      "installmentEur": "6289.56",
+      "rate": 0.04,
+      "residualCashEur": 80000,
+      "approved": false,
+      "reasons": [
+        "DSCR prospettico ≥ 1.35: Flusso di cassa operativo medio nullo o negativo"
+      ]
+    },
+    {
+      "profile": "7. Insolvente",
+      "input": {
+        "name": "7. Insolvente",
+        "prevClass": "BB",
+        "closedAnnate": 3,
+        "cashEur": 0,
+        "assetsEur": 300000,
+        "liabilitiesEur": 240000,
+        "nrvWriteDownEur": 0,
+        "supplierExposureEur": 25000,
+        "ocf": [
+          10000,
+          -5000,
+          2000
+        ],
+        "revenue": [
+          100000,
+          80000,
+          70000
+        ],
+        "existingServiceEur": 30000,
+        "obligations": [
+          {
+            "amount": 15000,
+            "dueH": 0,
+            "paidH": 0
+          },
+          {
+            "amount": 15000,
+            "dueH": 10,
+            "paidH": 10
+          },
+          {
+            "amount": 15000,
+            "dueH": 20,
+            "paidH": 20
+          },
+          {
+            "amount": 15000,
+            "dueH": 100,
+            "paidH": null
+          },
+          {
+            "amount": 15000,
+            "dueH": 110,
+            "paidH": null
+          }
+        ],
+        "arrearsEur": 30000,
+        "arrearsH": 200,
+        "request": {
+          "purpose": "new_machine",
+          "priceEur": 30000,
+          "principalEur": 20000,
+          "annate": 5,
+          "collateral": "ind_asset",
+          "life": null
+        }
+      },
+      "pn": 60000,
+      "pe": 60000,
+      "ratingStart": "BB",
+      "ratingEnd": "CCC",
+      "score": 34.42,
+      "reason": "severe_insolvency",
+      "P": 60,
+      "S": 0,
+      "E": 41.66666666666667,
+      "dscrHist": 0.07777777777777778,
+      "dscrProspective": null,
+      "supplierCreditEur": 0,
+      "capEur": 0,
+      "fidoUpperBoundEur": 0,
+      "fidoBlocks": [
+        "DSCR_NO_HISTORY",
+        "MIG-DISC-31"
+      ],
+      "requestedEur": 20000,
+      "approvedEur": 0,
+      "collateralFinanceableEur": "24000.00",
+      "installmentEur": null,
+      "rate": null,
+      "residualCashEur": 0,
+      "approved": false,
+      "reasons": [
+        "Nessun tasso per la classe CCC: nessun nuovo credito",
+        "Insolvenza grave: nessun nuovo credito",
+        "Margine del cap bancario: cap 0.00 € = max(0, patrimonio prudenziale 60000.00) × 0 (rating CCC); impegnato 215000.00 €",
+        "Quota propria dalla liquidità disponibile (mai dal fido): quota propria 10000.00 €, disponibile 0.00 €",
+        "DSCR prospettico ≥ —: Classe di rating senza DSCR minimo: nessun nuovo credito"
+      ]
+    }
+  ],
+  "earlyCheck": {
+    "installmentEur": "12024.14",
+    "overduePrincipalEur": "8524.14",
+    "overdueInterestEur": "3500.00",
+    "outstandingEur": "100000.00",
+    "accruedInterestEur": "1750.00",
+    "overdueEur": "3500.00",
+    "feeEur": "0.00",
+    "totalEur": "105250.00",
+    "note": "Rata 1 scaduta e non pagata: la sua quota capitale resta nel capitale residuo (100.000) e non è sommata di nuovo; si aggiungono solo gli interessi scaduti e il pro rata dall’ultima scadenza."
+  }
+}

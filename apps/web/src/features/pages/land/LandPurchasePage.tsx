@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FinancingField, type Financing } from '../finance/FinancingField';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, LoadingState, LockedAction, Money, Quantity, QuoteSummary, ScopeSelector, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -37,6 +38,7 @@ export function LandPurchasePage() {
     return () => { cancelled = true; };
   }, [districtId, reloadTick]);
 
+  const [fin, setFin] = useState<Financing | null>(null);
   const rows = catalog.data?.rows ?? [];
   const chosen: CatalogRowDto | null = useMemo(() => rows.find((r) => r.sku === sku) ?? null, [rows, sku]);
   const quote: LandQuoteDto | null = chosen?.quote ?? null;
@@ -51,7 +53,7 @@ export function LandPurchasePage() {
     const intent = `${districtId}|${quote.sku}|${quote.quoteToken}`;
     if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey() };
     try {
-      const r = await post<PurchaseResult>('/land/purchases', { districtId, sku: quote.sku, expectedTotalEur: quote.totalEur, quoteToken: quote.quoteToken }, { 'Idempotency-Key': keyRef.current.key });
+      const r = await post<PurchaseResult>('/land/purchases', { districtId, sku: quote.sku, expectedTotalEur: quote.totalEur, quoteToken: quote.quoteToken, ...(fin ? { financing: fin } : {}) }, { 'Idempotency-Key': keyRef.current.key });
       await refresh();
       setConfirm(false);
       navigate(plotPath(r.plotId));
@@ -63,7 +65,7 @@ export function LandPurchasePage() {
     } finally { setBusy(false); }
   }
 
-  const blockedReason = quote?.blocked?.reason ?? (quote && !quote.affordable ? `Liquidità insufficiente: servono € ${formatDecimal(quote.totalEur, 2)}, disponibili € ${formatDecimal(quote.cashAvailableEur, 2)}` : null);
+  const blockedReason = quote?.blocked?.reason ?? (quote && !quote.affordable && !fin ? `Liquidità insufficiente: servono € ${formatDecimal(quote.totalEur, 2)}, disponibili € ${formatDecimal(quote.cashAvailableEur, 2)}` : null);
 
   return (
     <div className="oe-stack">
@@ -108,13 +110,14 @@ export function LandPurchasePage() {
                 `Tetto sul raccolto diretto: ${quote.constraints.directCropCap.reason}.`,
               ]} />
             <p className="oe-meta">Liquidità disponibile: <Money value={quote.cashAvailableEur} />. Il prezzo è ricalcolato dal server al momento della conferma.</p>
+            {districtId ? <FinancingField key={`${districtId}|${quote.sku}`} target={{ kind: 'land', districtId, sku: quote.sku }} onChange={setFin} /> : null}
             {blockedReason ? <LockedAction label="Conferma acquisto" kind={quote.blocked ? 'permission' : 'resource'} reason={blockedReason} />
               : <div><Button ref={buyRef} onClick={() => setConfirm(true)}>Conferma acquisto</Button></div>}
           </div>
         </Card>
       ) : catalog.data ? <EmptyState title="Seleziona uno SKU" kind="no_data" message="Scegli una riga del catalogo per vedere il preventivo." /> : null}
       <ConfirmDialog open={confirm} title="Confermi l’acquisto del terreno?" object={quote ? `${quote.sku} · ${formatDecimal(quote.ha)} ha · ${catalog.data?.district.locality ?? ''}` : undefined}
-        summary={quote ? <p>Verranno addebitati <strong><Money value={quote.totalEur} /></strong> (prezzo + commissione) e il terreno sarà assegnato all’azienda in un’unica operazione.</p> : null}
+        summary={quote ? <p>{fin ? <>Prezzo <strong><Money value={quote.totalEur} /></strong>: mutuo di <Money value={fin.principalEur} /> in {fin.annate} annate erogato direttamente al venditore, il resto dalla liquidità propria; il terreno è la garanzia.</> : <>Verranno addebitati <strong><Money value={quote.totalEur} /></strong> (prezzo + commissione) e il terreno sarà assegnato all’azienda in un’unica operazione.</>}</p> : null}
         consequences="L’acquisto è definitivo: i contatori storici non si azzerano mai e il terreno non può essere restituito."
         confirmLabel="Acquista" submitting={busy} onConfirm={() => void commit()} onCancel={() => setConfirm(false)} returnFocusRef={buyRef} />
     </div>

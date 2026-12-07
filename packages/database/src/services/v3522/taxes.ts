@@ -18,6 +18,7 @@ import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522 } from './context';
+import { refreshCreditStatus } from './credit';
 import { closings, decMap, liveBalances } from './finance';
 
 const money = (d: Decimal) => toMoneyString(d);
@@ -77,13 +78,17 @@ export async function payTax(tx: Tx, companyId: string, seasonNo: number, at: Da
   if (free.lt(t.tax_eur)) {
     if (mode === 'manual') throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente per le imposte', { required: t.tax_eur, available: money(free) });
     await tx.query(`UPDATE fin_tax_assessments SET status = 'overdue' WHERE company_id = $1 AND season_no = $2`, [companyId, seasonNo]);
+    await refreshCreditStatus(tx, await worldOf(tx, companyId), companyId, at);
     return 'overdue';
   }
   await postEntry(tx, { companyId, eventId: `tax:${companyId}:${seasonNo}`, postingKey: 'payment', effectiveAt: at, description: `Pagamento imposte dell'annata ${seasonNo}`,
     lines: [{ accountCode: TAX_PAYABLE, debit: t.tax_eur }, { accountCode: '1000', credit: t.tax_eur }] });
   await tx.query(`UPDATE fin_tax_assessments SET status = 'paid', paid_at = $3 WHERE company_id = $1 AND season_no = $2`, [companyId, seasonNo, at]);
+  if (t.status === 'overdue') await refreshCreditStatus(tx, await worldOf(tx, companyId), companyId, at);
   return 'paid';
 }
+
+async function worldOf(q: Queryable, companyId: string): Promise<string> { return (await one<{ w: string }>(q, 'SELECT world_id AS w FROM companies WHERE id = $1', [companyId])).w; }
 
 export async function taxView(q: Queryable, worldId: string, companyId: string) {
   const w = await loadWorldV3522(q, worldId);
@@ -95,6 +100,6 @@ export async function taxView(q: Queryable, worldId: string, companyId: string) 
   return { rate: w.reg.param<number>('finance.tax_rate'), lossCarryAnnate: carry, paymentH: w.reg.param<number>('finance.tax_payment_h'), vat: false,
     regime: regime ? { firstSeason: regime.first_season, activatedAt: regime.activated_at.toISOString() } : null,
     carryForwardEur: money(rows.filter((r) => r.season_no > last - carry).reduce((a, r) => a.plus(r.loss_eur).minus(r.loss_used_eur), D(0))),
-    assessments: rows.map((r) => ({ seasonNo: r.season_no, preTaxEur: r.pre_tax_eur, lossesUsedEur: r.losses_used_eur, taxableEur: r.taxable_eur, taxEur: r.tax_eur, lossEur: r.loss_eur,
+    assessments: rows.map((r) => ({ seasonNo: r.season_no, preTaxEur: r.pre_tax_eur, accountingProfitEur: r.pre_tax_eur, netProfitEur: money(D(r.pre_tax_eur).minus(r.tax_eur)), accruedTaxEur: r.tax_eur, paidTaxEur: r.status === 'paid' ? r.tax_eur : '0.00', lossesUsedEur: r.losses_used_eur, taxableEur: r.taxable_eur, taxEur: r.tax_eur, lossEur: r.loss_eur,
       lossRemainingEur: money(D(r.loss_eur).minus(r.loss_used_eur)), dueAt: r.due_at?.toISOString() ?? null, status: r.status, paidAt: r.paid_at?.toISOString() ?? null })) };
 }

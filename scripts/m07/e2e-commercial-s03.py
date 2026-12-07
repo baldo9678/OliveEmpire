@@ -70,6 +70,7 @@ def run(tag, ctx_kwargs):
             nav_h1(page, "/commerciale/retail", "Centro vendita diretta"); page.wait_for_selector("text=Apri un centro vendita")
             check(f"{tag} OE-029 preventivo livello 1: 15.000 €, 30 annate, gestione 1.000 €", page.get_by_text(re.compile(r"15\.000,00 € · ammortamento 500,00 €/annata su 30 · gestione 1\.000,00 €/annata")).count() == 1)
             b0 = page.get_by_role("button", name="Avvia costruzione").first; b0.scroll_into_view_if_needed(); b0.click(); page.wait_for_selector("text=Costruzione avviata")
+            page.get_by_text(re.compile("In costruzione fino a")).first.wait_for(timeout=15000)  # attesa del ricaricamento dopo l’avvio (evita la corsa)
             check(f"{tag} OE-029 cantiere avviato, liquidità prenotata", page.get_by_text(re.compile("In costruzione fino a")).count() == 1)
             shot(page, tag, "22-cantiere")
             check(f"{tag} fixture completamento del cantiere e lotto (FIXTURE DI TEST)", fixture("retail_complete", email) and fixture("retail_stock", email))

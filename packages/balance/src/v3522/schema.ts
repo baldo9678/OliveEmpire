@@ -7,9 +7,9 @@ import { z } from 'zod';
  */
 
 /** 3.5.22.1: recepisce DEC-012, MIG-DISC-07 e P0-02 (approvazioni 2026-11-30). La 3.5.22 resta archiviata e immutabile. */
-export const SUPPORTED_VERSION = '3.5.22.9';
+export const SUPPORTED_VERSION = '3.5.22.10';
 /** Release precedenti, immutabili: caricabili solo come snapshot già registrato di un mondo esistente, mai come registro corrente. */
-export const HISTORICAL_VERSIONS: readonly string[] = ['3.5.22', '3.5.22.1', '3.5.22.2', '3.5.22.3', '3.5.22.4', '3.5.22.5', '3.5.22.6', '3.5.22.7', '3.5.22.8'];
+export const HISTORICAL_VERSIONS: readonly string[] = ['3.5.22', '3.5.22.1', '3.5.22.2', '3.5.22.3', '3.5.22.4', '3.5.22.5', '3.5.22.6', '3.5.22.7', '3.5.22.8', '3.5.22.9'];
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 export const REQUIRED_SECTIONS = [
@@ -136,7 +136,17 @@ export const industrySchema = z.looseObject({
   silo: z.looseObject({ tanks_per_block: intPos, capacity_t_each: z.array(pos), cumulative_eur: z.array(pos) }),
 });
 
-export const financeSchema = z.looseObject({ tax_rate: fraction, tax_loss_carry_annate: intPos });
+const points = z.array(z.tuple([nonNeg, nonNeg])).min(2);
+/** 3.5.22.10: P0-21 approvato (normalizzazione dei sotto-punteggi) e prodotto per finalità. Nelle release storiche resta null. */
+export const ratingNormalizationSchema = z.object({
+  punctuality_late_ramp_h: pos, punctuality_unpaid_score: nonNeg, punctuality_no_obligation_score: nonNeg,
+  dscr_points: points, no_debt_service_score: nonNeg, equity_ratio_points: points, max_class_change_per_annata: intPos,
+});
+export const financeSchema = z.looseObject({
+  tax_rate: fraction, tax_loss_carry_annate: intPos,
+  rating_function_normalization: ratingNormalizationSchema.nullable(),
+  purpose_product: z.record(z.string(), z.enum(['realestate', 'equipment'])).optional(),
+});
 
 const genericSection = z.record(z.string(), z.unknown());
 

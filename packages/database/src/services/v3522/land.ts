@@ -9,6 +9,7 @@ import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
 import { lockOwnCash } from '../context';
 import { writeOutbox } from '../outbox';
+import { commitFinancing, settlePurchase, type FinancingRequest } from './loans';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import type pg from 'pg';
 
@@ -103,7 +104,7 @@ export async function quoteLandPurchase(q: Queryable, i: { worldId: string; comp
   return dto(w, s, await availableCash(q, i.companyId));
 }
 
-export interface PurchaseLandInput { worldId: string; companyId: string; userId: string; districtId: string; sku: string; idempotencyKey: string; expectedTotalEur?: string; expectedToken?: string; now: Date }
+export interface PurchaseLandInput { worldId: string; companyId: string; userId: string; districtId: string; sku: string; idempotencyKey: string; expectedTotalEur?: string; expectedToken?: string; now: Date; financing?: FinancingRequest }
 export interface PurchaseLandResult { purchaseId: string; plotId: string; created: boolean; totalEur: string; quote: LandQuoteDto }
 
 export async function purchaseLand(pool: pg.Pool, i: PurchaseLandInput): Promise<PurchaseLandResult> {
@@ -126,7 +127,7 @@ export async function purchaseLand(pool: pg.Pool, i: PurchaseLandInput): Promise
     if ((i.expectedTotalEur && i.expectedTotalEur !== quote.totalEur) || (i.expectedToken && i.expectedToken !== quote.quoteToken)) {
       throw new DomainError('QUOTE_EXPIRED', 'Il preventivo è cambiato: ricalcolato, conferma di nuovo', { quote });
     }
-    if (cashBefore.lt(s.quote.total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(cashBefore) });
+    if (!i.financing && cashBefore.lt(s.quote.total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(cashBefore) });
     // 3) assegnazione: acquisto, terreno, stato, contatori, pagamento — tutto o niente
     const purchaseId = randomUUID();
     const seasonNo = await currentSeasonNo(w, i.now);
@@ -138,11 +139,15 @@ export async function purchaseLand(pool: pg.Pool, i: PurchaseLandInput): Promise
     await tx.query('INSERT INTO agri_plot_state(plot_id, health, fertility, reserves, state_season_no) VALUES ($1,$2,$3,$4,$5)', [plot.id, st.health, st.fertility, st.reserves, seasonNo]);
     await tx.query('UPDATE district_land_ledger SET controlled_ha = controlled_ha + $3, version = version + 1 WHERE world_id = $1 AND district_id = $2', [w.id, i.districtId, s.sku.ha]);
     await tx.query('UPDATE land_sku_counters SET count = count + 1 WHERE company_id = $1 AND sku = $2', [i.companyId, s.sku.sku]);
+    // M08-S03: mutuo immobiliare richiesto con l'acquisto (garanzia: il terreno acquistato); erogazione diretta al venditore
+    if (i.financing) await commitFinancing(tx, w.id, i.companyId, { purpose: 'land', assetAccount: '1500', sourceType: 'land_purchase', sourceRef: purchaseId, assetPriceEur: quote.totalEur, assetLifeAnnate: null,
+      collateral: { kind: 'land_plot', assetRef: plot.id, componentRef: plot.id, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, i.financing, i.now);
+    const pay = await settlePurchase(tx, { companyId: i.companyId, sourceType: 'land_purchase', sourceRef: purchaseId, totalEur: quote.totalEur, at: i.now, cash: null, verify: { owned: true } });
     // il costo di acquisizione (prezzo + fee, una sola volta) è capitalizzato nei terreni (DEC-021, da confermare)
     const posted = await postEntry(tx, {
       companyId: i.companyId, eventId: `land-purchase:${purchaseId}`, postingKey: 'purchase', effectiveAt: i.now,
-      description: `Acquisto terreno ${s.sku.sku} (${s.districtId})`,
-      lines: [{ accountCode: LAND_ENTRY, debit: quote.totalEur }, { accountCode: ACCOUNT.CASH, credit: quote.totalEur }],
+      description: `Acquisto terreno ${s.sku.sku} (${s.districtId})${pay.loanId ? ' con mutuo immobiliare' : ''}`,
+      lines: [{ accountCode: LAND_ENTRY, debit: quote.totalEur }, ...pay.lines],
     });
     await tx.query(
       `INSERT INTO land_purchases(id, world_id, company_id, idempotency_key, district_id, sku, ha, count_before, base_lot_eur, count_factor, district_factor,

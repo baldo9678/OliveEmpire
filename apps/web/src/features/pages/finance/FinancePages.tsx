@@ -9,7 +9,8 @@ import { useApi, useSession } from '../../session';
 /**
  * M08-S01 — Finanza (OE-007), Bilancio aziendale (OE-031), Richiesta finanziamenti e fido (OE-030, dialogo).
  * Tutti i valori arrivano dal server, calcolati sui dati reali dell'azienda; il client non calcola importi.
- * Finanziamenti e fido: preventivo consultabile, conferma bloccata con il motivo del server.
+ * Finanziamenti: simulazione per finalità (OE-030) e richiesta reale dalla conferma dell’acquisto (FinancingField); fido non attivabile (MIG-DISC-31).
+ * M08-S03 — stato del credito, insolvenza e piano di rientro (OE-090, stato incorporato in OE-007).
  */
 const msgOf = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 const av = (v: React.ReactNode) => ({ status: 'available' as const, value: v });
@@ -18,15 +19,19 @@ const av = (v: React.ReactNode) => ({ status: 'available' as const, value: v });
 interface Overview {
   asOf: string;
   liquidity: { bookEur: string; reservedEur: string; availableEur: string; reservations: Array<{ source: string; count: number; amountEur: string }> };
-  equity: { bookEur: string; assetsEur: string; liabilitiesEur: string; note: string; prudential: { equityEur: string; nrvWriteDownEur: string; contractsChecked: number; note: string }; guarantees: { status: string; reason: string } };
+  equity: { bookEur: string; assetsEur: string; liabilitiesEur: string; note: string; prudential: { equityEur: string; assetsEur: string; nrvWriteDownEur: string; contractsChecked: number; operative: boolean; note: string }; guarantees: { status: string; reason: string; items: Array<{ loanId: string | null; kind: string; assetRef: string; valueEur: string; ltv: number; financeableEur: string; status: string }> } };
   receivables: { commercialGrossEur: string; commercialNetExpectedEur: string; retailToCollectEur: string; open: number };
   commercialCredit: { status: 'pending'; reason: string } | { status: 'ok' | 'blocked'; reason: string | null; ceilingEur: string; exposureEur: string; availableEur: string; payablesEur: string };
   bankCredit: { financialDebtEur: string; loansOutstandingEur: string; commitmentsEur: string; revolving: { grantedEur: string; usedEur: string; availableEur: string };
-    loans: Array<{ id: string; product: string; purpose: string; outstandingEur: string; installmentEur: string; nextDueAt: string | null; overdueInstallments: number; status: string }>; rating: string; ratingScore: number; ratingDynamic: boolean; ratingReason: string; globalCapEur: string; committedEur: string; capHeadroomEur: string;
+    loans: Array<{ id: string; product: string; purpose: string; outstandingEur: string; installmentEur: string; nextDueAt: string | null; overdueInstallments: number; status: string }>; rating: string; ratingScore: number; ratingDynamic: boolean; ratingReason: string; globalCapEur: string; capBasisEur: string; committedEur: string; capHeadroomEur: string; restructuredEur: string;
+    subScores: { punctuality: number; serviceCapacity: number; equity: number; dscrHistorical: number | null; operatingCashFlowAvgEur: string | null; debtServiceEur: string; equityRatio: number | null; note: string } | null;
+    ratingHistory: Array<{ seasonNo: number | null; kind: string; cls: string; score: number; reason: string; computedAt: string }>;
+    creditStatus: { state: string } | null;
     products: Array<{ key: string; label: string; status: string; reason: string }> };
   schedule: Array<{ kind: 'receivable' | 'payable'; id: string; label: string; dueAt: string | null; amountEur: string; grossEur: string; direction: 'in' | 'out'; overdue: boolean; note: string | null }>;
   forecast: { horizonH: number; horizonAt: string; inEur: string; outEur: string; note: string };
 }
+const COLLATERAL: Record<string, string> = { land_plot: 'Terreno acquistato', site: 'Complesso industriale', site_expansion: 'Ampliamento della sede', ind_asset: 'Macchina o silos', asset_upgrade: 'Upgrade dell’asset', grove_renewal: 'Nuovo impianto arboreo' };
 const SOURCE: Record<string, string> = { retail_build: 'Cantiere centro vendita', construction: 'Costruzioni', auction_bid: 'Offerte d’asta', market_order: 'Ordini di mercato' };
 export function FinancePage() {
   const v = useApi<Overview>('/finance/overview');
@@ -37,7 +42,7 @@ export function FinancePage() {
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Finanza</h1><p className="oe-meta">Situazione al {formatDateTimeUtc(d.asOf)} · dati contabili dell’azienda</p></div>
-        <div className="oe-row"><Link to="/finanza/bilancio">Apri bilancio</Link><Button ref={ref} variant="secondary" onClick={() => setLoanOpen(true)}>Richiedi credito</Button></div></div>
+        <div className="oe-row"><Link to="/finanza/bilancio">Apri bilancio</Link><Button ref={ref} variant="secondary" onClick={() => setLoanOpen(true)}>Simula credito</Button></div></div>
       <div className="oe-grid oe-grid--kpi">
         <KPI label="Liquidità contabile" value={av(<Money value={d.liquidity.bookEur} />)} scope="Conto 1000" />
         <KPI label="Liquidità prenotata" value={av(<Money value={d.liquidity.reservedEur} />)} scope="Impegni in corso" />
@@ -59,27 +64,33 @@ export function FinancePage() {
           <Link to="/finanza/fornitori">Credito fornitori e scadenze</Link>
         </Card>
         <Card title="Credito bancario">
-          <p>Debito finanziario (2100): <Money value={bc.financialDebtEur} /> · rating <strong>{bc.rating}</strong> ({bc.ratingScore}) <StatusLabel state="locked" label="statico" reason={bc.ratingReason} /></p>
-          <p className="oe-meta">Cap complessivo <Money value={bc.globalCapEur} /> = max(0, PN) × coefficiente del rating · impegnato <Money value={bc.committedEur} /> · margine <Money value={bc.capHeadroomEur} /></p>
+          <p>Debito finanziario (2100): <Money value={bc.financialDebtEur} /> · rating <strong>{bc.rating}</strong> ({bc.ratingScore}) {bc.ratingDynamic ? <StatusLabel state="committed" label="dinamico" /> : <StatusLabel state="locked" label="statico" reason={bc.ratingReason} />}</p>
           <p className="oe-meta">{bc.ratingReason}</p>
-          {bc.products.map((p) => <LockedAction key={p.key} label={p.label} kind="parameter" reason={p.reason} />)}
+          {bc.subScores ? <p className="oe-meta">Valori correnti: puntualità P {formatDecimal(String(bc.subScores.punctuality), 2)} · capacità di servizio S {formatDecimal(String(bc.subScores.serviceCapacity), 2)}{bc.subScores.dscrHistorical !== null ? ` (DSCR storico ${formatDecimal(String(bc.subScores.dscrHistorical), 2)})` : ''} · patrimonio E {formatDecimal(String(bc.subScores.equity), 2)} · punteggio = 0,40·P + 0,35·S + 0,25·E. {bc.subScores.note}</p> : null}
+          <p className="oe-meta">Cap complessivo <Money value={bc.globalCapEur} /> = max(0, patrimonio prudenziale <Money value={bc.capBasisEur} />) × coefficiente del rating · impegnato <Money value={bc.committedEur} /> (ristrutturazioni <Money value={bc.restructuredEur} />) · margine <Money value={bc.capHeadroomEur} /></p>
+          {bc.products.map((p) => p.status === 'active' ? <p key={p.key}><StatusLabel state="committed" label={p.label} /> <span className="oe-meta">{p.reason}</span></p> : <LockedAction key={p.key} label={p.label} kind="parameter" reason={p.reason} />)}
         </Card>
       </div>
       <Card title="Patrimonio">
-        <p>Patrimonio netto contabile <strong><Money value={d.equity.bookEur} /></strong> (operativo: credito fornitori e cap)</p>
-        <p>Patrimonio prudenziale (proposta, non operativo) <Money value={d.equity.prudential.equityEur} /> · svalutazione al valore di realizzo contrattuale <Money value={d.equity.prudential.nrvWriteDownEur} /></p>
+        <p>Patrimonio netto contabile <strong><Money value={d.equity.bookEur} /></strong></p>
+        <p>Patrimonio prudenziale <strong><Money value={d.equity.prudential.equityEur} /></strong> {d.equity.prudential.operative ? '(base di rating, cap bancario e credito fornitori)' : '(non operativo per lo snapshot del mondo)'} · attivo prudenziale <Money value={d.equity.prudential.assetsEur} /> · svalutazione prudenziale <Money value={d.equity.prudential.nrvWriteDownEur} /> (nessuna scrittura contabile)</p>
         <p className="oe-meta">{d.equity.prudential.note}</p>
-        <LockedAction label="Garanzie finanziabili" kind="parameter" reason={d.equity.guarantees.reason} />
+        <p className="oe-meta">{d.equity.guarantees.reason}</p>
+        {d.equity.guarantees.items.length ? <DataTable caption="Garanzie bancarie" rowId={(r) => `${r.kind}-${r.assetRef}-${r.loanId ?? r.status}`} rows={d.equity.guarantees.items} columns={[
+          { key: 'k', header: 'Bene', render: (r) => COLLATERAL[r.kind] ?? r.kind }, { key: 'v', header: 'Valore', align: 'right', render: (r) => <Money value={r.valueEur} /> },
+          { key: 'l', header: 'LTV', align: 'right', render: (r) => `${Math.round(r.ltv * 100)}%` }, { key: 'f', header: 'Finanziabile', align: 'right', render: (r) => <Money value={r.financeableEur} /> },
+          { key: 's', header: 'Stato', render: (r) => <StatusLabel state={r.status === 'active' ? 'committed' : 'running'} label={r.status === 'active' ? 'Attiva' : 'Riservata (erogazione al completamento)'} /> }]} /> : null}
       </Card>
       <Card title="Finanziamenti">
         <p className="oe-meta">Capitale residuo <Money value={bc.loansOutstandingEur} /> · impegni approvati non erogati <Money value={bc.commitmentsEur} /> · fido concesso <Money value={bc.revolving.grantedEur} />, utilizzato <Money value={bc.revolving.usedEur} />, disponibile <Money value={bc.revolving.availableEur} /> · <Link to="/finanza/previsione">Previsione liquidità e fido</Link></p>
-        {bc.loans.length === 0 ? <EmptyState title="Nessun finanziamento" message="Nessun mutuo o finanziamento strumentale: l’erogazione è bloccata finché rating dinamico, patrimonio prudenziale e DSCR non sono approvati." /> :
+        {bc.loans.length === 0 ? <EmptyState title="Nessun finanziamento" message="Nessun mutuo o finanziamento strumentale. Si richiedono dalla conferma dell’acquisto di terreni, sedi, ampliamenti, macchine, silos, upgrade e rinnovi degli impianti." /> :
           <DataTable caption="Finanziamenti" rowId={(r) => r.id} rows={bc.loans} columns={[
             { key: 'p', header: 'Prodotto', render: (r) => <Link to={`/finanza/finanziamenti/${r.id}`}>{PRODUCT[r.product] ?? r.product} · {purposeLabel(r.purpose)}</Link> },
             { key: 'o', header: 'Residuo', align: 'right', render: (r) => <Money value={r.outstandingEur} /> }, { key: 'i', header: 'Rata', align: 'right', render: (r) => <Money value={r.installmentEur} /> },
             { key: 'n', header: 'Prossima scadenza', render: (r) => (r.nextDueAt ? formatDateTimeUtc(r.nextDueAt) : '—') },
             { key: 's', header: 'Stato', render: (r) => <StatusLabel state={r.overdueInstallments ? 'failed' : r.status === 'active' ? 'committed' : 'completed'} label={r.overdueInstallments ? `${r.overdueInstallments} rate scadute` : r.status === 'active' ? 'In corso' : 'Estinto'} /> }]} />}
       </Card>
+      <CreditStatusCard />
       <Card title="Crediti verso clienti">
         <p>Crediti commerciali aperti (lordo, conto 1100): <Money value={d.receivables.commercialGrossEur} /> · incasso netto atteso <Money value={d.receivables.commercialNetExpectedEur} /> · incassi retail da riscuotere (1110): <Money value={d.receivables.retailToCollectEur} /></p>
       </Card>
@@ -103,7 +114,7 @@ export function FinancePage() {
 interface LoanQuote { product: string | null; rating: string; rate: number | null; ltvMax: number; ltvMaxEur: string; ownShareEur: string; durationRange: [number, number]; installmentEur: string | null; totalInterestEur: string | null;
   globalCapEur: string; capHeadroomEur: string; dscrMin: number | null; checks: Array<{ key: string; label: string; ok: boolean | null; detail: string }>; blocks: Array<{ code: string; reason: string }>;
   plan: Array<{ n: number; installmentEur: string; interestEur: string; principalEur: string; outstandingEur: string }>; classificationProposal: { product: string; note: string } | null }
-interface Revolving { rating: string; rate: number | null; equityTermEur: string; revenueTermEur: string; revenueBasis: 'startup' | 'average'; annateUsed: number; capTermEur: string; upperBoundEur: string; blocks: Array<{ code: string; reason: string }> }
+interface Revolving { rating: string; rate: number | null; dscrTermEur: string | null; equityTermEur: string; revenueTermEur: string; revenueBasis: 'startup' | 'average'; annateUsed: number; capTermEur: string; upperBoundEur: string; blocks: Array<{ code: string; reason: string }> }
 const PURPOSES: Array<[string, string]> = [['land', 'Terreno'], ['building', 'Edificio'], ['warehouse', 'Magazzino'], ['office', 'Uffici'], ['new_machine', 'Macchinario nuovo'], ['silo', 'Silo'], ['upgrade', 'Miglioria'], ['used_machine', 'Macchinario usato'], ['grove_renewal', 'Rinnovo impianto arboreo']];
 export function LoanDialog({ onClose, returnFocusRef }: { onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const rv = useApi<Revolving>('/finance/revolving');
@@ -114,9 +125,9 @@ export function LoanDialog({ onClose, returnFocusRef }: { onClose: () => void; r
     try { setQ(await post<LoanQuote>('/finance/loans/preview', { purpose, assetPriceEur: Number(price).toFixed(2), requestedEur: Number(req).toFixed(2), durationAnnate: Number(years) })); }
     catch (e) { setQ(null); setErr(msgOf(e, 'Preventivo non disponibile')); }
   }
-  const reasons = q ? q.blocks.map((b) => b.reason).join(' · ') : 'Calcola prima il preventivo';
+  const reasons = q ? [...q.blocks.map((b) => b.reason), 'La richiesta si conferma dall’acquisto del bene da finanziare (terreno, sede, ampliamento, macchina, silos, upgrade, rinnovo): la garanzia è il bene acquistato'].join(' · ') : 'Calcola prima il preventivo';
   return (
-    <ConfirmDialog open title="Richiesta finanziamenti e fido" object="Preventivo con limiti e quota propria (non è un’approvazione)" confirmLabel="Conferma finanziamento" cancelLabel="Chiudi"
+    <ConfirmDialog open title="Simulazione finanziamenti e fido" object="Preventivo con limiti, quota propria e DSCR prospettico (non è un’approvazione)" confirmLabel="Conferma finanziamento" cancelLabel="Chiudi"
       onConfirm={() => undefined} onCancel={onClose} returnFocusRef={returnFocusRef} confirmDisabledReason={reasons}
       summary={<div className="oe-stack">
         <label className="oe-field">Finalità<select value={purpose} onChange={(e) => { setPurpose(e.target.value); setQ(null); }}>{PURPOSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -137,7 +148,7 @@ export function LoanDialog({ onClose, returnFocusRef }: { onClose: () => void; r
             { key: 'l', header: 'Verifica', render: (c) => c.label },
             { key: 'o', header: 'Esito', render: (c) => <StatusLabel state={c.ok === null ? 'locked' : c.ok ? 'completed' : 'failed'} label={c.ok === null ? 'Non valutabile' : c.ok ? 'Superata' : 'Non superata'} /> },
             { key: 'd', header: 'Dettaglio', render: (c) => c.detail }]} />
-          {q.classificationProposal ? <Banner tone="warning">{q.classificationProposal.note}</Banner> : null}
+          {q.classificationProposal ? <Banner tone="info">{q.classificationProposal.note}</Banner> : null}
           {q.plan.length ? <DataTable caption="Simulazione del piano (rata per annata)" rowId={(r) => String(r.n)} rows={q.plan} columns={[
             { key: 'n', header: 'Annata', render: (r) => r.n }, { key: 'r', header: 'Rata', align: 'right', render: (r) => <Money value={r.installmentEur} /> },
             { key: 'i', header: 'Interessi', align: 'right', render: (r) => <Money value={r.interestEur} /> }, { key: 'c', header: 'Capitale', align: 'right', render: (r) => <Money value={r.principalEur} /> },
@@ -146,8 +157,8 @@ export function LoanDialog({ onClose, returnFocusRef }: { onClose: () => void; r
         </> : null}
         <Card title="Fido revolving operativo">
           {!rv.data ? <LoadingState label="Carico i termini del fido" /> : <>
-            <p className="oe-meta">Quota del PN <Money value={rv.data.equityTermEur} /> · {rv.data.revenueBasis === 'startup' ? 'limite startup' : `quota del fatturato medio (${rv.data.annateUsed} annate)`} <Money value={rv.data.revenueTermEur} /> · margine del cap <Money value={rv.data.capTermEur} /> · limite DSCR non calcolabile</p>
-            <p className="oe-meta">Fido non superiore a <Money value={rv.data.upperBoundEur} /> (tasso {rv.data.rate === null ? '—' : `${formatDecimal((rv.data.rate * 100).toFixed(2))}%`}); non concedibile finché il limite DSCR non è definito.</p>
+            <p className="oe-meta">Quota del patrimonio prudenziale <Money value={rv.data.equityTermEur} /> · {rv.data.revenueBasis === 'startup' ? 'limite startup' : `quota del fatturato medio (${rv.data.annateUsed} annate)`} <Money value={rv.data.revenueTermEur} /> · margine del cap <Money value={rv.data.capTermEur} /> · {rv.data.dscrTermEur ? <>limite DSCR <Money value={rv.data.dscrTermEur} /></> : 'limite DSCR non calcolabile (nessuna annata chiusa)'}</p>
+            <p className="oe-meta">Fido non superiore a <Money value={rv.data.upperBoundEur} /> (tasso {rv.data.rate === null ? '—' : `${formatDecimal((rv.data.rate * 100).toFixed(2))}%`}); non concedibile: costi operativi ammessi al draw e soglia di saturazione non definiti (MIG-DISC-31).</p>
             {rv.data.blocks.map((b) => <LockedAction key={b.code} label="Conferma del fido" kind="parameter" reason={b.reason} />)}
           </>}
         </Card>
@@ -229,7 +240,7 @@ export function BalancePage() {
       <Card title="Indicatori economici e finanziari">
         <DataTable caption="Indicatori" rowId={(i) => i.key} rows={[...s.indicators.economic, ...s.indicators.financial]} columns={[
           { key: 'l', header: 'Indicatore', render: (i) => i.label }, { key: 'v', header: 'Valore', align: 'right', render: indValue }, { key: 'f', header: 'Definizione', render: (i) => i.formula }]} />
-        <p className="oe-meta">Nessuna soglia o giudizio: le soglie del rating restano da approvare (P0-21). Liquidità disponibile: {s.availableCashBasis}.</p>
+        <p className="oe-meta">Indicatori contabili senza giudizio; il rating usa la propria formula (P0-21, Finanza). Liquidità disponibile: {s.availableCashBasis}.</p>
       </Card>
       <Card title="Storico contabile">
         {led.error && !led.data ? <ErrorState message={led.error.message} onRetry={led.reload} /> : !led.data ? <LoadingState label="Carico i movimenti" /> : led.data.total === 0 ? <EmptyState title="Nessun movimento" message="Nessuna registrazione per il filtro scelto." /> : <>
@@ -296,12 +307,12 @@ export function ForecastPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-088
-interface LoanDetailV { id: string; product: string; purpose: string; principalEur: string; rate: number; annate: number; installmentEur: string; outstandingEur: string; disbursedAt: string; status: string; closedAt: string | null;
+interface LoanDetailV { id: string; product: string; purpose: string; principalEur: string; rate: number; annate: number; installmentEur: string; outstandingEur: string; disbursedAt: string; status: string; closedAt: string | null; collateral: { kind: string; assetRef: string; valueEur: string; ltv: number; financeableEur: string; status: string } | null;
   installments: Array<{ n: number; dueAt: string; principalEur: string; interestEur: string; installmentEur: string; plannedOutstandingEur: string; status: string; paidAt: string | null }>;
   early: { outstandingEur: string; accruedInterestEur: string; overdueEur: string; feeEur: string; totalEur: string; note: string } | null }
-const PRODUCT: Record<string, string> = { realestate: 'Mutuo immobiliare', equipment: 'Finanziamento strumentale' };
-const purposeLabel = (k: string) => PURPOSES.find(([x]) => x === k)?.[1] ?? k;
-const INST: Record<string, [string, 'completed' | 'committed' | 'failed' | 'unavailable']> = { paid: ['Pagata', 'completed'], scheduled: ['Programmata', 'committed'], overdue: ['Scaduta', 'failed'], cancelled: ['Estinta', 'unavailable'] };
+const PRODUCT: Record<string, string> = { realestate: 'Mutuo immobiliare', equipment: 'Finanziamento strumentale', restructuring: 'Piano di rientro' };
+const purposeLabel = (k: string) => (k === 'restructuring' ? 'Rate scadute ristrutturate' : PURPOSES.find(([x]) => x === k)?.[1] ?? k);
+const INST: Record<string, [string, 'completed' | 'committed' | 'failed' | 'unavailable']> = { paid: ['Pagata', 'completed'], scheduled: ['Programmata', 'committed'], overdue: ['Scaduta', 'failed'], cancelled: ['Estinta', 'unavailable'], restructured: ['Nel piano di rientro', 'unavailable'] };
 export function LoanPage() {
   const { path } = useRouter();
   const id = path.split('/').filter(Boolean).at(-1) ?? '';
@@ -327,6 +338,7 @@ export function LoanPage() {
         <KPI label="Rata per annata" value={av(<Money value={l.installmentEur} />)} scope="Ammortamento francese" />
         <KPI label="Capitale residuo" value={av(<Money value={l.outstandingEur} />)} scope="Conto 2100" />
       </div>
+      {l.collateral ? <p className="oe-meta">Garanzia: {COLLATERAL[l.collateral.kind] ?? l.collateral.kind}, valore {formatDecimal(l.collateral.valueEur, 2)} € × LTV {Math.round(l.collateral.ltv * 100)}% = finanziabile {formatDecimal(l.collateral.financeableEur, 2)} € · {l.collateral.status === 'active' ? 'attiva' : 'liberata'}. Il bene non si cede finché il finanziamento non è estinto.</p> : null}
       <Card title="Piano di ammortamento">
         <DataTable caption="Rate" rowId={(r) => String(r.n)} rows={l.installments} columns={[
           { key: 'n', header: 'Rata', render: (r) => `${r.n}/${l.annate}` }, { key: 'd', header: 'Scadenza', render: (r) => formatDateTimeUtc(r.dueAt) },
@@ -336,7 +348,7 @@ export function LoanPage() {
           { key: 'x', header: '', render: (r) => (r.status === 'overdue' ? <Button variant="secondary" onClick={() => void act(`inst-${r.n}`, `/finance/loans/${l.id}/installments/${r.n}/pay`, `Rata ${r.n} pagata.`)}>Paga rata</Button> : null) }]} />
       </Card>
       {l.early ? <Card title="Rimborso anticipato">
-        <QuoteSummary state="ready" lines={[{ label: 'Capitale residuo', amount: l.early.outstandingEur }, { label: 'Interessi maturati pro rata', amount: l.early.accruedInterestEur }, { label: 'Rate scadute', amount: l.early.overdueEur }, { label: 'Penale', amount: l.early.feeEur }, { label: 'Totale', amount: l.early.totalEur }]} />
+        <QuoteSummary state="ready" lines={[{ label: 'Capitale residuo', amount: l.early.outstandingEur }, { label: 'Interessi maturati pro rata', amount: l.early.accruedInterestEur }, { label: 'Interessi delle rate scadute (capitale già nel residuo)', amount: l.early.overdueEur }, { label: 'Penale', amount: l.early.feeEur }, { label: 'Totale', amount: l.early.totalEur }]} />
         <p className="oe-meta">{l.early.note}</p>
         <Button ref={ref} variant="secondary" onClick={() => setOpen(true)}>Rimborsa in anticipo</Button>
       </Card> : null}
@@ -370,6 +382,45 @@ function TaxCard() {
           { key: 't', header: 'Imposta', align: 'right', render: (r) => <Money value={r.taxEur} /> }, { key: 'l', header: 'Perdita riportabile', align: 'right', render: (r) => <Money value={r.lossRemainingEur} /> },
           { key: 'st', header: 'Stato', render: (r) => <StatusLabel state={TAX[r.status]?.[1] ?? 'committed'} label={TAX[r.status]?.[0] ?? r.status} /> },
           { key: 'x', header: '', render: (r) => (r.status === 'overdue' ? <Button variant="secondary" onClick={() => void pay(r.seasonNo)}>Paga imposte</Button> : null) }]} />}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ OE-090 (stato in OE-007)
+interface CreditStatus { active: boolean; status: null | { state: string; arrearsEur: string; beyondGraceEur: string; restructurableEur: string; graceEndsAt: string | null; graceH: number; severeThresholdEur: string | null;
+  overThreshold: boolean; overThresholdSince: string | null; severeAt: string | null; severe: boolean; severeDurationH: number; equityBaseEur: string; byKind: { installments: string; taxes: string; suppliers: string } };
+  rating: { cls: string; score: number } }
+interface Restructuring { eligible: boolean; reason: string | null; amountEur: string; range: [number, number]; rate: number; installmentEur?: string; totalInterestEur?: string; note?: string; items: Array<{ loanId: string; n: number; dueAt: string; principalEur: string; interestEur: string }> }
+const STATE: Record<string, [string, 'committed' | 'running' | 'failed' | 'locked']> = { regolare: ['Regolare', 'committed'], tensione: ['Tensione (entro la grace)', 'running'], insolvente: ['Insolvente', 'failed'], ristrutturazione: ['Piano di rientro attivo', 'locked'] };
+export function CreditStatusCard() {
+  const v = useApi<CreditStatus>('/finance/credit-status');
+  const [annate, setAnnate] = useState<number | null>(null); const [pv, setPv] = useState<Restructuring | null>(null); const [pvErr, setPvErr] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const k = useRef(`restructuring-${crypto.randomUUID()}`); const ref = useRef<HTMLButtonElement>(null);
+  if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
+  if (!v.data) return <LoadingState label="Stato del credito" />;
+  const st = v.data.status;
+  if (!v.data.active || !st) return <Card title="Stato del credito"><LockedAction label="Stati di crisi e piano di rientro" kind="parameter" reason="Snapshot del mondo anteriore alla 3.5.22.10" /></Card>;
+  const [label, tone] = STATE[st.state] ?? [st.state, 'running'];
+  async function preview(n: number) { setAnnate(n); setPvErr(null); try { setPv(await post<Restructuring>('/finance/restructuring/preview', { annate: n })); } catch (e) { setPv(null); setPvErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
+  async function go() { if (!annate) return; setBusy(true); try { await post('/finance/restructuring', { annate }, { 'Idempotency-Key': k.current }); setMsg('Piano di rientro attivato: le rate scadute sono sostituite dal piano.'); setConfirm(false); v.reload(); } catch (e) { setMsg(e instanceof ApiError ? e.message : 'Attivazione non riuscita'); setConfirm(false); } finally { setBusy(false); } }
+  return (
+    <Card title="Stato del credito e piano di rientro">
+      <p><StatusLabel state={tone} label={label} /> · arretrati <Money value={st.arrearsEur} /> (rate <Money value={st.byKind.installments} />, imposte <Money value={st.byKind.taxes} />, fornitori <Money value={st.byKind.suppliers} />)</p>
+      {st.graceEndsAt ? <p className="oe-meta">Grace di {st.graceH} h reali: termina {formatDateTimeUtc(st.graceEndsAt)}. Un solo nuovo tentativo automatico a fine grace, nessuna mora.</p> : null}
+      <p className="oe-meta">Insolvenza grave: arretrato oltre {st.severeThresholdEur ? <Money value={st.severeThresholdEur} /> : '— (patrimonio non positivo)'} (10% del patrimonio prudenziale <Money value={st.equityBaseEur} />) per {st.severeDurationH} h. {st.severe ? 'Accertata: rating CCC, nessun nuovo credito.' : st.severeAt ? `Soglia superata: accertamento ${formatDateTimeUtc(st.severeAt)} se l’arretrato non rientra.` : 'Soglia non superata.'}</p>
+      {st.state === 'insolvente' || st.state === 'ristrutturazione' || st.severe ? <Banner tone="warning">Nuovo credito bancario non disponibile in questo stato. I finanziamenti in essere conservano le loro condizioni.</Banner> : null}
+      {Number(st.restructurableEur) > 0 ? <div className="oe-stack">
+        <p>Rate bancarie scadute oltre la grace: <Money value={st.restructurableEur} /> — piano di rientro attivabile.</p>
+        <label>Durata del piano <select value={annate ?? ''} onChange={(e) => void preview(Number(e.target.value))}>
+          <option value="" disabled>scegli</option>{Array.from({ length: 9 }, (_, i) => i + 4).map((n) => <option key={n} value={n}>{n} annate</option>)}</select></label>
+        {pvErr ? <Banner tone="warning">{pvErr}</Banner> : null}
+        {pv?.eligible ? <><QuoteSummary state="ready" lines={[{ label: 'Importo del piano (capitale e interessi scaduti)', amount: pv.amountEur }, { label: `Tasso fisso ${(pv.rate * 100).toFixed(2)}%`, amount: null }, { label: 'Rata annua', amount: pv.installmentEur ?? null }, { label: 'Interessi del piano', amount: pv.totalInterestEur ?? null }]} warnings={pv.note ? [pv.note] : []} />
+          <div><Button ref={ref} onClick={() => setConfirm(true)}>Attiva il piano di rientro</Button></div></> : pv ? <p className="oe-meta">{pv.reason}</p> : null}
+      </div> : null}
+      {msg ? <Banner tone="info">{msg}</Banner> : null}
+      <ConfirmDialog open={confirm} title="Attivare il piano di rientro?" object={annate ? `${annate} annate` : undefined} summary={pv ? <p>Le rate scadute (<Money value={pv.amountEur} />) sono sostituite da {annate} rate annue: nessuna nuova liquidità, nessun nuovo credito fino alla chiusura del piano.</p> : null}
+        confirmLabel="Attiva" submitting={busy} onConfirm={() => void go()} onCancel={() => setConfirm(false)} returnFocusRef={ref} />
     </Card>
   );
 }

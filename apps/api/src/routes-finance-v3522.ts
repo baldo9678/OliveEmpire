@@ -29,7 +29,7 @@ export function registerFinanceRoutes(app: FastifyInstance, d: IndustryRouteDeps
   app.get('/api/v1/finance/reconciliation', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.financeReconciliation(pool, companyId); });
   const LoanBody = z.object({ purpose: z.string().min(2).max(30), assetPriceEur: Money, requestedEur: Money, durationAnnate: z.number().int().min(1).max(40) });
   app.post('/api/v1/finance/loans/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.loanPreview(pool, worldId, companyId, LoanBody.parse(req.body), clock.now()); });
-  app.get('/api/v1/finance/revolving', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.revolvingView(pool, worldId, companyId); });
+  app.get('/api/v1/finance/revolving', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.revolvingView(pool, worldId, companyId, clock.now()); });
   // M08-S02 — OE-088 piano, OE-089 previsione, OE-081 riconciliazione, imposte
   const Id = z.string().uuid();
   app.get('/api/v1/finance/forecast', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.liquidityForecast(pool, worldId, companyId, clock.now()); });
@@ -55,7 +55,35 @@ export function registerFinanceRoutes(app: FastifyInstance, d: IndustryRouteDeps
     return reply.code(r === 'paid' ? 201 : 200).send({ result: r });
   });
   app.get('/api/v1/finance/supplier-credit/reconciliation', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.supplierCreditReconciliation(pool, companyId); });
-  for (const path of ['/api/v1/finance/loans', '/api/v1/finance/revolving']) {
-    app.post(path, async (req) => { await d.requireOnboarded(req); return v3522.creditConfirmationBlocked(); });
-  }
+  // M08-S03 — rating, stato del credito, piano di rientro (OE-090), preventivo del finanziamento di un acquisto
+  app.get('/api/v1/finance/credit-status', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const w = await v3522.loadWorldV3522(pool, worldId);
+    return { active: v3522.creditRulesActive(w), status: v3522.creditRulesActive(w) ? await v3522.creditStatusView(pool, w, companyId, clock.now()) : null,
+      rating: await v3522.currentRating(pool, w, companyId), loans: (await v3522.loansView(pool, companyId)).loans };
+  });
+  const Annate = z.object({ annate: z.number().int().min(1).max(40) });
+  app.post('/api/v1/finance/restructuring/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.restructuringPreview(pool, worldId, companyId, Annate.parse(req.body).annate, clock.now()); });
+  app.post('/api/v1/finance/restructuring', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const key = d.idem(req);
+    const r = await withTx(pool, (tx) => v3522.restructure(tx, worldId, companyId, Annate.parse(req.body).annate, key, clock.now()));
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  const Target = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('land'), districtId: z.string().min(1).max(40), sku: z.string().min(1).max(60) }),
+    z.object({ kind: z.literal('site'), districtId: z.string().min(1).max(40), level: z.number().int().min(1).max(20) }),
+    z.object({ kind: z.literal('expansion'), siteId: Id, building: z.enum(['production', 'warehouse', 'office']), undergroundPrepM2: Money.optional() }),
+    z.object({ kind: z.literal('machine'), siteId: Id, family: z.string().min(2).max(4), level: z.number().int().min(1).max(20) }),
+    z.object({ kind: z.literal('silo'), siteId: Id, level: z.number().int().min(1).max(20), underground: z.boolean().optional() }),
+    z.object({ kind: z.literal('upgrade'), assetId: Id }),
+    z.object({ kind: z.literal('renewal'), plotId: Id }),
+  ]);
+  const FinQuote = z.object({ target: Target, principalEur: Money, annate: z.number().int().min(1).max(40) });
+  app.post('/api/v1/finance/financing/quote', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const b = FinQuote.parse(req.body);
+    return v3522.purchaseFinancingQuote(pool, worldId, companyId, b.target, { principalEur: b.principalEur, annate: b.annate }, clock.now());
+  });
+  app.post('/api/v1/finance/loans', async (req) => { await d.requireOnboarded(req); return v3522.creditConfirmationBlocked('loan'); });
+  app.post('/api/v1/finance/revolving', async (req) => { await d.requireOnboarded(req); return v3522.creditConfirmationBlocked('revolving'); });
 }

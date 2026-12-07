@@ -20,7 +20,8 @@ import { reconcile } from '../ledger';
 import { inventoryInvariantViolations } from './reservations';
 import { reconcilePayables, supplierCreditState } from './supplier-credit';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { bankExposure, loansView, loanReconciliation } from './loans';
+import { bankExposure, creditContext, loansView, loanReconciliation } from './loans';
+import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStatusView, currentRating, prudentialPosition, ratingInputs } from './credit';
 
 const money = (d: Decimal) => toMoneyString(d);
 type Bal = Record<string, Decimal>;
@@ -84,7 +85,7 @@ export async function financeReconciliation(q: Queryable, companyId: string): Pr
     { key: 'commission_payables', label: 'Commissioni da regolare (2300) = commissioni maturate su crediti aperti', ok: eq(b('2300'), D(cmp.s)), detail: `conto ${money(b('2300'))} · sottoregistro ${money(D(cmp.s))}` },
     { key: 'retail', label: 'Incassi retail da riscuotere (1110) = vendite − riscossioni', ok: eq(b('1110'), D(rtl.s)), detail: `conto ${money(b('1110'))} · sottoregistro ${money(D(rtl.s))}` },
     { key: 'payables', label: 'Debiti fornitori (2000) = sottoregistro', ok: D(pay.diffEur).eq(0), detail: `conto ${pay.ledgerEur} · sottoregistro ${pay.subledgerEur}` },
-    { key: 'loans', label: 'Debiti finanziari (2100) = capitale residuo; quota propria prenotata = impegni', ok: loansRec.ok, detail: `conto ${loansRec.ledgerEur} · finanziamenti ${loansRec.subledgerEur} · quota propria ${loansRec.reservedOwnShareEur}/${loansRec.commitmentsOwnShareEur}` },
+    { key: 'loans', label: 'Debiti finanziari (2100) = capitale residuo + interessi scaduti; quota propria = impegni; garanzie coerenti', ok: loansRec.ok, detail: `conto ${loansRec.ledgerEur} · finanziamenti ${loansRec.subledgerEur} · quota propria ${loansRec.reservedOwnShareEur}/${loansRec.commitmentsOwnShareEur} · garanzie incoerenti ${loansRec.collateralInconsistent}` },
     { key: 'taxes', label: 'Debiti tributari (2200) = imposte dovute non pagate', ok: eq(b('2200'), D(taxRec.s)), detail: `conto ${money(b('2200'))} · accertamenti ${money(D(taxRec.s))}` },
     { key: 'reserved', label: 'Liquidità prenotata entro la cassa contabile', ok: res.total.lte(b('1000')) || res.total.eq(0), detail: `prenotata ${money(res.total)} · contabile ${money(b('1000'))}` },
     { key: 'inventory_value', label: 'Valore dei lotti = conti di magazzino (1200–1230)', ok: eq(D(inv.v), invAcc), detail: `lotti ${money(D(inv.v))} · conti ${money(invAcc)}` },
@@ -187,31 +188,6 @@ export async function ledgerEntry(q: Queryable, companyId: string, entryId: stri
 
 
 // ------------------------------------------------------------------------------------------------ patrimonio (tre grandezze)
-/**
- * PROPOSTA (non operativa) di patrimonio prudenziale, Master v3.5.21 §16: liquidità nominale + crediti al valore contabile
- * netto + scorte al minore tra costo e valore netto di realizzo quando determinabile + immobilizzazioni al netto contabile
- * (nessuna rivalutazione) + concessione starter a zero − tutte le passività. Il valore di realizzo è determinabile solo
- * per scorte impegnate su un contratto accettato (prezzo contrattuale netto della commissione di canale): mai prezzi
- * ipotetici. Commissioni già rilevate per competenza (2300) non vengono dedotte una seconda volta.
- */
-export async function prudentialEquityProposal(q: Queryable, w: WorldV3522, companyId: string, bookEquity: Decimal) {
-  const rows = await many<{ order_id: string; channel: string; revenue: string; reserved_value: string }>(q,
-    `SELECT split_part(r.source_id, '#', 1) AS order_id, o.channel, (o.units * o.unit_price_eur)::text AS revenue,
-            sum(l.book_value * r.quantity / nullif(l.quantity, 0))::text AS reserved_value
-       FROM inventory_reservations r JOIN inventory_lots l ON l.id = r.lot_id
-       JOIN com_b2b_orders o ON o.id::text = split_part(r.source_id, '#', 1)
-      WHERE r.company_id = $1 AND r.source_type = 'b2b_order' AND r.state = 'active'
-      GROUP BY 1, 2, 3`, [companyId]);
-  let writeDown = D(0);
-  for (const r of rows) {
-    const nrv = D(r.revenue).times(D(1).minus(channelCommissionRate(w.reg, r.channel)));
-    const cost = D(r.reserved_value ?? 0);
-    if (cost.gt(nrv)) writeDown = writeDown.plus(cost.minus(nrv));
-  }
-  return { equityEur: money(bookEquity.minus(writeDown)), nrvWriteDownEur: money(writeDown.toDecimalPlaces(2)), contractsChecked: rows.length, operative: false as const,
-    note: 'Proposta Master v3.5.21 §16, in attesa di approvazione: nessuna rivalutazione, concessione starter a zero, scorte al minore tra costo e realizzo solo se impegnate su contratto.' };
-}
-
 // ------------------------------------------------------------------------------------------------ panoramica (OE-007)
 async function closedAnnateRevenue(q: Queryable, companyId: string): Promise<Decimal[]> {
   const cl = await closings(q, companyId);
@@ -238,8 +214,19 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
     `SELECT id, origin, description, residual_eur::text, due_at, overdue FROM v3522_supplier_payables WHERE company_id = $1 AND status = 'open' ORDER BY due_at NULLS LAST, opened_at, id`, [companyId]);
   const exp = await bankExposure(q, companyId);
   const committed = exp.committed; // capitale residuo + fido concesso + impegni approvati non erogati + ristrutturazioni
-  const rating = w.reg.param<string>('finance.rating_start');
-  const cap = D(Math.max(0, equity.toNumber())).times(w.reg.param<Record<string, number>>('finance.rating_cap')[rating]!);
+  const dyn = creditRulesActive(w);
+  const rating = await currentRating(q, w, companyId);
+  const prudential = await prudentialPosition(q, w, companyId);
+  const base = D(dyn ? prudential.equityEur : prudential.bookEquityEur);
+  const cap = D(Math.max(0, base.toNumber())).times(w.reg.param<Record<string, number>>('finance.rating_cap')[rating.cls]!);
+  const status = dyn ? await creditStatusView(q, w, companyId, now) : null;
+  const live = dyn ? await ratingInputs(q, w, companyId, now) : null;
+  const lv = await loansView(q, companyId);
+  const stateBlock = status && (status.state === 'insolvente' || status.state === 'ristrutturazione' || status.severe)
+    ? (status.severe ? 'Insolvenza grave: nessun nuovo credito' : status.state === 'insolvente' ? 'Obbligazioni scadute oltre la grace: nessun nuovo credito' : 'Piano di rientro attivo: nessun nuovo credito') : null;
+  const productStatus = (label: string) => !dyn ? { status: 'blocked', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico, credito non attivabile' }
+    : stateBlock ? { status: 'blocked', reason: stateBlock }
+    : { status: 'active', reason: `${label} dalla conferma dell’acquisto del bene; verifiche: rating ${rating.cls}, cap, LTV, durata e vita utile, garanzia, DSCR prospettico` };
   const forecastH = w.reg.param<number>('finance.forecast_h');
   const horizon = new Date(now.getTime() + forecastH * 3_600_000);
   const schedule = [
@@ -253,22 +240,27 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
     asOf: now.toISOString(),
     liquidity: { bookEur: money(b('1000')), reservedEur: money(res.total), availableEur: money(b('1000').minus(res.total)), reservations: res.bySource },
     equity: { bookEur: bs.equity.total, assetsEur: bs.assets.total, liabilitiesEur: bs.liabilities.total,
-      note: 'PN contabile = attivo − passività, senza rivalutazione: base provvisoria operativa (credito fornitori, cap; Master §13, 3.5.22.7).',
-      prudential: await prudentialEquityProposal(q, w, companyId, equity),
-      guarantees: { status: 'pending' as const, reason: 'Garanzie finanziabili non operative: definizione dei beni vincolabili e del collateral da approvare (proposta in docs/M08_S02_Proposte.md). Concessione starter: valore zero.' } },
+      note: dyn ? 'PN contabile = attivo − passività. Il patrimonio prudenziale (3.5.22.10, DEC-148) è la base operativa di rating, cap bancario e credito fornitori.'
+        : 'PN contabile = attivo − passività, base operativa per lo snapshot del mondo (anteriore alla 3.5.22.10).',
+      prudential: { ...prudential, note: 'Liquidità nominale, crediti netti, scorte al minore tra costo e realizzo da contratti accettati, immobilizzazioni nette, concessione starter a zero, passività integralmente dedotte, nessun haircut. La svalutazione prudenziale non produce scritture.' },
+      guarantees: { status: dyn ? 'active' as const : 'pending' as const, items: lv.collateral,
+        reason: dyn ? 'Garanzie solo sui beni finanziati di proprietà: min(prezzo, valore contabile) × LTV; nessuna garanzia su scorte, crediti, concessione starter o migliorie su immobili in affitto.' : 'Regole di garanzia non attive per lo snapshot del mondo.' } },
     receivables: { commercialGrossEur: money(b('1100')), commercialNetExpectedEur: money(receivables.reduce((a, r) => a.plus(r.amount_eur).minus(r.commission_eur ?? 0), D(0))), retailToCollectEur: money(b('1110')), open: receivables.length },
     commercialCredit: sc.status === 'pending' ? { status: 'pending' as const, reason: sc.reason }
       : { status: sc.status, reason: sc.reason, ceilingEur: sc.ceilingEur, exposureEur: sc.exposureEur, availableEur: sc.availableEur, payablesEur: money(b('2000')) },
     bankCredit: {
-      financialDebtEur: money(b('2100')), loansOutstandingEur: money(exp.loansOutstanding), commitmentsEur: money(exp.commitments), rating, ratingScore: w.reg.param<number>('finance.rating_score_start'), ratingDynamic: false,
-      ratingReason: 'Rating statico di partenza (Master §13): normalizzazione dei sotto-punteggi P0-21 da approvare.',
-      globalCapEur: money(cap), committedEur: money(committed), capHeadroomEur: money(cap.minus(committed)),
+      financialDebtEur: money(b('2100')), loansOutstandingEur: money(exp.loansOutstanding), restructuredEur: money(exp.restructured), commitmentsEur: money(exp.commitments),
+      rating: rating.cls, ratingScore: rating.score, ratingDynamic: dyn, ratingReason: !dyn ? 'Rating statico: snapshot del mondo anteriore alla 3.5.22.10' : rating.reason === 'startup' ? 'Startup: BBB 65 fino alla prima annata chiusa (P0-21)' : `Aggiornato alla chiusura dell’annata ${rating.seasonNo ?? '—'} (${rating.reason})`,
+      ratingHistory: rating.history,
+      subScores: live ? { punctuality: live.P.score, serviceCapacity: live.S.score, equity: live.E.score, dscrHistorical: live.S.dscr, operatingCashFlowAvgEur: live.ocf.averageEur ? money(live.ocf.averageEur) : null,
+        operatingCashFlowAnnate: live.ocf.annate, debtServiceEur: live.serviceEur, equityRatio: live.E.ratio, note: 'Valori correnti (non ancora rating): il rating si aggiorna alla chiusura d’annata.' } : null,
+      creditStatus: status, globalCapEur: money(cap), capBasisEur: money(base), committedEur: money(committed), capHeadroomEur: money(cap.minus(committed)),
       revolving: revolvingAvailability(exp.revolvingGranted, exp.revolvingUsed),
-      loans: (await loansView(q, companyId)).loans,
+      loans: lv.loans,
       products: [
-        { key: 'realestate', label: 'Mutuo immobiliare', status: 'blocked', reason: 'Collateral prudenziale e DSCR da approvare; preventivo disponibile' },
-        { key: 'equipment', label: 'Finanziamento strumentale', status: 'blocked', reason: 'Collateral prudenziale e DSCR da approvare; preventivo disponibile' },
-        { key: 'revolving', label: 'Fido revolving operativo', status: 'blocked', reason: 'Limite DSCR non calcolabile; termini consultabili' },
+        { key: 'realestate', label: 'Mutuo immobiliare', ...productStatus('Richiesta') },
+        { key: 'equipment', label: 'Finanziamento strumentale', ...productStatus('Richiesta') },
+        { key: 'revolving', label: 'Fido revolving operativo', status: 'blocked', reason: 'Costi operativi ammessi al draw automatico e soglia di saturazione non definiti dal Master (MIG-DISC-31); massimo concedibile consultabile' },
       ],
     },
     schedule, forecast: { horizonH: forecastH, horizonAt: horizon.toISOString(),
@@ -279,29 +271,37 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
 }
 
 // ------------------------------------------------------------------------------------------------ OE-030
+/**
+ * Simulazione di un finanziamento per finalità (OE-030), senza bene indicato: tutte le verifiche sulle regole approvate
+ * tranne la garanzia, che si verifica sul bene concreto nella richiesta integrata nell'acquisto.
+ */
 export async function loanPreview(q: Queryable, worldId: string, companyId: string, body: { purpose: string; assetPriceEur: string; requestedEur: string; durationAnnate: number }, now: Date = new Date()) {
   const w = await loadWorldV3522(q, worldId);
-  const { bal, types } = await liveBalances(q, companyId);
+  const { bal } = await liveBalances(q, companyId);
   const res = await reservedCash(q, companyId);
   const price = D(body.assetPriceEur); const req = D(body.requestedEur);
   if (!price.gt(0) || req.lt(0)) throw new DomainError('VALIDATION_ERROR', 'Prezzo dell’asset e importo richiesto non validi');
   if (!(body.purpose in w.reg.param<Record<string, number>>('finance.ltv'))) throw new DomainError('VALIDATION_ERROR', 'Finalità non prevista dal registro');
-  const quote = loanQuote(w.reg, { purpose: body.purpose, assetPriceEur: price, requestedEur: req, durationAnnate: body.durationAnnate, equityEur: D(balanceSheet(bal, types).equity.total),
-    committedEur: (await bankExposure(q, companyId)).committed, availableCashEur: (bal['1000'] ?? D(0)).minus(res.total) });
-  // simulazione del piano francese (rata per annata, tasso fisso): solo se tasso e durata sono definiti
+  const ctx = await creditContext(q, w, companyId, now, (bal['1000'] ?? D(0)).minus(res.total), { collateral: null, assetLifeAnnate: null });
+  const quote = loanQuote(w.reg, { purpose: body.purpose, assetPriceEur: price, requestedEur: req, durationAnnate: body.durationAnnate }, ctx);
   const plan = quote.rate !== null && req.gt(0) && Number.isInteger(body.durationAnnate) && body.durationAnnate >= 1
     ? amortizationPlan(req, quote.rate, body.durationAnnate, now, w.reg.param<number>('clock.season_real_h')) : [];
-  const proposal = body.purpose === 'grove_renewal' ? { product: 'equipment', status: 'proposal', note: 'Classificazione proposta come finanziamento strumentale (LTV 60%, 3–8 annate dal registro): garanzia il solo impianto rinnovato su terreno acquistato; nessun nuovo mutuo sul terreno; impianto su concessione starter senza valore di garanzia. Erogazione bloccata fino ad approvazione.' } : null;
-  return { ...quote, plan, classificationProposal: proposal };
+  const classification = body.purpose === 'grove_renewal' ? { product: quote.product, status: creditRulesActive(w) ? 'approved' : 'proposal',
+    note: 'Rinnovo dell’impianto arboreo (DEC-149): finanziamento strumentale solo su terreno acquistato, garanzia limitata al nuovo impianto, nessuna nuova ipoteca sul terreno; rinnovo della concessione starter non finanziabile.' } : null;
+  return { ...quote, plan, classificationProposal: classification, simulation: true,
+    howTo: 'Il finanziamento si richiede dalla conferma dell’acquisto (terreno, sede, ampliamento, macchina, silos, upgrade, rinnovo dell’impianto): la garanzia è il bene acquistato.' };
 }
-export async function revolvingView(q: Queryable, worldId: string, companyId: string) {
+export async function revolvingView(q: Queryable, worldId: string, companyId: string, now: Date = new Date()) {
   const w = await loadWorldV3522(q, worldId);
-  const { bal, types } = await liveBalances(q, companyId);
-  return revolvingTerms(w.reg, { equityEur: D(balanceSheet(bal, types).equity.total), closedAnnateRevenue: await closedAnnateRevenue(q, companyId), committedEur: (await bankExposure(q, companyId)).committed });
+  const dyn = creditRulesActive(w);
+  return revolvingTerms(w.reg, { equityEur: await creditEquityBase(q, w, companyId), closedAnnateRevenue: await closedAnnateRevenue(q, companyId), committedEur: (await bankExposure(q, companyId)).committed,
+    rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: dyn ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null,
+    existingServiceEur: dyn ? await annualDebtService(q, w, companyId, now) : D(0) });
 }
-/** Conferma di finanziamento o fido: bloccata finché le regole mancanti non sono approvate (nessun credito attivato). */
-export function creditConfirmationBlocked(): never {
-  throw new DomainError('ACTION_BLOCKED', 'Finanziamenti e fido non attivabili: rating dinamico (P0-21), patrimonio prudenziale e DSCR da approvare', { reason: 'CREDIT_RULES_PENDING' });
+/** Conferma generica dalla simulazione: il credito si richiede dall'acquisto concreto (garanzia = bene acquistato); fido non attivabile. */
+export function creditConfirmationBlocked(kind: 'loan' | 'revolving'): never {
+  if (kind === 'revolving') throw new DomainError('ACTION_BLOCKED', 'Fido non attivabile: costi operativi ammessi al draw automatico e soglia di saturazione non definiti (MIG-DISC-31)', { reason: 'MIG-DISC-31' });
+  throw new DomainError('ACTION_BLOCKED', 'Il finanziamento si richiede dalla conferma dell’acquisto del bene da finanziare (garanzia sul bene acquistato)', { reason: 'REQUEST_FROM_PURCHASE' });
 }
 
 // ------------------------------------------------------------------------------------------------ OE-089 previsione

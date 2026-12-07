@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { FinancingField, type Financing } from '../finance/FinancingField';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, Quantity, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -150,23 +151,25 @@ export function HistoryPage() {
 export function RenewalDialog({ open, plotId, label, onClose, onDone, returnFocusRef }: { open: boolean; plotId: string; label: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const { refresh } = useSession();
   const q = useApi<{ quote: { costEur: string; durationRealH: number; ageNow: number; ageAfter: number; recommendedAge: number | null; noticeFromAge: number | null; readyAtIfStartedNow: string; blocked: { reason: string } | null; keeps: string[]; notes: string[] } }>(open ? `/agronomy/plots/${encodeURIComponent(plotId)}/renewal/quote` : null);
-  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const [fin, setFin] = useState<Financing | null>(null);
   const keyRef = useRef<string | null>(null);
   const d = q.data?.quote;
   async function go() {
     if (!d) return; keyRef.current ??= `renewal-${crypto.randomUUID()}`; setBusy(true);
-    try { await post(`/agronomy/plots/${encodeURIComponent(plotId)}/renewal`, { expectedCostEur: d.costEur }, { 'Idempotency-Key': keyRef.current }); await refresh(); setMsg(`Rinnovo avviato: fine ${fmtUtc(d.readyAtIfStartedNow)}.`); onDone(); }
+    try { await post(`/agronomy/plots/${encodeURIComponent(plotId)}/renewal`, { expectedCostEur: d.costEur, ...(fin ? { financing: fin } : {}) }, { 'Idempotency-Key': keyRef.current }); await refresh(); setMsg(`Rinnovo avviato: fine ${fmtUtc(d.readyAtIfStartedNow)}.`); onDone(); }
     catch (e) { setMsg(e instanceof ApiError ? e.message : 'Rinnovo non riuscito'); } finally { setBusy(false); }
   }
   return (
     <ConfirmDialog open={open} title="Rinnovo dell’uliveto" object={label} confirmLabel="Avvia rinnovo" submitting={busy} cancelLabel="Chiudi" onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={!d ? 'Caricamento' : d.blocked?.reason}
+      confirmDisabledReason={!d ? 'Caricamento' : d.blocked && !(fin && /liquidit/i.test(d.blocked.reason)) ? d.blocked.reason : undefined}
       summary={<div className="oe-stack">
         {q.error && !d ? <ErrorState message={q.error.message} onRetry={q.reload} /> : null}
         {d ? <>
           <QuoteSummary state={d.blocked ? 'unavailable' : 'ready'} reason={d.blocked?.reason} lines={[{ label: 'Costo (ettari × costo per ettaro × fattore cultivar)', amount: d.costEur }, { label: 'Durata (ore reali)', quantity: String(d.durationRealH), unit: 'h' }]}
             warnings={[`Età attuale ${d.ageNow} anni → ${d.ageAfter} dopo il rinnovo${d.recommendedAge ? `; soglia indicativa ${d.recommendedAge} anni (avviso da ${d.noticeFromAge})` : ''}.`, ...d.notes]} />
           <p className="oe-meta">Restano invariati: {d.keeps.join(', ')}.</p>
+          <FinancingField target={{ kind: 'renewal', plotId }} onChange={setFin} />
+          <p className="oe-meta">Finanziabile solo su terreno acquistato (finanziamento strumentale, garanzia il nuovo impianto); la concessione starter non è finanziabile.</p>
         </> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />

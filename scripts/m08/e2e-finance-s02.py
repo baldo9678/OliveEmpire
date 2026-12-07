@@ -1,8 +1,9 @@
 """
 M08-S02 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x): Previsione liquidità e fido (OE-089),
 riconciliazione del credito fornitori (OE-081), tre grandezze patrimoniali e simulazione del piano (OE-007/OE-030),
-piano di ammortamento e rimborso anticipato (OE-088), fiscalità e riconciliazioni (OE-031). Il finanziamento è una
-FIXTURE DI TEST (approvazione `test_fixture`: le regole di credito non sono approvate e le API di erogazione restano bloccate).
+fiscalità e riconciliazioni (OE-031). Aggiornato al M08-S03 (3.5.22.10): patrimonio prudenziale operativo; il piano di
+ammortamento e il rimborso anticipato (OE-088) con finanziamenti reali sono provati da e2e-finance-s03.py (la FIXTURE
+`test_fixture` è eliminata).
 Uso: python3 scripts/m08/e2e-finance-s02.py [BASE_URL] [OUT_DIR] [DATABASE_URL]
 """
 import sys, time, pathlib, uuid, re, subprocess, os
@@ -69,40 +70,26 @@ def run(tag, ctx_kwargs):
             nav_h1(page, "/finanza/fornitori", "Credito fornitori"); page.wait_for_selector("text=Riconciliazione del credito fornitori")
             page.get_by_text("Quadra", exact=True).first.wait_for()
             check(f"{tag} OE-081 riconciliazione 2000 = sottoregistro", page.get_by_text("Quadra", exact=True).count() == 1)
-            check(f"{tag} OE-081 base del massimale dichiarata come PN contabile provvisorio", page.get_by_text(re.compile("Base del massimale")).count() >= 1)
+            check(f"{tag} OE-081 base del massimale: patrimonio prudenziale (3.5.22.10)", page.get_by_text(re.compile("Base del massimale")).count() >= 1 and page.get_by_text(re.compile("Patrimonio prudenziale \\(3\\.5\\.22\\.10\\)")).count() >= 1)
             shot(page, tag, "42-fornitori")
             nav_h1(page, "/finanza", "Finanza"); page.wait_for_selector("text=Patrimonio netto contabile")
-            check(f"{tag} OE-007 tre grandezze: PN contabile, prudenziale (proposta), garanzie (bloccate)", page.get_by_text(re.compile("Patrimonio prudenziale \\(proposta, non operativo\\)")).count() == 1 and page.get_by_text("Garanzie finanziabili").count() >= 1)
+            check(f"{tag} OE-007 tre grandezze: PN contabile, prudenziale operativo, garanzie sui beni finanziati", page.get_by_text(re.compile("base di rating, cap bancario e credito fornitori")).count() == 1 and page.get_by_text(re.compile("Garanzie solo sui beni finanziati")).count() >= 1)
             check(f"{tag} OE-007 nessun finanziamento: stato vuoto con motivo", page.get_by_text("Nessun finanziamento").count() == 1)
-            rq = page.get_by_role("button", name="Richiedi credito"); rq.scroll_into_view_if_needed(); rq.click()
+            rq = page.get_by_role("button", name="Simula credito"); rq.scroll_into_view_if_needed(); rq.click()
             dlg = dialog(page); dlg.get_by_label("Finalità").select_option("grove_renewal")
             dlg.get_by_label("Prezzo dell’asset (€)").fill("20000"); dlg.get_by_label("Importo richiesto (€)").fill("12000"); dlg.get_by_label("Durata (annate)").fill("5")
             dlg.get_by_role("button", name="Richiedi preventivo").click(); dlg.get_by_text("Verifiche").first.wait_for()
-            check(f"{tag} OE-030 rinnovo impianto: proposta strumentale, nessun mutuo sul terreno, bloccato", dlg.get_by_text(re.compile("Classificazione proposta come finanziamento strumentale")).count() == 1 and dlg.get_by_text(re.compile("nessun nuovo mutuo sul terreno")).count() == 1)
+            check(f"{tag} OE-030 rinnovo impianto: finanziamento strumentale (DEC-149), nessuna nuova ipoteca sul terreno", dlg.get_by_text(re.compile("finanziamento strumentale")).count() >= 1 and dlg.get_by_text(re.compile("nessuna nuova ipoteca sul terreno")).count() == 1)
             dlg.get_by_label("Finalità").select_option("building"); dlg.get_by_label("Prezzo dell’asset (€)").fill("100000"); dlg.get_by_label("Importo richiesto (€)").fill("70000"); dlg.get_by_label("Durata (annate)").fill("10")
             dlg.get_by_role("button", name="Richiedi preventivo").click(); dlg.get_by_text("Simulazione del piano (rata per annata)").first.wait_for()
             check(f"{tag} OE-030 simulazione: 10 rate, prima quota interessi 2.450 €", dlg.locator("table", has_text="Residuo").locator("tbody tr").count() == 10 and dlg.get_by_text(re.compile(r"2\.450,00")).count() >= 1)
-            check(f"{tag} OE-030 conferma ancora bloccata", dlg.get_by_role("button", name="Conferma finanziamento").is_disabled())
+            check(f"{tag} OE-030 simulazione: conferma dall'acquisto del bene", dlg.get_by_role("button", name="Conferma finanziamento").is_disabled())
             shot(page, tag, "43-simulazione"); dlg.get_by_role("button", name="Chiudi").click()
-            check(f"{tag} finanziamento FIXTURE DI TEST erogato al fornitore", fixture("loan", email))
-            page.reload(); page.wait_for_selector("text=Mutuo immobiliare · Edificio")
-            check(f"{tag} OE-007 cap impegnato = capitale residuo 70.000 €", page.get_by_text(re.compile(r"impegnato € 70\.000,00")).count() == 1)
-            lk = page.get_by_role("link", name=re.compile("Mutuo immobiliare · Edificio")); lk.scroll_into_view_if_needed(); lk.click()
-            page.wait_for_selector("text=Piano di ammortamento")
-            check(f"{tag} OE-088 piano: tasso 3,50%, 10 rate programmate, residuo 70.000 €", page.get_by_text("3,50%").count() >= 1 and page.get_by_text("Programmata").count() == 10 and page.get_by_text("€ 70.000,00").count() >= 2)
-            check(f"{tag} OE-088 rimborso anticipato: penale zero", page.get_by_text("Penale", exact=True).count() == 1)
-            shot(page, tag, "44-piano")
-            eb = page.get_by_role("button", name="Rimborsa in anticipo"); eb.scroll_into_view_if_needed(); eb.click()
-            d2 = dialog(page); d2.get_by_role("button", name="Conferma rimborso").click()
-            page.wait_for_selector("text=Finanziamento estinto.")
-            check(f"{tag} OE-088 estinto: rate annullate, nessun residuo", page.get_by_text("Estinta").count() == 10 and page.get_by_text("Rimborsa in anticipo").count() == 0)
-            check(f"{tag} OE-088 senza overflow", overflow(page) <= 0, str(overflow(page)))
-            shot(page, tag, "45-estinto")
             nav_h1(page, "/finanza/bilancio", "Bilancio aziendale"); page.wait_for_selector("text=Fiscalità")
             page.wait_for_selector("text=Nessuna annata tassata")
             check(f"{tag} OE-031 fiscalità: 25%, 5 annate, 24 h, nessuna IVA, regime dall'annata 1", page.get_by_text(re.compile(r"Aliquota 25% .* perdite riportabili 5 annate .* entro 24 h · nessuna IVA · regime dall’annata 1")).count() == 1)
             check(f"{tag} OE-031 oneri finanziari e commissioni da regolare esposti", page.get_by_text("Oneri finanziari").count() >= 1 and page.get_by_text("Commissioni di canale da regolare").count() == 1)
-            page.wait_for_selector("text=Debiti finanziari (2100) = capitale residuo; quota propria prenotata = impegni")
+            page.wait_for_selector("text=Debiti finanziari (2100) = capitale residuo + interessi scaduti; quota propria = impegni; garanzie coerenti")
             check(f"{tag} OE-031 riconciliazione completa (finanziamenti, imposte, commissioni)", page.get_by_text("Non quadra", exact=True).count() == 0 and page.get_by_text("Quadra", exact=True).count() >= 14)
             shot(page, tag, "46-bilancio-fisco")
             check(f"{tag} nessun errore in console", not errors, "; ".join(errors[:3]))

@@ -3,7 +3,7 @@ import { DomainError, type UserDto } from '@olive/shared';
 import { D, type Clock } from '@olive/simulation';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { registerIndustryRoutes } from './routes-industry-v3522';
+import { Financing, registerIndustryRoutes } from './routes-industry-v3522';
 import { registerMarketRoutes } from './routes-market-v3522';
 import { registerCommercialRoutes } from './routes-commercial-v3522';
 import { registerFinanceRoutes } from './routes-finance-v3522';
@@ -152,7 +152,7 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
 
   // ---------------------------------------------------------------------------------------------- M03-S01 terreni
   const Ids = z.object({ districtId: z.string().min(3).max(40), sku: z.string().min(3).max(60) });
-  const PurchaseBody = Ids.extend({ expectedTotalEur: z.string().regex(/^\d+\.\d{2}$/).optional(), quoteToken: z.string().min(8).max(64).optional() });
+  const PurchaseBody = Ids.extend({ expectedTotalEur: z.string().regex(/^\d+\.\d{2}$/).optional(), quoteToken: z.string().min(8).max(64).optional(), financing: Financing.optional() });
   const uuidOr404 = (id: string, what: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new DomainError('NOT_FOUND', `${what} inesistente`); };
 
   app.get('/api/v1/land/plots', async (req) => {
@@ -184,7 +184,7 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     if (typeof k !== 'string' || k.length < 8 || k.length > 128) throw new DomainError('IDEMPOTENCY_KEY_REQUIRED', 'Header Idempotency-Key obbligatorio');
     const b = PurchaseBody.parse(req.body);
     const r = await v3522.purchaseLand(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, sku: b.sku, idempotencyKey: k, now: clock.now(),
-      ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.quoteToken ? { expectedToken: b.quoteToken } : {}) });
+      ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.quoteToken ? { expectedToken: b.quoteToken } : {}), ...(b.financing ? { financing: b.financing } : {}) });
     return reply.code(r.created ? 201 : 200).send(r);
   });
 
@@ -365,8 +365,8 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
   app.post<{ Params: { id: string } }>('/api/v1/agronomy/plots/:id/renewal', async (req, reply) => {
     const { user, companyId } = await requireOnboarded(req);
     uuidOr404(req.params.id, 'Terreno');
-    const b = z.object({ expectedCostEur: Money.optional() }).parse(req.body ?? {});
-    const r = await v3522.startRenewal(pool, { worldId, companyId, userId: user.id, plotId: req.params.id, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedCostEur ? { expectedCostEur: b.expectedCostEur } : {}) });
+    const b = z.object({ expectedCostEur: Money.optional(), financing: Financing.optional() }).parse(req.body ?? {});
+    const r = await v3522.startRenewal(pool, { worldId, companyId, userId: user.id, plotId: req.params.id, idempotencyKey: idem(req), now: clock.now(), ...(b.expectedCostEur ? { expectedCostEur: b.expectedCostEur } : {}), ...(b.financing ? { financing: b.financing } : {}) });
     return reply.code(r.created ? 201 : 200).send(r);
   });
   app.get('/api/v1/agronomy/harvest/fresh', async (req) => {

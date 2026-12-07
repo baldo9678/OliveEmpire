@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.9 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `c2e90c3cf550e9d4694ea15f15c3f5fda9840e054bbf87bd46cd9342ff0ea096` |
-| sha256 del file | `4aa9cc6c712f6234901052e1429a695243524d5e0d4ddd577c25b01834959143` |
+| meta.version / schema_version | 3.5.22.10 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `f4d94729cb086a4e8189185c9c2eac7a45ebadd405c96704a5e377e95288b5fc` |
+| sha256 del file | `0bcb71e2f53b2f975c8f5536ac2d11c507da11789fa33fd24d8e4f965f3773d3` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 10 (8 presenti come null, 2 assenti) |
+| Parametri pending (bloccanti) | 9 (7 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -23,10 +23,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 4 | `research.retrofit_prices` | null | Physical activation costs other than IN incremental percentages missing. |
 | 5 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
 | 6 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
-| 7 | `finance.rating_function_normalization` | null | Exact normalized sub-score functions not approved; keep rating static in prototype until calibrated. |
-| 8 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 9 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
-| 10 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 7 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
+| 8 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 9 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

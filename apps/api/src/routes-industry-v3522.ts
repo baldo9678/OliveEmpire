@@ -22,6 +22,8 @@ const Recipe = z.array(z.object({ cultivar: z.string().min(2).max(40), sharePct:
 const BlendBody = z.object({ recipe: Recipe, lotIds: z.array(Uuid).min(1).max(30), inputL: z.number().positive().max(1e7).optional(), targetLocationId: Uuid.optional(), recipeId: Uuid.optional(), expectedTotalEur: Money.optional() });
 const uuidOr404 = (id: string, what: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new DomainError('NOT_FOUND', `${what} inesistente`); };
 
+/** M08-S03: finanziamento richiesto con l'acquisto (importo e durata; verifiche e garanzia lato server). */
+export const Financing = z.object({ principalEur: z.string().regex(/^\d+(\.\d{1,2})?$/), annate: z.number().int().min(1).max(40) });
 export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDeps): void {
   const { pool, clock, worldId } = d;
   const created = <T extends { created: boolean }>(reply: { code: (n: number) => { send: (b: T) => unknown } }, r: T) => reply.code(r.created ? 201 : 200).send(r);
@@ -31,8 +33,8 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   app.get('/api/v1/industry/property/offers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.propertyOffers(pool, worldId, companyId); });
   app.post('/api/v1/industry/sites/purchase', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req);
-    const b = z.object({ districtId: District, level: Level, expectedTotalEur: Money.optional() }).parse(req.body);
-    return created(reply, await v3522.buySite(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, level: b.level, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+    const b = z.object({ districtId: District, level: Level, expectedTotalEur: Money.optional(), financing: Financing.optional() }).parse(req.body);
+    return created(reply, await v3522.buySite(pool, { worldId, companyId, userId: user.id, districtId: b.districtId, level: b.level, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.financing ? { financing: b.financing } : {}) }));
   });
   app.post('/api/v1/industry/sites/rent', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req);
@@ -45,9 +47,9 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/expansions', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    const b = z.object({ building: z.enum(['production', 'warehouse', 'office']), undergroundPrepM2: z.number().min(0).max(1e6).optional(), expectedTotalEur: Money.optional() }).parse(req.body);
+    const b = z.object({ building: z.enum(['production', 'warehouse', 'office']), undergroundPrepM2: z.number().min(0).max(1e6).optional(), expectedTotalEur: Money.optional(), financing: Financing.optional() }).parse(req.body);
     return created(reply, await v3522.startExpansion(pool, { worldId, companyId, userId: user.id, siteId: req.params.id, building: b.building, idempotencyKey: d.idem(req), now: clock.now(),
-      ...(b.undergroundPrepM2 ? { undergroundPrepM2: b.undergroundPrepM2 } : {}), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+      ...(b.undergroundPrepM2 ? { undergroundPrepM2: b.undergroundPrepM2 } : {}), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.financing ? { financing: b.financing } : {}) }));
   });
 
   // OE-017 / OE-018 / OE-019
@@ -57,18 +59,18 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/machines', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    const b = z.object({ family: z.string().length(2), level: Level, expectedTotalEur: Money.optional() }).parse(req.body);
-    return created(reply, await v3522.buyIndustrialMachine(pool, { worldId, companyId, userId: user.id, siteId: req.params.id, family: b.family, level: b.level, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+    const b = z.object({ family: z.string().length(2), level: Level, expectedTotalEur: Money.optional(), financing: Financing.optional() }).parse(req.body);
+    return created(reply, await v3522.buyIndustrialMachine(pool, { worldId, companyId, userId: user.id, siteId: req.params.id, family: b.family, level: b.level, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.financing ? { financing: b.financing } : {}) }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/tanks', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
-    const b = z.object({ kind: z.enum(['silo_block', 'inox']), level: Level, underground: z.boolean().optional(), expectedTotalEur: Money.optional() }).parse(req.body);
-    return created(reply, await v3522.buyTank(pool, { worldId, companyId, userId: user.id, siteId: req.params.id, kind: b.kind, level: b.level, underground: !!b.underground, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}) }));
+    const b = z.object({ kind: z.enum(['silo_block', 'inox']), level: Level, underground: z.boolean().optional(), expectedTotalEur: Money.optional(), financing: Financing.optional() }).parse(req.body);
+    return created(reply, await v3522.buyTank(pool, { worldId, companyId, userId: user.id, siteId: req.params.id, kind: b.kind, level: b.level, underground: !!b.underground, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.financing ? { financing: b.financing } : {}) }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/assets/:id/upgrade', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asset');
-    const b = z.object({ expectedCostEur: Money.optional() }).parse(req.body ?? {});
-    return created(reply, await v3522.startAssetUpgrade(pool, { worldId, companyId, userId: user.id, assetId: req.params.id, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedCostEur ? { expectedCostEur: b.expectedCostEur } : {}) }));
+    const b = z.object({ expectedCostEur: Money.optional(), financing: Financing.optional() }).parse(req.body ?? {});
+    return created(reply, await v3522.startAssetUpgrade(pool, { worldId, companyId, userId: user.id, assetId: req.params.id, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedCostEur ? { expectedCostEur: b.expectedCostEur } : {}), ...(b.financing ? { financing: b.financing } : {}) }));
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/assets/:id/revision', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Asset');

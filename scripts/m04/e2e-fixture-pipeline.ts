@@ -20,10 +20,11 @@
  *   retail_complete — (3.5.22.9) FIXTURE DI TEST: completamento immediato del cantiere del centro vendita (la durata reale è 12 h).
  *   retail_stock — (3.5.22.9) FIXTURE DI TEST: 1.200 bottiglie PK06 nel magazzino della prima sede.
  *   b2b — (M07-S02) FIXTURE DI TEST: due clienti e due offerte B2B (`origin = 'test_fixture'`) sulla referenza del lotto `packaged`.
- *   loan — (M08-S02) FIXTURE DI TEST: acquisto finanziato di un edificio (100.000 €, mutuo 70.000 € in 10 annate) con
- *          approvazione di credito `test_fixture` (le regole reali non sono approvate; le API restano bloccate) ed erogazione.
+ *   revenue — (M08-S03) FIXTURE DI TEST: ricavi dell'annata 150.000 € (flusso operativo documentato per il DSCR).
+ *   withdraw — (M08-S03) FIXTURE DI TEST: prelievo dei soci pari alla liquidità libera (rate non pagabili).
+ *   (la modalità `loan` del M08-S02, con approvazione `test_fixture`, è eliminata: i finanziamenti nascono solo dalle regole)
  *   supplier — (P0-13) consegna anticipata di prova degli ordini di concimi e fitofarmaci in arrivo, poi drena.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b|site|retail_complete|retail_stock|loan EMAIL
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b|site|retail_complete|retail_stock|revenue|withdraw EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -84,7 +85,7 @@ async function main() {
       for (const j of jobs.rows) await pool.query(`UPDATE scheduled_events SET execute_at = $2 WHERE type = 'IND_JOB_COMPLETE' AND idempotency_key = $1 AND status = 'pending'`, [`ind-job:${j.id}`, now]);
       console.log('finish', jobs.rowCount);
     }
-    for (let i = 0; i < 60; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
+    for (let i = 0; i < 2000; i++) { const d = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'e2e-fixture', now, leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (d.processed === 0) break; }
     console.log(`${mode} ok`);
   } else if (mode === 'return') {
     const ctr = await one<{ id: string }>(pool, `SELECT id FROM pkg_containers WHERE company_id = $1 AND status = 'empty' ORDER BY serial LIMIT 1`, [c.company_id]);
@@ -135,11 +136,13 @@ async function main() {
     const d = await one<{ d: string }>(pool, 'SELECT district_id AS d FROM agri_plots WHERE company_id = $1 ORDER BY acquired_at LIMIT 1', [c.company_id]);
     const r = await v3522.buySite(pool, { worldId: c.world_id, companyId: c.company_id, userId: c.user_id, districtId: d.d, level: 1, idempotencyKey: `e2e-site-${c.company_id}`, now });
     console.log('site ok', JSON.stringify(r));
-  } else if (mode === 'loan') {
-    const fix = { kind: 'test_fixture' as const, dscrOk: true, collateralOk: true, note: 'FIXTURE DI TEST e2e' };
-    const cid = await withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, c.world_id, c.company_id, { purpose: 'building', assetAccount: '1520', sourceType: 'test_fixture_purchase', sourceRef: `e2e-${c.company_id}`, assetPriceEur: '100000.00', principalEur: '70000.00', annate: 10, assetLifeAnnate: 30 }, fix, now));
-    const loanId = await withTx(pool, (tx) => v3522.disburseToSupplier(tx, cid, now));
-    console.log(JSON.stringify({ loanId }));
+  } else if (mode === 'revenue') { // M08-S03 FIXTURE DI TEST: ricavi documentati dell'annata (flusso operativo per il DSCR)
+    await withTx(pool, (tx) => postEntry(tx, { companyId: c.company_id, eventId: `e2e-fixture-revenue:${c.company_id}`, postingKey: 'fixture', effectiveAt: now, description: 'FIXTURE DI TEST e2e: ricavi dell’annata', lines: [{ accountCode: '1000', debit: '150000.00' }, { accountCode: '4200', credit: '150000.00' }] }));
+    console.log('revenue ok');
+  } else if (mode === 'withdraw') { // M08-S03 FIXTURE DI TEST: prelievo dei soci che azzera la liquidità libera (rate non pagabili)
+    const f = await one<{ f: string }>(pool, `SELECT ((SELECT balance FROM accounts WHERE company_id = $1 AND code = '1000') - (SELECT coalesce(sum(amount),0) FROM cash_reservations WHERE company_id = $1 AND state = 'active') - 1)::text AS f`, [c.company_id]);
+    await withTx(pool, (tx) => postEntry(tx, { companyId: c.company_id, eventId: `e2e-fixture-withdraw:${c.company_id}`, postingKey: 'fixture', effectiveAt: now, description: 'FIXTURE DI TEST e2e: prelievo dei soci', lines: [{ accountCode: '3000', debit: Number(f.f).toFixed(2) }, { accountCode: '1000', credit: Number(f.f).toFixed(2) }] }));
+    console.log('withdraw ok', f.f);
   } else if (mode === 'retail_complete') {
     const ce = await one<{ id: string }>(pool, `SELECT id FROM com_retail_centers WHERE company_id = $1 AND status = 'building' ORDER BY started_at LIMIT 1`, [c.company_id]);
     await withTx(pool, (tx) => v3522.completeRetailBuild(tx, ce.id, now));

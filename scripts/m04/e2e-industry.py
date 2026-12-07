@@ -78,7 +78,7 @@ def flow(tag, ctx_kwargs):
         check(f"{tag}: OE-016 complesso L1 al prezzo del registro (172.512,50)", page.get_by_text(re.compile(r"172\.512,50")).count() >= 1)
         check(f"{tag}: OE-016 livelli superiori bloccati con motivo", page.get_by_text(re.compile("Bloccato")).count() >= 3)
         check(f"{tag}: OE-058 affitto con canone 10.350,75 e deposito", page.get_by_text(re.compile(r"10\.350,75")).count() >= 1)
-        check(f"{tag}: OE-016 nuova costruzione con SAL disponibile (attivata in M04-S04), finanziamento bloccato (M08)", page.get_by_role("button", name="Preventivo di costruzione").count() == 1 and page.get_by_text(re.compile("M08")).count() >= 1)
+        check(f"{tag}: OE-016 nuova costruzione disponibile; finanziamento dalla conferma dell'acquisto (M08-S03)", page.get_by_role("button", name="Preventivo di costruzione").count() == 1 and page.get_by_text(re.compile("richiesto nella conferma dell’acquisto")).count() >= 1)
         shot(page, tag, "04-immobili")
         page.get_by_label("Distretto della nuova sede").fill("IT-NOCELLARA-01")
         row(page, "172.512,50").get_by_role("button", name="Acquista").click(); page.wait_for_selector("text=Acquisto complesso pronto")

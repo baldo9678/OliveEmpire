@@ -1,17 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { drainDue, many, maybeOne, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { loadBalance } from '@olive/balance/v3522';
-import { D, VirtualClock } from '@olive/simulation';
-import { amortizationPlan } from '@olive/simulation/v3522';
+import { VirtualClock } from '@olive/simulation';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
- * M08-S02 su PostgreSQL isolato: competenza delle commissioni (annata di fatturazione ≠ annata d'incasso), finanziamenti
- * (impegno, quota propria, cap, erogazione al fornitore, piano francese, rate, scadenza e grace, rimborso anticipato),
- * imposte d'annata con riporto delle perdite e non retroattività, previsione della liquidità, riconciliazioni.
- * FIXTURE DI TEST dichiarate: approvazioni di credito `test_fixture` (le regole reali non sono approvate e le API restano
- * bloccate), lotto confezionato con conferimento, offerta B2B, credito anteriore alla competenza, premi e costi
- * straordinari per generare utili e perdite fiscali, acquisti di asset finanziati senza il relativo flusso d'acquisto.
+ * M08-S02 su PostgreSQL isolato: competenza delle commissioni (annata di fatturazione ≠ annata d'incasso), imposte
+ * d'annata con riporto delle perdite e non retroattività, previsione della liquidità, riconciliazioni. I finanziamenti
+ * (dal M08-S03 solo con le regole approvate, nessuna approvazione di prova) sono provati in m08-s03-credit-v3522.
+ * FIXTURE DI TEST dichiarate: lotto confezionato con conferimento, offerta B2B, credito anteriore alla competenza,
+ * premi e costi straordinari per generare utili e perdite fiscali.
  */
 const reg = loadBalance();
 const epoch = new Date('2026-11-30T00:00:00.000Z'); const H = 3_600_000; const SEASON = reg.param<number>('clock.season_real_h');
@@ -36,68 +34,22 @@ const get = (p: P, url: string) => app.inject({ method: 'GET', url, headers: aut
 const code = (r: { json: () => unknown }) => (r.json() as { error?: { code: string } }).error?.code;
 const acct = async (c: string, a: string) => Number((await one<{ b: string }>(pool, 'SELECT balance::text AS b FROM accounts WHERE company_id = $1 AND code = $2', [c, a])).b);
 const recon = async (p: P) => (await get(p, '/api/v1/finance/reconciliation')).json() as { ok: boolean; checks: Array<{ key: string; ok: boolean; detail: string }> };
-const FIX = { kind: 'test_fixture' as const, dscrOk: true, collateralOk: true, note: 'FIXTURE DI TEST: regole di credito non approvate' };
 /** FIXTURE DI TEST: registrazione contabile diretta con causale dichiarata. */
 const fixtureEntry = (c: string, id: string, h: number, lines: Array<{ accountCode: string; debit?: string; credit?: string }>) =>
   withTx(pool, (tx) => postEntry(tx, { companyId: c, eventId: `test-fixture:${id}`, postingKey: 'fixture', effectiveAt: at(h), description: `FIXTURE DI TEST: ${id}`, lines }));
 const REF05 = 'Nocellara|IM|olio GDO|IM|PK05';
 
-let A: P; let B: P; let C: P; let siteA: string; let loanB: string; let commitB: string;
+let A: P; let C: P; let siteA: string;
 beforeAll(async () => {
   ({ pool } = await freshDatabase('2026-11-23T00:00:00.000Z', { recurring: false }));
   worldId = await v3522.createWorldV3522(pool, { name: 'Mondo 3.5.22 finanza M08-S02', epochAt: epoch, seed: 'm08s02', clockMode: 'virtual' });
   const { configFromEnv, buildApp } = await import('@olive/api');
   ({ app } = await buildApp({ pool, clock, config: { ...configFromEnv({ NODE_ENV: 'test', API_ENGINE: '3.5.22' }), defaultWorldName: 'Mondo 3.5.22 finanza M08-S02', sessionTtlHours: 24 * 90 }, disableOutboxPolling: true }));
-  A = await player('S02 A'); B = await player('S02 B'); C = await player('S02 C');
+  A = await player('S02 A'); C = await player('S02 C');
   await goTo(1);
   siteA = ((await post(A, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).json() as { siteId: string }).siteId;
 }, 300_000);
 afterAll(async () => { await app?.close(); await pool?.end(); });
-
-describe('Finanziamenti: impegno, cap, quota propria, erogazione al fornitore, piano francese', () => {
-  it('senza regole approvate: API e servizio bloccati; rinnovo impianto senza prodotto', async () => {
-    expect(code(await post(B, '/api/v1/finance/loans', {}))).toBe('ACTION_BLOCKED');
-    expect(v3522.creditRulesApproval()).toBeNull();
-    const p = { purpose: 'building', assetAccount: '1520' as const, sourceType: 'test_fixture_purchase', sourceRef: 'x', assetPriceEur: '100000.00', principalEur: '70000.00', annate: 10, assetLifeAnnate: 30 };
-    await expect(withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, worldId, B.companyId, p, v3522.creditRulesApproval(), at(2)))).rejects.toThrow(/P0-21/);
-    await expect(withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, worldId, B.companyId, { ...p, purpose: 'grove_renewal', assetAccount: '1510' }, FIX, at(2)))).rejects.toThrow(/Nessun prodotto/);
-    const pv = (await post(B, '/api/v1/finance/loans/preview', { purpose: 'grove_renewal', assetPriceEur: '20000.00', requestedEur: '12000.00', durationAnnate: 5 })).json() as { product: null; classificationProposal: { product: string } };
-    expect(pv.product).toBeNull(); expect(pv.classificationProposal.product).toBe('equipment');
-  });
-
-  it('verifiche: LTV, durata entro la vita utile, cap complessivo, quota propria dalla sola liquidità propria', async () => {
-    const base = { purpose: 'building', assetAccount: '1520' as const, sourceType: 'test_fixture_purchase', assetPriceEur: '100000.00', principalEur: '70000.00', annate: 10, assetLifeAnnate: 30 };
-    const fail = (o: Partial<typeof base>, re: RegExp) => expect(withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, worldId, B.companyId, { ...base, sourceRef: `f-${Math.random()}`, ...o }, FIX, at(2)))).rejects.toThrow(re);
-    await fail({ principalEur: '85000.00' }, /LTV/);
-    await fail({ annate: 12, assetLifeAnnate: 10 }, /vita utile/);
-    await fail({ assetPriceEur: '900000.00', principalEur: '700000.00' }, /cap|Quota propria/);
-    await fail({ assetPriceEur: '1000000.00', principalEur: '200000.00' }, /Quota propria/); // quota propria 800.000 > liquidità propria
-  });
-
-  it('approvazione concorrente idempotente; impegno nel cap e quota propria prenotata; erogazione concorrente una sola', async () => {
-    const p = { purpose: 'building', assetAccount: '1520' as const, sourceType: 'test_fixture_purchase', sourceRef: 'edificio-B', assetPriceEur: '100000.00', principalEur: '70000.00', annate: 10, assetLifeAnnate: 30 };
-    const ids = await Promise.all([0, 1].map(() => withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, worldId, B.companyId, p, FIX, at(2)))));
-    expect(new Set(ids).size).toBe(1); commitB = ids[0]!;
-    clock.set(at(2));
-    const o = (await get(B, '/api/v1/finance/overview')).json() as { liquidity: { reservedEur: string; reservations: Array<{ source: string }> }; bankCredit: { committedEur: string; commitmentsEur: string; revolving: { grantedEur: string; usedEur: string } } };
-    expect(o.liquidity.reservedEur).toBe('30000.00');
-    expect(o.bankCredit).toMatchObject({ committedEur: '70000.00', commitmentsEur: '70000.00', revolving: { grantedEur: '0.00', usedEur: '0.00' } });
-    const cash0 = await acct(B.companyId, '1000');
-    const loans = await Promise.all([0, 1].map(() => withTx(pool, (tx) => v3522.disburseToSupplier(tx, commitB, at(2)))));
-    expect(new Set(loans).size).toBe(1); loanB = loans[0]!;
-    expect(await acct(B.companyId, '1520')).toBe(100000);
-    expect(cash0 - (await acct(B.companyId, '1000'))).toBe(30000); // solo la quota propria esce: il capitale va al fornitore
-    expect(await acct(B.companyId, '2100')).toBe(70000);
-    const d = (await get(B, `/api/v1/finance/loans/${loanB}`)).json() as { rate: number; installments: Array<{ principalEur: string; interestEur: string; dueAt: string }> };
-    expect(d.rate).toBe(0.035); // tasso fisso contrattuale BBB mutuo
-    expect(d.installments.map((i) => [i.principalEur, i.interestEur])).toEqual(amortizationPlan(D(70000), 0.035, 10, at(2), SEASON).map((r) => [r.principalEur, r.interestEur]));
-    expect(d.installments.reduce((a, i) => a.plus(i.principalEur), D(0)).toFixed(2)).toBe('70000.00');
-    const o2 = (await get(B, '/api/v1/finance/overview')).json() as { liquidity: { reservedEur: string }; bankCredit: { committedEur: string } };
-    expect(o2).toMatchObject({ liquidity: { reservedEur: '0.00' }, bankCredit: { committedEur: '70000.00' } }); // capitale residuo, impegno non contato due volte
-    expect((await recon(B)).ok, JSON.stringify((await recon(B)).checks.filter((c) => !c.ok))).toBe(true);
-    expect((await get(A, `/api/v1/finance/loans/${loanB}`)).statusCode).toBe(404);
-  });
-});
 
 describe('Competenza delle commissioni a cavallo d’annata', () => {
   it('fattura nell’annata 1, incasso nell’annata 2: commissione nel conto economico dell’annata 1, nessun costo nell’annata 2', async () => {
@@ -141,55 +93,10 @@ describe('Competenza delle commissioni a cavallo d’annata', () => {
   });
 });
 
-describe('Rate, grace, offline, rimborso anticipato', () => {
-  it('prima rata pagata alla scadenza (annata 2); rata scaduta senza liquidità, ritentata a fine grace, pagata su richiesta', async () => {
-    const i1 = await one<{ status: string }>(pool, 'SELECT status FROM fin_loan_installments WHERE loan_id = $1 AND n = 1', [loanB]);
-    expect(i1.status).toBe('paid'); // goTo(SEASON+40) ha elaborato la scadenza a h170
-    const out1 = await acct(B.companyId, '2100');
-    expect(out1).toBeCloseTo(70000 - Number((await one<{ p: string }>(pool, 'SELECT principal_eur::text AS p FROM fin_loan_installments WHERE loan_id = $1 AND n = 1', [loanB])).p), 2);
-    // svuota la liquidità propria di B con una FIXTURE (prelievo del socio) e lascia scadere la rata 2
-    const free = await acct(B.companyId, '1000');
-    await fixtureEntry(B.companyId, 'drain-cash', SEASON + 41, [{ accountCode: '3000', debit: (free - 1).toFixed(2) }, { accountCode: '1000', credit: (free - 1).toFixed(2) }]);
-    await goTo(2 * SEASON + 3);
-    expect((await one<{ status: string }>(pool, 'SELECT status FROM fin_loan_installments WHERE loan_id = $1 AND n = 2', [loanB])).status).toBe('overdue');
-    expect(await maybeOne(pool, `SELECT 1 FROM scheduled_events WHERE idempotency_key = $1`, [`loan:${loanB}:2:grace`])).not.toBeNull();
-    await goTo(2 * SEASON + 30); // tentativo a fine grace: ancora scaduta, nessuna mora
-    expect((await one<{ status: string }>(pool, 'SELECT status FROM fin_loan_installments WHERE loan_id = $1 AND n = 2', [loanB])).status).toBe('overdue');
-    expect(await acct(B.companyId, '5750')).toBeCloseTo(Number((await one<{ i: string }>(pool, 'SELECT interest_eur::text AS i FROM fin_loan_installments WHERE loan_id = $1 AND n = 1', [loanB])).i), 2);
-    const f = (await get(B, '/api/v1/finance/forecast')).json() as { firstShortfallAt: string | null; timeline: Array<{ kind: string }> };
-    expect(f.timeline.some((x) => x.kind === 'installment')).toBe(true);
-    expect(f.firstShortfallAt).not.toBeNull(); // la rata scaduta non è coperta dalla liquidità
-    expect(code(await post(B, `/api/v1/finance/loans/${loanB}/installments/2/pay`))).toBe('INSUFFICIENT_FUNDS');
-    await fixtureEntry(B.companyId, 'refill-cash', 2 * SEASON + 31, [{ accountCode: '1000', debit: '120000.00' }, { accountCode: '3000', credit: '120000.00' }]);
-    expect((await post(B, `/api/v1/finance/loans/${loanB}/installments/2/pay`)).statusCode).toBe(201);
-    expect((await post(B, `/api/v1/finance/loans/${loanB}/installments/2/pay`)).json()).toMatchObject({ result: 'noop' }); // nessun doppio pagamento
-  });
-
-  it('offline: più annate elaborate in una ripresa pagano ciascuna rata una sola volta; rimborso anticipato con interessi pro rata e senza penale', async () => {
-    await fixtureEntry(C.companyId, 'perdita-4', 3 * SEASON + 50, [{ accountCode: '5100', debit: '30000.00' }, { accountCode: '1000', credit: '30000.00' }]); // FIXTURE: costo straordinario → perdita fiscale dell'annata 4
-    await goTo(4 * SEASON + 10);
-    const paid = await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM fin_loan_installments WHERE loan_id = $1 AND status = 'paid'`, [loanB]);
-    expect(paid.n).toBe(4);
-    const pay = await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM journal_entries WHERE company_id = $1 AND event_id LIKE $2 AND posting_key = 'installment'`, [B.companyId, `loan:${loanB}:%`]);
-    expect(pay.n).toBe(4);
-    const pv = (await post(B, `/api/v1/finance/loans/${loanB}/early-repayment/preview`)).json() as { outstandingEur: string; accruedInterestEur: string; feeEur: string; totalEur: string };
-    const out = await acct(B.companyId, '2100');
-    expect(Number(pv.outstandingEur)).toBeCloseTo(out, 2);
-    expect(pv.feeEur).toBe('0.00'); // finance.early_repayment_fee = 0
-    const lastDue = new Date(at(2).getTime() + 4 * SEASON * H);
-    expect(Number(pv.accruedInterestEur)).toBeCloseTo(out * 0.035 * ((at(4 * SEASON + 10).getTime() - lastDue.getTime()) / H / SEASON), 1);
-    const r1 = await post(B, `/api/v1/finance/loans/${loanB}/early-repayment`);
-    expect(r1.statusCode, r1.body).toBe(201);
-    expect((await post(B, `/api/v1/finance/loans/${loanB}/early-repayment`)).statusCode).toBe(200); // idempotente
-    expect(await acct(B.companyId, '2100')).toBe(0);
-    await goTo(6 * SEASON + 5); // le rate cancellate non producono pagamenti
-    expect((await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM journal_entries WHERE company_id = $1 AND event_id LIKE $2 AND posting_key = 'installment'`, [B.companyId, `loan:${loanB}:%`])).n).toBe(4);
-    expect((await recon(B)).ok, JSON.stringify((await recon(B)).checks.filter((c) => !c.ok))).toBe(true);
-  });
-});
-
 describe('Imposte d’annata', () => {
   it('utile tassato al 25%, perdita riportata e usata, pagamento a 24 h, nessuna annata anteriore al regime', async () => {
+    await fixtureEntry(C.companyId, 'perdita-4', 3 * SEASON + 50, [{ accountCode: '5100', debit: '30000.00' }, { accountCode: '1000', credit: '30000.00' }]); // FIXTURE: costo straordinario → perdita fiscale dell'annata 4
+    await goTo(6 * SEASON + 5);
     const t0 = (await get(C, '/api/v1/finance/taxes')).json() as { rate: number; regime: { firstSeason: number }; assessments: Array<{ seasonNo: number; status: string; taxEur: string; preTaxEur: string }> };
     expect(t0.rate).toBe(0.25); expect(t0.regime.firstSeason).toBe(1);
     // annate 1–6 già chiuse: C senza utili reali (solo costi d'annata) → perdite riportabili, imposta zero
@@ -221,7 +128,7 @@ describe('Imposte d’annata', () => {
 
 describe('Riconciliazioni e previsione', () => {
   it('credito fornitori riconciliato; previsione senza merci invendute; istantanee di chiusura in quadratura con imposte e finanziamenti', async () => {
-    for (const p of [A, B, C]) {
+    for (const p of [A, C]) {
       const r = (await get(p, '/api/v1/finance/supplier-credit/reconciliation')).json() as { ok: boolean };
       expect(r.ok).toBe(true);
       const f = (await get(p, '/api/v1/finance/forecast')).json() as { excluded: string[]; timeline: Array<{ kind: string }>; revolving: { status: string } };

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { FinancingField, type Financing, type FinancingTarget } from '../finance/FinancingField';
 import { CapacityMeter, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -86,7 +87,7 @@ interface Offers {
   ready: Array<{ level: number; totalEur: string; landEur: string; depreciableEur: string; buildings: Site['buildings']; blocked: Blocked }>;
   rental: Array<{ level: number; valueEur: string; rentEurSeason: string; depositEur: string; upfrontEur: string; minAnnate: number; noticeAnnate: number; blocked: Blocked }>;
   expansions: Array<{ siteId: string; districtId: string; building: string; from: number; to: number | null; quote: { totalEur: string; landEur: string; buildingEur: string; durationH: number; areaM2: number } | null; blocked: Blocked }>;
-  construction: { blocked: Blocked | null }; financing: { blocked: Blocked }; sale: { blocked: Blocked }; retailOnRental: { blocked: Blocked }; rules: string[];
+  construction: { blocked: Blocked | null }; financing: { blocked: Blocked | null; note?: string }; sale: { blocked: Blocked }; retailOnRental: { blocked: Blocked }; rules: string[];
 }
 export function PropertyPage() {
   const o = useApi<Offers>('/industry/property/offers');
@@ -130,7 +131,8 @@ export function PropertyPage() {
       <Card title="Nuova costruzione"><Button ref={trigger} variant="secondary" onClick={() => setCons(true)}>Preventivo di costruzione</Button><p className="oe-meta">Il costo complessivo viene prenotato all’avvio e pagato per intero al completamento; la sede si attiva solo allora.</p></Card>
       <ConstructionsCard />
       {cons ? <ConstructionDialog districtId={dist} onClose={() => setCons(false)} onDone={o.reload} returnFocusRef={trigger} /> : null}
-      {[['Finanziamento', d.financing.blocked], ['Vendita sede', d.sale.blocked], ['Centro vendita in affitto', d.retailOnRental.blocked]].map(([l, b]) =>
+      {d.financing.note ? <p className="oe-meta">{d.financing.note}</p> : null}
+      {[...(d.financing.blocked ? [['Finanziamento', d.financing.blocked]] : []), ['Vendita sede', d.sale.blocked], ['Centro vendita in affitto', d.retailOnRental.blocked]].map(([l, b]) =>
         <LockedAction key={String(l)} label={String(l)} kind={(b as Blocked)?.code === 'PARAMETER_PENDING' ? 'parameter' : 'not_implemented'} reason={(b as Blocked)?.reason ?? ''} />)}
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
       {dlg && dlg.kind !== 'expand' ? <SiteDialog kind={dlg.kind} level={dlg.level} districtId={dist} offer={dlg.kind === 'buy' ? d.ready.find((r) => r.level === dlg.level)! : d.rental.find((r) => r.level === dlg.level)!} onClose={() => setDlg(null)} onDone={o.reload} returnFocusRef={trigger} /> : null}
@@ -142,10 +144,11 @@ function SiteDialog({ kind, level, districtId, offer, onClose, onDone, returnFoc
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const k = useRef(newKey(kind));
   const rent = kind === 'rent' ? (offer as Offers['rental'][number]) : null; const buy = kind === 'buy' ? (offer as Offers['ready'][number]) : null;
+  const [fin, setFin] = useState<Financing | null>(null);
   async function go() {
     setBusy(true);
     try {
-      await post(kind === 'buy' ? '/industry/sites/purchase' : '/industry/sites/rent', kind === 'buy' ? { districtId, level, expectedTotalEur: buy!.totalEur } : { districtId, level, expectedUpfrontEur: rent!.upfrontEur }, { 'Idempotency-Key': k.current });
+      await post(kind === 'buy' ? '/industry/sites/purchase' : '/industry/sites/rent', kind === 'buy' ? { districtId, level, expectedTotalEur: buy!.totalEur, ...(fin ? { financing: fin } : {}) } : { districtId, level, expectedUpfrontEur: rent!.upfrontEur }, { 'Idempotency-Key': k.current });
       await refresh(); setMsg(kind === 'buy' ? 'Complesso acquistato.' : 'Contratto di affitto firmato.'); onDone();
     } catch (e) { setMsg(msgOf(e, 'Operazione non riuscita')); } finally { setBusy(false); }
   }
@@ -155,17 +158,18 @@ function SiteDialog({ kind, level, districtId, offer, onClose, onDone, returnFoc
       summary={<div className="oe-stack">
         <QuoteSummary state="ready" lines={buy ? [{ label: 'Terreno e piazzale (non ammortizzati)', amount: buy.landEur }, { label: 'Edifici e allestimento (ammortizzati in 30 annate)', amount: buy.depreciableEur }, { label: 'Totale', amount: buy.totalEur }]
           : [{ label: 'Canone anticipato dell’annata', amount: rent!.rentEurSeason }, { label: 'Deposito cauzionale', amount: rent!.depositEur }, { label: 'Totale alla firma', amount: rent!.upfrontEur }]}
-          warnings={rent ? [`Durata minima ${rent.minAnnate} annate, preavviso ${rent.noticeAnnate}; niente ampliamenti, interramento o vendita su immobile in affitto.`] : ['Pagamento con liquidità propria: finanziamenti in M08.']} />
+          warnings={rent ? [`Durata minima ${rent.minAnnate} annate, preavviso ${rent.noticeAnnate}; niente ampliamenti, interramento o vendita su immobile in affitto.`] : ['Pagamento con liquidità propria o con mutuo immobiliare (garanzia: il complesso acquistato).']} />
+        {buy && districtId ? <FinancingField target={{ kind: 'site', districtId, level }} onChange={setFin} /> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />
   );
 }
 function ExpandDialog({ e, onClose, onDone, returnFocusRef }: { e: Offers['expansions'][number]; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
-  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(newKey('expand'));
-  async function go() { setBusy(true); try { await post(`/industry/sites/${e.siteId}/expansions`, { building: e.building, expectedTotalEur: e.quote!.totalEur }, { 'Idempotency-Key': k.current }); setMsg('Ampliamento avviato: la capacità attuale resta attiva fino al completamento.'); onDone(); } catch (x) { setMsg(msgOf(x, 'Ampliamento non riuscito')); } finally { setBusy(false); } }
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(newKey('expand')); const [fin, setFin] = useState<Financing | null>(null);
+  async function go() { setBusy(true); try { await post(`/industry/sites/${e.siteId}/expansions`, { building: e.building, expectedTotalEur: e.quote!.totalEur, ...(fin ? { financing: fin } : {}) }, { 'Idempotency-Key': k.current }); setMsg('Ampliamento avviato: la capacità attuale resta attiva fino al completamento.'); onDone(); } catch (x) { setMsg(msgOf(x, 'Ampliamento non riuscito')); } finally { setBusy(false); } }
   return (
     <ConfirmDialog open title={`Ampliamento ${BUILDING[e.building]}`} object={`L${e.from} → L${e.to}`} confirmLabel="Avvia ampliamento" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      summary={<div className="oe-stack"><QuoteSummary state="ready" lines={[{ label: 'Terreno (premio ampliamento)', amount: e.quote!.landEur }, { label: 'Costruzione e allestimento', amount: e.quote!.buildingEur }, { label: 'Durata', quantity: String(e.quote!.durationH), unit: 'h reali' }, { label: 'Totale', amount: e.quote!.totalEur }]} />{msg ? <Banner tone="info">{msg}</Banner> : null}</div>} />
+      summary={<div className="oe-stack"><QuoteSummary state="ready" lines={[{ label: 'Terreno (premio ampliamento)', amount: e.quote!.landEur }, { label: 'Costruzione e allestimento', amount: e.quote!.buildingEur }, { label: 'Durata', quantity: String(e.quote!.durationH), unit: 'h reali' }, { label: 'Totale', amount: e.quote!.totalEur }]} /><FinancingField target={{ kind: 'expansion', siteId: e.siteId, building: e.building }} onChange={setFin} />{msg ? <Banner tone="info">{msg}</Banner> : null}</div>} />
   );
 }
 
@@ -212,10 +216,10 @@ export function LayoutPage() {
       {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       {buy && sel ? <ActionDialog title="Acquisto macchinario" object={`${FAMILY[buy.family]} ${buy.family}${buy.level}`} url={`/industry/sites/${d.siteId}/machines`} body={{ family: buy.family, level: buy.level, expectedTotalEur: sel.totalEur }}
         lines={[{ label: 'Costo tecnico', amount: sel.technicalEur }, { label: `Premio storico ×${sel.premiumFactor.toFixed(4)}`, amount: null }, { label: 'Totale', amount: sel.totalEur }, { label: 'Installazione', quantity: String(sel.installH ?? 0), unit: 'h reali' }, { label: 'Ingombro', quantity: fmt(sel.areaM2), unit: 'm²' }]}
-        warnings={['Il premio cresce con la capacità storica installata della famiglia; gli upgrade non lo incrementano.']} onClose={() => setBuy(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
+        warnings={['Il premio cresce con la capacità storica installata della famiglia; gli upgrade non lo incrementano.']} financingTarget={{ kind: 'machine', siteId: d.siteId, family: buy.family, level: buy.level }} onClose={() => setBuy(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
       {act && asset?.upgrade && act.kind === 'upgrade' ? <ActionDialog title="Upgrade" object={`${asset.family ?? asset.kind} L${asset.level} → L${asset.upgrade.to}`} url={`/industry/assets/${asset.id}/upgrade`} body={{ expectedCostEur: asset.upgrade.costEur }}
         lines={[{ label: 'Costo (differenza di livello)', amount: asset.upgrade.costEur }, { label: 'Durata (asset fermo)', quantity: String(asset.upgrade.durationH), unit: 'h reali' }, { label: 'Ingombro dopo', quantity: fmt(asset.upgrade.areaAfterM2), unit: 'm²' }]}
-        warnings={['Recupero del 20% dell’usura strutturale accumulata (moltiplicativo); età e contatori invariati.']} onClose={() => setAct(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
+        warnings={['Recupero del 20% dell’usura strutturale accumulata (moltiplicativo); età e contatori invariati.']} financingTarget={{ kind: 'upgrade', assetId: asset.id }} onClose={() => setAct(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
       {act && asset?.revision && act.kind === 'revision' ? <ActionDialog title="Revisione strutturale" object={`${asset.family}${asset.level}`} url={`/industry/assets/${asset.id}/revision`} body={{}}
         lines={[{ label: 'Costo (30% del costo tecnico a nuovo)', amount: asset.revision.costEur }, { label: 'Ore strutturali consumate dopo', quantity: fmt(asset.revision.usedAfterH, 0), unit: 'h' }]}
         warnings={['Una sola revisione per asset: recupera il 25% della vita consumata, non crea un nuovo asset.']} onClose={() => setAct(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
@@ -238,11 +242,12 @@ function FloorPlan({ assets, usable }: { assets: Layout['assets']; usable: numbe
     </figure>
   );
 }
-function ActionDialog({ title, object, url, body, lines, warnings, onClose, onDone, returnFocusRef }: { title: string; object: string; url: string; body: Record<string, unknown>; lines: Array<{ label: string; amount?: string | null; quantity?: string; unit?: string }>; warnings?: string[]; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+function ActionDialog({ title, object, url, body, lines, warnings, onClose, onDone, returnFocusRef, financingTarget }: { title: string; object: string; url: string; body: Record<string, unknown>; lines: Array<{ label: string; amount?: string | null; quantity?: string; unit?: string }>; warnings?: string[]; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; financingTarget?: FinancingTarget }) {
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(newKey('ind'));
-  async function go() { setBusy(true); try { await post(url, body, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Operazione registrata.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Operazione non riuscita')); } finally { setBusy(false); } }
+  const [fin, setFin] = useState<Financing | null>(null);
+  async function go() { setBusy(true); try { await post(url, { ...body, ...(fin ? { financing: fin } : {}) }, { 'Idempotency-Key': k.current }); await refresh(); setMsg(fin ? 'Operazione registrata con finanziamento.' : 'Operazione registrata.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Operazione non riuscita')); } finally { setBusy(false); } }
   return <ConfirmDialog open title={title} object={object} confirmLabel="Conferma" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
-    summary={<div className="oe-stack"><QuoteSummary state="ready" lines={lines} warnings={warnings ?? []} />{msg ? <Banner tone="info">{msg}</Banner> : null}</div>} />;
+    summary={<div className="oe-stack"><QuoteSummary state="ready" lines={lines} warnings={warnings ?? []} />{financingTarget ? <FinancingField target={financingTarget} onChange={setFin} /> : null}{msg ? <Banner tone="info">{msg}</Banner> : null}</div>} />;
 }
 
 // ------------------------------------------------------------------------------------------------ OE-019
@@ -275,7 +280,7 @@ export function SilosPage() {
 }
 function TankBuyDialog({ siteId, kind, level, onClose, onDone, returnFocusRef }: { siteId: string; kind: 'silo_block' | 'inox'; level: number; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   return <ActionDialog title={kind === 'inox' ? 'Acquisto serbatoio inox' : 'Acquisto blocco silos'} object={`Livello ${level}`} url={`/industry/sites/${siteId}/tanks`} body={{ kind, level }}
-    lines={[{ label: 'Prezzo e ingombro', amount: null }]} warnings={['Il server applica prezzo e ingombro del registro e rifiuta se l’area libera non basta.']} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef} />;
+    lines={[{ label: 'Prezzo e ingombro', amount: null }]} warnings={['Il server applica prezzo e ingombro del registro e rifiuta se l’area libera non basta.']} {...(kind === 'silo_block' ? { financingTarget: { kind: 'silo' as const, siteId, level } } : {})} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef} />;
 }
 
 // ------------------------------------------------------------------------------------------------ OE-020 / OE-021

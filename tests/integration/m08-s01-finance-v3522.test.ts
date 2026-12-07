@@ -50,7 +50,7 @@ async function packagedAtSite(c: string, siteId: string, units: number, npu = 0.
     return id;
   });
 }
-type Overview = { liquidity: { bookEur: string; reservedEur: string; availableEur: string; reservations: Array<{ source: string; amountEur: string }> }; equity: { bookEur: string };
+type Overview = { liquidity: { bookEur: string; reservedEur: string; availableEur: string; reservations: Array<{ source: string; amountEur: string }> }; equity: { bookEur: string; prudential: { equityEur: string } };
   receivables: { commercialGrossEur: string; commercialNetExpectedEur: string }; commercialCredit: { status: string }; bankCredit: { rating: string; ratingDynamic: boolean; globalCapEur: string; financialDebtEur: string; products: Array<{ key: string; status: string }> };
   schedule: Array<{ kind: string; amountEur: string; grossEur: string; direction: string; dueAt: string | null }>; forecast: { inEur: string; outEur: string } };
 type Statements = { seasonNo: number; status: string; baseline: string; balanceSheet: { balanced: boolean; assets: Record<string, string>; liabilities: Record<string, string>; equity: Record<string, string> };
@@ -78,9 +78,9 @@ describe('OE-007 / OE-031 — annata corrente su dati reali', () => {
     expect(Number(o.liquidity.bookEur)).toBe(cash);
     expect(o.liquidity.reservedEur).toBe('0.00');
     expect(o.liquidity.availableEur).toBe(o.liquidity.bookEur);
-    expect(o.bankCredit).toMatchObject({ rating: 'BBB', ratingDynamic: false, financialDebtEur: '0.00' });
-    expect(Number(o.bankCredit.globalCapEur)).toBeCloseTo(Number(o.equity.bookEur) * 1, 2); // max(0, PN) × rating_cap[BBB]
-    expect(o.bankCredit.products.every((p) => p.status === 'blocked')).toBe(true);
+    expect(o.bankCredit).toMatchObject({ rating: 'BBB', ratingDynamic: true, financialDebtEur: '0.00' }); // 3.5.22.10: startup BBB 65
+    expect(Number(o.bankCredit.globalCapEur)).toBeCloseTo(Number(o.equity.prudential.equityEur) * 1, 2); // max(0, patrimonio prudenziale) × rating_cap[BBB]
+    expect(o.bankCredit.products.map((p) => [p.key, p.status])).toEqual([['realestate', 'active'], ['equipment', 'active'], ['revolving', 'blocked']]);
     expect(o.commercialCredit.status).not.toBe('pending'); // credito fornitori (P0-13) distinto dal bancario
     const s = await statements(A);
     expect(s).toMatchObject({ status: 'current', seasonNo: 1, baseline: 'inception' });
@@ -207,24 +207,28 @@ describe('Chiusura e apertura d’annata', () => {
   });
 });
 
-describe('OE-030 — preventivo di finanziamento e fido (nessun credito attivabile)', () => {
+describe('OE-030 — simulazione di finanziamento e fido (credito solo dall’acquisto)', () => {
   it('tasso, LTV, durata, rata francese e cap dai parametri approvati; conferma bloccata; fido con base startup', async () => {
     const pv = await post(A, '/api/v1/finance/loans/preview', { purpose: 'building', assetPriceEur: '200000.00', requestedEur: '150000.00', durationAnnate: 20 });
     expect(pv.statusCode, pv.body).toBe(200);
     const q = pv.json() as { product: string; rate: number; ltvMaxEur: string; installmentEur: string; ownShareEur: string; checks: Array<{ key: string; ok: boolean | null }>; blocks: Array<{ code: string }> };
-    expect(q).toMatchObject({ product: 'realestate', rate: 0.035, ltvMaxEur: '160000.00', ownShareEur: '50000.00' });
-    expect(q.installmentEur).toBe(frenchInstallment(D(150000), 0.035, 20).toFixed(2));
+    const rating = ((await get(A, '/api/v1/finance/overview')).json() as Overview).bankCredit.rating; // rating dinamico dopo le annate chiuse (±1 classe per annata)
+    const rate = reg.param<Record<string, Record<string, number>>>('finance.rates').realestate![rating]!;
+    expect(q).toMatchObject({ product: 'realestate', rate, ltvMaxEur: '160000.00', ownShareEur: '50000.00' });
+    expect(q.installmentEur).toBe(frenchInstallment(D(150000), rate, 20).toFixed(2));
     expect(q.checks.find((c) => c.key === 'ltv')!.ok).toBe(true);
-    expect(q.checks.find((c) => c.key === 'dscr')!.ok).toBeNull();
-    expect(q.blocks.map((b) => b.code)).toEqual(expect.arrayContaining(['P0-21', 'PRUDENTIAL_EQUITY', 'DSCR_CASHFLOW']));
+    expect(q.checks.find((c) => c.key === 'dscr')!.ok).not.toBeNull(); // 3.5.22.10: DSCR prospettico calcolato
+    expect(q.checks.find((c) => c.key === 'collateral')!.ok).toBeNull(); // simulazione senza bene: garanzia verificata nell'acquisto
+    expect(q.blocks).toEqual([]);
     const over = (await post(A, '/api/v1/finance/loans/preview', { purpose: 'used_machine', assetPriceEur: '10000.00', requestedEur: '7000.00', durationAnnate: 8 })).json() as { checks: Array<{ key: string; ok: boolean | null }> };
     expect(over.checks.find((c) => c.key === 'ltv')!.ok).toBe(false); // LTV 0,6
     expect(over.checks.find((c) => c.key === 'duration')!.ok).toBe(false); // 3–6 annate
     expect(code(await post(A, '/api/v1/finance/loans', {}))).toBe('ACTION_BLOCKED');
     expect(code(await post(A, '/api/v1/finance/revolving', {}))).toBe('ACTION_BLOCKED');
     expect(await acct(A.companyId, '2100')).toBe(0);
-    const rv = (await get(A, '/api/v1/finance/revolving')).json() as { revenueBasis: string; annateUsed: number; dscrTermEur: null; blocks: Array<{ code: string }> };
-    expect(rv).toMatchObject({ revenueBasis: 'average', annateUsed: 3, dscrTermEur: null });
+    const rv = (await get(A, '/api/v1/finance/revolving')).json() as { revenueBasis: string; annateUsed: number; dscrTermEur: string | null; blocks: Array<{ code: string }> };
+    expect(rv).toMatchObject({ revenueBasis: 'average', annateUsed: 3 });
+    expect(rv.blocks.map((b) => b.code)).toContain('MIG-DISC-31'); // concessione e utilizzo non normati
   });
 });
 

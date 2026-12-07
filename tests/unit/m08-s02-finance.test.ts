@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
 import { D } from '@olive/simulation';
-import { amortizationPlan, bandInterp, capCommitted, earlyRepaymentQuote, equityScore, forecastLiquidity, proposedRating, punctualityScore, revolvingAvailability, serviceCapacityScore, taxAssessment } from '@olive/simulation/v3522';
-import { simulate } from '../../scripts/m08/rating-profiles';
+import { amortizationPlan, bandInterp, capCommitted, earlyRepaymentQuote, equityScore, forecastLiquidity, punctualityScore, ratingNormalization, ratingUpdate, revolvingAvailability, serviceCapacityScore, taxAssessment } from '@olive/simulation/v3522';
 
 /** M08-S02: piano francese, rimborso anticipato, cap senza doppio conteggio del fido, previsione, imposte, proposta P0-21. */
 const reg = loadBalance(); const H = 3_600_000;
@@ -56,29 +55,35 @@ describe('Imposte', () => {
   });
 });
 
-describe('P0-21 — proposta di normalizzazione (non attiva)', () => {
-  it('puntualità ponderata per importo: molti piccoli ritardi non penalizzano in modo sproporzionato', () => {
+describe('P0-21 — normalizzazione approvata (3.5.22.10)', () => {
+  const n = ratingNormalization(reg)!;
+  it('puntualità ponderata per importo; ritardo max(0, 1 − ritardo/24); scaduta e non pagata = 0', () => {
     const small = [...Array.from({ length: 190 }, (_, i) => ({ amount: 100, dueAt: i * H, paidAt: i * H })), ...Array.from({ length: 10 }, (_, i) => ({ amount: 100, dueAt: i * H, paidAt: i * H + 12 * H })), ...Array.from({ length: 5 }, (_, i) => ({ amount: 10000, dueAt: i * H, paidAt: i * H }))];
-    expect(punctualityScore(small, 10_000 * H, 24).score).toBeCloseTo(99.29, 2);
-    expect(punctualityScore([], 0, 24)).toEqual({ score: 100, basis: 'none' });
-    expect(punctualityScore([{ amount: 1000, dueAt: 0, paidAt: 30 * H }], 100 * H, 24).score).toBe(0); // oltre la grace
-    expect(punctualityScore([{ amount: 1000, dueAt: 0, paidAt: null }], 10 * H, 24).score).toBeCloseTo(58.33, 2); // non pagata, entro la grace al momento della valutazione
+    expect(punctualityScore(small, 10_000 * H, n).score).toBeCloseTo(99.29, 2);
+    expect(punctualityScore([], 0, n)).toEqual({ score: 100, basis: 'none', dueEur: 0 });
+    expect(punctualityScore([{ amount: 1000, dueAt: 0, paidAt: 30 * H }], 100 * H, n).score).toBe(0);
+    expect(punctualityScore([{ amount: 1000, dueAt: 0, paidAt: 6 * H }], 100 * H, n).score).toBe(75);
+    expect(punctualityScore([{ amount: 1000, dueAt: 0, paidAt: null }], 10 * H, n).score).toBe(0); // scaduta e non pagata
+    expect(punctualityScore([{ amount: 1000, dueAt: 20 * H, paidAt: null }], 10 * H, n).basis).toBe('none'); // non ancora scaduta
   });
   it('capacità di servizio e patrimonio: estremi, denominatori nulli, interpolazione', () => {
-    expect(serviceCapacityScore(null, 0)).toEqual({ score: 100, dscr: null });
-    expect(serviceCapacityScore(-1, 100).score).toBe(0);
-    expect(serviceCapacityScore(130, 100).score).toBeCloseTo(60, 6);
-    expect(serviceCapacityScore(1000, 100).score).toBe(100);
-    expect(serviceCapacityScore(70, 100).score).toBe(0);
-    expect(equityScore(0, 100).score).toBe(0); expect(equityScore(10, 0)).toEqual({ score: 0, ratio: null });
-    expect(equityScore(5, 100).score).toBeCloseTo(12.5, 6); // tra (0;0) e (0,10;25)
+    expect(serviceCapacityScore(null, 0, n)).toEqual({ score: 100, dscr: null });
+    expect(serviceCapacityScore(-1, 100, n).score).toBe(0);
+    expect(serviceCapacityScore(0, 100, n).score).toBe(0);
+    expect(serviceCapacityScore(130, 100, n).score).toBeCloseTo(60, 6);
+    expect(serviceCapacityScore(1000, 100, n).score).toBe(100);
+    expect(serviceCapacityScore(70, 100, n).score).toBe(0);
+    expect(equityScore(0, 100, n).score).toBe(0); expect(equityScore(10, 0, n)).toEqual({ score: 0, ratio: null });
+    expect(equityScore(5, 100, n).score).toBeCloseTo(12.5, 6);
+    expect(equityScore(90, 100, n).score).toBe(100);
     expect(bandInterp(0.7, [[0.6, 100]])).toBe(100);
   });
-  it('sei profili: dalla startup senza debiti all’azienda insolvente; massimo una classe per annata', () => {
-    const r = simulate();
-    expect(r.map((x) => x.cls)).toEqual(['BBB', 'A', 'BBB', 'A', 'BB', 'CCC']);
-    expect(r.map((x) => x.score)).toEqual([65, 98.25, 67.33, 95.03, 48.33, 8]);
-    expect(r[3]!.countBased).toBe(0); // confronto: penalità fissa di 25 per ritardo (non adottata) azzererebbe la puntualità
-    expect(proposedRating(reg, { closedAnnate: 2, punctuality: 100, serviceCapacity: 100, equity: 100, previousClass: 'BBB', severeInsolvency: false, negativeEquity: true }).cls).toBe('CCC');
+  it('rating: startup BBB 65; ±1 classe per annata; PN negativo o insolvenza grave → CCC', () => {
+    const base = { closedAnnate: 2, punctuality: 100, serviceCapacity: 100, equity: 100, severeInsolvency: false, negativeEquity: false };
+    expect(ratingUpdate(reg, n, { ...base, closedAnnate: 0, previousClass: null })).toMatchObject({ cls: 'BBB', score: 65, reason: 'startup' });
+    expect(ratingUpdate(reg, n, { ...base, previousClass: 'BBB' })).toMatchObject({ score: 100, rawClass: 'AAA', cls: 'A', reason: 'one_class_limit' });
+    expect(ratingUpdate(reg, n, { ...base, punctuality: 0, serviceCapacity: 0, equity: 0, previousClass: 'A' })).toMatchObject({ rawClass: 'CCC', cls: 'BBB' });
+    expect(ratingUpdate(reg, n, { ...base, previousClass: 'BBB', negativeEquity: true }).cls).toBe('CCC');
+    expect(ratingUpdate(reg, n, { ...base, closedAnnate: 0, previousClass: null, severeInsolvency: true }).cls).toBe('CCC');
   });
 });

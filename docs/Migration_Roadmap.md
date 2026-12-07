@@ -85,6 +85,8 @@ Riuso forte di `finance.ts`, `credit.ts`, `overdraft.ts`, tabelle prestiti e imp
 
 **Stato 2026-12-07 — M08-S02 implementata** (migrazione 0053): commissioni per competenza (5450/2300), finanziamenti con erogazione al fornitore e piano francese (erogazione reale bloccata), OE-088 piano e rimborso anticipato, OE-089 previsione e fido, riconciliazione del credito fornitori OE-081, imposte d'annata non retroattive, proposte su patrimonio prudenziale, garanzie, rinnovo impianti e normalizzazione del rating (`docs/M08_S02_Proposte.md`). M08-S03 (OE-090) e M09 non avviati.
 
+**Stato 2026-12-07 — M08-S03 implementata** (Balance/Master 3.5.22.10, migrazione 0054): P0-21 chiuso, patrimonio prudenziale operativo (rating, cap, credito fornitori), DSCR prospettico, garanzie sui beni finanziati, finanziamento richiesto nella conferma degli acquisti con erogazione al completamento, stati di crisi e piano di rientro (OE-090), approvazioni `test_fixture` eliminate. Fido, liquidazione e rientro di imposte/fornitori bloccati con discrepanza (MIG-DISC-31…36, `docs/M08_S03_Decisioni_e_Discrepanze.md`). M09 non avviato (`docs/M09_Preparazione.md`).
+
 ## M09 — Ricerca, management, progressione
 Nuovi: ricerca (MIG-039), persistenza manager/HQ (MIG-040, riuso di `adminCost`), XP su VA (MIG-038).
 
