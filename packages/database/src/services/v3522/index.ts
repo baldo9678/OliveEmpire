@@ -19,6 +19,8 @@ import { completeRenewal } from './agri-planning';
 import { assetReady, completeAssetUpgrade, completeExpansion } from './industry';
 import { completeBlend } from './industry-oil';
 import { completeCampaign, completeIndustryJob, constructionStep } from './industry-pipeline';
+import { completeRetailBuild, retailTick } from './retail';
+import { closeAggregation, collectReceivable } from './receivables';
 
 export * from './context';
 export * from './world';
@@ -74,8 +76,16 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONTRACT_DELIVERY: async ({ tx, event, logicalNow }) => { await deliverContract(tx, String(event.payload.contractId), logicalNow); },
     CONTAINER_RETURN: async ({ tx, event, logicalNow }) => { await processContainerReturns(tx, event.world_id, logicalNow); },
     IND_CAMPAIGN_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCampaign(tx, String(event.payload.campaignId), logicalNow); },
+    // 3.5.22.9: centro vendita, crediti verso clienti, aggregazione B2B (idempotenti, offline)
+    RETAIL_BUILD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRetailBuild(tx, String(event.payload.centerId), logicalNow); },
+    RETAIL_TICK: async ({ tx, event, logicalNow }) => { await retailTick(tx, String(event.payload.centerId), logicalNow); },
+    RECEIVABLE_DUE: async ({ tx, event, logicalNow }) => { await collectReceivable(tx, String(event.payload.receivableId), logicalNow); },
+    B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
 }
 export * from './commercial';
 export * from './commercial-s02';
+export * from './customers';
+export * from './retail';
+export * from './receivables';

@@ -38,7 +38,7 @@ interface State { status: 'ok' | 'blocked' | 'pending'; reason: string | null; k
 interface Row { id: string; label: string; amountEur: string; status: 'reserved' | 'payable' | 'settled'; reservedAt: string; invoicedAt: string | null; dueAt: string | null; overdue: boolean; settledAt: string | null; settledHow: 'due' | 'early' | null }
 interface Payable { id: string; origin: string; description: string; initialEur: string; residualEur: string; paidEur: string; openedAt: string; dueAt: string | null; status: 'open' | 'settled'; overdue: boolean }
 interface View { state: State & { tradePayablesEur?: string; otherPayablesEur?: string }; commitments: Row[]; otherPayablesEur: string; payables: Payable[]; reconciliation: { ledgerEur: string; subledgerEur: string; diffEur: string }; rules: string[] }
-const ORIGIN: Record<string, string> = { trade_credit: 'Credito commerciale', agri_maintenance: 'Manutenzione agricola', industry_maintenance: 'Manutenzione industriale', lease_rent: 'Canone di locazione', backfill_unclassified: 'Pregresso non classificato' };
+const ORIGIN: Record<string, string> = { trade_credit: 'Credito commerciale', agri_maintenance: 'Manutenzione agricola', industry_maintenance: 'Manutenzione industriale', lease_rent: 'Canone di locazione', backfill_unclassified: 'Pregresso non classificato', retail_opex: 'Gestione del centro vendita' };
 
 const STATUS: Record<Row['status'], string> = { reserved: 'Prenotato (ordine in arrivo)', payable: 'Debito aperto', settled: 'Saldato' };
 

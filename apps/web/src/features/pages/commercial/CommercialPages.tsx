@@ -18,7 +18,8 @@ interface Blocked { reason: string; key?: string; message: string }
 // ------------------------------------------------------------------------------------------------ OE-006
 interface Bound { small: number; medium: number; large: number; minTotal: number; maxTotal: number }
 interface Overview { company: { districts: string[]; rep: number; brand: number }; catalog: { active: number; total: number }; revenueEur: string;
-  demand: { perDistrict: Array<{ district: string; types: Array<{ type: string; prospects: number; oilL: Bound | null; tableKg: Bound | null }> }>; blocked: Blocked };
+  demand: { perDistrict: Array<{ district: string; types: Array<{ type: string; prospects: number; oilL: Bound | null; tableKg: Bound | null }> }>; blocked: Blocked | null; unit: string;
+    pool: { customers: number; oilL: number; tableKg: number; types: Array<{ type: string; customers: number; shares: number[]; counts: { small: number; medium: number; large: number }; oilL: number; tableKg: number; channel: string | null }> } };
   channels: Array<{ id: string; commission: number }>; geoFactors: number[]; sections: Array<{ id: string; label: string; href?: string; status: string; reason?: string }>; rules: string[] }
 const range = (b: Bound | null, u: string) => (b ? `${fmt(b.minTotal)}–${fmt(b.maxTotal)} ${u}` : '—');
 export function CommercialPage() {
@@ -34,7 +35,7 @@ export function CommercialPage() {
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Referenze attive" value={{ status: 'available', value: `${d.catalog.active} di ${d.catalog.total}` }} period="catalogo aziendale" />
         <KPI label="Ricavi registrati" value={{ status: 'available', value: <Money value={d.revenueEur} /> }} period="conti 4000–4200" />
-        <KPI label="Clienti attivi" value={{ status: 'unavailable', reason: d.demand.blocked.message }} />
+        <KPI label="Bacino del distretto" value={{ status: 'available', value: `${fmt(d.demand.pool.customers)} clienti` }} period={`${fmt(d.demand.pool.oilL)} L olio · ${fmt(d.demand.pool.tableKg)} kg olive per annata`} />
         <KPI label="Reputazione" value={{ status: 'available', value: String(d.company.rep) }} period="iniziale del registro" />
       </section>
       <Card title="Aree commerciali">
@@ -47,11 +48,13 @@ export function CommercialPage() {
       <Card title="Bacino di domanda per distretto">
         {d.company.districts.length ? <>
           <label className="oe-field">Distretto<select value={district || d.company.districts[0]} onChange={(e) => setDistrict(e.target.value)}>{d.company.districts.map((x) => <option key={x}>{x}</option>)}</select></label>
-          <LockedAction label="Domanda puntuale e clienti individuali" kind="parameter" reason={d.demand.blocked.message} />
-          {sel ? <DataTable caption={`Bacino ${sel.district}: prospect e fabbisogno annuo (intervallo tutti piccoli – tutti grandi)`} rows={sel.types} rowId={(t) => t.type} columns={[
-            { key: 't', header: 'Tipo di cliente', render: (t) => t.type }, { key: 'n', header: 'Prospect', align: 'right', render: (t) => fmt(t.prospects) },
-            { key: 'o', header: 'Olio annuo (intervallo)', align: 'right', render: (t) => range(t.oilL, 'L') }, { key: 'k', header: 'Olive annue (intervallo)', align: 'right', render: (t) => range(t.tableKg, 'kg') },
-          ]} /> : null}
+          <DataTable caption={`Bacino per distretto e annata (${d.demand.unit}): clienti interi per taglia e fabbisogno annuo; condiviso da tutte le aziende, nessun riporto`} rows={d.demand.pool.types} rowId={(t) => t.type} columns={[
+            { key: 't', header: 'Tipo di cliente', render: (t) => t.type }, { key: 'n', header: 'Clienti', align: 'right', render: (t) => fmt(t.customers) },
+            { key: 'q', header: 'Piccoli / medi / grandi', align: 'right', render: (t) => `${fmt(t.counts.small)} / ${fmt(t.counts.medium)} / ${fmt(t.counts.large)}` },
+            { key: 'o', header: 'Olio annuo', align: 'right', render: (t) => (t.oilL ? `${fmt(t.oilL)} L` : '—') }, { key: 'k', header: 'Olive annue', align: 'right', render: (t) => `${fmt(t.tableKg)} kg` },
+            { key: 'c', header: 'Canale', render: (t) => t.channel ?? '—' },
+          ]} />
+          {sel ? <p className="oe-meta">Distretto {sel.district}: stesso bacino per ogni azienda, mai moltiplicato. Privati condivisi tra vendita diretta ed e-commerce.</p> : null}
         </> : <EmptyState title="Nessun distretto" kind="no_data" message="Il bacino si riferisce ai distretti in cui l’azienda ha terreni o sedi." />}
       </Card>
       <Card title="Canali e commissioni">

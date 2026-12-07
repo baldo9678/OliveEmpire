@@ -6,6 +6,10 @@ import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { COMMERCIAL_BLOCKS } from './commercial';
 import { reserveLot } from './reservations';
+import { RETAIL_REFERENCE_BLOCK, retailBuildPreview, retailCenterView } from './retail';
+import { receivablesView } from './receivables';
+import { consumeDemand } from './customers';
+import { joinAggregation } from './receivables';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
@@ -41,7 +45,7 @@ export async function crmView(q: Queryable, worldId: string, companyId: string) 
     offices, capacity: cap, used,
     entries: entries.map((e) => ({ id: e.id, stage: e.stage, channel: e.first_channel, district: e.district_id, type: e.customer_type, size: e.size_class, satisfaction: e.satisfaction === null ? null : Number(e.satisfaction), loyal: e.seasons_with_purchases >= 2, lastPurchaseSeason: e.last_purchase_season_no })),
     agents: agentTypes(w.reg).map((a) => ({ type: a.type, fixedEurAnnata: a.fixed_eur_annate, commission: a.commission, prospectsAnnata: a.prospects_annate, conversion: a.conversion })),
-    hire: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Assunzione bloccata: i prospect degli agenti sono clienti individuali con taglia (P0-15). Nessun costo fisso senza effetti.' },
+    hire: { blocked: COMMERCIAL_BLOCKS.acquisition, message: 'Assunzione bloccata: la generazione dei prospect degli agenti (acquisizione) non è ancora implementata. Nessun costo fisso senza effetti.' },
     rules: ['Un solo CRM aziendale: lo stesso cliente non si duplica tra canali, agenti e campagne.', 'Capienza CRM = somma degli uffici delle sedi attive (HQ coordina); agenti e campagne non la superano.',
       'Le commissioni degli agenti si applicano al valore incassato, senza duplicarsi con la commissione di canale.', 'Cliente fidelizzato se acquista in annate differenti.'],
   };
@@ -55,12 +59,12 @@ export async function agentsPreview(q: Queryable, worldId: string, companyId: st
   const blocked: string[] = [];
   if (!v.offices.length) blocked.push('Nessuna sede attiva con ufficio: capienza CRM nulla');
   if (!plan.withinCapacity) blocked.push(`Prospect per annata (${plan.prospectsAnnata}) oltre la capienza libera del CRM (${plan.prospectCapacityFree})`);
-  return { plan, blocked, confirm: { blocked: COMMERCIAL_BLOCKS.sizes, message: v.hire.message } };
+  return { plan, blocked, confirm: { blocked: COMMERCIAL_BLOCKS.acquisition, message: v.hire.message } };
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
-interface OrderRow { id: string; world_id: string; company_id: string; customer_id: string; channel: string; reference_key: string; units: number; unit_price_eur: string; q_min: string | null; offered_at: Date; due_at: Date; status: string; priority: number | null; decision_key: string | null; blocked_reason: string | null; version: number }
-const ORDER_COLS = 'id, world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur::text, q_min::text, offered_at, due_at, status, priority, decision_key, blocked_reason, version';
+interface OrderRow { aggregation_status: string | null; window_ends_at: Date | null; id: string; world_id: string; company_id: string; customer_id: string; channel: string; reference_key: string; units: number; unit_price_eur: string; q_min: string | null; offered_at: Date; due_at: Date; status: string; priority: number | null; decision_key: string | null; blocked_reason: string | null; version: number }
+const ORDER_COLS = 'id, world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur::text, q_min::text, offered_at, due_at, status, priority, decision_key, blocked_reason, version, aggregation_status, window_ends_at';
 const netPerUnit = (w: WorldV3522, key: string): number => {
   const formatId = key.split('|')[4]!;
   const f = packFormat(w.reg, formatId);
@@ -122,7 +126,7 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     const delayH = (now.getTime() - o.due_at.getTime()) / 3_600_000;
     return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits,
       unitPriceEur: o.unit_price_eur, valueEur: (Number(o.unit_price_eur) * o.units).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: o.due_at.toISOString(),
-      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version };
+      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null };
   };
   return {
     offers: rows.filter((o) => o.status === 'offered').map(dto),
@@ -130,7 +134,9 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     closed: rows.filter((o) => !['offered', 'accepted', 'covered'].includes(o.status)).map(dto),
     queueVersion: queue?.version ?? 1,
     penalties: { tiers: w.reg.param<Array<{ after_h: number; fraction: number }>>('commercial.b2b_penalty'), failure: w.reg.param<number>('commercial.b2b_failure_penalty') },
-    blocks: { offers: [COMMERCIAL_BLOCKS.sizes, COMMERCIAL_BLOCKS.aggregation], dispatch: { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } },
+    blocks: { offers: [COMMERCIAL_BLOCKS.acquisition], dispatch: { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } },
+    aggregation: { windowH: w.reg.param<number>('commercial.b2b_aggregation_min_window_h') },
+    receivables: await receivablesView(q, companyId),
     rules: ['Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
       'Partenza automatica solo a ordine integralmente coperto; nessuna produzione forzata.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
   };
@@ -152,9 +158,14 @@ async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; or
       if (o.due_at.getTime() <= i.now.getTime()) throw new DomainError('ACTION_BLOCKED', 'Consegna già scaduta: offerta non accettabile', { reason: 'OFFER_EXPIRED' });
       const allowed = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference')[o.reference_key];
       if (!allowed) throw new DomainError('ACTION_BLOCKED', 'Referenza non prevista nel registro', { reason: 'REFERENCE_NOT_ALLOWED' });
+      if (!allowed.includes(o.channel === 'grossista' ? 'distributore' : o.channel)) throw new DomainError('ACTION_BLOCKED', `Canale ${o.channel} non ammesso per la referenza`, { reason: 'CHANNEL_NOT_ALLOWED' });
+      // P0-15: l'accettazione impegna il fabbisogno annuo del cliente (bacino condiviso, nessuna duplicazione)
+      const product = o.reference_key.split('|')[3] === 'IM' ? 'oil' : 'table';
+      await consumeDemand(tx, w, { customerId: o.customer_id, companyId: i.companyId, product, quantity: (o.units * netPerUnit(w, o.reference_key)).toFixed(3), sourceType: 'b2b_order', sourceId: o.id, at: i.now, exact: true });
       const next = await one<{ p: number }>(tx, `SELECT coalesce(max(priority), 0) + 1 AS p FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`, [i.companyId]);
       await tx.query(`UPDATE com_b2b_orders SET status = 'accepted', priority = $2, decided_at = $3, decision_key = $4, version = version + 1 WHERE id = $1`, [o.id, next.p, i.now, i.idempotencyKey]);
       await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
+      await joinAggregation(tx, w, o.id, i.now); // P0-16: finestra di 24 h per gli ordini HoReCa sotto pallet
       await reallocateB2B(tx, w, i.companyId);
     } else {
       await tx.query(`UPDATE com_b2b_orders SET status = 'rejected', decided_at = $2, decision_key = $3, version = version + 1 WHERE id = $1`, [o.id, i.now, i.idempotencyKey]);
@@ -194,15 +205,26 @@ export async function onPackagedOutput(tx: Tx, w: WorldV3522, companyId: string)
 export async function retailView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const sites = await activeSites(q, companyId);
-  const buildBlock = { reason: 'PARAMETER_PENDING', key: 'commercial.retail (durata di costruzione)', message: 'Durata di costruzione del centro vendita assente dal registro (MIG-DISC-26): nessuna costruzione istantanea o durata inventata' };
+  const out = [];
+  for (const s of sites) {
+    const levels = [];
+    for (const lv of retailLevels(w.reg)) {
+      const p = await retailBuildPreview(q, w, companyId, s.id, lv.level, now);
+      levels.push({ level: lv.level, capexEur: p.capexEur, buildRealH: p.buildRealH, lifeAnnate: p.lifeAnnate, depreciationEurAnnata: p.depreciationEurAnnata, opexEurAnnata: p.opexEurAnnata, blocked: p.blocked });
+    }
+    out.push({ siteId: s.id, district: s.district_id, hq: s.is_hq, tenure: s.tenure, build: levels });
+  }
   return {
     season: seasonPosition(w.clock, w.epoch, now).season,
     levels: retailLevels(w.reg),
     elasticities: { discount: w.reg.param<number>('commercial.retail.discount_elasticity'), premium: w.reg.param<number>('commercial.retail.premium_elasticity'), maxDemandMultiplier: w.reg.param<number>('commercial.retail.max_demand_multiplier') },
-    sites: sites.map((s) => ({ siteId: s.id, district: s.district_id, hq: s.is_hq, tenure: s.tenure, center: null as null,
-      blocked: s.tenure === 'owned' ? [buildBlock] : [COMMERCIAL_BLOCKS.retailRental, buildBlock] })),
-    sales: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Vendite passive bloccate: la domanda del tick deriva dai clienti individuali del bacino (P0-15).' },
-    rules: ['Edificio opzionale condiviso fisico/e-commerce; capacità di stock e throughput dal registro.', 'Trasferimento manuale e fisico dal magazzino; nessun rifornimento automatico; nessun prelievo per il B2B.',
-      'R = prezzo/riferimento NPC: R ≤ 1 → min(max_demand_multiplier, R^−elasticità sconto); R > 1 → R^−elasticità premium.', 'Incasso al click sul centro: credito già guadagnato, nessun secondo ricavo.'],
+    buildRealH: w.reg.param<number>('commercial.retail.build_real_h'),
+    sites: out,
+    centers: await retailCenterView(q, w, companyId, now),
+    sales: { blocked: RETAIL_REFERENCE_BLOCK, message: RETAIL_REFERENCE_BLOCK.message },
+    rules: ['Edificio opzionale condiviso fisico/e-commerce; uno per sede; stock e throughput dal registro.', `Costruzione in ${w.reg.param<number>('commercial.retail.build_real_h')} ore reali senza SAL: liquidità prenotata all’avvio, pagamento unico e attivazione al completamento.`,
+      'Su complesso in affitto: contratto attivo e non disdetto; ammortamento entro la durata residua; alla cessazione il residuo va a minusvalenza (5950), nessun rimborso.',
+      'Trasferimento manuale e fisico dal magazzino della stessa sede; nessun rifornimento automatico; nessun prelievo per il B2B.',
+      'Vendita al tick: ricavo e costo del venduto al tick, incasso immediato su 1110; il click trasferisce in liquidità senza secondo ricavo.'],
   };
 }

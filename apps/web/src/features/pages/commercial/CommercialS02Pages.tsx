@@ -72,8 +72,8 @@ export function CrmPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
-interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null }
-interface B2B { offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
+interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null }
+interface B2B { aggregation: { windowH: number }; receivables: { openEur: string; rows: Array<{ id: string; channel: string; amountEur: string; issuedAt: string; dueAt: string; status: string }> }; offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
 const refLabel = (k: string) => k.split('|').join(' · ');
 export function B2BPage() {
   const b = useApi<B2B>('/commercial/b2b');
@@ -102,6 +102,7 @@ export function B2BPage() {
     { key: 'q', header: 'Richiesto · riservato', align: 'right' as const, render: (o: Order) => `${fmt(o.units)} · ${fmt(o.reservedUnits)} pz` },
     { key: 'v', header: 'Valore', align: 'right' as const, render: (o: Order) => <Money value={o.valueEur} /> }, { key: 'm', header: 'Qmin', align: 'right' as const, render: (o: Order) => (o.qMin === null ? '—' : fmt(o.qMin, 1)) },
     { key: 'd', header: 'Consegna', render: (o: Order) => `${when(o.dueAt)}${o.penaltyFractionNow > 0 ? ` · ritardo, penalità ${pct(o.penaltyFractionNow, 0)}` : ''}` },
+    { key: 'g', header: 'Aggregazione', render: (o: Order) => (o.aggregationStatus === null ? '—' : o.aggregationStatus === 'open' ? `finestra fino a ${when(o.windowEndsAt!)}` : o.aggregationStatus === 'pallet_ready' ? 'pallet pronto' : 'sotto pallet, in attesa') },
     { key: 's', header: 'Stato', render: (o: Order) => (o.status === 'covered' ? <StatusLabel state="locked" label="Coperto, partenza bloccata" reason={o.blockedReason ?? undefined} /> : o.status === 'accepted' ? <StatusLabel state="running" label="In copertura" /> : <StatusLabel state="ready" label={o.status === 'offered' ? 'Offerta' : o.status} />) },
     { key: 'a', header: '', render: (o: Order) => actions(o, d.queue.indexOf(o)) },
   ];
@@ -132,22 +133,80 @@ export function B2BPage() {
           : <EmptyState title="Coda vuota" kind="no_data" message="Nessun ordine accettato." />}
         <p className="oe-meta">Penalità di ritardo: {d.penalties.tiers.map((t) => `${pct(t.fraction, 0)} dopo ${t.after_h} h`).join(', ')} (scaglione più alto, non sommato); fallimento {pct(d.penalties.failure, 0)}.</p>
       </Card>}
+      <Card title="Crediti verso clienti">
+        <p className="oe-meta">Aperti: <Money value={d.receivables.openEur} />. Incasso automatico alla scadenza del termine del canale (HoReCa 30, grossisti e distributori 45, GDO e private label 60 giorni simulati); aggregazione sotto pallet in finestre di {d.aggregation.windowH} ore reali.</p>
+        {d.receivables.rows.length ? <DataTable caption="Crediti (conto 1100)" rows={d.receivables.rows} rowId={(x) => x.id} columns={[
+          { key: 'c', header: 'Canale', render: (x) => x.channel }, { key: 'a', header: 'Importo', align: 'right', render: (x) => <Money value={x.amountEur} /> },
+          { key: 'i', header: 'Emesso', render: (x) => when(x.issuedAt) }, { key: 'd', header: 'Scadenza', render: (x) => when(x.dueAt) }, { key: 's', header: 'Stato', render: (x) => (x.status === 'open' ? 'aperto' : 'incassato') }]} />
+          : <EmptyState title="Nessun credito" kind="no_data" message="I crediti nascono alla partenza degli ordini (bloccata da P0-09)." />}
+      </Card>
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );
 }
 
 // ------------------------------------------------------------------------------------------------ OE-029
-interface Retail { levels: Array<{ level: number; areaM2: number; capexEur: number; stockPallet: number; throughputPalletAnnata: number; opexEurAnnata: number }>;
-  elasticities: { discount: number; premium: number; maxDemandMultiplier: number }; sites: Array<{ siteId: string; district: string; hq: boolean; tenure: string; blocked: Block[] }>; sales: { message: string }; rules: string[] }
+interface BuildLevel { level: number; capexEur: string; buildRealH: number; lifeAnnate: number; depreciationEurAnnata: string; opexEurAnnata: string; blocked: Array<{ reason: string; message: string }> }
+interface Center { id: string; siteId: string; level: number; tenure: string; status: string; capexEur: string; lifeAnnate: number; depreciatedEur: string; readyAt: string; stockPallet: number; usedPallet: number;
+  stock: Array<{ lotId: string; referenceKey: string; units: number; quality: number }>; prices: Array<{ referenceKey: string; unitPriceEur: string; active: boolean; version: number }>; soldUnits: number; revenueEur: string; uncollectedEur: string; stockout: boolean }
+interface Retail { levels: Array<{ level: number; areaM2: number; capexEur: number; stockPallet: number; throughputPalletAnnata: number; opexEurAnnata: number }>; buildRealH: number;
+  elasticities: { discount: number; premium: number; maxDemandMultiplier: number }; sites: Array<{ siteId: string; district: string; hq: boolean; tenure: string; build: BuildLevel[] }>; centers: Center[]; sales: { message: string }; rules: string[] }
+interface WhLot { id: string; reference: string | null; units: number }
 export function RetailPage() {
   const r = useApi<Retail>('/commercial/retail');
+  const [lvl, setLvl] = useState<Record<string, number>>({}); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null); const [busy, setBusy] = useState(false);
+  const [price, setPrice] = useState<Record<string, string>>({});
+  const keys = useRef(new Map<string, string>());
+  const k = (id: string) => { const x = keys.current.get(id) ?? `retail-${crypto.randomUUID()}`; keys.current.set(id, x); return x; };
   if (r.error && !r.data) return <ErrorState message={r.error.message} onRetry={r.reload} />;
   if (!r.data) return <LoadingState label="Carico il centro vendita" />;
   const d = r.data;
+  async function act(id: string, fn: () => Promise<unknown>, ok: string) {
+    setBusy(true); setMsg(null);
+    try { await fn(); keys.current.delete(id); setMsg({ tone: 'info', text: ok }); r.reload(); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Operazione non riuscita') }); } finally { setBusy(false); }
+  }
+  const dis = busy ? { disabledReason: 'Operazione in corso' } : {};
   return (
     <div className="oe-stack">
-      <Head title="Centro vendita diretta" meta="Edificio opzionale condiviso fisico/e-commerce: livelli, sedi idonee, prezzi e incassi." />
+      <Head title="Centro vendita diretta" meta="Edificio opzionale condiviso fisico/e-commerce: costruzione, stock, prezzi, vendite e incassi." />
+      {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      {d.centers.filter((c) => c.status !== 'closed').map((c) => {
+        const site = d.sites.find((s) => s.siteId === c.siteId);
+        return (
+          <Card key={c.id} title={`Centro livello ${c.level} · ${site?.district ?? ''} (${c.tenure === 'owned' ? 'proprietà' : 'affitto'})`}>
+            {c.status === 'building' ? <StatusLabel state="running" label={`In costruzione fino a ${when(c.readyAt)}`} reason="Liquidità prenotata; pagamento unico e attivazione al completamento" /> : <>
+              <section className="oe-grid oe-grid--kpi">
+                <KPI label="Venduto" value={{ status: 'available', value: `${fmt(c.soldUnits)} pz` }} period={`ricavi ${c.revenueEur} €`} />
+                <KPI label="Incassi da riscuotere" value={{ status: 'available', value: <Money value={c.uncollectedEur} /> }} period="conto 1110" />
+                <KPI label="Ammortamento" value={{ status: 'available', value: <Money value={c.depreciatedEur} /> }} period={`su ${c.lifeAnnate} annate`} />
+              </section>
+              <CapacityMeter total={c.stockPallet} occupied={c.usedPallet} unit="posti pallet" scope="stock del centro" />
+              {c.stockout ? <Banner tone="warning">Stock esaurito: nessuna vendita finché non trasferisci merce. Il marketing non si ferma automaticamente.</Banner> : null}
+              <LockedAction label="Vendita passiva al tick" kind="parameter" reason={d.sales.message} />
+              <div className="oe-row" style={{ gap: 8 }}><Button onClick={() => void act(`collect:${c.id}`, () => post(`/commercial/retail/centers/${c.id}/collect`, {}, { 'Idempotency-Key': k(`collect:${c.id}`) }), 'Incassi riscossi: trasferiti in liquidità senza nuovo ricavo.')}
+                {...(Number(c.uncollectedEur) > 0 ? dis : { disabledReason: 'Nessun incasso da riscuotere' })}>Riscuoti incassi</Button></div>
+              <TransferForm center={c} busy={busy} onDone={(t) => { setMsg({ tone: 'info', text: t }); r.reload(); }} onError={(t) => setMsg({ tone: 'warning', text: t })} />
+              <DataTable caption="Stock del centro" rows={c.stock} rowId={(l) => l.lotId} columns={[
+                { key: 'r', header: 'Referenza', render: (l) => refLabel(l.referenceKey) }, { key: 'u', header: 'Confezioni', align: 'right', render: (l) => fmt(l.units) }, { key: 'q', header: 'Q', align: 'right', render: (l) => fmt(l.quality, 1) },
+                { key: 'p', header: 'Prezzo per confezione', render: (l) => {
+                  const cur = c.prices.find((p) => p.referenceKey === l.referenceKey); const id = `${c.id}|${l.referenceKey}`;
+                  return <div className="oe-row" style={{ gap: 6 }}><input aria-label={`Prezzo ${refLabel(l.referenceKey)}`} inputMode="decimal" style={{ width: 90 }} value={price[id] ?? cur?.unitPriceEur ?? ''} onChange={(e) => setPrice({ ...price, [id]: e.target.value })} />
+                    <Button variant="secondary" onClick={() => void act(id, () => request('PUT', `/commercial/retail/centers/${c.id}/prices`, { referenceKey: l.referenceKey, unitPriceEur: (price[id] ?? cur?.unitPriceEur ?? '').replace(',', '.'), active: true, ...(cur ? { expectedVersion: cur.version } : {}) }), 'Prezzo salvato.')} {...dis}>Salva</Button></div>;
+                } }]} />
+            </>}
+          </Card>
+        );
+      })}
+      <Card title="Apri un centro vendita">
+        {d.sites.length ? <DataTable caption={`Sedi attive (costruzione in ${d.buildRealH} ore reali, senza SAL)`} rows={d.sites} rowId={(s) => s.siteId} columns={[
+          { key: 'd', header: 'Sede', render: (s) => `${s.district}${s.hq ? ' · HQ' : ''}` }, { key: 't', header: 'Titolo', render: (s) => (s.tenure === 'owned' ? 'proprietà' : 'affitto') },
+          { key: 'l', header: 'Livello', render: (s) => <select aria-label={`Livello per ${s.district}`} value={lvl[s.siteId] ?? 1} onChange={(e) => setLvl({ ...lvl, [s.siteId]: Number(e.target.value) })}>{s.build.map((b) => <option key={b.level} value={b.level}>{b.level}</option>)}</select> },
+          { key: 'p', header: 'Preventivo', render: (s) => { const b = s.build.find((x) => x.level === (lvl[s.siteId] ?? 1))!; return `${formatDecimal(b.capexEur)} € · ammortamento ${formatDecimal(b.depreciationEurAnnata)} €/annata su ${b.lifeAnnate} · gestione ${formatDecimal(b.opexEurAnnata)} €/annata`; } },
+          { key: 'a', header: '', render: (s) => { const b = s.build.find((x) => x.level === (lvl[s.siteId] ?? 1))!; const id = `build:${s.siteId}:${b.level}`;
+            return b.blocked.length ? <LockedAction label="Avvia costruzione" kind="resource" reason={b.blocked.map((x) => x.message).join(' · ')} />
+              : <Button onClick={() => void act(id, () => post('/commercial/retail/centers', { siteId: s.siteId, level: b.level, expectedCapexEur: b.capexEur }, { 'Idempotency-Key': k(id) }), 'Costruzione avviata: liquidità prenotata, pagamento al completamento.')} {...dis}>Avvia costruzione</Button>; } }]} />
+          : <EmptyState title="Nessuna sede attiva" kind="no_data" message="Il centro vendita è un edificio opzionale di una sede (proprietà o affitto)." />}
+      </Card>
       <Card title="Livelli del centro (registro commercial.retail)">
         <DataTable caption="Livelli" rows={d.levels} rowId={(l) => String(l.level)} columns={[
           { key: 'l', header: 'Livello', align: 'right', render: (l) => String(l.level) }, { key: 'a', header: 'Area', align: 'right', render: (l) => `${fmt(l.areaM2)} m²` },
@@ -155,17 +214,27 @@ export function RetailPage() {
           { key: 't', header: 'Throughput per annata', align: 'right', render: (l) => `${fmt(l.throughputPalletAnnata)} pallet eq.` }, { key: 'o', header: 'Gestione per annata', align: 'right', render: (l) => <Money value={l.opexEurAnnata.toFixed(2)} /> }]} />
         <p className="oe-meta">Domanda e prezzo: elasticità sconto {formatDecimal(String(d.elasticities.discount))}, premium {formatDecimal(String(d.elasticities.premium))}, moltiplicatore massimo {formatDecimal(String(d.elasticities.maxDemandMultiplier))}.</p>
       </Card>
-      <Card title="Sedi">
-        {d.sites.length ? <DataTable caption="Sedi attive" rows={d.sites} rowId={(s) => s.siteId} columns={[
-          { key: 'd', header: 'Sede', render: (s) => `${s.district}${s.hq ? ' · HQ' : ''}` }, { key: 't', header: 'Titolo', render: (s) => (s.tenure === 'owned' ? 'proprietà' : 'affitto') },
-          { key: 'c', header: 'Centro vendita', render: () => 'assente' }, { key: 'b', header: 'Apertura', render: (s) => <LockedAction label="Apri investimento" kind="parameter" reason={s.blocked.map((x) => x.message).join(' · ')} /> }]} />
-          : <EmptyState title="Nessuna sede attiva" kind="no_data" message="Il centro vendita è un edificio opzionale di una sede." />}
-      </Card>
-      <Card title="Vendite, prezzi e incassi">
-        <LockedAction label="Prezzi per SKU, budget e vendite passive" kind="parameter" reason={d.sales.message} />
-        <LockedAction label="Riscuoti incassi" kind="parameter" reason="Nessun credito retail maturato: nessun centro vendita attivo." />
-      </Card>
       {d.rules.map((x) => <p key={x} className="oe-meta">{x}</p>)}
+    </div>
+  );
+}
+
+function TransferForm({ center, busy, onDone, onError }: { center: Center; busy: boolean; onDone: (t: string) => void; onError: (t: string) => void }) {
+  const inv = useApi<{ lots: WhLot[] }>(`/commercial/retail/centers/${center.id}/warehouse-lots`);
+  const [lot, setLot] = useState(''); const [units, setUnits] = useState('');
+  const key = useRef<string | null>(null);
+  const lots = inv.data?.lots ?? [];
+  if (!lots.length) return <p className="oe-meta">Nessun lotto confezionato nel magazzino della sede da trasferire.</p>;
+  async function go() {
+    key.current ??= `retail-tr-${crypto.randomUUID()}`;
+    try { await post(`/commercial/retail/centers/${center.id}/transfer`, { lotId: lot || lots[0]!.id, units: Number(units) }, { 'Idempotency-Key': key.current }); key.current = null; setUnits(''); inv.reload(); onDone('Merce trasferita al centro (trasferimento interno, nessun trasporto).'); }
+    catch (e) { onError(msgOf(e, 'Trasferimento non riuscito')); }
+  }
+  return (
+    <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+      <label className="oe-field">Lotto del magazzino<select value={lot || lots[0]!.id} onChange={(e) => setLot(e.target.value)}>{lots.map((l) => <option key={l.id} value={l.id}>{`${refLabel(l.reference ?? '')} · ${fmt(l.units)} pz`}</option>)}</select></label>
+      <label className="oe-field">Confezioni<input aria-label="Confezioni da trasferire" type="number" min={1} step={1} value={units} onChange={(e) => setUnits(e.target.value)} style={{ width: 100 }} /></label>
+      <Button variant="secondary" onClick={() => void go()} {...(busy || !(Number(units) > 0) ? { disabledReason: busy ? 'Operazione in corso' : 'Indica le confezioni' } : {})}>Trasferisci al centro</Button>
     </div>
   );
 }

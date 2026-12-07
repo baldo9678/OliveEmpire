@@ -9,6 +9,7 @@ import { registerBalanceVersion } from '../balance-v3522';
 import { loadWorldV3522 } from './context';
 import { onSeasonCloseAgri, onSeasonOpenAgri } from './agri-season';
 import { chargeIndustryForSeason, onSeasonOpenIndustry } from './industry';
+import { chargeRetailForSeason } from './retail';
 import type pg from 'pg';
 
 /**
@@ -82,6 +83,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   if (s.status === 'closed') return false;
   await onSeasonCloseAgri(tx, worldId, seasonNo, logicalNow);
   await chargeIndustryForSeason(tx, worldId, seasonNo, logicalNow);
+  await chargeRetailForSeason(tx, worldId, seasonNo, logicalNow);
   await tx.query(`UPDATE seasons SET status = 'closed', closed_at = $3 WHERE world_id = $1 AND season_no = $2`, [worldId, seasonNo, logicalNow]);
   await scheduleEvent(tx, { worldId, type: 'SEASON_OPEN', ...eventSpec('SEASON_OPEN'), executeAt: logicalNow, payload: { seasonNo: seasonNo + 1 }, idempotencyKey: `season-open:${seasonNo + 1}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_CLOSED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`, payload: { seasonNo }, actor });

@@ -1,0 +1,107 @@
+import { DomainError } from '@olive/shared';
+import { D, toMoneyString, type Decimal } from '@olive/simulation';
+import { ACCOUNT, aggregationGroup, eventSpec, packFormat, paymentTermRealH } from '@olive/simulation/v3522';
+import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
+import { lockOwnCash } from '../context';
+import { postEntry } from '../ledger';
+import { writeOutbox } from '../outbox';
+import { scheduleEvent } from '../scheduler';
+import { INVENTORY_ACCOUNT } from './agri-assets';
+import { loadWorldV3522, type WorldV3522 } from './context';
+import { consumeReservedLot } from './reservations';
+
+/**
+ * Crediti verso clienti B2B (3.5.22.9) e aggregazione sotto-pallet (P0-16).
+ * - Alla partenza di un ordine coperto: ricavo 4200 e costo del venduto; credito su 1100 con scadenza dal termine del
+ *   canale (`payment_terms_sim_days`, convertito una sola volta in ore reali); incasso automatico alla scadenza con
+ *   un evento dello scheduler (offline, idempotente, anche oltre il confine d'annata), mai un secondo ricavo.
+ * - Nessuna insolvenza, mora, factoring o anticipo su fatture (M08). La partenza resta bloccata da P0-09 per tutte le
+ *   consegne che richiedono trasporto: questa funzione è il punto di registrazione che la partenza userà.
+ * - Aggregazione: ordini HoReCa sotto-pallet compatibili (SKU, canale, territorio, Qmin, contratto) restano aperti per
+ *   `b2b_aggregation_min_window_h` ore reali dalla prima accettazione; a fine finestra il gruppo è «pallet pronto» o
+ *   resta «sotto pallet» in attesa, senza arrotondare la domanda e senza penalità di rifiuto.
+ */
+const money = (d: Decimal) => toMoneyString(d);
+const H = 3_600_000;
+export const RECEIVABLE_ACCOUNT = '1100'; const REVENUE = '4200'; const COGS = '5000';
+export const B2B_CHANNEL_TERMS: Record<string, string> = { HoReCa: 'HoReCa', grossista: 'grossista', distributore: 'distributore', GDO: 'GDO', private_label: 'private_label', diretta: 'diretta', ecommerce: 'ecommerce' };
+
+/**
+ * Fatturazione alla partenza (idempotente per ordine). Consuma le riserve dell'ordine, registra ricavo, costo del
+ * venduto e credito, e programma l'incasso alla scadenza.
+ */
+export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promise<{ receivableId: string; dueAt: Date; created: boolean }> {
+  const prev = await maybeOne<{ id: string; due_at: Date }>(tx, 'SELECT id, due_at FROM com_receivables WHERE order_id = $1', [orderId]);
+  if (prev) return { receivableId: prev.id, dueAt: prev.due_at, created: false };
+  const o = await maybeOne<{ id: string; world_id: string; company_id: string; customer_id: string; channel: string; units: number; unit_price_eur: string; status: string }>(tx,
+    'SELECT id, world_id, company_id, customer_id, channel, units, unit_price_eur::text, status FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
+  if (!o) throw new DomainError('NOT_FOUND', 'Ordine inesistente');
+  if (o.status !== 'covered') throw new DomainError('ACTION_BLOCKED', 'Partenza solo a ordine integralmente coperto', { reason: 'NOT_COVERED' });
+  const w = await loadWorldV3522(tx, o.world_id);
+  const ev = `b2b-dispatch:${o.id}`;
+  let cogs = D(0);
+  for (const r of await many<{ lot_id: string; source_id: string; quantity: string }>(tx, `SELECT lot_id, source_id, quantity::text FROM inventory_reservations WHERE company_id = $1 AND source_type = 'b2b_order' AND state = 'active' AND split_part(source_id, '#', 1) = $2 ORDER BY lot_id`, [o.company_id, o.id]))
+    cogs = cogs.plus((await consumeReservedLot(tx, { companyId: o.company_id, lotId: r.lot_id, sourceType: 'b2b_order', sourceId: r.source_id, quantity: r.quantity, eventId: ev, at })).value);
+  const revenue = D(o.unit_price_eur).times(o.units).toDecimalPlaces(2);
+  await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'sale', effectiveAt: at, description: `Vendita B2B ${o.units} pz (${o.channel})`, lines: [{ accountCode: RECEIVABLE_ACCOUNT, debit: money(revenue) }, { accountCode: REVENUE, credit: money(revenue) }] });
+  const cg = cogs.toDecimalPlaces(2);
+  if (cg.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'cogs', effectiveAt: at, description: 'Costo del venduto B2B', lines: [{ accountCode: COGS, debit: money(cg) }, { accountCode: INVENTORY_ACCOUNT, credit: money(cg) }] });
+  const termKey = B2B_CHANNEL_TERMS[o.channel];
+  if (!termKey) throw new DomainError('VALIDATION_ERROR', `Termine d'incasso non definito per il canale ${o.channel}`);
+  const dueAt = new Date(at.getTime() + Math.round(paymentTermRealH(w.reg, termKey) * H));
+  const rec = await one<{ id: string }>(tx, 'INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+    [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt]);
+  await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, version = version + 1 WHERE id = $1`, [o.id]);
+  if (dueAt.getTime() <= at.getTime()) await collectReceivable(tx, rec.id, at);
+  else await scheduleEvent(tx, { worldId: w.id, type: 'RECEIVABLE_DUE', ...eventSpec('RECEIVABLE_DUE'), executeAt: dueAt, payload: { receivableId: rec.id }, idempotencyKey: `receivable:${rec.id}` });
+  await writeOutbox(tx, { worldId: w.id, companyId: o.company_id, type: 'B2B_ORDER_DISPATCHED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { revenueEur: money(revenue), dueAt: dueAt.toISOString() }, actor: 'engine:3.5.22' });
+  return { receivableId: rec.id, dueAt, created: true };
+}
+
+/** Incasso alla scadenza (evento, idempotente): 1000 ← 1100, nessun nuovo ricavo. */
+export async function collectReceivable(tx: Tx, receivableId: string, at: Date): Promise<boolean> {
+  const r = await maybeOne<{ id: string; company_id: string; amount_eur: string; status: string }>(tx, 'SELECT id, company_id, amount_eur::text, status FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
+  if (!r || r.status !== 'open') return false;
+  await lockOwnCash(tx, r.company_id);
+  await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: 'Incasso credito verso cliente alla scadenza',
+    lines: [{ accountCode: ACCOUNT.CASH, debit: r.amount_eur }, { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
+  await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2 WHERE id = $1`, [r.id, at]);
+  return true;
+}
+
+export async function receivablesView(q: Queryable, companyId: string) {
+  const rows = await many<{ id: string; order_id: string; channel: string; amount_eur: string; issued_at: Date; due_at: Date; status: string; collected_at: Date | null }>(q,
+    'SELECT id, order_id, channel, amount_eur::text, issued_at, due_at, status, collected_at FROM com_receivables WHERE company_id = $1 ORDER BY due_at, id', [companyId]);
+  const open = rows.filter((r) => r.status === 'open').reduce((a, r) => a.plus(r.amount_eur), D(0));
+  return { openEur: money(open), rows: rows.map((r) => ({ id: r.id, orderId: r.order_id, channel: r.channel, amountEur: r.amount_eur, issuedAt: r.issued_at.toISOString(), dueAt: r.due_at.toISOString(), status: r.status, collectedAt: r.collected_at?.toISOString() ?? null })) };
+}
+
+/**
+ * Aggregazione all'accettazione (chiamata nella stessa transazione): ordine HoReCa sotto pallet → gruppo compatibile
+ * con finestra di 24 h reali dalla prima accettazione del gruppo; chiusura con evento dello scheduler.
+ */
+export async function joinAggregation(tx: Tx, w: WorldV3522, orderId: string, at: Date): Promise<void> {
+  const o = await one<{ id: string; company_id: string; channel: string; reference_key: string; units: number; q_min: string | null; district_id: string }>(tx,
+    `SELECT o.id, o.company_id, o.channel, o.reference_key, o.units, o.q_min::text, c.district_id FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.id = $1`, [orderId]);
+  if (o.channel !== 'HoReCa') return;
+  const f = packFormat(w.reg, o.reference_key.split('|')[4]!);
+  if (!f || f.unita_pallet === 0 || o.units >= f.unita_pallet) return;
+  const group = aggregationGroup({ referenceKey: o.reference_key, channel: o.channel, districtId: o.district_id, qMin: o.q_min === null ? null : Number(o.q_min), contract: 'spot' });
+  const open = await maybeOne<{ window_ends_at: Date }>(tx, `SELECT window_ends_at FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY window_ends_at LIMIT 1`, [o.company_id, group]);
+  const ends = open ? open.window_ends_at : new Date(at.getTime() + w.reg.param<number>('commercial.b2b_aggregation_min_window_h') * H);
+  await tx.query(`UPDATE com_b2b_orders SET sub_pallet = true, aggregation_group = $2, window_ends_at = $3, aggregation_status = 'open' WHERE id = $1`, [o.id, group, ends]);
+  if (!open) await scheduleEvent(tx, { worldId: w.id, type: 'B2B_AGGREGATION_CLOSE', ...eventSpec('B2B_AGGREGATION_CLOSE'), executeAt: ends, payload: { companyId: o.company_id, group, windowEndsAt: ends.toISOString() }, idempotencyKey: `b2b-agg:${o.company_id}:${group}:${ends.toISOString()}` });
+}
+
+/** Chiusura della finestra (evento, idempotente): pallet pieno → pronto alla partenza (P0-09); residuo in attesa senza penalità. */
+export async function closeAggregation(tx: Tx, companyId: string, group: string, windowEndsAt: Date): Promise<{ status: string; units: number } | null> {
+  const rows = await many<{ id: string; units: number; reference_key: string; world_id: string }>(tx,
+    `SELECT id, units, reference_key, world_id FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId, group, windowEndsAt]);
+  if (!rows.length) return null;
+  const w = await loadWorldV3522(tx, rows[0]!.world_id);
+  const f = packFormat(w.reg, rows[0]!.reference_key.split('|')[4]!)!;
+  const units = rows.reduce((a, r) => a + r.units, 0);
+  const status = units >= f.unita_pallet ? 'pallet_ready' : 'below_pallet';
+  await tx.query(`UPDATE com_b2b_orders SET aggregation_status = $4 WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open'`, [companyId, group, windowEndsAt, status]);
+  return { status, units };
+}

@@ -48,7 +48,7 @@ export async function supplierExposure(q: Queryable, companyId: string): Promise
 }
 
 // ------------------------------------------------------------------------------------------------ sottoregistro debiti
-export type PayableOrigin = 'trade_credit' | 'agri_maintenance' | 'industry_maintenance' | 'lease_rent';
+export type PayableOrigin = 'trade_credit' | 'agri_maintenance' | 'industry_maintenance' | 'lease_rent' | 'retail_opex';
 /**
  * Apre un'obbligazione nel sottoregistro, nella stessa transazione della scrittura in avere del conto 2000.
  * Idempotente per (azienda, origine, riferimento). La scadenza esiste solo per il credito commerciale.

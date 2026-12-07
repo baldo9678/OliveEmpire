@@ -47,13 +47,15 @@ afterAll(async () => { await app?.close(); await pool?.end(); });
 describe('M07-S01 — OE-006 domanda e canali', () => {
   it('bacino finito del distretto come intervallo (P0-15 pendente), nessun cliente né ricavo inventato', async () => {
     const A = await player('Comm A');
-    const o = (await get(A, '/api/v1/commercial/overview')).json() as { company: { districts: string[]; rep: number }; revenueEur: string; demand: { perDistrict: Array<{ district: string; types: Array<{ type: string; prospects: number; oilL: { minTotal: number; maxTotal: number } | null }> }>; blocked: { key: string } }; sections: Array<{ id: string; status: string }> };
+    const o = (await get(A, '/api/v1/commercial/overview')).json() as { company: { districts: string[]; rep: number }; revenueEur: string; demand: { perDistrict: Array<{ district: string; types: Array<{ type: string; prospects: number; oilL: { minTotal: number; maxTotal: number } | null }> }>; blocked: null; pool: { customers: number; oilL: number; tableKg: number } }; sections: Array<{ id: string; status: string }> };
     expect(o.company).toMatchObject({ districts: ['IT-NOCELLARA-01'], rep: 50 });
     expect(Number(o.revenueEur)).toBe(0);
     const priv = o.demand.perDistrict[0]!.types.find((t) => t.type === 'Privato')!;
     expect(priv).toMatchObject({ prospects: 20000, oilL: { minTotal: 100000, maxTotal: 600000 } }); // 20.000 × [5, 30] L
     expect(o.demand.perDistrict[0]!.types.find((t) => t.type === 'Bar')!.oilL).toBeNull(); // il Bar non compra olio
-    expect(o.demand.blocked.key).toBe('commercial.customer_size_distribution');
+    // 3.5.22.9: P0-15 approvato → bacino puntuale derivato dai dati elementari (tabella approvata)
+    expect(o.demand.blocked).toBeNull();
+    expect(o.demand.pool).toMatchObject({ customers: 20785, oilL: 7099600, tableKg: 4517800 });
     // M07-S02: CRM, commesse e vendita diretta raggiungibili, con i blocchi residui dichiarati nel motivo
     expect(o.sections.filter((s) => ['crm', 'b2b', 'retail'].includes(s.id)).every((s) => s.status === 'available')).toBe(true);
     // un solo bacino per distretto: due aziende vedono lo stesso bacino, non moltiplicato
@@ -123,7 +125,7 @@ describe('M07-S01 — OE-026 campagne: preventivo senza spesa', () => {
     expect(s1.preview.spendEur).toBeLessThanOrEqual(1000);
     expect(s2.preview.reachFraction).toBeGreaterThan(s1.preview.reachFraction);
     expect(s2.preview.clicks / s1.preview.clicks).toBeLessThan(2); // costo marginale crescente
-    expect(s1.authorize.blocked.key).toBe('commercial.customer_size_distribution');
+    expect(s1.authorize.blocked.key).toBe('commercial.acquisition'); // acquisizione non ancora implementata
     const big = await plan({ budgetEur: 10_000_000 });
     expect(big.preview).toMatchObject({ reachFraction: 1, clicks: 20000, saturated: true }); // nessun pubblico infinito
     expect((await plan({ kind: 'search' })).preview.poolProspects).toBe(5000); // 25% del Social

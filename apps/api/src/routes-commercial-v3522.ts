@@ -32,7 +32,7 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   app.post('/api/v1/commercial/agents/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.agentsPreview(pool, worldId, companyId, AgentsBody.parse(req.body).staff); });
   app.post('/api/v1/commercial/agents', async (req) => {
     await d.requireOnboarded(req);
-    throw new DomainError('PARAMETER_PENDING', v3522.COMMERCIAL_BLOCKS.sizes.message, { key: v3522.COMMERCIAL_BLOCKS.sizes.key });
+    throw new DomainError('ACTION_BLOCKED', v3522.COMMERCIAL_BLOCKS.acquisition.message, { reason: v3522.COMMERCIAL_BLOCKS.acquisition.reason, key: v3522.COMMERCIAL_BLOCKS.acquisition.key });
   });
   app.get('/api/v1/commercial/b2b', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.b2bView(pool, worldId, companyId, clock.now()); });
   const Id = z.string().uuid();
@@ -48,4 +48,31 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   const ReorderBody = z.object({ orderIds: z.array(Id).max(500), expectedVersion: z.number().int().min(1) });
   app.put('/api/v1/commercial/b2b/queue', async (req) => { const { companyId } = await d.requireOnboarded(req); const b = ReorderBody.parse(req.body); return v3522.reorderB2BQueue(pool, { worldId, companyId, orderIds: b.orderIds, expectedVersion: b.expectedVersion }); });
   app.get('/api/v1/commercial/retail', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.retailView(pool, worldId, companyId, clock.now()); });
+  // ---------------------------------------------------------------------------------------------- 3.5.22.9 centro vendita
+  const BuildBody = z.object({ siteId: Id, level: z.number().int().min(1).max(20), expectedCapexEur: z.string().regex(/^\d+(\.\d{1,2})?$/) });
+  app.post('/api/v1/commercial/retail/centers', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const b = BuildBody.parse(req.body);
+    const r = await v3522.startRetailBuild(pool, { worldId, companyId, siteId: b.siteId, level: b.level, expectedCapexEur: b.expectedCapexEur, idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  const TransferBody = z.object({ lotId: Id, units: z.number().int().min(1).max(10_000_000) });
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/transfer', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const b = TransferBody.parse(req.body);
+    const r = await v3522.transferToRetail(pool, { worldId, companyId, centerId: Id.parse(req.params.id), lotId: b.lotId, units: b.units, idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  const PriceBody = z.object({ referenceKey: z.string().min(5).max(200), unitPriceEur: z.string().regex(/^\d+(\.\d{1,4})?$/), active: z.boolean(), expectedVersion: z.number().int().min(1).optional() });
+  app.put<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/prices', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); const b = PriceBody.parse(req.body);
+    return v3522.setRetailPrice(pool, { worldId, companyId, centerId: Id.parse(req.params.id), referenceKey: b.referenceKey, unitPriceEur: b.unitPriceEur, active: b.active, ...(b.expectedVersion ? { expectedVersion: b.expectedVersion } : {}) });
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/collect', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const r = await v3522.collectRetail(pool, { worldId, companyId, centerId: Id.parse(req.params.id), idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  app.get<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/warehouse-lots', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return { lots: await v3522.retailTransferableLots(pool, worldId, companyId, Id.parse(req.params.id), clock.now()) };
+  });
 }

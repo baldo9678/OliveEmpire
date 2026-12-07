@@ -108,3 +108,86 @@ export function retailTickAllocation(items: Array<{ sku: string; demandUnits: nu
     return { sku: it.sku, sold, carry: sold === it.stockUnits ? 0 : Math.max(0, Math.min(0.999999, x - sold)) };
   });
 }
+
+// ================================================================================================ 3.5.22.9
+// P0-15, P0-16, P0-17, MIG-DISC-26 e termini d'incasso approvati dal proprietario (2026-12-07).
+
+export type SizeClass = 'small' | 'medium' | 'large';
+export const SIZE_CLASSES: readonly SizeClass[] = ['small', 'medium', 'large'];
+
+/** Canale commerciale di ciascun tipo di cliente (tabella P0-15 approvata). I privati: vendita diretta ed e-commerce. */
+export const CUSTOMER_CHANNEL: Record<string, string> = {
+  Privato: 'diretta', Gastronomia: 'HoReCa', Ristorante: 'HoReCa', Bar: 'HoReCa', Hotel: 'HoReCa',
+  Grossista: 'grossista', Distributore: 'distributore', GDO: 'GDO', 'Private label': 'private_label',
+};
+
+/** Quote piccolo/medio/grande approvate (`commercial.customer_size_distribution`); somma 1 verificata. */
+export function sizeShares(reg: BalanceRegistry, type: string): [number, number, number] {
+  const s = reg.param<Record<string, number[]>>('commercial.customer_size_distribution')[type];
+  if (!s || s.length !== 3) throw new Error(`Quote di taglia non definite per ${type}`);
+  if (Math.abs(s[0]! + s[1]! + s[2]! - 1) > 1e-9) throw new Error(`Quote di taglia di ${type} non sommano a 1`);
+  return [s[0]!, s[1]!, s[2]!];
+}
+/** Clienti interi per taglia con il metodo dei resti maggiori: la somma coincide sempre con il bacino del tipo. */
+export function sizeCounts(reg: BalanceRegistry, type: string, n: number): Record<SizeClass, number> {
+  const sh = sizeShares(reg, type); const raw = sh.map((x) => n * x); const c = raw.map((r) => Math.floor(r + 1e-9));
+  const order = [0, 1, 2].sort((a, b) => (raw[b]! - c[b]!) - (raw[a]! - c[a]!) || a - b);
+  for (let k = 0, left = n - c.reduce((a, b) => a + b, 0); k < left; k++) c[order[k]!]! += 1;
+  return { small: c[0]!, medium: c[1]!, large: c[2]! };
+}
+/**
+ * Assegnazione deterministica e persistente della taglia ai clienti individuali: permutazione stabile per hash del
+ * seed del mondo, del distretto, del tipo e dell'ordinale. Stesso seed → stessa assegnazione; seed diversi → diversa.
+ */
+export function assignSizes(seed: string, districtId: string, type: string, counts: Record<SizeClass, number>, hash: (k: string) => number): SizeClass[] {
+  const n = counts.small + counts.medium + counts.large;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => hash(`${seed}:${districtId}:${type}:${a}`) - hash(`${seed}:${districtId}:${type}:${b}`) || a - b);
+  const sizes: SizeClass[] = new Array(n);
+  order.forEach((ordinal, k) => { sizes[ordinal] = k < counts.small ? 'small' : k < counts.small + counts.medium ? 'medium' : 'large'; });
+  return sizes;
+}
+/** Fabbisogno annuo per taglia (`commercial.client_needs`): olio in L, olive da mensa in kg (null se non previsto). */
+export function customerNeeds(reg: BalanceRegistry, type: string, size: SizeClass): { oilL: number | null; tableKg: number | null } {
+  const n = reg.param<Array<{ type: string; oil_L: number[] | null; table_kg: number[] | null }>>('commercial.client_needs').find((x) => x.type === type);
+  if (!n) throw new Error(`Fabbisogni non definiti per ${type}`);
+  const i = SIZE_CLASSES.indexOf(size);
+  return { oilL: n.oil_L ? n.oil_L[i]! : null, tableKg: n.table_kg ? n.table_kg[i]! : null };
+}
+
+/** Termine d'incasso del canale in ore reali: giorni simulati convertiti una sola volta (`biological_days`, `season_real_h`). */
+export function paymentTermRealH(reg: BalanceRegistry, channel: string): number {
+  const d = reg.param<Record<string, number>>('commercial.payment_terms_sim_days')[channel];
+  if (d === undefined) throw new Error(`Termine d'incasso non definito per il canale ${channel}`);
+  return (d * reg.param<number>('clock.season_real_h')) / reg.param<number>('clock.biological_days');
+}
+
+/** Durata di costruzione del centro vendita in ore reali (MIG-DISC-26): nessuna ulteriore compressione. */
+export function retailBuildRealH(reg: BalanceRegistry): number { return reg.param<number>('commercial.retail.build_real_h'); }
+/**
+ * Vita di ammortamento del centro vendita: edifici (`property.life_building_annate`) su sede di proprietà; su sede in
+ * affitto (P0-17, variante A) entro la durata residua del contratto, dall'annata di attivazione alla fine contrattuale.
+ */
+export function retailLifeAnnate(reg: BalanceRegistry, tenure: 'owned' | 'rented', lease: { endSeasonNo: number } | null, activationSeason: number): number {
+  if (tenure === 'owned') return reg.param<number>('property.life_building_annate');
+  if (!lease) throw new Error('Contratto di locazione mancante');
+  return Math.max(1, lease.endSeasonNo - activationSeason + 1);
+}
+/** Gruppo di aggregazione B2B (Master §10): SKU, canale, territorio, qualità minima e contratto compatibili. */
+export function aggregationGroup(o: { referenceKey: string; channel: string; districtId: string; qMin: number | null; contract: string }): string {
+  return [o.referenceKey, o.channel, o.districtId, o.qMin ?? '-', o.contract].join('#');
+}
+/**
+ * Bacino del distretto derivato dai dati elementari approvati (clienti per tipo × quote di taglia → clienti interi ×
+ * fabbisogni): nessun totale introdotto come costante. Stessi numeri della generazione persistente.
+ */
+export function districtPoolTotals(reg: BalanceRegistry) {
+  const pool = reg.param<Record<string, number>>('commercial.pool_per_district');
+  const types = Object.entries(pool).map(([type, n]) => {
+    const counts = sizeCounts(reg, type, n);
+    const needs = SIZE_CLASSES.map((s) => customerNeeds(reg, type, s));
+    const oilL = SIZE_CLASSES.reduce((a, s, k) => a + counts[s] * (needs[k]!.oilL ?? 0), 0);
+    const tableKg = SIZE_CLASSES.reduce((a, s, k) => a + counts[s] * (needs[k]!.tableKg ?? 0), 0);
+    return { type, customers: n, shares: sizeShares(reg, type), counts, needs, oilL, tableKg, channel: CUSTOMER_CHANNEL[type] ?? null };
+  });
+  return { types, customers: types.reduce((a, t) => a + t.customers, 0), oilL: types.reduce((a, t) => a + t.oilL, 0), tableKg: types.reduce((a, t) => a + t.tableKg, 0) };
+}

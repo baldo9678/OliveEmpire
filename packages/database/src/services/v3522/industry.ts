@@ -16,6 +16,7 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
 import { openPayable } from './supplier-credit';
+import { closeRetailForLeaseEnd } from './retail';
 import { checkTanksEndOfLife, logMaintenance } from './industry-lifecycle';
 import type pg from 'pg';
 
@@ -169,7 +170,7 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
     construction: { blocked: null, route: '/stabilimenti/costruzione' },
     financing: { blocked: block('MODULE', 'Finanziamenti finalizzati e SAL finanziati arrivano con la finanza (M08): solo liquidità propria') },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
-    retailOnRental: { blocked: block('PARAMETER_PENDING', 'Centro vendita su complesso in affitto non deciso (commercial.retail.rental_site_permission)') },
+    retailOnRental: { blocked: null, route: '/commerciale/retail', note: 'Centro vendita consentito anche su complesso in affitto (3.5.22.9, variante A): ammortamento entro la durata residua, residuo a 5950 alla cessazione' },
     rules: ['Affitto solo di complessi completi con tre edifici dello stesso livello; nessun affitto di edificio singolo, nessuna proprietà mista, nessun riscatto.',
       'Ampliamento: si paga la differenza; la capacità esistente resta attiva durante i lavori, la nuova dopo il completamento.'],
   };
@@ -257,6 +258,7 @@ export async function onSeasonOpenIndustry(tx: Tx, worldId: string, seasonNo: nu
     if (l.end_season_no !== null && seasonNo > l.end_season_no) {
       await postEntry(tx, { companyId: l.company_id, eventId: `ind-lease-end:${l.id}`, postingKey: 'deposit_refund', effectiveAt: at, description: 'Fine locazione: restituzione deposito',
         lines: [{ accountCode: ACCOUNT.CASH, debit: l.deposit_eur }, { accountCode: DEPOSIT_ACCOUNT, credit: l.deposit_eur }] });
+      await closeRetailForLeaseEnd(tx, l.site_id, at); // P0-17 variante A: residuo del centro vendita a 5950, nessun rimborso
       await tx.query(`UPDATE ind_leases SET status = 'ended' WHERE id = $1`, [l.id]);
       await tx.query(`UPDATE ind_sites SET status = 'closed', is_hq = false, version = version + 1 WHERE id = $1`, [l.site_id]);
       continue;

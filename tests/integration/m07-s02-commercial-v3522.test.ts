@@ -69,7 +69,7 @@ describe('M07-S02 — OE-027 CRM e agenti', () => {
     expect(pv.plan).toMatchObject({ fixedEurAnnata: 2000, prospectsAnnata: 60, withinCapacity: false });
     expect(pv.blocked.join(' ')).toMatch(/capienza/);
     const h = await post(A, '/api/v1/commercial/agents', { staff: [{ type: 'Locale', count: 1 }] });
-    expect([h.statusCode, code(h)]).toEqual([409, 'PARAMETER_PENDING']);
+    expect([h.statusCode, code(h)]).toEqual([409, 'ACTION_BLOCKED']);
     // CRM deduplicato: un cliente una sola volta per azienda
     const cu = await one<{ id: string }>(pool, `INSERT INTO com_customers(world_id, district_id, customer_type, size_class, origin) VALUES ($1,'IT-NOCELLARA-01','Ristorante','small','test_fixture') RETURNING id`, [worldId]);
     await pool.query(`INSERT INTO com_crm_entries(world_id, company_id, customer_id, stage, first_channel, first_season_no) VALUES ($1,$2,$3,'prospect','social',1)`, [worldId, A.companyId, cu.id]);
@@ -153,6 +153,6 @@ describe('M07-S02 — OE-029 centro vendita diretta', () => {
     expect(r.levels).toHaveLength(6);
     expect(r.levels[1]).toMatchObject({ level: 2, capexEur: 35000, stockPallet: 15 });
     expect(r.sites).toEqual([]);
-    expect(r.sales.blocked.key).toBe('commercial.customer_size_distribution');
+    expect(r.sales.blocked.key).toMatch(/C_ref/); // MIG-DISC-27: riferimento NPC del prezzo al consumo assente
   });
 });

@@ -1,6 +1,6 @@
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
-import { campaignPreview, districtDemandBounds, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
+import { campaignPreview, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable } from '../../db';
 import { loadWorldV3522, type WorldV3522 } from './context';
@@ -16,9 +16,9 @@ import { loadWorldV3522, type WorldV3522 } from './context';
  */
 const CHANNELS_LABEL: Record<string, string> = { diretta: 'Vendita diretta', ecommerce: 'E-commerce', HoReCa: 'HoReCa', GDO: 'GDO', distributore: 'Distributore', private_label: 'Private label' };
 export const COMMERCIAL_BLOCKS = {
-  sizes: { reason: 'PARAMETER_PENDING', key: 'commercial.customer_size_distribution', message: 'Distribuzione delle taglie dei clienti non approvata (P0-15): nessun cliente individuale, domanda solo come intervallo' },
-  aggregation: { reason: 'PARAMETER_PENDING', key: 'commercial.b2b_aggregation_min_window_h', message: 'Finestra di aggregazione HoReCa sotto-pallet non approvata (P0-16)' },
-  retailRental: { reason: 'PARAMETER_PENDING', key: 'commercial.retail.rental_site_permission', message: 'Centro vendita su complesso in affitto non deciso (P0-17)' },
+  // P0-15, P0-16 e P0-17 approvati (3.5.22.9). Resta da implementare l'acquisizione (campagne, agenti, fiere → prospect
+  // → clienti del CRM): finché manca non si spende e non si creano clienti o offerte.
+  acquisition: { reason: 'MODULE', key: 'commercial.acquisition', message: 'Acquisizione di prospect e clienti (campagne, agenti, fiere) non ancora implementata: nessuna spesa senza effetti, nessun cliente o offerta inventati' },
   freight: { reason: 'PARAMETER_PENDING', key: 'logistics.distance_matrix_km', message: 'Spedizioni B2B fuori distretto senza matrice delle distanze (P0-09)' },
 } as const;
 
@@ -126,7 +126,7 @@ export async function commercialOverview(q: Queryable, worldId: string, companyI
   return {
     company: cs, catalog: { active: Number(cat.active), total: Number(cat.total) },
     revenueEur: revenue.r,
-    demand: { perDistrict: cs.districts.map((d) => ({ district: d, types: districtDemandBounds(w.reg) })), blocked: COMMERCIAL_BLOCKS.sizes },
+    demand: { perDistrict: cs.districts.map((d) => ({ district: d, types: districtDemandBounds(w.reg) })), pool: districtPoolTotals(w.reg), unit: 'annata (clock.season_real_h); olio L, olive da mensa kg', blocked: null },
     channels: Object.entries(w.reg.param<Record<string, number>>('packaging.commission')).map(([id, c]) => ({ id, commission: c })),
     geoFactors: w.reg.param<number[]>('commercial.geo_factor'),
     sections: [
@@ -154,6 +154,6 @@ export async function campaignPlan(q: Queryable, worldId: string, companyId: str
   const pool = w.reg.param<Record<string, number>>('commercial.pool_per_district').Privato ?? 0;
   const pv = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: geo[r.geoIndex]!, awareness: cs.awareness, rep: cs.rep });
   return { preview: pv, durationAnnate: t.duration_annate ?? null, aovReferenceEur: t.aov_reference_eur ?? null, geoFactors: geo, blocked,
-    authorize: { blocked: COMMERCIAL_BLOCKS.sizes, message: 'Autorizzazione bloccata: le conversioni creano clienti individuali persistenti (taglia P0-15, CRM M07-S02). Nessuna spesa simulata senza effetti.' },
+    authorize: { blocked: COMMERCIAL_BLOCKS.acquisition, message: 'Autorizzazione bloccata: la conversione dei contatti in clienti del CRM (acquisizione) non è ancora implementata. Nessuna spesa senza effetti.' },
     rules: ['Spesa = integrale del CPC marginale sulla quota di bacino raggiunta; nessun pubblico infinito.', 'Search è un sottoinsieme deterministico del pubblico Social del distretto.', 'Conversioni attese ≠ vendite: richiedono catalogo compatibile, prezzo e disponibilità.'] };
 }
