@@ -83,6 +83,8 @@ Riuso forte di `finance.ts`, `credit.ts`, `overdraft.ts`, tabelle prestiti e imp
 
 **Stato 2026-12-07 — M08-S01 implementata** (migrazioni 0051–0052): commissioni di canale separate su 5450 (DEC-124), OE-007 Finanza (liquidità contabile/prenotata/disponibile, credito commerciale e bancario, scadenziario), OE-031 Bilancio (stato patrimoniale, conto economico, rendiconto, indicatori, storico, riconciliazione), istantanee di chiusura d'annata, OE-030 preventivo con conferma bloccata. Riusati: `reconcile` legacy, invarianti d'inventario; censiti rating v1/v3.5.3 e collateral v1 come riferimento. Rating dinamico, patrimonio prudenziale definitivo e DSCR in proposta (`docs/M08_S01_Analisi_e_Proposte.md`). Imposte, previsione OE-089, piano OE-088 e insolvenza OE-090 nelle tranche successive. M09 non avviato.
 
+**Stato 2026-12-07 — M08-S02 implementata** (migrazione 0053): commissioni per competenza (5450/2300), finanziamenti con erogazione al fornitore e piano francese (erogazione reale bloccata), OE-088 piano e rimborso anticipato, OE-089 previsione e fido, riconciliazione del credito fornitori OE-081, imposte d'annata non retroattive, proposte su patrimonio prudenziale, garanzie, rinnovo impianti e normalizzazione del rating (`docs/M08_S02_Proposte.md`). M08-S03 (OE-090) e M09 non avviati.
+
 ## M09 — Ricerca, management, progressione
 Nuovi: ricerca (MIG-039), persistenza manager/HQ (MIG-040, riuso di `adminCost`), XP su VA (MIG-038).
 

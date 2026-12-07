@@ -22,8 +22,8 @@ async function main() {
       const assets = sum((t) => t === 'asset') - sum((t) => t === 'contra_asset');
       const liabilities = sum((t) => t === 'liability');
       const pn = assets - liabilities;
-      const revenue = { agricoli: b('4000'), industriali: b('4100'), finiti: b('4200'), plusvalenze: b('4950') };
-      const costs = { venduto: b('5000'), diretti: b('5100'), affitti: b('5200'), ammortamenti: b('5600'), ricerca: b('5700'), perdite_scorte: b('5800'), minusvalenze: b('5950') };
+      const revenue = { agricoli: b('4000'), industriali: b('4100'), finiti: b('4200'), premi: b('4900'), plusvalenze: b('4950') };
+      const costs = { venduto: b('5000'), diretti: b('5100'), affitti: b('5200'), ammortamenti: b('5600'), ricerca: b('5700'), perdite_scorte: b('5800'), minusvalenze: b('5950'), commissioni: b('5450'), oneri_finanziari: b('5750'), imposte: b('5900') };
       const p = await one<{ trade: string; other: string }>(pool, `SELECT coalesce(sum(residual_eur) FILTER (WHERE origin = 'trade_credit'),0)::text AS trade, coalesce(sum(residual_eur) FILTER (WHERE origin <> 'trade_credit'),0)::text AS other FROM v3522_supplier_payables WHERE company_id = $1 AND status = 'open'`, [c.id]);
       const netIncome = Object.values(revenue).reduce((s, x) => s + x, 0) - Object.values(costs).reduce((s, x) => s + x, 0);
       console.log(JSON.stringify({ company: c.name, cash: b('1000'), pnContabile: Math.round(pn * 100) / 100, pnVsStart: Math.round((pn - start) * 100) / 100, startCapital: start,

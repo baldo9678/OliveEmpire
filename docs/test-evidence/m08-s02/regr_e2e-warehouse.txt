@@ -1,0 +1,83 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+PASS desktop: OE-060 costo complessivo e liquidità prenotata al 100%, nessuna tranche SAL
+shot desktop-01-costruzione-senza-sal
+oil ok 
+PASS desktop: fixture olio di prova in inox
+PASS desktop: OE-004 inventario per sede con olio disponibile, posti pallet 0/12
+PASS desktop: OE-068 sconto 0,25% per SKU, 2 posti pallet, consegna e note su minimi e credito
+shot desktop-02-acquisto-packaging
+PASS desktop: OE-068 IBC senza sconto e senza posti pallet
+PASS desktop: OE-079 cinque acquisti in transito con posti riservati; spedizioni in uscita bloccate solo da P0-09
+PASS desktop: OE-079 senza overflow orizzontale
+shot desktop-03-transito
+deliver ok 5 
+PASS desktop: fixture consegna anticipata degli ordini
+PASS desktop: OE-004 packaging consegnato con costo storico, 2 posti occupati
+shot desktop-04-magazzino
+PASS desktop: travaso in IBC: contenuto 3.000,00 € + quota d’uso 15,00 € + travaso 10,00 €
+shot desktop-05-travaso-ibc
+PASS desktop: OE-022 distinta reale FIFO, peso lordo con tare approvate (1.041 kg), posti pallet e cassa del processo
+shot desktop-08-confezionamento
+PASS desktop: OE-022 lavoro in corso visibile con stato e fine
+finish 1
+finish ok 
+PASS desktop: fixture fine anticipata del confezionamento
+PASS desktop: OE-004 lotto confezionato PK07 × 200 nel magazzino con peso lordo
+shot desktop-09-magazzino-confezionato
+PASS desktop: OE-080 IBC svuotato = vuoto sporco, l'altro vuoto nuovo; reso giovedì 20:00 UTC
+PASS desktop: OE-080 pulizia 15,00 € per ciclo
+shot desktop-10-pulizia
+drain ok 
+PASS desktop: fixture elaborazione della pulizia
+return ok 2026-12-10T20:00:00.000Z 
+PASS desktop: fixture obbligo di reso di prova (contratto M06)
+PASS desktop: OE-080 IBC disponibile per il riutilizzo; reso programmato presso la controparte
+PASS desktop: OE-080 storia: acquistato, riempito, svuotato, pulizia, pulito
+PASS desktop: OE-080 senza overflow orizzontale
+shot desktop-06-contenitori
+PASS desktop: OE-071 età, Q, classe e scarto non consentito per olio sfuso
+shot desktop-07-scadenze
+PASS desktop: nessun errore JavaScript
+capital ok 
+PASS mobile: fixture capitale di prova
+PASS mobile: OE-060 costo complessivo e liquidità prenotata al 100%, nessuna tranche SAL
+shot mobile-01-costruzione-senza-sal
+oil ok 
+PASS mobile: fixture olio di prova in inox
+PASS mobile: OE-004 inventario per sede con olio disponibile, posti pallet 0/12
+PASS mobile: OE-068 sconto 0,25% per SKU, 2 posti pallet, consegna e note su minimi e credito
+shot mobile-02-acquisto-packaging
+PASS mobile: OE-068 IBC senza sconto e senza posti pallet
+PASS mobile: OE-079 cinque acquisti in transito con posti riservati; spedizioni in uscita bloccate solo da P0-09
+PASS mobile: OE-079 senza overflow orizzontale
+shot mobile-03-transito
+deliver ok 5 
+PASS mobile: fixture consegna anticipata degli ordini
+PASS mobile: OE-004 packaging consegnato con costo storico, 2 posti occupati
+shot mobile-04-magazzino
+PASS mobile: travaso in IBC: contenuto 3.000,00 € + quota d’uso 15,00 € + travaso 10,00 €
+shot mobile-05-travaso-ibc
+PASS mobile: OE-022 distinta reale FIFO, peso lordo con tare approvate (1.041 kg), posti pallet e cassa del processo
+shot mobile-08-confezionamento
+PASS mobile: OE-022 lavoro in corso visibile con stato e fine
+finish 1
+finish ok 
+PASS mobile: fixture fine anticipata del confezionamento
+PASS mobile: OE-004 lotto confezionato PK07 × 200 nel magazzino con peso lordo
+shot mobile-09-magazzino-confezionato
+PASS mobile: OE-080 IBC svuotato = vuoto sporco, l'altro vuoto nuovo; reso giovedì 20:00 UTC
+PASS mobile: OE-080 pulizia 15,00 € per ciclo
+shot mobile-10-pulizia
+drain ok 
+PASS mobile: fixture elaborazione della pulizia
+return ok 2026-12-10T20:00:00.000Z 
+PASS mobile: fixture obbligo di reso di prova (contratto M06)
+PASS mobile: OE-080 IBC disponibile per il riutilizzo; reso programmato presso la controparte
+PASS mobile: OE-080 storia: acquistato, riempito, svuotato, pulizia, pulito
+PASS mobile: OE-080 senza overflow orizzontale
+shot mobile-06-contenitori
+PASS mobile: OE-071 età, Q, classe e scarto non consentito per olio sfuso
+shot mobile-07-scadenze
+PASS mobile: nessun errore JavaScript
+RISULTATO 48/48

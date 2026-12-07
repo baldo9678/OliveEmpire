@@ -1,0 +1,55 @@
+PASS desktop OE-089 nessun flusso contrattuale: stato vuoto con motivo
+PASS desktop OE-089 fido concesso/utilizzato 0, richiesta bloccata con motivo DSCR
+PASS desktop OE-089 merci invendute escluse
+shot desktop-41-previsione
+PASS desktop OE-081 riconciliazione 2000 = sottoregistro
+PASS desktop OE-081 base del massimale dichiarata come PN contabile provvisorio
+shot desktop-42-fornitori
+PASS desktop OE-007 tre grandezze: PN contabile, prudenziale (proposta), garanzie (bloccate)
+PASS desktop OE-007 nessun finanziamento: stato vuoto con motivo
+PASS desktop OE-030 rinnovo impianto: proposta strumentale, nessun mutuo sul terreno, bloccato
+PASS desktop OE-030 simulazione: 10 rate, prima quota interessi 2.450 €
+PASS desktop OE-030 conferma ancora bloccata
+shot desktop-43-simulazione
+{"loanId":"33e24cbc-501f-48c3-b888-8e9c7f2fdde2"} 
+PASS desktop finanziamento FIXTURE DI TEST erogato al fornitore
+PASS desktop OE-007 cap impegnato = capitale residuo 70.000 €
+PASS desktop OE-088 piano: tasso 3,50%, 10 rate programmate, residuo 70.000 €
+PASS desktop OE-088 rimborso anticipato: penale zero
+shot desktop-44-piano
+PASS desktop OE-088 estinto: rate annullate, nessun residuo
+PASS desktop OE-088 senza overflow
+shot desktop-45-estinto
+PASS desktop OE-031 fiscalità: 25%, 5 annate, 24 h, nessuna IVA, regime dall'annata 1
+PASS desktop OE-031 oneri finanziari e commissioni da regolare esposti
+PASS desktop OE-031 riconciliazione completa (finanziamenti, imposte, commissioni)
+shot desktop-46-bilancio-fisco
+PASS desktop nessun errore in console
+PASS mobile OE-089 nessun flusso contrattuale: stato vuoto con motivo
+PASS mobile OE-089 fido concesso/utilizzato 0, richiesta bloccata con motivo DSCR
+PASS mobile OE-089 merci invendute escluse
+shot mobile-41-previsione
+PASS mobile OE-081 riconciliazione 2000 = sottoregistro
+PASS mobile OE-081 base del massimale dichiarata come PN contabile provvisorio
+shot mobile-42-fornitori
+PASS mobile OE-007 tre grandezze: PN contabile, prudenziale (proposta), garanzie (bloccate)
+PASS mobile OE-007 nessun finanziamento: stato vuoto con motivo
+PASS mobile OE-030 rinnovo impianto: proposta strumentale, nessun mutuo sul terreno, bloccato
+PASS mobile OE-030 simulazione: 10 rate, prima quota interessi 2.450 €
+PASS mobile OE-030 conferma ancora bloccata
+shot mobile-43-simulazione
+{"loanId":"e3848e9e-e9ba-4a1e-8710-1684f8593b97"} 
+PASS mobile finanziamento FIXTURE DI TEST erogato al fornitore
+PASS mobile OE-007 cap impegnato = capitale residuo 70.000 €
+PASS mobile OE-088 piano: tasso 3,50%, 10 rate programmate, residuo 70.000 €
+PASS mobile OE-088 rimborso anticipato: penale zero
+shot mobile-44-piano
+PASS mobile OE-088 estinto: rate annullate, nessun residuo
+PASS mobile OE-088 senza overflow
+shot mobile-45-estinto
+PASS mobile OE-031 fiscalità: 25%, 5 annate, 24 h, nessuna IVA, regime dall'annata 1
+PASS mobile OE-031 oneri finanziari e commissioni da regolare esposti
+PASS mobile OE-031 riconciliazione completa (finanziamenti, imposte, commissioni)
+shot mobile-46-bilancio-fisco
+PASS mobile nessun errore in console
+RISULTATO 40/40

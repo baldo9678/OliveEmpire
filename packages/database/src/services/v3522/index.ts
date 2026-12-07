@@ -21,6 +21,8 @@ import { completeBlend } from './industry-oil';
 import { completeCampaign, completeIndustryJob, constructionStep } from './industry-pipeline';
 import { completeRetailBuild, retailTick } from './retail';
 import { closeAggregation, collectReceivable } from './receivables';
+import { payInstallment } from './loans';
+import { payTax } from './taxes';
 
 export * from './context';
 export * from './world';
@@ -80,6 +82,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     RETAIL_BUILD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRetailBuild(tx, String(event.payload.centerId), logicalNow); },
     RETAIL_TICK: async ({ tx, event, logicalNow }) => { await retailTick(tx, String(event.payload.centerId), logicalNow); },
     RECEIVABLE_DUE: async ({ tx, event, logicalNow }) => { await collectReceivable(tx, String(event.payload.receivableId), logicalNow); },
+    LOAN_PAYMENT: async ({ tx, event, logicalNow }) => { await payInstallment(tx, String(event.payload.loanId), Number(event.payload.n), logicalNow); },
+    TAX_PAYMENT: async ({ tx, event, logicalNow }) => { await payTax(tx, String(event.payload.companyId), Number(event.payload.seasonNo), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
   };
@@ -90,4 +94,6 @@ export * from './customers';
 export * from './retail';
 export * from './receivables';
 export * from './finance';
+export * from './loans';
+export * from './taxes';
 export * from './commercial-s03';

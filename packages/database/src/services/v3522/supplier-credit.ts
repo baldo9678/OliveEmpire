@@ -243,7 +243,7 @@ export async function supplierCreditView(q: Queryable, worldId: string, companyI
     reconciliation: await reconcilePayables(q, companyId),
     rules: [
       'Massimale unico per azienda, condiviso tra tutti i fornitori: 20% del patrimonio prudenziale positivo meno l’esposizione aperta (Balance 3.5.22.6).',
-      'Patrimonio prudenziale = attività − fondi ammortamento − passività a valori di libro (Master §13), senza rivalutazione.',
+      'Base provvisoria del massimale: PN contabile = attività − fondi ammortamento − passività a valori di libro (Master §13), senza rivalutazione; il patrimonio prudenziale definitivo attende approvazione.',
       'Esposizione aperta = credito prenotato sugli ordini non ancora consegnati + debiti verso fornitori non saldati (credito commerciale e altri debiti operativi, dal sottoregistro riconciliato con il conto 2000).',
       'I debiti operativi (manutenzioni, canoni non pagati) non hanno scadenza né interessi: si saldano su richiesta.',
       'Anticipo minimo e giorno di saldo dal punteggio di affidabilità commerciale; saldo automatico all’inizio del giorno di saldo (calendario del mondo, UTC).',

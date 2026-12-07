@@ -15,8 +15,10 @@ import { consumeReservedLot } from './reservations';
  * - Alla partenza di un ordine coperto: ricavo 4200 e costo del venduto; credito su 1100 con scadenza dal termine del
  *   canale (`payment_terms_sim_days`, convertito una sola volta in ore reali); incasso automatico alla scadenza con
  *   un evento dello scheduler (offline, idempotente, anche oltre il confine d'annata), mai un secondo ricavo.
- * - DEC-124: ricavo e credito lordi; la commissione di canale (`packaging.commission`, fissata alla fatturazione) è
- *   un costo commerciale su 5450 registrato all'incasso: 1000 netto + 5450 commissione = 1100 lordo. Nessuna duplicazione.
+ * - DEC-124 per competenza (M08-S02): ricavo e credito lordi; la commissione di canale (`packaging.commission`) è
+ *   rilevata alla fatturazione insieme al ricavo (5450 / 2300). L'incasso estingue credito e obbligazione:
+ *   1000 netto + 2300 commissione = 1100 lordo, senza secondo costo. Crediti anteriori (commissione non rilevata)
+ *   mantengono il regime S01: 5450 all'incasso.
  * - Nessuna insolvenza, mora, factoring o anticipo su fatture (M08). La partenza resta bloccata da P0-09 per tutte le
  *   consegne che richiedono trasporto: questa funzione è il punto di registrazione che la partenza userà.
  * - Aggregazione: ordini HoReCa sotto-pallet compatibili (SKU, canale, territorio, Qmin, contratto) restano aperti per
@@ -28,6 +30,8 @@ const H = 3_600_000;
 export const RECEIVABLE_ACCOUNT = '1100'; const REVENUE = '4200'; const COGS = '5000';
 /** DEC-124: commissioni commerciali di canale, costo separato (codice legacy «Commissioni di mercato»). */
 export const COMMISSION_ACCOUNT = '5450';
+/** Obbligazione verso il canale per la commissione maturata (codice legacy 2300 «Servizi maturati da pagare»). */
+export const COMMISSION_PAYABLE_ACCOUNT = '2300';
 export const B2B_CHANNEL_TERMS: Record<string, string> = { HoReCa: 'HoReCa', grossista: 'grossista', distributore: 'distributore', GDO: 'GDO', private_label: 'private_label', diretta: 'diretta', ecommerce: 'ecommerce' };
 
 /**
@@ -55,8 +59,11 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   const dueAt = new Date(at.getTime() + Math.round(paymentTermRealH(w.reg, termKey) * H));
   const rate = channelCommissionRate(w.reg, o.channel);
   const commission = revenue.times(rate).toDecimalPlaces(2);
-  const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission)]);
+  const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur, commission_accrued_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission)]);
+  // competenza: la commissione è un costo dello stesso periodo del ricavo, con obbligazione verso il canale fino all'incasso
+  if (commission.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'commission', effectiveAt: at, description: `Commissione di canale maturata (${o.channel}, ${(rate * 100).toLocaleString('it-IT')}%)`,
+    lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }, { accountCode: COMMISSION_PAYABLE_ACCOUNT, credit: money(commission) }] });
   await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, version = version + 1 WHERE id = $1`, [o.id]);
   if (dueAt.getTime() <= at.getTime()) await collectReceivable(tx, rec.id, at);
   else await scheduleEvent(tx, { worldId: w.id, type: 'RECEIVABLE_DUE', ...eventSpec('RECEIVABLE_DUE'), executeAt: dueAt, payload: { receivableId: rec.id }, idempotencyKey: `receivable:${rec.id}` });
@@ -65,12 +72,14 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
 }
 
 /**
- * Incasso alla scadenza (evento, idempotente): 1000 netto + 5450 commissione ← 1100 lordo, nessun nuovo ricavo.
- * Credito emesso prima di DEC-124 (commissione non fissata): aliquota dallo snapshot Balance del mondo, persistita.
+ * Incasso alla scadenza (evento, idempotente), nessun nuovo ricavo:
+ * - commissione già rilevata per competenza: 1000 netto + 2300 commissione ← 1100 lordo (nessun secondo costo);
+ * - credito anteriore alla competenza (regime S01): 1000 netto + 5450 commissione ← 1100 lordo;
+ * - credito anteriore a DEC-124 (commissione non fissata): aliquota dallo snapshot Balance del mondo, persistita.
  */
 export async function collectReceivable(tx: Tx, receivableId: string, at: Date): Promise<boolean> {
-  const r = await maybeOne<{ id: string; world_id: string; company_id: string; channel: string; amount_eur: string; status: string; commission_eur: string | null }>(tx,
-    'SELECT id, world_id, company_id, channel, amount_eur::text, status, commission_eur::text FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
+  const r = await maybeOne<{ id: string; world_id: string; company_id: string; channel: string; amount_eur: string; status: string; commission_eur: string | null; accrued: boolean }>(tx,
+    'SELECT id, world_id, company_id, channel, amount_eur::text, status, commission_eur::text, commission_accrued_at IS NOT NULL AS accrued FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
   if (!r || r.status !== 'open') return false;
   let commission = r.commission_eur === null ? null : D(r.commission_eur);
   if (commission === null) {
@@ -81,7 +90,7 @@ export async function collectReceivable(tx: Tx, receivableId: string, at: Date):
   const net = D(r.amount_eur).minus(commission);
   await lockOwnCash(tx, r.company_id);
   await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: `Incasso credito verso cliente alla scadenza (${r.channel})`,
-    lines: [{ accountCode: ACCOUNT.CASH, debit: money(net) }, ...(commission.gt(0) ? [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }] : []), { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
+    lines: [{ accountCode: ACCOUNT.CASH, debit: money(net) }, ...(commission.gt(0) ? [{ accountCode: r.accrued ? COMMISSION_PAYABLE_ACCOUNT : COMMISSION_ACCOUNT, debit: money(commission) }] : []), { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
   await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2, net_collected_eur = $3 WHERE id = $1`, [r.id, at, money(net)]);
   return true;
 }

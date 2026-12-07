@@ -22,7 +22,7 @@ Il confronto sarà eseguibile quando i canali di vendita (M07-S02/S04) e i param
 - **Decisioni.** Script deterministico per strategia, solo con le azioni disponibili e le loro API reali. Nessuna fixture economica: niente capitale aggiunto, niente merce o domanda fittizie. I blocchi incontrati (P0, capacità, liquidità) vanno riportati come esito, non aggirati.
 - **KPI per annata** (`scripts/m07/strategy-kpi.ts`, sola lettura sul ledger):
   - liquidità e PN contabile, con variazione rispetto ai 250.000 €;
-  - risultato = ricavi (4000, 4100, 4200, 4950) − costi (5000, 5100, 5200, 5600, 5700, 5800, 5950);
+  - risultato = ricavi (4000, 4100, 4200, 4900, 4950) − costi (5000, 5100, 5200, 5450, 5600, 5700, 5750, 5800, 5900, 5950) (M08-S02: commissioni per competenza, oneri finanziari, imposte);
   - ROE sul capitale iniziale;
   - indebitamento: fornitori per credito commerciale e debiti operativi, finanziari, tributari;
   - in seguito: margine di contribuzione per canale, CAC e ROAS break-even delle campagne (Master §10), rotazione delle scorte, saturazione delle linee.

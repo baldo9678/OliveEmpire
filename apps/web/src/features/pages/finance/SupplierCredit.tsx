@@ -44,6 +44,7 @@ const STATUS: Record<Row['status'], string> = { reserved: 'Prenotato (ordine in 
 
 export function SupplierCreditPage() {
   const v = useApi<View>('/finance/supplier-credit');
+  const rc = useApi<{ ledgerEur: string; subledgerEur: string; diffEur: string; ok: boolean; reservedNotInvoicedEur: string; openPayables: number; overduePayables: number; note: string }>('/finance/supplier-credit/reconciliation');
   const { refresh } = useSession();
   const [busy, setBusy] = useState<string | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -71,9 +72,9 @@ export function SupplierCreditPage() {
         <>
           <div className="oe-grid oe-grid--kpi">
             <KPI label="Credito disponibile" value={{ status: 'available', value: <Money value={s.availableEur ?? null} /> }} scope="Tutti i fornitori" />
-            <KPI label="Massimale" value={{ status: 'available', value: <Money value={s.ceilingEur ?? null} /> }} scope="20% del patrimonio prudenziale" />
+            <KPI label="Massimale" value={{ status: 'available', value: <Money value={s.ceilingEur ?? null} /> }} scope="20% della base patrimoniale" />
             <KPI label="Esposizione aperta" value={{ status: 'available', value: <Money value={s.exposureEur ?? null} /> }} scope="Prenotato + debiti" />
-            <KPI label="Patrimonio prudenziale" value={{ status: 'available', value: <Money value={s.equityEur ?? null} /> }} scope="PN contabile (valori di libro)" />
+            <KPI label="Base del massimale" value={{ status: 'available', value: <Money value={s.equityEur ?? null} /> }} scope="PN contabile, base provvisoria del patrimonio prudenziale (valori di libro)" />
           </div>
           {s.reason ? <Banner tone="warning">{s.reason}</Banner> : null}
           <Card title="Condizioni attuali">
@@ -101,6 +102,12 @@ export function SupplierCreditPage() {
         ]} /> : <EmptyState title="Nessun debito verso fornitori" kind="no_data" message="Le obbligazioni nascono alla consegna degli ordini a credito o da manutenzioni e canoni non pagati." />}
       </Card>
       {closed.length ? <Card title="Saldati"><DataTable caption="Debiti saldati" rows={closed} rowId={(r) => r.id} columns={columns} /></Card> : null}
+      <Card title="Riconciliazione del credito fornitori">
+        {!rc.data ? <LoadingState label="Verifico il sottoregistro" /> : <>
+          <p>Conto 2000 <Money value={rc.data.ledgerEur} /> · sottoregistro <Money value={rc.data.subledgerEur} /> <StatusLabel state={rc.data.ok ? 'completed' : 'failed'} label={rc.data.ok ? 'Quadra' : `Differenza ${rc.data.diffEur} €`} /></p>
+          <p className="oe-meta">Debiti aperti {rc.data.openPayables} (scaduti {rc.data.overduePayables}) · credito impegnato non ancora fatturato <Money value={rc.data.reservedNotInvoicedEur} />. {rc.data.note}</p>
+        </>}
+      </Card>
       <Card title="Regole"><ul>{rules.map((r) => <li key={r}>{r}</li>)}</ul></Card>
     </div>
   );

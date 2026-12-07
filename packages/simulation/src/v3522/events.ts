@@ -32,6 +32,7 @@ export const EVENT_ORDER_V3522 = {
   INVOICE_DUE: 150,
   RECEIVABLE_DUE: 151,
   LOAN_PAYMENT: 160,
+  TAX_PAYMENT: 161,
   AUCTION_CLOSE: 170,
   // 3. Aggiornamenti di stato del mondo
   WEATHER_UPDATE: 175,

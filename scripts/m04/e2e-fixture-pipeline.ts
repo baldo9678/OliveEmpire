@@ -20,8 +20,10 @@
  *   retail_complete — (3.5.22.9) FIXTURE DI TEST: completamento immediato del cantiere del centro vendita (la durata reale è 12 h).
  *   retail_stock — (3.5.22.9) FIXTURE DI TEST: 1.200 bottiglie PK06 nel magazzino della prima sede.
  *   b2b — (M07-S02) FIXTURE DI TEST: due clienti e due offerte B2B (`origin = 'test_fixture'`) sulla referenza del lotto `packaged`.
+ *   loan — (M08-S02) FIXTURE DI TEST: acquisto finanziato di un edificio (100.000 €, mutuo 70.000 € in 10 annate) con
+ *          approvazione di credito `test_fixture` (le regole reali non sono approvate; le API restano bloccate) ed erogazione.
  *   supplier — (P0-13) consegna anticipata di prova degli ordini di concimi e fitofarmaci in arrivo, poi drena.
- *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b|site|retail_complete|retail_stock EMAIL
+ *   DATABASE_URL=postgres://postgres@localhost:55432/olive_m04c_dev npx tsx scripts/m04/e2e-fixture-pipeline.ts capital|olives|eol|oil|deliver|finish|drain|return|fresh|contracts|supplier|auctions|packaged|b2b|site|retail_complete|retail_stock|loan EMAIL
  */
 import { createPool, describeDatabaseUrl, drainDue, one, postEntry, requireEnv, v3522, V3522_ENGINE_VERSION, withTx } from '@olive/database';
 
@@ -133,6 +135,11 @@ async function main() {
     const d = await one<{ d: string }>(pool, 'SELECT district_id AS d FROM agri_plots WHERE company_id = $1 ORDER BY acquired_at LIMIT 1', [c.company_id]);
     const r = await v3522.buySite(pool, { worldId: c.world_id, companyId: c.company_id, userId: c.user_id, districtId: d.d, level: 1, idempotencyKey: `e2e-site-${c.company_id}`, now });
     console.log('site ok', JSON.stringify(r));
+  } else if (mode === 'loan') {
+    const fix = { kind: 'test_fixture' as const, dscrOk: true, collateralOk: true, note: 'FIXTURE DI TEST e2e' };
+    const cid = await withTx(pool, (tx) => v3522.approveFinancedPurchase(tx, c.world_id, c.company_id, { purpose: 'building', assetAccount: '1520', sourceType: 'test_fixture_purchase', sourceRef: `e2e-${c.company_id}`, assetPriceEur: '100000.00', principalEur: '70000.00', annate: 10, assetLifeAnnate: 30 }, fix, now));
+    const loanId = await withTx(pool, (tx) => v3522.disburseToSupplier(tx, cid, now));
+    console.log(JSON.stringify({ loanId }));
   } else if (mode === 'retail_complete') {
     const ce = await one<{ id: string }>(pool, `SELECT id FROM com_retail_centers WHERE company_id = $1 AND status = 'building' ORDER BY started_at LIMIT 1`, [c.company_id]);
     await withTx(pool, (tx) => v3522.completeRetailBuild(tx, ce.id, now));

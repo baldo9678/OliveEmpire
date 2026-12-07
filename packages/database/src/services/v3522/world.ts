@@ -11,6 +11,7 @@ import { onSeasonCloseAgri, onSeasonOpenAgri } from './agri-season';
 import { chargeIndustryForSeason, onSeasonOpenIndustry } from './industry';
 import { chargeRetailForSeason } from './retail';
 import { closeFinanceForSeason } from './finance';
+import { assessTaxesForSeason } from './taxes';
 import type pg from 'pg';
 
 /**
@@ -47,6 +48,7 @@ export async function createWorldV3522(pool: pg.Pool, input: CreateWorldV3522Inp
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'public',$9,$10) RETURNING id`,
       [input.name, input.epochAt, clock.seasonSeconds, toMoneyString(reg.param<number>('land.starter_cash')),
        reg.param<number>('finance.tax_rate'), bvId, input.seed, input.clockMode ?? 'real', V3522_ENGINE_VERSION, input.climateMode ?? 'none']);
+    await tx.query('INSERT INTO fin_tax_regime(world_id, first_season) VALUES ($1, 1)', [id]); // imposte dalla prima annata (M08-S02)
     await openSeasonV3522(tx, id, 1, input.epochAt, 'world-bootstrap');
     return id;
   });
@@ -85,6 +87,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await onSeasonCloseAgri(tx, worldId, seasonNo, logicalNow);
   await chargeIndustryForSeason(tx, worldId, seasonNo, logicalNow);
   await chargeRetailForSeason(tx, worldId, seasonNo, logicalNow);
+  await assessTaxesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S02: imposta d'annata prima dell'istantanea
   await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata
   await tx.query(`UPDATE seasons SET status = 'closed', closed_at = $3 WHERE world_id = $1 AND season_no = $2`, [worldId, seasonNo, logicalNow]);
   await scheduleEvent(tx, { worldId, type: 'SEASON_OPEN', ...eventSpec('SEASON_OPEN'), executeAt: logicalNow, payload: { seasonNo: seasonNo + 1 }, idempotencyKey: `season-open:${seasonNo + 1}` });
