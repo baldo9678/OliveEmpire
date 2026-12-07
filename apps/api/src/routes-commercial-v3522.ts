@@ -75,4 +75,19 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
     const { companyId } = await d.requireOnboarded(req);
     return { lots: await v3522.retailTransferableLots(pool, worldId, companyId, Id.parse(req.params.id), clock.now()) };
   });
+  // ---------------------------------------------------------------------------------------------- M07-S03
+  app.get('/api/v1/commercial/fairs', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.fairsView(pool, worldId, companyId, clock.now()); });
+  const FairBody = z.object({ fair: z.string().min(2).max(80), tier: z.number().int().min(1).max(10) });
+  app.post('/api/v1/commercial/fairs/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.fairPreview(pool, worldId, companyId, FairBody.parse(req.body), clock.now()); });
+  app.post('/api/v1/commercial/fairs/registrations', async (req) => {
+    await d.requireOnboarded(req);
+    throw new DomainError('ACTION_BLOCKED', v3522.S03_BLOCKS.fairs.message, { reason: v3522.S03_BLOCKS.fairs.reason, key: v3522.S03_BLOCKS.fairs.key });
+  });
+  app.get('/api/v1/commercial/certifications', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.certificationsView(pool, worldId, companyId, clock.now()); });
+  app.post('/api/v1/commercial/certifications/applications', async (req) => {
+    await d.requireOnboarded(req);
+    const b = z.object({ scheme: z.enum(['bio', 'dop', 'abstract']) }).parse(req.body);
+    const blk = b.scheme === 'bio' ? v3522.S03_BLOCKS.bio : b.scheme === 'dop' ? v3522.S03_BLOCKS.dop : v3522.COMMERCIAL_BLOCKS.acquisition;
+    throw new DomainError('ACTION_BLOCKED', blk.message, { reason: blk.reason, key: blk.key });
+  });
 }

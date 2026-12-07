@@ -7,11 +7,11 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 
 /**
  * M07-S01 — Commerciale (OE-006), Catalogo commerciale (OE-025), Campagne marketing (OE-026). Master §10.
- * - Domanda: bacini per distretto e tipo di cliente dal registro; senza P0-15 solo intervalli (tutti piccoli/tutti grandi).
+ * - Domanda: bacini per distretto e tipo di cliente dal registro; bacino condiviso con taglie deterministiche (P0-15 approvato, 3.5.22.9).
  * - Catalogo: referenze del registro, attivabili solo con prodotto reale in magazzino; compatibilità per segmento
  *   (Q, classe, reputazione, brand) e WTP/probabilità d'acquisto dal registro; nessuna vendita garantita.
- * - Campagne: preventivo con CPC a saturazione e conversione; l'autorizzazione crea clienti individuali e richiede la
- *   distribuzione delle taglie (P0-15) e il CRM (M07-S02): bloccata con motivo.
+ * - Campagne: preventivo con CPC a saturazione e conversione; l'autorizzazione resta bloccata finché non esiste la
+ *   pipeline di acquisizione dei prospect (`commercial.acquisition`): nessuna spesa senza effetti.
  * Reputazione: non ancora tracciata per azienda → `commercial.rep_initial`. Brand/awareness: nessun investimento → 0.
  */
 const CHANNELS_LABEL: Record<string, string> = { diretta: 'Vendita diretta', ecommerce: 'E-commerce', HoReCa: 'HoReCa', GDO: 'GDO', distributore: 'Distributore', private_label: 'Private label' };
@@ -132,11 +132,11 @@ export async function commercialOverview(q: Queryable, worldId: string, companyI
     sections: [
       { id: 'catalog', label: 'Catalogo', href: '/commerciale/catalogo', status: 'available' },
       { id: 'campaigns', label: 'Campagne', href: '/commerciale/campagne', status: 'available' },
-      { id: 'crm', label: 'CRM e agenti', href: '/commerciale/crm', status: 'available', reason: 'Capienza uffici e agenti consultabili; clienti e assunzioni bloccati da P0-15' },
-      { id: 'b2b', label: 'Commesse B2B', href: '/commerciale/commesse', status: 'available', reason: 'Coda, priorità e riserve operative; offerte da P0-15/P0-16, spedizioni da P0-09' },
-      { id: 'retail', label: 'Vendita diretta', href: '/commerciale/retail', status: 'available', reason: 'Livelli consultabili; costruzione (MIG-DISC-26), vendite (P0-15) e sedi in affitto (P0-17) bloccate' },
+      { id: 'crm', label: 'CRM e agenti', href: '/commerciale/crm', status: 'available', reason: 'Capienza uffici e agenti consultabili; assunzioni bloccate: acquisizione dei prospect non implementata' },
+      { id: 'b2b', label: 'Commesse B2B', href: '/commerciale/commesse', status: 'available', reason: 'Coda, priorità, aggregazione 24 h e crediti; nuove offerte dall’acquisizione (non implementata), spedizioni da P0-09' },
+      { id: 'retail', label: 'Vendita diretta', href: '/commerciale/retail', status: 'available', reason: 'Costruzione 12 h anche su sedi in affitto; vendita al tick bloccata dal riferimento NPC (MIG-DISC-27)' },
     ],
-    rules: ['Bacini finiti e persistenti per distretto e tipo di cliente, non moltiplicati per cultivar, SKU, campagne o sede.', 'Nessuna vendita, cliente o domanda inventati: senza P0-15 la domanda è mostrata solo come intervallo.'],
+    rules: ['Bacini finiti e persistenti per distretto e tipo di cliente, non moltiplicati per cultivar, SKU, campagne o sede.', 'Nessuna vendita, cliente o domanda inventati: bacino finito per annata, condiviso tra le aziende, senza riporto del residuo.'],
   };
 }
 

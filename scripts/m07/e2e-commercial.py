@@ -1,7 +1,7 @@
 """
 M07-S01 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x): Commerciale (OE-006), Catalogo
 commerciale (OE-025: attivazione di una referenza con prodotto reale, compatibilità, prezzo e canali), Campagne marketing
-(OE-026: preventivo, autorizzazione bloccata da P0-15). Verifica anche il sottoregistro dei debiti in OE-081.
+(OE-026: preventivo, autorizzazione bloccata: acquisizione non implementata). Verifica anche il sottoregistro dei debiti in OE-081.
 Fixture di sviluppo marcata: lotto di olio confezionato (FIXTURE DI TEST).
 Uso: python3 scripts/m07/e2e-commercial.py [BASE_URL] [OUT_DIR] [DATABASE_URL]
 """
@@ -62,8 +62,8 @@ def run(tag, ctx_kwargs):
             email = onboard(page, tag)
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not re.search("40[19]|422", m.text) else None)
             nav_h1(page, "/commerciale", "Commerciale"); page.wait_for_selector("text=Bacino di domanda per distretto")
-            check(f"{tag} OE-006 bacino Privato 20.000 prospect, olio 100.000–600.000 L (intervallo)", page.locator("tr", has_text="Privato").get_by_text(re.compile(r"100\.000–600\.000 L")).count() == 1)
-            check(f"{tag} OE-006 clienti attivi non disponibili con motivo P0-15", page.get_by_text(re.compile("P0-15")).count() >= 1)
+            check(f"{tag} OE-006 bacino Privato 20.000 clienti, olio 210.000 L derivato (P0-15)", page.locator("tr", has_text="Privato").get_by_text("20.000", exact=True).count() == 1 and page.locator("tr", has_text="Privato").get_by_text(re.compile(r"^210\.000 L$")).count() == 1)
+            check(f"{tag} OE-006 bacino condiviso, mai moltiplicato", page.get_by_text(re.compile("stesso bacino per ogni azienda")).count() >= 1)
             check(f"{tag} OE-006 CRM, B2B e retail raggiungibili con i blocchi residui nel motivo (M07-S02)", page.locator("tr", has_text="Commesse B2B").get_by_text("Disponibile").count() == 1 and page.locator("tr", has_text="Commesse B2B").get_by_text(re.compile("P0-09")).count() == 1)
             check(f"{tag} OE-006 senza overflow", overflow(page) <= 0, str(overflow(page)))
             shot(page, tag, "01-commerciale")
@@ -88,7 +88,7 @@ def run(tag, ctx_kwargs):
             page.get_by_label("Budget (€)").fill("1000")
             page.get_by_role("button", name="Calcola preventivo").click(); page.wait_for_selector("text=Spesa effettiva")
             check(f"{tag} OE-026 preventivo: pubblico 20.000, click, spesa e conversioni stimate", page.get_by_text(re.compile(r"20\.000")).count() >= 1 and page.get_by_text("Conversioni attese (stima)").count() == 1)
-            check(f"{tag} OE-026 autorizzazione bloccata (P0-15, CRM)", page.get_by_text(re.compile("Autorizzazione bloccata")).count() >= 1)
+            check(f"{tag} OE-026 autorizzazione bloccata (acquisizione non implementata)", page.get_by_text(re.compile("Autorizzazione bloccata")).count() >= 1)
             check(f"{tag} OE-026 senza overflow", overflow(page) <= 0, str(overflow(page)))
             shot(page, tag, "04-campagne")
             nav_h1(page, "/finanza/fornitori", "Credito fornitori e scadenze"); page.wait_for_selector("text=Debiti verso fornitori (sottoregistro)")

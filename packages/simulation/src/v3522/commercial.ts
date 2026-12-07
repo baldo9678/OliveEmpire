@@ -4,7 +4,7 @@ import { D, type Decimal, type DecimalLike } from '../money';
 /**
  * M07-S01 — fondamenta del dominio commerciale (Master §10, §9 «Prezzo e clientela»; Balance `commercial`, `oil.blend`,
  * `packaging.allowed_channels_by_reference`, `packaging.commission`). Funzioni pure: nessuna domanda inventata, nessun
- * cliente individuale (la distribuzione delle taglie P0-15 è pendente).
+ * cliente individuale qui: la distribuzione delle taglie (P0-15, 3.5.22.9) è in commercial-s02.ts.
  */
 
 export type ClientType = 'Privato' | 'Gastronomia' | 'Ristorante' | 'Bar' | 'Hotel' | 'Grossista' | 'Distributore' | 'GDO' | 'Private label';
@@ -12,8 +12,8 @@ export interface ClientNeed { type: string; oil_L: [number, number, number] | nu
 
 /**
  * Bacino per distretto e tipo di cliente (`commercial.pool_per_district`) con i fabbisogni annui piccolo/medio/grande
- * (`commercial.client_needs`). Senza la distribuzione delle taglie (P0-15) la domanda aggregata è solo un intervallo:
- * tutti piccoli → tutti grandi. Mai un valore puntuale né un bacino moltiplicato per SKU, cultivar o sede.
+ * (`commercial.client_needs`). Limiti teorici tutti piccoli → tutti grandi; il totale puntuale
+ * deriva dalla distribuzione delle taglie (`districtPoolTotals`, P0-15). Mai un valore puntuale né un bacino moltiplicato per SKU, cultivar o sede.
  */
 export function districtDemandBounds(reg: BalanceRegistry) {
   const pool = reg.param<Record<string, number>>('commercial.pool_per_district');

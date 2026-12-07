@@ -5,10 +5,11 @@ import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
+import { FairButton } from './CommercialS03Pages';
 
 /**
  * M07-S01 — Commerciale (OE-006), Catalogo commerciale (OE-025), Campagne marketing (OE-026). Dati, regole e blocchi dal
- * server: nessuna domanda, cliente o vendita inventati (P0-15 pendente), autorizzazione delle campagne bloccata.
+ * server: nessuna domanda, cliente o vendita inventati (bacino P0-15 approvato), autorizzazione delle campagne bloccata dall'acquisizione non implementata.
  */
 const fmt = (n: number, d = 0) => formatDecimal(n.toFixed(d));
 const pct = (n: number, d = 1) => `${formatDecimal((n * 100).toFixed(d))}%`;
@@ -81,7 +82,7 @@ export function CatalogPage() {
   const rows = c.data.references;
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Catalogo commerciale</h1><p className="oe-meta">Referenze del registro, attivabili solo con prodotto reale in magazzino.</p></div><Link to="/commerciale">Torna al commerciale</Link></div>
+      <div className="oe-page-head"><div><h1>Catalogo commerciale</h1><p className="oe-meta">Referenze del registro, attivabili solo con prodotto reale in magazzino.</p></div><div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}><Link to="/commerciale/catalogo/certificazioni/bio-dop">Certificazioni BIO e DOP</Link><Link to="/commerciale/catalogo/certificazioni/commerciali">Certificazioni commerciali</Link><Link to="/commerciale">Torna al commerciale</Link></div></div>
       <FilterBar filters={[{ id: 'product', label: 'Prodotto', value: f.product, options: [{ value: '', label: 'Tutti' }, { value: 'oil', label: 'Olio' }, { value: 'table', label: 'Olive da mensa' }] },
         { id: 'onlyReal', label: 'Referenze', value: f.onlyReal, options: [{ value: '1', label: 'Con prodotto reale o in catalogo' }, { value: '', label: 'Tutte quelle del registro' }] }]}
         onChange={(id, value) => setF({ ...f, [id]: value })} onReset={() => setF({ product: '', onlyReal: '1' })} resultCount={rows.length} scopeLabel="registro packaging.allowed_channels_by_reference" />
@@ -143,7 +144,7 @@ export function CampaignsPage() {
   async function preview() { setErr(null); try { setPlan(await post<Plan>('/commercial/campaigns/preview', { kind, budgetEur: Number(budget), district: dist, geoIndex: geoIdx })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Campagne marketing</h1><p className="oe-meta">Preventivo Social e Search sul bacino del distretto: costo crescente con la quota raggiunta.</p></div><Link to="/commerciale">Torna al commerciale</Link></div>
+      <div className="oe-page-head"><div><h1>Campagne marketing</h1><p className="oe-meta">Preventivo Social e Search sul bacino del distretto: costo crescente con la quota raggiunta.</p></div><div className="oe-row" style={{ gap: 12 }}><FairButton /><Link to="/commerciale">Torna al commerciale</Link></div></div>
       <Card title="Configura campagna">
         <div className="oe-stack">
           <label className="oe-field">Tipo<select value={kind} onChange={(e) => { setKind(e.target.value as 'social' | 'search'); setPlan(null); }}><option value="social">Social</option><option value="search">Search</option></select></label>

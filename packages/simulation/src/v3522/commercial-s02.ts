@@ -2,7 +2,7 @@ import type { BalanceRegistry } from '@olive/balance/v3522';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
- * Funzioni pure sui parametri del registro; nessun parametro sospeso usato (P0-15/16/17 restano bloccanti a valle).
+ * Funzioni pure sui parametri del registro; P0-15/16/17 approvati in 3.5.22.9.
  */
 
 // ------------------------------------------------------------------------------------------------ uffici e CRM
@@ -190,4 +190,41 @@ export function districtPoolTotals(reg: BalanceRegistry) {
     return { type, customers: n, shares: sizeShares(reg, type), counts, needs, oilL, tableKg, channel: CUSTOMER_CHANNEL[type] ?? null };
   });
   return { types, customers: types.reduce((a, t) => a + t.customers, 0), oilL: types.reduce((a, t) => a + t.oilL, 0), tableKg: types.reduce((a, t) => a + t.tableKg, 0) };
+}
+
+// ================================================================================================ M07-S03
+// Fiere e stand (OE-082), certificazioni BIO/DOP (OE-083) e commerciali astratte (OE-084). Solo parametri del registro.
+export interface Fair { name: string; period_annate: number; prospect_range: [number, number] | null; stand_eur: number[] }
+export function fairs(reg: BalanceRegistry): Fair[] { return reg.param<Fair[]>('commercial.fairs'); }
+/** Preventivo di uno stand: costo, prospect stimati (intervallo × fattore dello stand), conversione relativa. Nessun ordine garantito. */
+export function fairQuote(reg: BalanceRegistry, fairName: string, tier: number) {
+  const f = fairs(reg).find((x) => x.name === fairName);
+  if (!f) throw new Error(`Fiera inesistente: ${fairName}`);
+  const factor = reg.param<number[]>('commercial.stand_prospect_factor'); const conv = reg.param<number[]>('commercial.stand_conversion_relative');
+  if (!Number.isInteger(tier) || tier < 1 || tier > f.stand_eur.length) throw new Error(`Stand fuori da 1…${f.stand_eur.length}`);
+  const k = tier - 1;
+  return { fair: f.name, periodAnnate: f.period_annate, tier, standEur: f.stand_eur[k]!, prospectFactor: factor[k]!, conversionRelative: conv[k]!,
+    prospects: f.prospect_range ? { min: f.prospect_range[0] * factor[k]!, max: f.prospect_range[1] * factor[k]! } : null };
+}
+/** BIO: conversione in annate, costo iniziale e annuale per appezzamento (fisso + per ettaro). */
+export function bioQuote(reg: BalanceRegistry, ha: number) {
+  const b = reg.param<{ conversion_annate: number; agri_initial_fixed: number; agri_initial_per_ha: number; agri_annual_fixed: number; agri_annual_per_ha: number }>('commercial.certifications.bio');
+  return { conversionAnnate: b.conversion_annate, initialEur: b.agri_initial_fixed + b.agri_initial_per_ha * ha, annualEur: b.agri_annual_fixed + b.agri_annual_per_ha * ha };
+}
+/** DOP: requisiti verificabili dal registro (Q minima, reputazione minima, annate produttive, storico qualità); blend esclusi. */
+export function dopCheck(reg: BalanceRegistry, s: { productiveAnnate: number; qualityLookback: number[]; rep: number; blend: boolean; ha: number }) {
+  const d = reg.param<{ min_q: number; min_rep: number; productive_annate: number; quality_lookback_annate: number; agri_initial: number; agri_annual_fixed: number; agri_annual_per_ha: number; industrial_initial: number; industrial_annual: number }>('commercial.certifications.dop');
+  const reasons: string[] = [];
+  if (s.blend) reasons.push('Blend esclusi dalla DOP');
+  if (s.productiveAnnate < d.productive_annate) reasons.push(`Annate produttive ${s.productiveAnnate} < ${d.productive_annate}`);
+  if (s.qualityLookback.length < d.quality_lookback_annate) reasons.push(`Storico qualità di ${s.qualityLookback.length} annate < ${d.quality_lookback_annate}`);
+  else if (s.qualityLookback.some((q) => q < d.min_q)) reasons.push(`Qualità sotto ${d.min_q} in almeno un’annata dello storico`);
+  if (s.rep < d.min_rep) reasons.push(`Reputazione ${s.rep} < ${d.min_rep}`);
+  return { reasons, minQ: d.min_q, minRep: d.min_rep, productiveAnnate: d.productive_annate, lookbackAnnate: d.quality_lookback_annate,
+    agriInitialEur: d.agri_initial, agriAnnualEur: d.agri_annual_fixed + d.agri_annual_per_ha * s.ha, industrialInitialEur: d.industrial_initial, industrialAnnualEur: d.industrial_annual };
+}
+/** Certificazioni commerciali astratte di gioco (`commercial.certifications.abstract`): nomi, costi e accesso dal registro. */
+export function abstractCertifications(reg: BalanceRegistry) {
+  return reg.param<Array<Record<string, string | number>>>('commercial.certifications.abstract').map((c) => ({
+    name: String(c['Certificazione astratta di gioco']), activationEur: Number(c['Attivazione €']), maintenanceEurAnnata: Number(c['Mantenimento €/annata']), access: String(c['Accesso']) }));
 }

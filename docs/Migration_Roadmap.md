@@ -71,7 +71,9 @@ Riscrittura: NPC/fornitori (MIG-028), P2P manuale (MIG-029), aste asset (MIG-030
 
 **Stato 2026-12-02 — M07-S01 implementata** (Balance/Master 3.5.22.7, migrazioni 0045/0046): Commerciale OE-006, Catalogo OE-025, Campagne OE-026 (preventivo); sottoregistro dei debiti verso fornitori; conti 4950/5950. Decisioni e proposte `docs/M07_S01_Decisioni.md`.
 
-**Stato 2026-12-02 — M07-S02 implementata** (Balance/Master 3.5.22.8, migrazioni 0047–0049): CRM e agenti OE-027, Commesse B2B OE-028, Centro vendita OE-029 (consultabile, costruzione e vendite bloccate); cessione all'asta dei terreni acquistati; riproducibilità del motore (scheduler, rumore dell'olio). Decisioni e proposte `docs/M07_S02_Decisioni.md`. S03/S04 non avviate.
+**Stato 2026-12-02 — M07-S02 implementata** (Balance/Master 3.5.22.8, migrazioni 0047–0049): CRM e agenti OE-027, Commesse B2B OE-028, Centro vendita OE-029 (consultabile, costruzione e vendite bloccate); cessione all'asta dei terreni acquistati; riproducibilità del motore (scheduler, rumore dell'olio). Decisioni e proposte `docs/M07_S02_Decisioni.md`.
+
+**Stato 2026-12-07 — M07-S03 implementata** (Balance/Master 3.5.22.9, migrazione 0050): parametri commerciali approvati (P0-15 bacino, P0-16 aggregazione 24 h, P0-17 variante A, MIG-DISC-26 costruzione 12 h, termini d'incasso 0/30/45/60), crediti verso clienti, centro vendita operativo (vendita al tick bloccata da MIG-DISC-27), fiere OE-082 e certificazioni OE-083/084 consultabili con conferme bloccate (MIG-DISC-28…30). Decisioni `docs/M07_S03_Decisioni.md`. S04 e M08 non avviati.
 
 ## M07 — Commerciale
 Riscrittura CRM/campagne/B2B (MIG-031, 032); retail nuovo (MIG-033); certificazioni adeguate (MIG-034).

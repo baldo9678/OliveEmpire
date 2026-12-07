@@ -1,0 +1,4 @@
+Scope: 8 of 9 workspace projects
+apps/web typecheck$ tsc -p tsconfig.json --noEmit
+apps/web typecheck: Done
+typecheck exit 0

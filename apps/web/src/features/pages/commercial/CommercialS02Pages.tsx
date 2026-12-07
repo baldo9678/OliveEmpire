@@ -52,7 +52,7 @@ export function CrmPage() {
         {d.entries.length ? <DataTable caption="CRM" rows={d.entries} rowId={(e) => e.id} columns={[
           { key: 't', header: 'Cliente', render: (e) => `${e.type} · ${e.size}` }, { key: 'd', header: 'Distretto', render: (e) => e.district }, { key: 's', header: 'Stato', render: (e) => e.stage },
           { key: 'c', header: 'Canale di acquisizione', render: (e) => e.channel }, { key: 'f', header: 'Soddisfazione', align: 'right', render: (e) => (e.satisfaction === null ? '—' : fmt(e.satisfaction)) }, { key: 'y', header: 'Fidelizzato', render: (e) => (e.loyal ? 'sì' : 'no') }]} />
-          : <EmptyState title="CRM vuoto" kind="no_data" message="Nessun cliente o prospect: nascono da campagne, agenti e fiere, bloccati finché la distribuzione delle taglie (P0-15) non è approvata." />}
+          : <EmptyState title="CRM vuoto" kind="no_data" message="Nessun cliente o prospect: nascono da campagne, agenti e fiere, bloccati finché l’acquisizione dei prospect non è implementata." />}
       </Card>
       <Card title="Agenti">
         <DataTable caption="Tipi di agente (registro commercial.agents)" rows={d.agents} rowId={(a) => a.type} columns={[

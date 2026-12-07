@@ -27,6 +27,7 @@ import { useSession } from './session';
 import { SupplierCreditPage } from './pages/finance/SupplierCredit';
 import { CampaignsPage, CatalogPage, CommercialPage } from './pages/commercial/CommercialPages';
 import { B2BPage, CrmPage, RetailPage } from './pages/commercial/CommercialS02Pages';
+import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03Pages';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -81,6 +82,8 @@ export function Routes() {
           case 'OE-027': return <CrmPage />;
           case 'OE-028': return <B2BPage />;
           case 'OE-029': return <RetailPage />;
+          case 'OE-083': return <BioDopPage />;
+          case 'OE-084': return <AbstractCertsPage />;
           case 'OE-023': return <P2PMarketPage />;
           case 'OE-024': return <AuctionsPage />;
           case 'OE-055': return <HistoryPage />;

@@ -91,3 +91,27 @@ describe('M07-S02 — rumore analitico dell’olio riproducibile per seed', asyn
     expect(rng.lognormalMeanOne('sim5:mill:2:phenols', 0.2)).not.toBe(rng.lognormalMeanOne('sim5:mill:1:phenols', 0.2));
   });
 });
+
+describe('M07-S03 — funzioni pure fiere e certificazioni', async () => {
+  const s = await import('@olive/simulation/v3522');
+  const { loadBalance: lb } = await import('@olive/balance/v3522');
+  const r = lb();
+  it('stand, BIO, DOP e certificazioni astratte dal registro', () => {
+    expect(s.fairQuote(r, 'HoReCa', 3)).toMatchObject({ standEur: 15000, prospectFactor: 4, conversionRelative: 0.1, prospects: { min: 120, max: 320 } });
+    expect(() => s.fairQuote(r, 'HoReCa', 5)).toThrow();
+    expect(s.bioQuote(r, 25)).toEqual({ conversionAnnate: 3, initialEur: 1750, annualEur: 1050 });
+    const ok = s.dopCheck(r, { productiveAnnate: 5, qualityLookback: [92, 91, 95], rep: 80, blend: false, ha: 10 });
+    expect(ok.reasons).toEqual([]);
+    expect(s.dopCheck(r, { productiveAnnate: 5, qualityLookback: [92, 89, 95], rep: 80, blend: true, ha: 10 }).reasons).toEqual(['Blend esclusi dalla DOP', 'Qualità sotto 90 in almeno un’annata dello storico']);
+    expect(s.abstractCertifications(r).map((c) => c.name)).toContain('Standard export');
+  });
+  it('3.5.22.9: taglie con resti maggiori, termini d’incasso convertiti una volta, vita del centro vendita', () => {
+    expect(s.sizeCounts(r, 'Gastronomia', 150)).toEqual({ small: 75, medium: 53, large: 22 });
+    expect(s.sizeCounts(r, 'Private label', 5)).toEqual({ small: 2, medium: 2, large: 1 });
+    expect(s.paymentTermRealH(r, 'GDO')).toBeCloseTo(60 * 168 / 365, 12);
+    expect(s.paymentTermRealH(r, 'diretta')).toBe(0);
+    expect(s.retailLifeAnnate(r, 'rented', { endSeasonNo: 5 }, 2)).toBe(4);
+    expect(s.retailLifeAnnate(r, 'owned', null, 2)).toBe(30);
+    expect(s.districtPoolTotals(r)).toMatchObject({ customers: 20785, oilL: 7099600, tableKg: 4517800 });
+  });
+});

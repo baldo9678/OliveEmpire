@@ -15,13 +15,13 @@ import { joinAggregation } from './receivables';
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
  * Implementato ciò che non dipende dai parametri sospesi:
  * - CRM unico aziendale e deduplicato (vincolo per azienda e cliente), capienza degli uffici di tutte le sedi attive.
- * - Agenti: catalogo, costo, capienza e conversione attesa; l'assunzione resta bloccata da P0-15 (i prospect generati
- *   sono clienti individuali con taglia): nessun costo senza effetti.
+ * - Agenti: catalogo, costo, capienza e conversione attesa; l'assunzione resta bloccata finché non esiste la
+ *   pipeline di acquisizione dei prospect: nessun costo senza effetti.
  * - Commesse B2B: accettazione (obbligo) e rifiuto senza penale, coda riordinabile con versione, riserva dell'output
  *   all'ordine compatibile di priorità più alta con riallocazione deterministica; spedizione bloccata da P0-09.
- *   Le offerte nascono dal CRM (P0-15) e dall'aggregazione (P0-16): nessuna offerta inventata.
- * - Centro vendita: livelli dal registro; costruzione bloccata (durata assente dal registro, MIG-DISC-26) e vendite
- *   bloccate da P0-15; su sedi in affitto P0-17.
+ *   L'accettazione impegna il fabbisogno del cliente (P0-15); HoReCa sotto pallet aggregato 24 h (P0-16).
+ * - Centro vendita: livelli dal registro; costruzione 12 h senza SAL (MIG-DISC-26 chiuso), anche su sedi in
+ *   affitto (P0-17 variante A); vendita al tick bloccata dal riferimento NPC (MIG-DISC-27). Vedi retail.ts.
  */
 export const B2B_RES = 'b2b_order';
 const DISPATCH_BLOCK = COMMERCIAL_BLOCKS.freight.message.replace('fuori distretto', 'di confezionato (anche nel distretto)');
