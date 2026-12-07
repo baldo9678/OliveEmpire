@@ -161,6 +161,17 @@ export function paymentTermRealH(reg: BalanceRegistry, channel: string): number 
   return (d * reg.param<number>('clock.season_real_h')) / reg.param<number>('clock.biological_days');
 }
 
+/**
+ * Commissione commerciale di canale (DEC-124): aliquota approvata `packaging.commission`, HoReCa su `HoReCa_agent`
+ * (stessa corrispondenza del catalogo). Nessuna aliquota inventata: canale assente → errore.
+ */
+export function channelCommissionRate(reg: BalanceRegistry, channel: string): number {
+  const rates = reg.param<Record<string, number>>('packaging.commission');
+  const r = rates[channel === 'HoReCa' ? 'HoReCa_agent' : channel];
+  if (r === undefined) throw new Error(`Commissione di canale non definita per ${channel}`);
+  return r;
+}
+
 /** Durata di costruzione del centro vendita in ore reali (MIG-DISC-26): nessuna ulteriore compressione. */
 export function retailBuildRealH(reg: BalanceRegistry): number { return reg.param<number>('commercial.retail.build_real_h'); }
 /**

@@ -32,7 +32,7 @@ import type pg from 'pg';
 const H_MS = 3_600_000; const MIN_MS = 60_000;
 const money = (v: Decimal) => toMoneyString(v);
 const REVENUE: Record<GoodsKind, string> = { fresh: '4000', bulk_container: '4100', packaged: '4200', packaging: '4100' };
-const COGS = '5000'; const FEE_EXPENSE = '5100';
+const COGS = '5000'; const FEE_EXPENSE = '5450'; // DEC-124: commissioni come costo commerciale separato (aliquota P2P approvata 0%)
 export const MARKET_BLOCKS = {
   npcSeed: { reason: 'PARAMETER_PENDING', key: 'market.npc_offer_seed_required', message: 'Offerta NPC finita non calibrata (P0-12): nessuna offerta di fresco, semilavorati o finiti, nessuna disponibilità infinita' },
   antiWash: { reason: 'PARAMETER_PENDING', key: 'progression.p2p_anti_wash', message: 'Soglie anti-wash non calibrate (P0-25): bloccati solo self-trade e aziende con membri comuni; nessun XP P2P' },

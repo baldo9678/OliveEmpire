@@ -81,6 +81,8 @@ Riscrittura CRM/campagne/B2B (MIG-031, 032); retail nuovo (MIG-033); certificazi
 ## M08 — Finanza
 Riuso forte di `finance.ts`, `credit.ts`, `overdraft.ts`, tabelle prestiti e imposte (MIG-035…037). Bloccato in parte da P0-21 (normalizzazione rating).
 
+**Stato 2026-12-07 — M08-S01 implementata** (migrazioni 0051–0052): commissioni di canale separate su 5450 (DEC-124), OE-007 Finanza (liquidità contabile/prenotata/disponibile, credito commerciale e bancario, scadenziario), OE-031 Bilancio (stato patrimoniale, conto economico, rendiconto, indicatori, storico, riconciliazione), istantanee di chiusura d'annata, OE-030 preventivo con conferma bloccata. Riusati: `reconcile` legacy, invarianti d'inventario; censiti rating v1/v3.5.3 e collateral v1 come riferimento. Rating dinamico, patrimonio prudenziale definitivo e DSCR in proposta (`docs/M08_S01_Analisi_e_Proposte.md`). Imposte, previsione OE-089, piano OE-088 e insolvenza OE-090 nelle tranche successive. M09 non avviato.
+
 ## M09 — Ricerca, management, progressione
 Nuovi: ricerca (MIG-039), persistenza manager/HQ (MIG-040, riuso di `adminCost`), XP su VA (MIG-038).
 

@@ -136,6 +136,26 @@ export async function onSeasonOpenAgri(tx: Tx, worldId: string, seasonNo: number
   }
 }
 
+// ------------------------------------------------------------------------------------------------ completezza agronomica
+/**
+ * Robustezza (rilievo M07-S02): un aggiornamento agronomico d'annata fallito non deve lasciare proseguire le operazioni
+ * che ne dipendono con dati incompleti. Incompleto = un evento `AGRI_SLOT_UPDATE` dell'annata già dovuto (`execute_at <= at`)
+ * finito in dead-letter, oppure fallito almeno una volta e in attesa di ripetizione. Il semplice ritardo del worker su un
+ * evento mai tentato non è un fallimento (lo scheduler lo esegue prima degli eventi successivi).
+ */
+export async function agronomyIncomplete(q: Queryable, worldId: string, seasonNo: number, at: Date): Promise<{ dead: number; retrying: number } | null> {
+  const r = await one<{ dead: number; retrying: number }>(q, `SELECT count(*) FILTER (WHERE status = 'dead')::int AS dead,
+      count(*) FILTER (WHERE status IN ('pending','running') AND attempts > 0)::int AS retrying
+    FROM scheduled_events WHERE world_id = $1 AND type = 'AGRI_SLOT_UPDATE' AND (payload->>'seasonNo')::int = $2 AND execute_at <= $3`, [worldId, seasonNo, at]);
+  return r.dead + r.retrying > 0 ? r : null;
+}
+export async function assertAgronomyComplete(q: Queryable, worldId: string, seasonNo: number, at: Date): Promise<void> {
+  const g = await agronomyIncomplete(q, worldId, seasonNo, at);
+  if (g) throw new DomainError('ACTION_BLOCKED', g.dead
+    ? `Aggiornamento agronomico dell'annata ${seasonNo} fallito (${g.dead} in errore): operazione sospesa finché non è recuperato`
+    : `Aggiornamento agronomico dell'annata ${seasonNo} in ripetizione dopo un errore: riprovare a recupero completato`, { reason: 'AGRONOMY_UPDATE_INCOMPLETE', ...g });
+}
+
 // ------------------------------------------------------------------------------------------------ stato d'annata
 /** Riga d'annata; per un appezzamento acquisito ad annata in corso il bilancio parte dal sottointervallo corrente. */
 export async function ensureSeasonRow(tx: Tx, w: WorldV3522, plotId: string, seasonNo: number, firstSlot = 0): Promise<void> {
@@ -213,6 +233,7 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
  */
 export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const w = await loadWorldV3522(tx, worldId); const reg = w.reg;
+  await assertAgronomyComplete(tx, worldId, seasonNo, at); // chiusura (barriera) sospesa se un aggiornamento è fallito
   const rows = await many<{ plot_id: string; closed: boolean }>(tx, 'SELECT plot_id, closed FROM agri_plot_seasons WHERE world_id = $1 AND season_no = $2 ORDER BY plot_id', [worldId, seasonNo]);
   for (const r of rows) {
     if (r.closed) continue;

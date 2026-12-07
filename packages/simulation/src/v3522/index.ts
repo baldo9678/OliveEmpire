@@ -16,3 +16,4 @@ export * from './market';
 export * from './supplier-credit';
 export * from './commercial';
 export * from './commercial-s02';
+export * from './finance';

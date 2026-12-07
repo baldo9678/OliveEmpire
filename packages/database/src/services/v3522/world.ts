@@ -10,6 +10,7 @@ import { loadWorldV3522 } from './context';
 import { onSeasonCloseAgri, onSeasonOpenAgri } from './agri-season';
 import { chargeIndustryForSeason, onSeasonOpenIndustry } from './industry';
 import { chargeRetailForSeason } from './retail';
+import { closeFinanceForSeason } from './finance';
 import type pg from 'pg';
 
 /**
@@ -73,7 +74,7 @@ export async function openSeasonV3522(tx: Tx, worldId: string, seasonNo: number,
 
 /**
  * Chiude l'annata (idempotente) e programma l'apertura della successiva allo stesso istante (dopo, per ordine §2).
- * La chiusura contabile (imposte, chiusura conti economici) appartiene a M08 e verrà agganciata qui.
+ * Chiusura contabile M08-S01: istantanea per azienda (`fin_season_closings`); imposte nella tranche Fiscalità.
  */
 export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number, logicalNow: Date, actor: string): Promise<boolean> {
   const s = await maybeOne<{ status: string; ends_at: Date }>(tx,
@@ -84,6 +85,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await onSeasonCloseAgri(tx, worldId, seasonNo, logicalNow);
   await chargeIndustryForSeason(tx, worldId, seasonNo, logicalNow);
   await chargeRetailForSeason(tx, worldId, seasonNo, logicalNow);
+  await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata
   await tx.query(`UPDATE seasons SET status = 'closed', closed_at = $3 WHERE world_id = $1 AND season_no = $2`, [worldId, seasonNo, logicalNow]);
   await scheduleEvent(tx, { worldId, type: 'SEASON_OPEN', ...eventSpec('SEASON_OPEN'), executeAt: logicalNow, payload: { seasonNo: seasonNo + 1 }, idempotencyKey: `season-open:${seasonNo + 1}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_CLOSED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`, payload: { seasonNo }, actor });

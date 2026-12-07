@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { registerIndustryRoutes } from './routes-industry-v3522';
 import { registerMarketRoutes } from './routes-market-v3522';
 import { registerCommercialRoutes } from './routes-commercial-v3522';
+import { registerFinanceRoutes } from './routes-finance-v3522';
 import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition } from '@olive/simulation/v3522';
 
 /**
@@ -394,4 +395,5 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
   registerIndustryRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
   registerMarketRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
   registerCommercialRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
+  registerFinanceRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
 }

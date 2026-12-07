@@ -31,7 +31,10 @@ async function main() {
   const [mode, email] = process.argv.slice(2);
   const pool = createPool(url, 4);
   const c = await one<{ company_id: string; world_id: string; user_id: string }>(pool, `SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_members m ON m.user_id = u.id JOIN companies co ON co.id = m.company_id WHERE u.email = $1`, [email]);
-  const H = 3_600_000; const now = new Date(); const at = (h: number) => new Date(now.getTime() - h * H);
+  // Stesso orologio dell'API di prova (VIRTUAL_CLOCK_OFFSET_H con ALLOW_VIRTUAL_CLOCK=true): su un mondo appena creato
+  // le date retrodatate della fixture restano successive alla creazione del mondo.
+  const off = process.env.ALLOW_VIRTUAL_CLOCK === 'true' ? Number(process.env.VIRTUAL_CLOCK_OFFSET_H ?? 0) : 0;
+  const H = 3_600_000; const now = new Date(Date.now() + off * H); const at = (h: number) => new Date(now.getTime() - h * H);
   if (mode === 'capital') {
     await withTx(pool, (tx) => postEntry(tx, { companyId: c.company_id, eventId: `e2e-fixture-capital:${c.company_id}`, postingKey: 'fixture', effectiveAt: now, description: 'FIXTURE E2E: apporto di capitale di prova', lines: [{ accountCode: '1000', debit: '200000.00' }, { accountCode: '3000', credit: '200000.00' }] }));
     console.log('capital ok');

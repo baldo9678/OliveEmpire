@@ -8,6 +8,8 @@ export interface ApiConfig {
   production: boolean;
   /** Motore servito da questo processo: un'API serve un solo motore (M01-a). */
   engine: 'legacy' | '3.5.22';
+  /** Solo prove locali: orologio di sistema + offset in ore (richiede ALLOW_VIRTUAL_CLOCK=true, mai in produzione). */
+  clockOffsetH: number | null;
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -24,5 +26,14 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     defaultWorldName: env.DEFAULT_WORLD_NAME || 'Mediterraneo I',
     production,
     engine: env.API_ENGINE === '3.5.22' ? '3.5.22' : 'legacy',
+    clockOffsetH: clockOffset(env, production),
   };
+}
+
+function clockOffset(env: NodeJS.ProcessEnv, production: boolean): number | null {
+  if (env.VIRTUAL_CLOCK_OFFSET_H === undefined || env.VIRTUAL_CLOCK_OFFSET_H === '') return null;
+  if (production || env.ALLOW_VIRTUAL_CLOCK !== 'true') throw new Error('VIRTUAL_CLOCK_OFFSET_H richiede ALLOW_VIRTUAL_CLOCK=true fuori produzione');
+  const h = Number(env.VIRTUAL_CLOCK_OFFSET_H);
+  if (!Number.isFinite(h) || h < 0) throw new Error('VIRTUAL_CLOCK_OFFSET_H non valido');
+  return h;
 }

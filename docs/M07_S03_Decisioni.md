@@ -59,7 +59,7 @@ Esempio di controllo (Privato, olio): 12.000×5 + 6.000×15 + 2.000×30 = 210.00
   - Alla chiusura, `pallet_ready` o `below_pallet`: nessun arrotondamento, nessuna partenza forzata.
   - La partenza resta bloccata da P0-09.
 - **DEC-123 — Conversione dei termini.** Ore reali = giorni simulati × `clock.season_real_h` / `clock.biological_days`, applicata una sola volta; scadenza = istante di fatturazione + termine. Evento `RECEIVABLE_DUE` → incasso 1000/1100, idempotente, anche oltre la chiusura dell'annata e in recupero offline.
-- **DEC-124 — Fatturazione B2B alla partenza.**
+- **DEC-124 — Fatturazione B2B alla partenza.** *Risolta il 2026-12-07 (M08-S01): commissioni separate su 5450 all'incasso, vedi `docs/M08_S01_Analisi_e_Proposte.md` §1.*
   - `invoiceB2BOrder` registra ricavo 4200/1100 al valore dell'ordine, COGS 5000/1200 e un credito in `com_receivables`.
   - Le commissioni di canale non sono contabilizzate: la loro registrazione non è stata approvata. Proposta: rettifica del ricavo alla fatturazione.
   - Il gancio è pronto ma non raggiungibile in produzione finché P0-09 blocca la spedizione.

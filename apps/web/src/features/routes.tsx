@@ -25,6 +25,7 @@ import { AuctionsPage, MarketPage, P2PMarketPage } from './pages/market/MarketPa
 import { UlivetiPage } from './pages/land/UlivetiPage';
 import { useSession } from './session';
 import { SupplierCreditPage } from './pages/finance/SupplierCredit';
+import { BalancePage, FinancePage } from './pages/finance/FinancePages';
 import { CampaignsPage, CatalogPage, CommercialPage } from './pages/commercial/CommercialPages';
 import { B2BPage, CrmPage, RetailPage } from './pages/commercial/CommercialS02Pages';
 import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03Pages';
@@ -74,6 +75,8 @@ export function Routes() {
           case 'OE-071': return <LotExpiryPage />;
           case 'OE-079': return <TransitPage />;
           case 'OE-081': return <SupplierCreditPage />;
+          case 'OE-007': return <FinancePage />;
+          case 'OE-031': return <BalancePage />;
           case 'OE-080': return <ContainersPage />;
           case 'OE-005': return <MarketPage />;
           case 'OE-006': return <CommercialPage />;

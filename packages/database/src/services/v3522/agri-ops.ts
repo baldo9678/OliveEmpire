@@ -18,7 +18,7 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 import { assertPlotsNotAtAuction } from './auctions';
 import { bookResources, consumeCashReservation, consumeReservedLot, releaseLotReservation, releaseResources, reserveCashV3522, reserveLot } from './reservations';
 import { DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT, ensureLocation, ownedMachineRows } from './agri-assets';
-import { ensureSeasonRow } from './agri-season';
+import { assertAgronomyComplete, ensureSeasonRow } from './agri-season';
 import type pg from 'pg';
 
 /**
@@ -294,6 +294,7 @@ export async function harvestQuote(tx: Tx, worldId: string, companyId: string, r
   if ([...ownTools, ...machines].some((m) => m.districtId !== req.districtId)) throw new DomainError('DISTRICT_MISMATCH', 'Mezzi e attrezzi lavorano solo nel loro distretto');
   const penalty = reg.param<number[]>('agriculture.harvest.table_quality_penalty')[METHOD_INDEX[req.method]]!;
   const items: Array<Parameters<typeof finishPlan>[1][number]> = [];
+  await assertAgronomyComplete(tx, worldId, c.season, now); // niente raccolto su bilancio idrico incompleto
   for (const p of plots) {
     const win = cultivarHarvestWindows(reg, p.cultivar);
     const window = req.destination === 'table' ? win.table : win.oil;
@@ -571,6 +572,7 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
   const already = Number((p.detail.plannedOutKg as number | undefined) ?? 0);
   const delta = planned - already;
   if (delta <= 1e-9) return;
+  await assertAgronomyComplete(tx, w.id, p.season_no, at); // il tick ripete finché lo stato agronomico non è completo
   const cr = await cropNow(tx, w, p.plot_id, p.season_no);
   const take = Math.max(0, Math.min(delta, cr?.harvestableKg ?? 0));
   const costPerKg = D(p.cost_eur).div(target);

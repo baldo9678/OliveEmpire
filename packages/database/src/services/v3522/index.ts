@@ -89,4 +89,5 @@ export * from './commercial-s02';
 export * from './customers';
 export * from './retail';
 export * from './receivables';
+export * from './finance';
 export * from './commercial-s03';

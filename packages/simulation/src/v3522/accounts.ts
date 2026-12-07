@@ -33,6 +33,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '5000', name: 'Costo del venduto', type: 'expense' },
   { code: '5100', name: 'Costi operativi diretti non capitalizzati', type: 'expense' },
   { code: '5200', name: 'Canoni di locazione', type: 'expense' },
+  { code: '5450', name: 'Commissioni commerciali di canale', type: 'expense' },
   { code: '5600', name: 'Ammortamenti', type: 'expense' },
   { code: '5700', name: 'Ricerca e sviluppo', type: 'expense' },
   { code: '5800', name: 'Perdite su scorte deperite', type: 'expense' },

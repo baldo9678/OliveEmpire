@@ -4,7 +4,7 @@ import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
-import { useApi } from '../../session';
+import { useApi, useSession } from '../../session';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), Commesse B2B e priorità (OE-028), Centro vendita diretta (OE-029).
@@ -73,7 +73,7 @@ export function CrmPage() {
 
 // ------------------------------------------------------------------------------------------------ OE-028
 interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null }
-interface B2B { aggregation: { windowH: number }; receivables: { openEur: string; rows: Array<{ id: string; channel: string; amountEur: string; issuedAt: string; dueAt: string; status: string }> }; offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
+interface B2B { aggregation: { windowH: number }; receivables: { openEur: string; openCommissionEur: string; openNetExpectedEur: string; rows: Array<{ id: string; channel: string; amountEur: string; commissionRate: number | null; commissionEur: string | null; netExpectedEur: string | null; netCollectedEur: string | null; issuedAt: string; dueAt: string; status: string }> }; offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
 const refLabel = (k: string) => k.split('|').join(' · ');
 export function B2BPage() {
   const b = useApi<B2B>('/commercial/b2b');
@@ -134,9 +134,11 @@ export function B2BPage() {
         <p className="oe-meta">Penalità di ritardo: {d.penalties.tiers.map((t) => `${pct(t.fraction, 0)} dopo ${t.after_h} h`).join(', ')} (scaglione più alto, non sommato); fallimento {pct(d.penalties.failure, 0)}.</p>
       </Card>}
       <Card title="Crediti verso clienti">
-        <p className="oe-meta">Aperti: <Money value={d.receivables.openEur} />. Incasso automatico alla scadenza del termine del canale (HoReCa 30, grossisti e distributori 45, GDO e private label 60 giorni simulati); aggregazione sotto pallet in finestre di {d.aggregation.windowH} ore reali.</p>
+        <p className="oe-meta">Aperti (lordo): <Money value={d.receivables.openEur} /> · commissioni di canale <Money value={d.receivables.openCommissionEur} /> (costo commerciale, conto 5450) · incasso netto previsto <Money value={d.receivables.openNetExpectedEur} />. Incasso automatico alla scadenza del termine del canale (HoReCa 30, grossisti e distributori 45, GDO e private label 60 giorni simulati); aggregazione sotto pallet in finestre di {d.aggregation.windowH} ore reali.</p>
         {d.receivables.rows.length ? <DataTable caption="Crediti (conto 1100)" rows={d.receivables.rows} rowId={(x) => x.id} columns={[
-          { key: 'c', header: 'Canale', render: (x) => x.channel }, { key: 'a', header: 'Importo', align: 'right', render: (x) => <Money value={x.amountEur} /> },
+          { key: 'c', header: 'Canale', render: (x) => x.channel }, { key: 'a', header: 'Lordo', align: 'right', render: (x) => <Money value={x.amountEur} /> },
+          { key: 'k', header: 'Commissione', align: 'right', render: (x) => (x.commissionEur === null ? 'all’incasso' : <><Money value={x.commissionEur} /> ({pct(x.commissionRate ?? 0, 1)})</>) },
+          { key: 'n', header: 'Netto', align: 'right', render: (x) => (x.netCollectedEur ? <Money value={x.netCollectedEur} /> : x.netExpectedEur ? <Money value={x.netExpectedEur} /> : '—') },
           { key: 'i', header: 'Emesso', render: (x) => when(x.issuedAt) }, { key: 'd', header: 'Scadenza', render: (x) => when(x.dueAt) }, { key: 's', header: 'Stato', render: (x) => (x.status === 'open' ? 'aperto' : 'incassato') }]} />
           : <EmptyState title="Nessun credito" kind="no_data" message="I crediti nascono alla partenza degli ordini (bloccata da P0-09)." />}
       </Card>
@@ -154,6 +156,7 @@ interface Retail { levels: Array<{ level: number; areaM2: number; capexEur: numb
 interface WhLot { id: string; reference: string | null; units: number }
 export function RetailPage() {
   const r = useApi<Retail>('/commercial/retail');
+  const { refresh } = useSession(); // la liquidità in intestazione cambia con prenotazioni e riscossioni
   const [lvl, setLvl] = useState<Record<string, number>>({}); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null); const [busy, setBusy] = useState(false);
   const [price, setPrice] = useState<Record<string, string>>({});
   const keys = useRef(new Map<string, string>());
@@ -163,7 +166,7 @@ export function RetailPage() {
   const d = r.data;
   async function act(id: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(true); setMsg(null);
-    try { await fn(); keys.current.delete(id); setMsg({ tone: 'info', text: ok }); r.reload(); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Operazione non riuscita') }); } finally { setBusy(false); }
+    try { await fn(); keys.current.delete(id); setMsg({ tone: 'info', text: ok }); r.reload(); await refresh(); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Operazione non riuscita') }); } finally { setBusy(false); }
   }
   const dis = busy ? { disabledReason: 'Operazione in corso' } : {};
   return (

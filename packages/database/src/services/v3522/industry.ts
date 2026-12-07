@@ -168,7 +168,7 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
   return {
     playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, expansions,
     construction: { blocked: null, route: '/stabilimenti/costruzione' },
-    financing: { blocked: block('MODULE', 'Finanziamenti finalizzati e SAL finanziati arrivano con la finanza (M08): solo liquidità propria') },
+    financing: { blocked: block('MODULE', 'Finanziamenti finalizzati non ancora attivi (M08, P0-21 e parametri del credito da approvare): solo liquidità propria, prenotata all’avvio e pagata al completamento') },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
     retailOnRental: { blocked: null, route: '/commerciale/retail', note: 'Centro vendita consentito anche su complesso in affitto (3.5.22.9, variante A): ammortamento entro la durata residua, residuo a 5950 alla cessazione' },
     rules: ['Affitto solo di complessi completi con tre edifici dello stesso livello; nessun affitto di edificio singolo, nessuna proprietà mista, nessun riscatto.',

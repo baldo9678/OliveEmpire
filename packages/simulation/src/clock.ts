@@ -11,6 +11,18 @@ export interface Clock {
 export const systemClock: Clock = { now: () => new Date() };
 
 /**
+ * Orologio di sistema spostato in avanti di un offset fisso (solo prove locali su un mondo appena creato: le fixture
+ * e2e possono così collocare le date di prova dopo la creazione del mondo invece che prima). Stessi vincoli del
+ * VirtualClock: ammesso solo con ALLOW_VIRTUAL_CLOCK=true fuori produzione; offset ≥ 0, scorre col tempo reale.
+ */
+export function offsetClock(offsetHours: number, opts: { allowVirtual: boolean }): Clock {
+  if (!opts.allowVirtual) throw new Error('Orologio con offset non ammesso in questo ambiente');
+  if (!Number.isFinite(offsetHours) || offsetHours < 0) throw new Error('Offset dell’orologio non valido');
+  const ms = offsetHours * 3_600_000;
+  return { now: () => new Date(Date.now() + ms) };
+}
+
+/**
  * Clock virtuale per test e simulazioni isolate (§3). Va creato esplicitamente
  * con `allowVirtual: true`, che l'applicazione concede solo se ALLOW_VIRTUAL_CLOCK=true
  * e NODE_ENV !== 'production'. Mai nei mondi pubblici.

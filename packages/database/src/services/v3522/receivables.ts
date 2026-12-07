@@ -1,6 +1,6 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { ACCOUNT, aggregationGroup, eventSpec, packFormat, paymentTermRealH } from '@olive/simulation/v3522';
+import { ACCOUNT, aggregationGroup, channelCommissionRate, eventSpec, packFormat, paymentTermRealH } from '@olive/simulation/v3522';
 import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
@@ -15,6 +15,8 @@ import { consumeReservedLot } from './reservations';
  * - Alla partenza di un ordine coperto: ricavo 4200 e costo del venduto; credito su 1100 con scadenza dal termine del
  *   canale (`payment_terms_sim_days`, convertito una sola volta in ore reali); incasso automatico alla scadenza con
  *   un evento dello scheduler (offline, idempotente, anche oltre il confine d'annata), mai un secondo ricavo.
+ * - DEC-124: ricavo e credito lordi; la commissione di canale (`packaging.commission`, fissata alla fatturazione) è
+ *   un costo commerciale su 5450 registrato all'incasso: 1000 netto + 5450 commissione = 1100 lordo. Nessuna duplicazione.
  * - Nessuna insolvenza, mora, factoring o anticipo su fatture (M08). La partenza resta bloccata da P0-09 per tutte le
  *   consegne che richiedono trasporto: questa funzione è il punto di registrazione che la partenza userà.
  * - Aggregazione: ordini HoReCa sotto-pallet compatibili (SKU, canale, territorio, Qmin, contratto) restano aperti per
@@ -24,6 +26,8 @@ import { consumeReservedLot } from './reservations';
 const money = (d: Decimal) => toMoneyString(d);
 const H = 3_600_000;
 export const RECEIVABLE_ACCOUNT = '1100'; const REVENUE = '4200'; const COGS = '5000';
+/** DEC-124: commissioni commerciali di canale, costo separato (codice legacy «Commissioni di mercato»). */
+export const COMMISSION_ACCOUNT = '5450';
 export const B2B_CHANNEL_TERMS: Record<string, string> = { HoReCa: 'HoReCa', grossista: 'grossista', distributore: 'distributore', GDO: 'GDO', private_label: 'private_label', diretta: 'diretta', ecommerce: 'ecommerce' };
 
 /**
@@ -49,31 +53,57 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   const termKey = B2B_CHANNEL_TERMS[o.channel];
   if (!termKey) throw new DomainError('VALIDATION_ERROR', `Termine d'incasso non definito per il canale ${o.channel}`);
   const dueAt = new Date(at.getTime() + Math.round(paymentTermRealH(w.reg, termKey) * H));
-  const rec = await one<{ id: string }>(tx, 'INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-    [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt]);
+  const rate = channelCommissionRate(w.reg, o.channel);
+  const commission = revenue.times(rate).toDecimalPlaces(2);
+  const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission)]);
   await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, version = version + 1 WHERE id = $1`, [o.id]);
   if (dueAt.getTime() <= at.getTime()) await collectReceivable(tx, rec.id, at);
   else await scheduleEvent(tx, { worldId: w.id, type: 'RECEIVABLE_DUE', ...eventSpec('RECEIVABLE_DUE'), executeAt: dueAt, payload: { receivableId: rec.id }, idempotencyKey: `receivable:${rec.id}` });
-  await writeOutbox(tx, { worldId: w.id, companyId: o.company_id, type: 'B2B_ORDER_DISPATCHED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { revenueEur: money(revenue), dueAt: dueAt.toISOString() }, actor: 'engine:3.5.22' });
+  await writeOutbox(tx, { worldId: w.id, companyId: o.company_id, type: 'B2B_ORDER_DISPATCHED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { revenueEur: money(revenue), commissionEur: money(commission), dueAt: dueAt.toISOString() }, actor: 'engine:3.5.22' });
   return { receivableId: rec.id, dueAt, created: true };
 }
 
-/** Incasso alla scadenza (evento, idempotente): 1000 ← 1100, nessun nuovo ricavo. */
+/**
+ * Incasso alla scadenza (evento, idempotente): 1000 netto + 5450 commissione ← 1100 lordo, nessun nuovo ricavo.
+ * Credito emesso prima di DEC-124 (commissione non fissata): aliquota dallo snapshot Balance del mondo, persistita.
+ */
 export async function collectReceivable(tx: Tx, receivableId: string, at: Date): Promise<boolean> {
-  const r = await maybeOne<{ id: string; company_id: string; amount_eur: string; status: string }>(tx, 'SELECT id, company_id, amount_eur::text, status FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
+  const r = await maybeOne<{ id: string; world_id: string; company_id: string; channel: string; amount_eur: string; status: string; commission_eur: string | null }>(tx,
+    'SELECT id, world_id, company_id, channel, amount_eur::text, status, commission_eur::text FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
   if (!r || r.status !== 'open') return false;
+  let commission = r.commission_eur === null ? null : D(r.commission_eur);
+  if (commission === null) {
+    const rate = channelCommissionRate((await loadWorldV3522(tx, r.world_id)).reg, r.channel);
+    commission = D(r.amount_eur).times(rate).toDecimalPlaces(2);
+    await tx.query('UPDATE com_receivables SET commission_rate = $2, commission_eur = $3 WHERE id = $1', [r.id, rate, money(commission)]);
+  }
+  const net = D(r.amount_eur).minus(commission);
   await lockOwnCash(tx, r.company_id);
-  await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: 'Incasso credito verso cliente alla scadenza',
-    lines: [{ accountCode: ACCOUNT.CASH, debit: r.amount_eur }, { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
-  await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2 WHERE id = $1`, [r.id, at]);
+  await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: `Incasso credito verso cliente alla scadenza (${r.channel})`,
+    lines: [{ accountCode: ACCOUNT.CASH, debit: money(net) }, ...(commission.gt(0) ? [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }] : []), { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
+  await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2, net_collected_eur = $3 WHERE id = $1`, [r.id, at, money(net)]);
   return true;
 }
 
 export async function receivablesView(q: Queryable, companyId: string) {
-  const rows = await many<{ id: string; order_id: string; channel: string; amount_eur: string; issued_at: Date; due_at: Date; status: string; collected_at: Date | null }>(q,
-    'SELECT id, order_id, channel, amount_eur::text, issued_at, due_at, status, collected_at FROM com_receivables WHERE company_id = $1 ORDER BY due_at, id', [companyId]);
-  const open = rows.filter((r) => r.status === 'open').reduce((a, r) => a.plus(r.amount_eur), D(0));
-  return { openEur: money(open), rows: rows.map((r) => ({ id: r.id, orderId: r.order_id, channel: r.channel, amountEur: r.amount_eur, issuedAt: r.issued_at.toISOString(), dueAt: r.due_at.toISOString(), status: r.status, collectedAt: r.collected_at?.toISOString() ?? null })) };
+  const rows = await many<{ id: string; order_id: string; channel: string; amount_eur: string; commission_eur: string | null; commission_rate: string | null; net_collected_eur: string | null; issued_at: Date; due_at: Date; status: string; collected_at: Date | null }>(q,
+    `SELECT id, order_id, channel, amount_eur::text, commission_eur::text, commission_rate::text, net_collected_eur::text, issued_at, due_at, status, collected_at
+       FROM com_receivables WHERE company_id = $1 ORDER BY due_at, id`, [companyId]);
+  const open = rows.filter((r) => r.status === 'open');
+  const sum = (xs: typeof rows, f: (r: (typeof rows)[number]) => string | null) => money(xs.reduce((a, r) => a.plus(f(r) ?? 0), D(0)));
+  return {
+    openEur: sum(open, (r) => r.amount_eur),
+    /** Commissioni fissate sui crediti aperti; crediti anteriori a DEC-124 senza commissione fissata contati a parte. */
+    openCommissionEur: sum(open, (r) => r.commission_eur),
+    openNetExpectedEur: money(open.filter((r) => r.commission_eur !== null).reduce((a, r) => a.plus(r.amount_eur).minus(r.commission_eur!), D(0))),
+    openWithoutCommission: open.filter((r) => r.commission_eur === null).length,
+    rows: rows.map((r) => ({
+      id: r.id, orderId: r.order_id, channel: r.channel, amountEur: r.amount_eur, commissionRate: r.commission_rate === null ? null : Number(r.commission_rate), commissionEur: r.commission_eur,
+      netExpectedEur: r.commission_eur === null ? null : money(D(r.amount_eur).minus(r.commission_eur)), netCollectedEur: r.net_collected_eur,
+      issuedAt: r.issued_at.toISOString(), dueAt: r.due_at.toISOString(), status: r.status, collectedAt: r.collected_at?.toISOString() ?? null,
+    })),
+  };
 }
 
 /**

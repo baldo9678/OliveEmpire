@@ -167,12 +167,24 @@ describe('Crediti verso clienti e incassi a 30, 45 e 60 giorni simulati', () => 
     expect(await acct(A.companyId, '1100')).toBeCloseTo(1950, 2);
     const rev0 = await acct(A.companyId, '4200');
     expect(rev0).toBeCloseTo(1950 + 0, 2);
+    // DEC-124: commissione di canale fissata alla fatturazione (packaging.commission, HoReCa → HoReCa_agent)
+    const fixed = await many<{ ch: string; r: string; c: string }>(pool, 'SELECT channel AS ch, commission_rate::text AS r, commission_eur::text AS c FROM com_receivables WHERE id = ANY($1::uuid[]) ORDER BY due_at', [recs.map((r) => r.id)]);
+    expect(fixed.map((x) => [x.ch, Number(x.r), x.c])).toEqual([['HoReCa', 0.025, '16.25'], ['distributore', 0.02, '13.00'], ['GDO', 0.015, '9.75']]);
+    // credito emesso prima di DEC-124 (commissione non fissata): all'incasso aliquota dallo snapshot, mai zero
+    await pool.query('UPDATE com_receivables SET commission_rate = NULL, commission_eur = NULL WHERE id = $1', [recs[1]!.id]);
+    expect(await acct(A.companyId, '5450')).toBe(0); // nessuna commissione prima dell'incasso
     // incassi offline in ordine di scadenza: 30 gg (13,8 h) prima del confine, 45 e 60 gg dopo
     await goTo(issued + 14);
     expect(await acct(A.companyId, '1100')).toBeCloseTo(1300, 2);
     await goTo(SEASON + 30);
     expect(await acct(A.companyId, '1100')).toBeCloseTo(0, 2);
     expect(await acct(A.companyId, '4200')).toBeCloseTo(rev0, 2); // nessun secondo ricavo
+    expect(await acct(A.companyId, '5450')).toBeCloseTo(39, 2); // 16,25 + 13,00 + 9,75, costo commerciale separato
+    const cashIn = await one<{ d: string }>(pool, `SELECT coalesce(sum(l.debit), 0)::text AS d FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+      WHERE e.company_id = $1 AND a.code = '1000' AND e.event_id = ANY($2::text[])`, [A.companyId, recs.map((r) => `receivable:${r.id}`)]);
+    expect(Number(cashIn.d)).toBeCloseTo(1950 - 39, 2); // incasso netto
+    const done = await many<{ c: string; n: string }>(pool, 'SELECT commission_eur::text AS c, net_collected_eur::text AS n FROM com_receivables WHERE id = ANY($1::uuid[]) ORDER BY due_at', [recs.map((r) => r.id)]);
+    expect(done).toEqual([{ c: '16.25', n: '633.75' }, { c: '13.00', n: '637.00' }, { c: '9.75', n: '640.25' }]);
     const st = await many<{ s: string; c: Date }>(pool, 'SELECT status AS s, collected_at AS c FROM com_receivables WHERE id = ANY($1::uuid[]) ORDER BY due_at', [recs.map((r) => r.id)]);
     expect(st.every((r, k) => r.s === 'collected' && r.c.getTime() === recs[k]!.due.getTime())).toBe(true);
     expect(recs[2]!.due.getTime()).toBeGreaterThan(at(SEASON).getTime()); // scadenza oltre il confine d'annata
