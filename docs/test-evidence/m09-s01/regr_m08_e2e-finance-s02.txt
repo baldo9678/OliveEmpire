@@ -1,0 +1,37 @@
+PASS desktop OE-089 nessun flusso contrattuale: stato vuoto con motivo
+PASS desktop OE-089 fido concesso/utilizzato 0, richiesta bloccata con motivo DSCR
+PASS desktop OE-089 merci invendute escluse
+shot desktop-41-previsione
+PASS desktop OE-081 riconciliazione 2000 = sottoregistro
+PASS desktop OE-081 base del massimale: patrimonio prudenziale (3.5.22.10)
+shot desktop-42-fornitori
+PASS desktop OE-007 tre grandezze: PN contabile, prudenziale operativo, garanzie sui beni finanziati
+PASS desktop OE-007 nessun finanziamento: stato vuoto con motivo
+PASS desktop OE-030 rinnovo impianto: finanziamento strumentale (DEC-149), nessuna nuova ipoteca sul terreno
+PASS desktop OE-030 simulazione: 10 rate, prima quota interessi 2.450 €
+PASS desktop OE-030 simulazione: conferma dall'acquisto del bene
+shot desktop-43-simulazione
+PASS desktop OE-031 fiscalità: 25%, 5 annate, 24 h, nessuna IVA, regime dall'annata 1
+PASS desktop OE-031 oneri finanziari e commissioni da regolare esposti
+PASS desktop OE-031 riconciliazione completa (finanziamenti, imposte, commissioni)
+shot desktop-46-bilancio-fisco
+PASS desktop nessun errore in console
+PASS mobile OE-089 nessun flusso contrattuale: stato vuoto con motivo
+PASS mobile OE-089 fido concesso/utilizzato 0, richiesta bloccata con motivo DSCR
+PASS mobile OE-089 merci invendute escluse
+shot mobile-41-previsione
+PASS mobile OE-081 riconciliazione 2000 = sottoregistro
+PASS mobile OE-081 base del massimale: patrimonio prudenziale (3.5.22.10)
+shot mobile-42-fornitori
+PASS mobile OE-007 tre grandezze: PN contabile, prudenziale operativo, garanzie sui beni finanziati
+PASS mobile OE-007 nessun finanziamento: stato vuoto con motivo
+PASS mobile OE-030 rinnovo impianto: finanziamento strumentale (DEC-149), nessuna nuova ipoteca sul terreno
+PASS mobile OE-030 simulazione: 10 rate, prima quota interessi 2.450 €
+PASS mobile OE-030 simulazione: conferma dall'acquisto del bene
+shot mobile-43-simulazione
+PASS mobile OE-031 fiscalità: 25%, 5 annate, 24 h, nessuna IVA, regime dall'annata 1
+PASS mobile OE-031 oneri finanziari e commissioni da regolare esposti
+PASS mobile OE-031 riconciliazione completa (finanziamenti, imposte, commissioni)
+shot mobile-46-bilancio-fisco
+PASS mobile nessun errore in console
+RISULTATO 28/28

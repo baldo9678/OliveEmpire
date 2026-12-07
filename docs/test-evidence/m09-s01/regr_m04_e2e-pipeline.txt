@@ -1,0 +1,63 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+PASS desktop: OE-060 preventivo: costo complessivo, terreno, liquidità prenotata al 100% (3.5.22.4, niente SAL), finanziamento M08
+shot desktop-01-costruzione-sal
+PASS desktop: OE-060 produzione L5 bloccata al livello giocatore 1 (conferma disabilitata)
+PASS desktop: OE-059 ampliamento magazzino L1 → L2 a 29.800,00 € in 12 h, indipendente (bloccato solo dal livello giocatore 1)
+shot desktop-02-ampliamenti
+olives ok {"created":true,"campaignId":"1472d70f-0cdd-456b-ab24-fc5c90dafb5b","readyAt":"2026-12-09T15:51:45.349Z","costEur":"576.00"} 
+PASS desktop: fixture olive fresche in coda e campagna DO retrodatate
+PASS desktop: OE-061 crivellatura e molitura con capacità e tre lavori completati
+PASS desktop: OE-061 politica d'ingresso e filtro selezionabili
+PASS desktop: OE-061 senza overflow orizzontale
+shot desktop-03-coda
+PASS desktop: OE-062 esito 2.000 kg nelle vasche con costo e genealogia
+shot desktop-04-esito-crivellatura
+PASS desktop: OE-019 matrice vasche: grandi DO mature, medie in attesa
+shot desktop-05-matrice-vasche
+PASS desktop: OE-063 anteprima GR con resa, scarto, costo, durata 70 h
+shot desktop-06-campagna-anteprima
+PASS desktop: OE-063 vasca media in maturazione dopo la conferma
+PASS desktop: OE-064 per DO solo i percorsi del registro (schiacciate SC)
+PASS desktop: OE-064 catena SC con resa e costo prima della conferma; senza macchina SC la conferma è bloccata
+shot desktop-07-secondaria
+PASS desktop: OE-066 analisi con classe, fenoli, evoluzione e generazione dal frantoio
+PASS desktop: OE-066 senza overflow orizzontale
+shot desktop-08-analisi-olio
+PASS desktop: OE-067 costo 1,00 € per 100 L; fusti/IBC bloccati M05
+shot desktop-09-travaso
+PASS desktop: OE-067 dopo il travaso due serbatoi con olio
+shot desktop-10-cisterne-dopo-travaso
+PASS desktop: nessun errore JavaScript
+capital ok 
+PASS mobile: fixture capitale di prova
+PASS mobile: OE-060 preventivo: costo complessivo, terreno, liquidità prenotata al 100% (3.5.22.4, niente SAL), finanziamento M08
+shot mobile-01-costruzione-sal
+PASS mobile: OE-060 produzione L5 bloccata al livello giocatore 1 (conferma disabilitata)
+PASS mobile: OE-059 ampliamento magazzino L1 → L2 a 29.800,00 € in 12 h, indipendente (bloccato solo dal livello giocatore 1)
+shot mobile-02-ampliamenti
+olives ok {"created":true,"campaignId":"6e0fd308-9189-468a-b1e1-a18ef8901dcc","readyAt":"2026-12-09T15:52:01.467Z","costEur":"576.00"} 
+PASS mobile: fixture olive fresche in coda e campagna DO retrodatate
+PASS mobile: OE-061 crivellatura e molitura con capacità e tre lavori completati
+PASS mobile: OE-061 politica d'ingresso e filtro selezionabili
+PASS mobile: OE-061 senza overflow orizzontale
+shot mobile-03-coda
+PASS mobile: OE-062 esito 2.000 kg nelle vasche con costo e genealogia
+shot mobile-04-esito-crivellatura
+PASS mobile: OE-019 matrice vasche: grandi DO mature, medie in attesa
+shot mobile-05-matrice-vasche
+PASS mobile: OE-063 anteprima GR con resa, scarto, costo, durata 70 h
+shot mobile-06-campagna-anteprima
+PASS mobile: OE-063 vasca media in maturazione dopo la conferma
+PASS mobile: OE-064 per DO solo i percorsi del registro (schiacciate SC)
+PASS mobile: OE-064 catena SC con resa e costo prima della conferma; senza macchina SC la conferma è bloccata
+shot mobile-07-secondaria
+PASS mobile: OE-066 analisi con classe, fenoli, evoluzione e generazione dal frantoio
+PASS mobile: OE-066 senza overflow orizzontale
+shot mobile-08-analisi-olio
+PASS mobile: OE-067 costo 1,00 € per 100 L; fusti/IBC bloccati M05
+shot mobile-09-travaso
+PASS mobile: OE-067 dopo il travaso due serbatoi con olio
+shot mobile-10-cisterne-dopo-travaso
+PASS mobile: nessun errore JavaScript
+RISULTATO 38/38

@@ -29,6 +29,7 @@ import { BalancePage, FinancePage, ForecastPage, LoanPage } from './pages/financ
 import { CampaignsPage, CatalogPage, CommercialPage } from './pages/commercial/CommercialPages';
 import { B2BPage, CrmPage, RetailPage } from './pages/commercial/CommercialS02Pages';
 import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03Pages';
+import { ManagementPage, ResearchPage, TechTreePage } from './pages/research/ResearchPages';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -93,6 +94,9 @@ export function Routes() {
           case 'OE-024': return <AuctionsPage />;
           case 'OE-055': return <HistoryPage />;
           case 'OE-095': return <PremiumCalendarPage />;
+          case 'OE-008': return <ResearchPage />;
+          case 'OE-033': return <TechTreePage />;
+          case 'OE-032': return <ManagementPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;
         }
       }}

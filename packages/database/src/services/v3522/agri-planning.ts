@@ -145,7 +145,7 @@ export async function startRenewal(pool: pg.Pool, i: { worldId: string; companyI
     const r = await one<{ id: string }>(tx, `INSERT INTO agri_renewals(world_id, company_id, plot_id, season_no, ha, cost_eur, duration_real_h, age_before, age_after, started_at, ready_at, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [i.worldId, i.companyId, i.plotId, season, q.ha, q.costEur, q.durationRealH, q.ageNow, q.ageAfter, i.now, ready, w.balanceVersionId, i.idempotencyKey]);
     if (i.financing) { // DEC-149: finanziamento strumentale solo su terreno acquistato; garanzia il solo nuovo impianto; starter non finanziabile
-      const starter = !!(await maybeOne(tx, 'SELECT 1 FROM starter_grants WHERE plot_id = $1', [i.plotId]));
+      const starter = !!(await maybeOne(tx, 'SELECT 1 FROM agri_plots WHERE id = $1 AND origin = \'starter_grant\'', [i.plotId]));
       await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'grove_renewal', assetAccount: IRRIGATION_ASSET_ACCOUNT, sourceType: RENEWAL_SOURCE, sourceRef: r.id, assetPriceEur: q.costEur, assetLifeAnnate: null,
         collateral: { kind: 'grove_renewal', assetRef: i.plotId, componentRef: r.id, owned: !starter, starterConcession: starter, onRentedProperty: false, bookValueEur: null } }, i.financing, i.now);
     } else await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: RENEWAL_SOURCE, sourceId: r.id, amount: q.costEur });
@@ -161,7 +161,7 @@ export async function completeRenewal(tx: Tx, renewalId: string, at: Date): Prom
     'SELECT world_id, company_id, plot_id, season_no, cost_eur::text, age_after, status FROM agri_renewals WHERE id = $1 FOR UPDATE', [renewalId]);
   if (!r || r.status === 'completed') return false;
   await lockOwnCash(tx, r.company_id);
-  const owned = !(await maybeOne(tx, 'SELECT 1 FROM starter_grants WHERE plot_id = $1', [r.plot_id])) && !!(await maybeOne(tx, 'SELECT 1 FROM agri_plots WHERE id = $1 AND company_id = $2', [r.plot_id, r.company_id]));
+  const owned = !(await maybeOne(tx, 'SELECT 1 FROM agri_plots WHERE id = $1 AND origin = \'starter_grant\'', [r.plot_id])) && !!(await maybeOne(tx, 'SELECT 1 FROM agri_plots WHERE id = $1 AND company_id = $2', [r.plot_id, r.company_id]));
   const pay = await settlePurchase(tx, { companyId: r.company_id, sourceType: RENEWAL_SOURCE, sourceRef: renewalId, totalEur: r.cost_eur, at, cash: { sourceType: RENEWAL_SOURCE, sourceId: renewalId }, verify: { owned } });
   await postEntry(tx, { companyId: r.company_id, eventId: `agri-renewal:${renewalId}`, postingKey: 'capex', effectiveAt: at, description: `Rinnovo dell’impianto arboreo (CAPEX biologico, non acquisto di terreno)${pay.loanId ? ' con finanziamento strumentale' : ''}`,
     lines: [{ accountCode: IRRIGATION_ASSET_ACCOUNT, debit: r.cost_eur }, ...pay.lines] });

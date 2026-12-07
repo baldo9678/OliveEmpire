@@ -66,7 +66,9 @@ export async function creditContext(q: Queryable, w: WorldV3522, companyId: stri
 }
 async function quoteFor(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal): Promise<LoanQuote> {
   const price = D(p.assetPriceEur);
-  const col: CollateralInput = { ...p.collateral, priceEur: price, alreadyEncumbered: await encumbered(q, p.collateral.kind, p.collateral.componentRef) };
+  // escutibilità (M09-S01): il bene (o il terreno del rinnovo) non deve essere in vendita all'asta
+  const onSale = !!(await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_id::text = $1 AND status = 'active'`, [p.collateral.assetRef]));
+  const col: CollateralInput = { ...p.collateral, priceEur: price, alreadyEncumbered: await encumbered(q, p.collateral.kind, p.collateral.componentRef), onSale };
   return loanQuote(w.reg, { purpose: p.purpose, assetPriceEur: price, requestedEur: D(f.principalEur), durationAnnate: f.annate }, await creditContext(q, w, companyId, at, availableCash, { collateral: col, assetLifeAnnate: p.assetLifeAnnate }));
 }
 /** Preventivo del finanziamento di un acquisto (nessuna scrittura). */
@@ -134,7 +136,9 @@ export async function settlePurchase(tx: Tx, i: { companyId: string; sourceType:
     'SELECT id, kind, value_eur::text, financeable_eur::text, status, component_ref FROM fin_collateral WHERE commitment_id = $1 FOR UPDATE', [c.id]);
   // seconda verifica della garanzia prima dell'erogazione
   const dup = await maybeOne(tx, `SELECT 1 FROM fin_collateral WHERE kind = $1 AND component_ref = $2 AND status <> 'released' AND id <> $3`, [col.kind, col.component_ref, col.id]);
-  if (!i.verify.owned || dup || col.status !== 'reserved' || D(c.principal_eur).gt(col.financeable_eur))
+  const assetRef = (await one<{ a: string }>(tx, 'SELECT asset_ref AS a FROM fin_collateral WHERE id = $1', [col.id])).a;
+  const onSale = !!(await maybeOne(tx, `SELECT 1 FROM mkt_auctions WHERE asset_id::text = $1 AND status = 'active'`, [assetRef]));
+  if (!i.verify.owned || dup || onSale || col.status !== 'reserved' || D(c.principal_eur).gt(col.financeable_eur))
     throw new DomainError('ACTION_BLOCKED', 'Garanzia non più verificata all’erogazione: finanziamento non erogabile', { reason: 'COLLATERAL_RECHECK_FAILED' });
   const w = await loadWorldV3522(tx, c.world_id);
   if (D(c.own_share_eur).gt(0)) await consumeCashReservation(tx, c.company_id, OWN_SHARE_SOURCE, c.id, c.own_share_eur);

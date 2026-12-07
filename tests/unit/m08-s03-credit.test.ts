@@ -37,6 +37,7 @@ describe('Garanzie', () => {
     expect(collateralCheck({ ...base, owned: false }, 0.8, D(1)).code).toBe('COLLATERAL_NOT_OWNED');
     expect(collateralCheck({ ...base, onRentedProperty: true }, 0.8, D(1)).code).toBe('COLLATERAL_RENTED');
     expect(collateralCheck({ ...base, alreadyEncumbered: true }, 0.8, D(1)).code).toBe('COLLATERAL_DUPLICATE');
+    expect(collateralCheck({ ...base, kind: 'grove_renewal', onSale: true }, 0.6, D(1)).code).toBe('COLLATERAL_ON_SALE'); // M09-S01: escutibilità
   });
   it('rinnovo arboreo: strumentale (LTV 60%, 3–8 annate); concessione starter non finanziabile', () => {
     const q = loanQuote(reg, { purpose: 'grove_renewal', assetPriceEur: D(20000), requestedEur: D(12000), durationAnnate: 5 },

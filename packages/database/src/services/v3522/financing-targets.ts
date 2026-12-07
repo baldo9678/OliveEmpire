@@ -61,7 +61,7 @@ export async function purchaseFinancingQuote(q: Queryable, worldId: string, comp
     p = { purpose: 'upgrade', assetAccount: '1530', sourceType: 'ind_upgrade', sourceRef: NEW, assetPriceEur: toMoneyString(cost), assetLifeAnnate: life, collateral: asset('asset_upgrade', a.id) };
   } else {
     const rq = await renewalQuote(q, worldId, companyId, t.plotId, now);
-    const starter = !!(await maybeOne(q, 'SELECT 1 FROM starter_grants WHERE plot_id = $1', [t.plotId]));
+    const starter = !!(await maybeOne(q, 'SELECT 1 FROM agri_plots WHERE id = $1 AND origin = \'starter_grant\'', [t.plotId]));
     p = { purpose: 'grove_renewal', assetAccount: '1510', sourceType: 'agri_renewal', sourceRef: NEW, assetPriceEur: rq.costEur, assetLifeAnnate: null,
       collateral: asset('grove_renewal', t.plotId, { owned: !starter, starterConcession: starter }) };
   }

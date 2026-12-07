@@ -481,7 +481,7 @@ export function dscrServiceHeadroom(averageOperatingCashFlow: Decimal | null, ex
 
 // ------------------------------------------------------------------------------------------------ garanzie
 export type CollateralKind = 'land_plot' | 'site' | 'site_expansion' | 'ind_asset' | 'asset_upgrade' | 'grove_renewal';
-export interface CollateralInput { kind: CollateralKind; owned: boolean; starterConcession: boolean; onRentedProperty: boolean; alreadyEncumbered: boolean; priceEur: Decimal; bookValueEur: Decimal | null }
+export interface CollateralInput { kind: CollateralKind; owned: boolean; starterConcession: boolean; onRentedProperty: boolean; alreadyEncumbered: boolean; priceEur: Decimal; bookValueEur: Decimal | null; onSale?: boolean }
 /**
  * Garanzia (approvata 3.5.22.10): solo il bene acquistato con il finanziamento, di proprietà; valore finanziabile =
  * min(prezzo, valore contabile applicabile) × LTV. Escluse concessione starter, migliorie su immobili in affitto,
@@ -495,6 +495,7 @@ export function collateralCheck(c: CollateralInput, ltv: number, principalEur: D
   if (!c.owned) return out('COLLATERAL_NOT_OWNED', 'Il bene finanziato non è di proprietà dell’azienda');
   if (c.onRentedProperty) return out('COLLATERAL_RENTED', 'Miglioria non cedibile su immobile in affitto: non costituisce garanzia');
   if (c.alreadyEncumbered) return out('COLLATERAL_DUPLICATE', 'Garanzia già costituita sullo stesso bene');
+  if (c.onSale) return out('COLLATERAL_ON_SALE', 'Bene in vendita all’asta: garanzia non escutibile');
   if (principalEur.gt(fin)) return out('COLLATERAL_INSUFFICIENT', `Importo oltre il valore finanziabile ${m2(fin)} € (min(prezzo, valore contabile) × LTV ${Math.round(ltv * 100)}%)`);
   return out(null, null);
 }

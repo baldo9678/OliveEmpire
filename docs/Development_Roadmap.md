@@ -152,7 +152,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 
 Tranche di consultazione mockup (proprietà primaria):
 
-- M09-S01: OE-008 Ricerca & Sviluppo; OE-032 Management; OE-033 Albero delle tecnologie.
+- M09-S01: OE-008 Ricerca & Sviluppo; OE-032 Management; OE-033 Albero delle tecnologie. — implementata 2026-12-07 (vedi `Implementation_Status.md`).
 - M09-S02: OE-037 Progressione e achievement; OE-091 Assunzione manager e convenienza; OE-092 Avvio ricerca e pagamento per annata.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.

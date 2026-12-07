@@ -137,7 +137,7 @@ async function writeRating(tx: Tx, w: WorldV3522, companyId: string, i: { season
   const prev = await currentRating(tx, w, companyId);
   const closed = (await closings(tx, companyId)).length;
   const r = ratingUpdate(w.reg, inp.n, { closedAnnate: closed, punctuality: inp.P.score, serviceCapacity: inp.S.score, equity: inp.E.score,
-    previousClass: prev.computedAt ? prev.cls : null, severeInsolvency: i.severe, negativeEquity: D(inp.prudential.equityEur).lt(0) });
+    previousClass: prev.computedAt ? prev.cls : null, severeInsolvency: i.severe, negativeEquity: D(inp.prudential.bookEquityEur).lt(0) }); // P0-21: «Patrimonio netto negativo» = PN contabile
   const details = { obligationsDueEur: inp.P.dueEur, operatingCashFlow: inp.ocf, debtServiceEur: inp.serviceEur, prudential: inp.prudential, equityRatio: inp.E.ratio, weights: w.reg.param<number[]>('finance.rating_weights') };
   const ins = await maybeOne<{ id: string }>(tx, `INSERT INTO fin_ratings(world_id, company_id, season_no, kind, score, raw_class, class, previous_class, reason, punctuality, service_capacity, equity_score, dscr, details, computed_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (company_id, season_no) WHERE kind = 'annual' DO NOTHING RETURNING id`,
@@ -165,7 +165,7 @@ async function overdueItems(q: Queryable, companyId: string): Promise<OverdueIte
 export async function creditStatusView(q: Queryable, w: WorldV3522, companyId: string, at: Date) {
   const items = await overdueItems(q, companyId);
   const plan = await maybeOne<{ n: number }>(q, `SELECT count(*)::int AS n FROM fin_loans WHERE company_id = $1 AND product = 'restructuring' AND status = 'active'`, [companyId]);
-  const eq = await creditEquityBase(q, w, companyId);
+  const eq = D((await prudentialPosition(q, w, companyId)).bookEquityEur); // Master §13: «frazione PN positivo», «PN negativo è condizione distinta» (PN contabile)
   const s = creditState({ overdue: items, planActive: (plan?.n ?? 0) > 0, at: at.getTime(), graceH: w.reg.param<number>('finance.grace_h'), equityEur: eq, severeFraction: w.reg.param<number>('finance.severe_overdue_equity_fraction') });
   const t = await maybeOne<{ over_threshold_since: Date | null; severe_since: Date | null }>(q, 'SELECT over_threshold_since, severe_since FROM fin_credit_status WHERE company_id = $1', [companyId]);
   const durH = w.reg.param<number>('finance.severe_duration_h');
@@ -185,8 +185,8 @@ export async function creditStateBlocks(q: Queryable, w: WorldV3522, companyId: 
   return out;
 }
 /**
- * Aggiorna il timer dell'insolvenza grave: arretrato oltre `finance.severe_overdue_equity_fraction` × patrimonio
- * prudenziale positivo ininterrottamente per `finance.severe_duration_h` → insolvenza grave (rating CCC straordinario).
+ * Aggiorna il timer dell'insolvenza grave: arretrato oltre `finance.severe_overdue_equity_fraction` × PN contabile
+ * positivo (Master §13) ininterrottamente per `finance.severe_duration_h` → insolvenza grave (rating CCC straordinario).
  * Il timer si azzera quando l'arretrato rientra sotto la soglia. Idempotente; ricontrollo programmato finché esistono arretrati.
  */
 export async function refreshCreditStatus(tx: Tx, worldId: string, companyId: string, at: Date): Promise<void> {

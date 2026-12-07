@@ -10,6 +10,7 @@ import { loadWorldV3522 } from './context';
 import { onSeasonCloseAgri, onSeasonOpenAgri } from './agri-season';
 import { chargeIndustryForSeason, onSeasonOpenIndustry } from './industry';
 import { chargeRetailForSeason } from './retail';
+import { chargeResearchCentersForSeason } from './research';
 import { closeFinanceForSeason } from './finance';
 import { assessTaxesForSeason } from './taxes';
 import { rateCompaniesForSeason } from './credit';
@@ -88,6 +89,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await onSeasonCloseAgri(tx, worldId, seasonNo, logicalNow);
   await chargeIndustryForSeason(tx, worldId, seasonNo, logicalNow);
   await chargeRetailForSeason(tx, worldId, seasonNo, logicalNow);
+  await chargeResearchCentersForSeason(tx, worldId, seasonNo, logicalNow); // M09-S01: opex dei centri di ricerca attivi
   await assessTaxesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S02: imposta d'annata prima dell'istantanea
   await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata
   await rateCompaniesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S03: rating d'annata (P0-21) sull'istantanea

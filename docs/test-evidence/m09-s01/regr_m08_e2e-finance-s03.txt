@@ -1,0 +1,59 @@
+PASS desktop OE-007 startup: rating BBB 65 dinamico
+PASS desktop OE-007 patrimonio prudenziale base operativa
+PASS desktop OE-030 startup: DSCR non dimostrabile, finanziamento non approvabile
+shot desktop-51-startup-rifiuto
+revenue revenue ok 
+PASS desktop FIXTURE ricavi dell'annata 1
+PASS mobile OE-007 startup: rating BBB 65 dinamico
+PASS mobile OE-007 patrimonio prudenziale base operativa
+PASS mobile OE-030 startup: DSCR non dimostrabile, finanziamento non approvabile
+shot mobile-51-startup-rifiuto
+revenue revenue ok 
+PASS mobile FIXTURE ricavi dell'annata 1
+drain drain ok 
+PASS FIXTURE avanzamento eventi fino alla chiusura dell'annata 1
+PASS desktop OE-007 rating aggiornato alla chiusura dell'annata 1 (A, una classe)
+PASS desktop OE-030 importo oltre LTV: verifica fallita con il motivo
+PASS desktop OE-030 preventivo: mutuo immobiliare 3,00%, rata e 7 verifiche positive
+shot desktop-52-preventivo-mutuo
+PASS desktop OE-007 garanzia attiva sul complesso: 80% del valore
+PASS desktop OE-007 impegnato = 120.000 €
+shot desktop-53-finanza-garanzie
+PASS desktop OE-088 piano: 10 rate programmate, tasso 3,00%, garanzia dichiarata
+PASS desktop OE-088 senza overflow
+shot desktop-54-piano
+withdraw withdraw ok 347486.50 
+PASS desktop FIXTURE prelievo dei soci (liquidità a zero)
+PASS mobile OE-007 rating aggiornato alla chiusura dell'annata 1 (A, una classe)
+PASS mobile OE-030 importo oltre LTV: verifica fallita con il motivo
+PASS mobile OE-030 preventivo: mutuo immobiliare 3,00%, rata e 7 verifiche positive
+shot mobile-52-preventivo-mutuo
+PASS mobile OE-007 garanzia attiva sul complesso: 80% del valore
+PASS mobile OE-007 impegnato = 120.000 €
+shot mobile-53-finanza-garanzie
+PASS mobile OE-088 piano: 10 rate programmate, tasso 3,00%, garanzia dichiarata
+PASS mobile OE-088 senza overflow
+shot mobile-54-piano
+withdraw withdraw ok 347486.50 
+PASS mobile FIXTURE prelievo dei soci (liquidità a zero)
+drain drain ok 
+PASS FIXTURE avanzamento eventi oltre scadenza e grace
+PASS desktop OE-090 insolvente: rata oltre la grace, nuovo credito bloccato
+shot desktop-55-insolvenza-piano
+PASS desktop OE-090 rate scadute nel piano (rate € 0,00), imposte ancora esigibili, nuovo credito bloccato
+PASS desktop OE-007 piano di rientro tra i finanziamenti
+PASS desktop OE-090 senza overflow
+shot desktop-56-piano-attivo
+PASS desktop OE-031 riconciliazione completa con interessi scaduti e garanzie
+shot desktop-57-riconciliazione
+PASS desktop nessun errore in console
+PASS mobile OE-090 insolvente: rata oltre la grace, nuovo credito bloccato
+shot mobile-55-insolvenza-piano
+PASS mobile OE-090 rate scadute nel piano (rate € 0,00), imposte ancora esigibili, nuovo credito bloccato
+PASS mobile OE-007 piano di rientro tra i finanziamenti
+PASS mobile OE-090 senza overflow
+shot mobile-56-piano-attivo
+PASS mobile OE-031 riconciliazione completa con interessi scaduti e garanzie
+shot mobile-57-riconciliazione
+PASS mobile nessun errore in console
+RISULTATO 38/38

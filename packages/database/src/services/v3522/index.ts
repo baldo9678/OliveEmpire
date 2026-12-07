@@ -24,6 +24,7 @@ import { closeAggregation, collectReceivable } from './receivables';
 import { payInstallment } from './loans';
 import { payTax } from './taxes';
 import { refreshCreditStatus } from './credit';
+import { completeResearch, researchStepDue } from './research';
 
 export * from './context';
 export * from './world';
@@ -85,6 +86,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     RECEIVABLE_DUE: async ({ tx, event, logicalNow }) => { await collectReceivable(tx, String(event.payload.receivableId), logicalNow); },
     LOAN_PAYMENT: async ({ tx, event, logicalNow }) => { await payInstallment(tx, String(event.payload.loanId), Number(event.payload.n), logicalNow); },
     TAX_PAYMENT: async ({ tx, event, logicalNow }) => { await payTax(tx, String(event.payload.companyId), Number(event.payload.seasonNo), logicalNow); },
+    RD_STEP: async ({ tx, event, logicalNow }) => { await researchStepDue(tx, String(event.payload.projectId), Number(event.payload.n), logicalNow); },
+    RD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeResearch(tx, String(event.payload.projectId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
@@ -100,4 +103,5 @@ export * from './loans';
 export * from './taxes';
 export * from './credit';
 export * from './financing-targets';
+export * from './research';
 export * from './commercial-s03';

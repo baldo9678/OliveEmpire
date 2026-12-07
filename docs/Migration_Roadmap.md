@@ -90,6 +90,8 @@ Riuso forte di `finance.ts`, `credit.ts`, `overdraft.ts`, tabelle prestiti e imp
 ## M09 — Ricerca, management, progressione
 Nuovi: ricerca (MIG-039), persistenza manager/HQ (MIG-040, riuso di `adminCost`), XP su VA (MIG-038).
 
+**Stato 2026-12-07 — M09-S01 implementata** (migrazione 0055, Balance/Master 3.5.22.10 invariati): dominio ricerca (livelli per area, progetti, rate per annata su 5700, pausa e ripresa, completamento una volta, opex del centro alla chiusura, eventi `RD_STEP`/`RD_COMPLETE`), albero delle tecnologie con prerequisiti, consultazione del management (ruoli, livelli, contratti, compatibilità HQ, costo amministrativo indicativo non addebitato); OE-008, OE-033, OE-032. Bloccati con motivo: costruzione del centro (P0-10, quindi nessun avvio di ricerca in produzione), retrofit e benefici operativi (P0-11, classificazione dei costi), assunzioni (M09-S02), XP (decisioni 1–2). Proposte in `docs/M09_S01_Proposte_e_Decisioni.md`. M09-S02 non avviata.
+
 ## M10 — Consorzi
 Nuovo integrale (MIG-041). Bloccato in parte da P0-24.
 
