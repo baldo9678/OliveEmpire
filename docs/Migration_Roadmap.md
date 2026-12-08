@@ -105,6 +105,8 @@ Nuovo integrale (MIG-041). Bloccato in parte da P0-24.
 
 **Stato 2026-12-08 — M11-S02 completata** (Master/Balance 3.5.22.14, 3.5.22.13 archiviata, migrazione 0060): vacanza attiva (eventi interni sospesi e riprogrammati, obblighi e incassi verso terzi alle scadenze originali, budget 336/672 h, rientro anticipato e automatico, perdita alimentare), consiglieri senza deroghe, avvisi d'inattività 30/60/83, Premium amministrativo di test, piano da saturazione con conversione automatica in 12 annate dopo 24 h. Eliminazione per inattività non attiva (`account.inactive_liquidation_rules` pending). Decisioni: `docs/M11_S02_Decisioni_e_Proposte.md`; preparazione M12: `docs/M12_Preparazione.md`.
 
+**Stato 2026-12-08 — M12-A01 completata** (sola analisi, Master/Balance 3.5.22.14 invariati): registro classificato delle 167 decisioni aperte, liquidazione L-1…L-13, parametri sospesi con registro dei distretti e struttura della matrice P0-09, proposta P0-12, piano di bilanciamento. Nessuna implementazione.
+
 ## M11 — Account, Premium, vacanza
 Riuso `subscriptions`, calendario premium (MIG-042); nuovo vacanza/inattività (MIG-043).
 

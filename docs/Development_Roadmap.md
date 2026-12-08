@@ -193,6 +193,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - Criteri di uscita: Evidenze riproducibili, nessuna lacuna critica, parametri approvati, nessun test dichiarato senza esecuzione.
 - Stato iniziale: da verificare nel repository; nessuna implementazione attestata.
 - Nessun mockup dedicato obbligatorio; consultare riferimenti specifici solo per test/audit.
+- M12-A01: consolidamento normativo — completata 2026-12-08 (sola analisi): `docs/M12_A01_Registro_Decisioni.md`, `docs/M12_A01_Parametri_Pending.md`, `docs/M12_A01_Liquidazione.md`, `docs/M12_A01_Piano_Bilanciamento.md`.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.
 
