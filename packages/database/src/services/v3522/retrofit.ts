@@ -11,7 +11,7 @@
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
-import { effectiveInLevel, eventSpec, machineInBenefit, retrofitQuote } from '@olive/simulation/v3522';
+import { machineEffectiveInLevel, eventSpec, machineInBenefit, retrofitQuote } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
@@ -38,7 +38,7 @@ export async function retrofitQuoteFor(q: Queryable, worldId: string, companyId:
   if (a.kind !== 'machine') blocks.push({ code: 'NOT_MACHINE', reason: 'Retrofit IN solo sulle macchine industriali' });
   if (a.status !== 'active') blocks.push({ code: 'BUSY', reason: a.status === 'end_of_life' ? 'Macchina a fine vita: nessun retrofit' : 'Macchina non operativa (installazione, upgrade o retrofit in corso)' });
   if (target <= a.in_level) blocks.push({ code: 'NO_NEW_LEVEL', reason: target === 0 ? 'Nessun livello di ricerca IN completato' : `Tecnologia IN ${a.in_level} già installata: completa un livello IN superiore` });
-  const eff = effectiveInLevel(w.reg, a.in_level, target); // livelli senza componente fisica: già efficaci, mai pagati
+  const eff = a.kind === 'machine' && a.family ? machineEffectiveInLevel(w.reg, a.family, a.in_level, target) : 0; // livelli senza componente fisica: già efficaci, mai pagati
   if (target > a.in_level && eff >= target) blocks.splice(0, blocks.length, ...blocks.filter((b) => b.code !== 'NO_NEW_LEVEL'), { code: 'NO_NEW_LEVEL', reason: `Livelli IN fino a ${eff} senza componente fisica: benefici già applicati senza retrofit` });
   const qt = a.kind === 'machine' && target > eff ? retrofitQuote(w.reg, { fromLevel: eff, toLevel: target, machineTechnicalEur: a.technical_eur, machineLevel: a.level }) : null;
   return { assetId: a.id, family: a.family, machineLevel: a.level, installedLevel: Math.max(a.in_level, eff), targetLevel: target, technicalEur: money(a.technical_eur), quote: qt,

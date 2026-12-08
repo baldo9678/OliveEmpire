@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { drainDue, many, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
+import { drainDue, many, maybeOne, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { loadBalance } from '@olive/balance/v3522';
 import { VirtualClock } from '@olive/simulation';
 import { assignSizes, districtPoolTotals, paymentTermRealH, sizeCounts } from '@olive/simulation/v3522';
@@ -159,6 +159,11 @@ describe('Crediti verso clienti e incassi a 30, 45 e 60 giorni simulati', () => 
       const inv = await withTx(pool, (tx) => v3522.invoiceB2BOrder(tx, o, clock.now()));
       expect(inv.created).toBe(true);
       expect((await withTx(pool, (tx) => v3522.invoiceB2BOrder(tx, o, clock.now()))).created).toBe(false); // idempotente
+      // M10-S01 (DEC-177 corretta): ricavo alla partenza, nessun XP finché la consegna non è confermata
+      expect(await maybeOne(pool, `SELECT 1 FROM prog_xp_events WHERE event_id LIKE $1`, [`%${o}`])).toBeNull();
+      expect((await withTx(pool, (tx) => v3522.confirmB2BDelivery(tx, o, clock.now()))).confirmed).toBe(true);
+      expect((await withTx(pool, (tx) => v3522.confirmB2BDelivery(tx, o, clock.now()))).confirmed).toBe(false); // idempotente
+      expect((await many(pool, `SELECT 1 FROM prog_xp_events WHERE event_id = $1`, [`b2b-delivery:${o}`])).length).toBe(1);
       const termH = (days * SEASON) / reg.param<number>('clock.biological_days');
       expect(paymentTermRealH(reg, channel)).toBeCloseTo(termH, 9);
       expect(inv.dueAt.getTime()).toBe(at(issued).getTime() + Math.round(termH * H));
@@ -286,7 +291,7 @@ describe('Centro vendita: costruzione 12 h senza SAL, affitto (variante A), ammo
     const xp = await many<{ source: string; revenue_net_eur: string; ext_cost_eur: string; va_eur: string; xp: string }>(pool, `SELECT source, revenue_net_eur::text, ext_cost_eur::text, va_eur::text, xp::text FROM prog_xp_events WHERE company_id = $1 AND source = 'retail'`, [A.companyId]);
     expect(xp).toHaveLength(1);
     const b2b = await many<{ event_id: string }>(pool, `SELECT event_id FROM prog_xp_events WHERE company_id = $1 AND source = 'b2b'`, [A.companyId]);
-    expect(b2b.length).toBeGreaterThan(0); expect(b2b.every((e) => e.event_id.startsWith('b2b-dispatch:'))).toBe(true); // consegne B2B confermate, una per ordine
+    expect(b2b.length).toBeGreaterThan(0); expect(b2b.every((e) => e.event_id.startsWith('b2b-delivery:'))).toBe(true); // consegne B2B confermate (non la partenza), una per ordine
     expect(new Set(b2b.map((e) => e.event_id)).size).toBe(b2b.length);
     expect(xp[0]!.source).toBe('retail');
     expect(Number(xp[0]!.revenue_net_eur)).toBeCloseTo(Number(sales.r), 2);

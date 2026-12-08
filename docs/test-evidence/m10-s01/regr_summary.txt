@@ -1,0 +1,20 @@
+m09/e2e-m09-s02 RISULTATO 32/32
+m09/e2e-research-s01 RISULTATO 40/40
+m04/e2e-industry RISULTATO 36/36
+m04/e2e-lifecycle RISULTATO 8/18
+m04/e2e-pipeline RISULTATO 12/18
+m05/e2e-warehouse RISULTATO 44/48
+m06/e2e-market RISULTATO 44/48
+m07/e2e-commercial RISULTATO 32/32
+m07/e2e-commercial-s02 RISULTATO 34/34
+m07/e2e-commercial-s03 RISULTATO 40/40
+m08/e2e-finance RISULTATO 38/38
+m08/e2e-finance-s02 RISULTATO 28/28
+p0-13/e2e-supplier-credit RISULTATO 38/38
+DONE
+m04/e2e-lifecycle (epoch 30/11, orologio fixture +48 h) RISULTATO 28/28
+m04/e2e-pipeline (epoch 30/11, orologio fixture +48 h) RISULTATO 38/38
+m05/e2e-warehouse (epoch 30/11, orologio fixture +48 h) RISULTATO 48/48
+m06/e2e-market (epoch 30/11, orologio fixture +48 h) RISULTATO 48/48
+DONE2
+m08/e2e-finance-s03 (orologio orchestrato) RISULTATO 38/38

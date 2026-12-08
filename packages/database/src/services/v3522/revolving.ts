@@ -116,6 +116,21 @@ export async function coverWithRevolving(tx: Tx, i: { companyId: string; use: Re
   await tx.query('UPDATE fin_revolving SET used_eur = used_eur + $2 WHERE id = $1', [r.id, money(draw)]);
   return draw;
 }
+/**
+ * Disponibile del fido utilizzabile oggi per un uso ammesso (senza utilizzarlo): 0 se l'uso è escluso, se ci sono
+ * interessi non pagati, aumenti bloccati o stati di credito ostativi. Serve ai preventivi automatici (es. budget di
+ * irrigazione) per non fermarsi quando la sola cassa non basta.
+ */
+export async function revolvingDrawable(tx: Tx, i: { companyId: string; use: RevolvingUse; at: Date }): Promise<Decimal> {
+  const r = await activeRevolving(tx, i.companyId);
+  if (!r) return D(0);
+  const w = await loadWorldV3522(tx, r.world_id);
+  if (!m09s02Active(w) || !w.reg.param<string[]>('finance.revolving_eligible_uses').includes(i.use)) return D(0);
+  if (D(r.interest_due_eur).gt(0) || r.increase_blocked) return D(0);
+  if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
+  const a = D(r.granted_eur).minus(r.used_eur);
+  return a.gt(0) ? a : D(0);
+}
 /** Rientro automatico da un incasso: min(utilizzato, incasso, liquidità libera), nella stessa transazione dell'incasso. */
 export async function repayFromCollection(tx: Tx, i: { companyId: string; collectedEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
   const r0 = await activeRevolving(tx, i.companyId, true);

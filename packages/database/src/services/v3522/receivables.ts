@@ -67,12 +67,32 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   // competenza: la commissione è un costo dello stesso periodo del ricavo, con obbligazione verso il canale fino all'incasso
   if (commission.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'commission', effectiveAt: at, description: `Commissione di canale maturata (${o.channel}, ${(rate * 100).toLocaleString('it-IT')}%)`,
     lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }, { accountCode: COMMISSION_PAYABLE_ACCOUNT, credit: money(commission) }] });
-  await awardXp(tx, { worldId: w.id, companyId: o.company_id, eventId: ev, source: 'b2b', revenueNetEur: revenue.minus(commission), extCostEur: ext, at }); // M09-S02: XP a consegna confermata
-  await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, version = version + 1 WHERE id = $1`, [o.id]);
+  // M10-S01 (correzione DEC-177): alla partenza si rileva il ricavo, ma l'XP matura solo alla consegna confermata
+  // (`confirmB2BDelivery`); si fissano qui ricavo netto e costo esterno della merce effettivamente partita.
+  await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, dispatched_at = $2, xp_revenue_net_eur = $3, xp_ext_cost_eur = $4, version = version + 1 WHERE id = $1`,
+    [o.id, at, money(revenue.minus(commission)), ext.toFixed(4)]);
   if (dueAt.getTime() <= at.getTime()) await collectReceivable(tx, rec.id, at);
   else await scheduleEvent(tx, { worldId: w.id, type: 'RECEIVABLE_DUE', ...eventSpec('RECEIVABLE_DUE'), executeAt: dueAt, payload: { receivableId: rec.id }, idempotencyKey: `receivable:${rec.id}` });
   await writeOutbox(tx, { worldId: w.id, companyId: o.company_id, type: 'B2B_ORDER_DISPATCHED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { revenueEur: money(revenue), commissionEur: money(commission), dueAt: dueAt.toISOString() }, actor: 'engine:3.5.22' });
   return { receivableId: rec.id, dueAt, created: true };
+}
+
+/**
+ * Consegna confermata di un ordine B2B partito (idempotente): XP aziendale sul VA della merce consegnata (DEC-177
+ * corretta, Master §14 «XP a consegna confermata»). Ricavo e credito restano quelli rilevati alla partenza; nessun XP
+ * per ordini non partiti. Oggi la partenza resta bloccata da P0-09: questa funzione è il punto di registrazione che
+ * l'evento d'arrivo della spedizione userà.
+ */
+export async function confirmB2BDelivery(tx: Tx, orderId: string, at: Date): Promise<{ confirmed: boolean }> {
+  const o = await maybeOne<{ id: string; world_id: string; company_id: string; status: string; dispatched_at: Date | null; xp_revenue_net_eur: string | null; xp_ext_cost_eur: string | null }>(tx,
+    'SELECT id, world_id, company_id, status, dispatched_at, xp_revenue_net_eur::text, xp_ext_cost_eur::text FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
+  if (!o) throw new DomainError('NOT_FOUND', 'Ordine inesistente');
+  if (o.status === 'delivered') return { confirmed: false };
+  if (o.status !== 'dispatched') throw new DomainError('ACTION_BLOCKED', 'Consegna confermabile solo per un ordine partito', { reason: 'NOT_DISPATCHED' });
+  if (o.dispatched_at && at.getTime() < o.dispatched_at.getTime()) throw new DomainError('VALIDATION_ERROR', 'Consegna anteriore alla partenza');
+  await tx.query(`UPDATE com_b2b_orders SET status = 'delivered', delivered_at = $2, version = version + 1 WHERE id = $1`, [o.id, at]);
+  if (o.xp_revenue_net_eur !== null) await awardXp(tx, { worldId: o.world_id, companyId: o.company_id, eventId: `b2b-delivery:${o.id}`, source: 'b2b', revenueNetEur: D(o.xp_revenue_net_eur), extCostEur: D(o.xp_ext_cost_eur ?? 0), at });
+  return { confirmed: true };
 }
 
 /**

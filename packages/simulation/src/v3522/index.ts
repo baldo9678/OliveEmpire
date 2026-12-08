@@ -18,3 +18,4 @@ export * from './commercial';
 export * from './commercial-s02';
 export * from './finance';
 export * from './research';
+export * from './consortium';

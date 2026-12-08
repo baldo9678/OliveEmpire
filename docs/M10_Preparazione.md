@@ -1,6 +1,6 @@
 # M10 — Preparazione (Consorzi)
 
-Data: 2026-12-08 · Base: Master/Balance 3.5.22.11 · Roadmap: `docs/Development_Roadmap.md` (M10, dipendenze M01, M05–M09), `docs/Migration_Roadmap.md` (MIG-041, bloccato in parte da P0-24). Documento di preparazione: **M10 non è avviato** e nulla di quanto segue è implementato o approvato.
+Data: 2026-12-08 · Base: Master/Balance 3.5.22.11 · Roadmap: `docs/Development_Roadmap.md` (M10, dipendenze M01, M05–M09), `docs/Migration_Roadmap.md` (MIG-041, bloccato in parte da P0-24). Documento di preparazione redatto prima dell'avvio. **Aggiornamento 2026-12-08:** M10-S01 autorizzata e implementata; esito, interpretazioni e proposte (incluso P0-24) in `docs/M10_S01_Decisioni_e_Proposte.md`. Le otto decisioni del §5 restano da approvare.
 
 ## 1. Parametri bloccanti
 

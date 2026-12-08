@@ -166,7 +166,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 
 Tranche di consultazione mockup (proprietà primaria):
 
-- M10-S01: OE-009 Consorzio; OE-034 Aste consortili; OE-035 Conferimento commesse consortili.
+- M10-S01: OE-009 Consorzio; OE-034 Aste consortili; OE-035 Conferimento commesse consortili. — implementata 2026-12-08 (generazione delle commesse bloccata da P0-12/P0-24/P0-09; vedi `Implementation_Status.md`).
 - M10-S02: OE-036 Licenze e specialisti; OE-093 Fondo consortile e donazione; OE-094 Commessa consortile fallita.
 - M10-S03: OE-100 Mobile — commessa consortile e garanzia.
 

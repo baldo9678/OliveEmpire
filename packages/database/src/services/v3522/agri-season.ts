@@ -10,6 +10,7 @@ import {
 import type { BalanceRegistry } from '@olive/balance/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
+import { coverWithRevolving, revolvingDrawable } from './revolving';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
@@ -202,7 +203,8 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
         quota = normalQuotaMm(reg, need, seedMeanRainSlots(reg, p.district_id), etShapeSlots(reg)) * reg.param<number[]>('agriculture.climate.quota_factors')[cl.drought_class]! * pol.quotaShare;
         await tx.query('UPDATE agri_plot_seasons SET quota_mm = $3 WHERE plot_id = $1 AND season_no = $2', [p.id, seasonNo, quota.toFixed(6)]);
       }
-      const cash = Number(await lockOwnCash(tx, p.company_id));
+      // M10-S01 (fido, uso ammesso «acqua ed energia»): la liquidità per l'irrigazione autorizzata comprende il fido disponibile.
+      const cash = Number(await lockOwnCash(tx, p.company_id)) + Number(await revolvingDrawable(tx, { companyId: p.company_id, use: 'water_energy', at }));
       const budgetLeft = Math.max(0, Math.min(Number(irr.budget_eur_season) - Number(s.water_cost_eur), cash));
       irrigation = { policy: pol, quotaRemainingMm: Math.max(0, quota - Number(s.irrigation_mm)), budgetRemainingMm: budgetLeft / (unitPerMmHa * ha) };
     }
@@ -211,6 +213,7 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
     const early = RECOVERED_EARLY_WATER_MONTHS.includes(slotMonth(reg, slot)) ? ws.rainIn + eff * ws.irrigMm : 0;
     const cost = D(ws.irrigMm * ha * unitPerMmHa).toDecimalPlaces(2);
     if (cost.gt(0)) {
+      await coverWithRevolving(tx, { companyId: p.company_id, use: 'water_energy', amountEur: cost, ref: `agri-water:${p.id}:${seasonNo}:${slot}`, at }); // sola parte scoperta
       await postEntry(tx, { companyId: p.company_id, eventId: `agri-water:${p.id}:${seasonNo}:${slot}`, postingKey: 'water', effectiveAt: at,
         description: `Irrigazione ${(ws.irrigMm * ha * 10).toFixed(1)} m³ (acqua e funzionamento)`, lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: toMoneyString(cost) }, { accountCode: ACCOUNT.CASH, credit: toMoneyString(cost) }] });
     }

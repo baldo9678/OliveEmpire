@@ -1,7 +1,7 @@
 import { DomainError } from '@olive/shared';
 import { D, Decimal, toMoneyString } from '@olive/simulation';
 import {
-  effectiveInLevel, machineInBenefit,
+  machineEffectiveInLevel, machineInBenefit,
   ACCOUNT, TABLE_METHODS, ageOil, calibreGroup, campaignBlock, campaignQuote, conditionLoss, constructionQuote, crCost, eventSpec, frCost, generateOilLot,
   machineRatePerRealH, machineSpec, methodCfg, oilQuality, oilYield, recipePath, secondaryChain, seasonPosition, stabilityIndex, stQuote, structuralCapacityFactor,
   tableQualityNow, transferProcessCost, unlockedLevels, workHForRealH, jobFitsResidualLife, residualWorkH, type Levels, type OilAnalysis, type TableMaturity,
@@ -46,9 +46,9 @@ export async function machines(q: Queryable, siteId: string, family: string): Pr
 }
 const usedFraction = (w: WorldV3522, m: Mach) => Number(m.structural_used_h) / machineSpec(w.reg, m.family).life_work_h;
 /** M09-S02: +capacità IN della sola macchina retrofittata (livello installato, non cumulato). */
-const machRate = (w: WorldV3522, m: Mach) => machineRatePerRealH(w.reg, w.clock, m.family, m.level, Number(m.condition), usedFraction(w, m)).times(1 + machineInBenefit(w.reg, effectiveInLevel(w.reg, m.in_level ?? 0, m.rd_in ?? 0)).capacity);
+const machRate = (w: WorldV3522, m: Mach) => machineRatePerRealH(w.reg, w.clock, m.family, m.level, Number(m.condition), usedFraction(w, m)).times(1 + machineInBenefit(w.reg, machineEffectiveInLevel(w.reg, m.family, m.in_level ?? 0, m.rd_in ?? 0)).capacity);
 /** M09-S02: riduzione IN dei costi diretti di lavorazione della macchina retrofittata (la sola componente macchina). */
-const inDirect = (w: WorldV3522, m: Mach, eur: Decimal) => eur.times(1 - machineInBenefit(w.reg, effectiveInLevel(w.reg, m.in_level ?? 0, m.rd_in ?? 0)).directCost).toDecimalPlaces(2);
+const inDirect = (w: WorldV3522, m: Mach, eur: Decimal) => eur.times(1 - machineInBenefit(w.reg, machineEffectiveInLevel(w.reg, m.family, m.in_level ?? 0, m.rd_in ?? 0)).directCost).toDecimalPlaces(2);
 const familyRate = (w: WorldV3522, ms: Mach[]) => ms.reduce((s, m) => s.plus(machRate(w, m)), D(0));
 /** Ore operative, usura strutturale e perdita di condizione (DEC-037 provvisoria) per ogni macchina che ha lavorato `realH`. */
 export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
@@ -56,7 +56,7 @@ export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decim
   for (const m of ms) {
     const wh = workHForRealH(w.reg, w.clock, m.family, m.level, realH); total = total.plus(wh);
     // M09-S02: riduzione IN dell'usura sul solo incremento (strutturale e condizione); le ore di lavoro restano quelle effettive.
-    const wear = D(1).minus(machineInBenefit(w.reg, effectiveInLevel(w.reg, m.in_level ?? 0, m.rd_in ?? 0)).wear); const wearH = wh.times(wear);
+    const wear = D(1).minus(machineInBenefit(w.reg, machineEffectiveInLevel(w.reg, m.family, m.in_level ?? 0, m.rd_in ?? 0)).wear); const wearH = wh.times(wear);
     const loss = conditionLoss(w.reg, w.clock, m.family, m.level, wh).times(wear);
     // Ore strutturali mai oltre la vita (`life_work_h`): al limite arresto obbligatorio (Master §16).
     await tx.query(`UPDATE ind_assets SET work_h = work_h + $2, structural_used_h = least($4::numeric, structural_used_h + $5), condition = greatest(0, condition - $3), version = version + 1 WHERE id = $1`,

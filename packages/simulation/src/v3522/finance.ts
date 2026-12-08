@@ -81,7 +81,7 @@ export const IS_GROUPS = {
   operatingRevenue: ['4000', '4100', '4200'],
   grants: ['4900'],
   cogs: ['5000'],
-  operatingCosts: ['5100', '5200', '5300', '5450', '5700', '5800'],
+  operatingCosts: ['5100', '5200', '5300', '5450', '5700', '5800', '5850'],
   depreciation: ['5600'],
   disposalGains: ['4950'],
   disposalLosses: ['5950'],
@@ -138,7 +138,7 @@ export function cashCategory(counterparts: readonly string[]): CashCategory {
   if (has(['3000', '3100', '2100', '2150', '5750'])) return 'financing';
   if (has(['2200', '5900'])) return 'op_taxes';
   if (has(['1100', '1110', '4000', '4100', '4200', '4900'])) return 'op_sales';
-  if (has(['2000', '1200', '1210', '1220', '1230', '1240', '5000', '5100', '5200', '5300', '5450', '5700', '5800'])) return 'op_purchases';
+  if (has(['2000', '1200', '1210', '1220', '1230', '1240', '5000', '5100', '5200', '5300', '5450', '5700', '5800', '5850'])) return 'op_purchases';
   return 'op_other';
 }
 export interface CashFlowStatement {

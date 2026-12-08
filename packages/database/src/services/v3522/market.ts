@@ -79,6 +79,19 @@ function describe(w: WorldV3522, l: SrcLot) {
     district: l.district };
 }
 
+/**
+ * M10-S01: stato commerciale di un lotto per i conferimenti consortili (stesse regole del marketplace: qualità e
+ * scadenza effettive, unità logistica intera), senza modificarlo. `lock` blocca la riga del lotto.
+ */
+export async function inspectLot(q: Queryable, w: WorldV3522, lotId: string, now: Date, lock = false) {
+  const l = await srcLot(q, lotId, lock);
+  if (!l) return null;
+  const u = p2pSellableUnit(w.reg, { product: l.product_code, locationType: l.loc_type, quantity: l.quantity, unit: l.unit, attributes: l.attributes });
+  const st = lotNow(w, l, now);
+  return { lot: l, ...describe(w, l), q: st.q, cls: st.cls, blocked: st.blocked, unit: 'blocked' in u ? null : u, unitBlocked: 'blocked' in u ? u.blocked : null,
+    free: D(l.quantity).minus(l.reserved_quantity) };
+}
+
 // ------------------------------------------------------------------------------------------------ inserzioni
 export interface ListingRequest { lotId: string; quantity: number; unitPriceEur: string; containerTerms?: 'ceded' | 'returnable' }
 async function listingPlan(q: Queryable, w: WorldV3522, companyId: string, r: ListingRequest, now: Date, lock: boolean) {

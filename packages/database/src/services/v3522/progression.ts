@@ -8,7 +8,8 @@
  * `progression.xp_per_eur_VA`, frazioni conservate; VA negativo riduce la maturazione futura senza retrocedere il
  * livello. Livello = massimo L con XP ≥ `xp_level_coefficient·(L−1)^xp_level_exponent` (≤ `max_level`), mai in discesa.
  * Premi di livello alle soglie `level_reward_levels`, una sola volta, su 4900 (premi, causale separata), senza XP.
- * Fonti: consegna B2B alla partenza (fatturazione) e vendita diretta al tick; i movimenti interni non generano XP.
+ * Fonti: consegna B2B confermata (M10-S01, DEC-177 corretta: non la partenza), vendita diretta al tick, consegna consortile
+ * confermata (quota del socio); i movimenti interni non generano XP.
  */
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
@@ -32,7 +33,7 @@ export async function extCostOf(q: Queryable, lotId: string, qty: Decimal | stri
   return D(r.u).times(qty);
 }
 /** Assegna l'XP di una consegna confermata. Idempotente per evento; P2P esclusa per costruzione (nessuna chiamata). */
-export async function awardXp(tx: Tx, i: { worldId: string; companyId: string; eventId: string; source: 'b2b' | 'retail'; revenueNetEur: Decimal; extCostEur: Decimal; at: Date }) {
+export async function awardXp(tx: Tx, i: { worldId: string; companyId: string; eventId: string; source: 'b2b' | 'retail' | 'consortium'; revenueNetEur: Decimal; extCostEur: Decimal; at: Date }) {
   const w = await loadWorldV3522(tx, i.worldId);
   if (!m09s02Active(w)) return null;
   if (await maybeOne(tx, 'SELECT 1 FROM prog_xp_events WHERE event_id = $1', [i.eventId])) return null;
@@ -77,5 +78,5 @@ export async function progressionView(q: Queryable, worldId: string, companyId: 
     events: events.map((e) => ({ eventId: e.event_id, source: e.source, revenueNetEur: e.revenue_net_eur, extCostEur: money(D(e.ext_cost_eur).toDecimalPlaces(2)), vaEur: e.va_eur, xp: Number(e.xp).toFixed(2), levelAfter: e.level_after, at: e.at.toISOString() })),
     p2p: { xp: false, reason: 'Nessun XP dalle vendite P2P finché la soglia anti-wash (P0-25) non è approvata' },
     achievements: { active: false, reason: 'Achievement non attivi in questa tranche: contatori per ramo e VA di fase da predisporre (nessun premio senza regole complete)' },
-    rules: 'XP = VA realizzato × coefficiente del registro, solo a consegna confermata (partenza B2B, vendita diretta); VA = ricavo netto − costo esterno dei beni incorporati; nessun XP retroattivo, dal P2P, dai movimenti interni o dai premi; il livello non scende.' };
+    rules: 'XP = VA realizzato × coefficiente del registro, solo a consegna confermata (consegna B2B confermata, vendita diretta, consegna consortile confermata); VA = ricavo netto − costo esterno dei beni incorporati; nessun XP retroattivo, dal P2P, dai movimenti interni o dai premi; il livello non scende.' };
 }

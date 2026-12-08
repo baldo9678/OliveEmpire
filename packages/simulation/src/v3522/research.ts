@@ -197,6 +197,18 @@ export function freeInLevel(reg: BalanceRegistry): number {
   let L = 0; while (L < researchLevels(reg) && retrofitFraction(reg, L + 1) === 0) L++;
   return L;
 }
+/**
+ * Macchinari compatibili con i benefici IN (DEC-182 confermata 2026-12-08): le sole macchine industriali del registro
+ * `industry.machines` (frangitore, frantoio, linee di trasformazione e confezionamento, sterilizzatrice). Silos, inox,
+ * contenitori, attrezzature agricole e uffici non ricevono benefici IN.
+ */
+export function inCompatibleFamily(reg: BalanceRegistry, family: string): boolean {
+  return Object.prototype.hasOwnProperty.call(reg.param<Record<string, unknown>>('industry.machines'), family);
+}
+/** Livello IN efficace di una macchina di famiglia `family`: 0 se incompatibile, altrimenti `effectiveInLevel`. */
+export function machineEffectiveInLevel(reg: BalanceRegistry, family: string, installed: number, companyLevel: number): number {
+  return inCompatibleFamily(reg, family) ? effectiveInLevel(reg, installed, companyLevel) : 0;
+}
 /** Livello IN efficace di una macchina: installato con retrofit, o i livelli senza componente fisica già raggiunti dall'azienda. */
 export function effectiveInLevel(reg: BalanceRegistry, installed: number, companyLevel: number): number {
   return Math.max(installed, Math.min(companyLevel, freeInLevel(reg)));

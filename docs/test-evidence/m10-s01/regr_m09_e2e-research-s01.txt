@@ -1,0 +1,41 @@
+PASS desktop OE-008 nessun centro
+PASS desktop OE-008 costruzione bloccata senza sede di proprietà (3.5.22.11)
+PASS desktop OE-008 catalogo centro dal Balance
+PASS desktop OE-008 sette aree, livello 0, blocco motivato
+PASS desktop OE-008 nessuna ricerca in corso
+PASS desktop OE-008 nessun overflow orizzontale
+PASS desktop OE-033 7×10 nodi
+PASS desktop OE-033 L1 bloccati, L2+ richiedono il precedente
+PASS desktop OE-033 dettaglio costo e rata
+PASS desktop OE-033 benefici solo al completamento
+PASS desktop OE-033 preventivo con blocco motivato
+PASS desktop OE-033 prerequisito livello 2
+PASS desktop OE-033 nessun overflow della pagina
+PASS desktop OE-032 cinque ruoli
+PASS desktop OE-032 COO livello 2: 15.000 €, bonus 3.750 €, 6 annate
+PASS desktop OE-032 sei livelli
+PASS desktop OE-032 assunzione bloccata senza HQ
+PASS desktop OE-032 costo amministrativo addebitato alla chiusura
+PASS desktop OE-032 nessun overflow orizzontale
+PASS desktop nessun errore JavaScript
+PASS mobile OE-008 nessun centro
+PASS mobile OE-008 costruzione bloccata senza sede di proprietà (3.5.22.11)
+PASS mobile OE-008 catalogo centro dal Balance
+PASS mobile OE-008 sette aree, livello 0, blocco motivato
+PASS mobile OE-008 nessuna ricerca in corso
+PASS mobile OE-008 nessun overflow orizzontale
+PASS mobile OE-033 7×10 nodi
+PASS mobile OE-033 L1 bloccati, L2+ richiedono il precedente
+PASS mobile OE-033 dettaglio costo e rata
+PASS mobile OE-033 benefici solo al completamento
+PASS mobile OE-033 preventivo con blocco motivato
+PASS mobile OE-033 prerequisito livello 2
+PASS mobile OE-033 nessun overflow della pagina
+PASS mobile OE-032 cinque ruoli
+PASS mobile OE-032 COO livello 2: 15.000 €, bonus 3.750 €, 6 annate
+PASS mobile OE-032 sei livelli
+PASS mobile OE-032 assunzione bloccata senza HQ
+PASS mobile OE-032 costo amministrativo addebitato alla chiusura
+PASS mobile OE-032 nessun overflow orizzontale
+PASS mobile nessun errore JavaScript
+RISULTATO 40/40

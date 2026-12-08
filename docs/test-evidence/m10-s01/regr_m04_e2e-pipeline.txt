@@ -1,0 +1,43 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+PASS desktop: OE-060 preventivo: costo complessivo, terreno, liquidità prenotata al 100% (3.5.22.4, niente SAL), finanziamento M08
+shot desktop-01-costruzione-sal
+PASS desktop: OE-060 produzione L5 bloccata al livello giocatore 1 (conferma disabilitata)
+PASS desktop: OE-059 ampliamento magazzino L1 → L2 a 29.800,00 € in 12 h, indipendente (bloccato solo dal livello giocatore 1)
+shot desktop-02-ampliamenti
+ or: Istante precedente all'epoch del mondo
+    at seasonPosition (/home/claude/oliveempire/packages/simulation/src/v3522/time.ts:60:24)
+    at Object.enqueueFreshLot (/home/claude/oliveempire/packages/database/src/services/v3522/industry-pipeline.ts:145:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:52:9)
+    at async withTx (/home/claude/oliveempire/packages/database/src/db.ts:60:22)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:49:7)
+FAIL desktop: fixture olive fresche in coda e campagna DO retrodatate
+FAIL desktop: OE-061 crivellatura e molitura con capacità e tre lavori completati
+PASS desktop: OE-061 politica d'ingresso e filtro selezionabili
+PASS desktop: OE-061 senza overflow orizzontale
+shot desktop-03-coda
+shot desktop-ERRORE
+FAIL desktop: flusso completato senza eccezioni — Locator.click: Timeout 30000ms exceeded.
+capital ok 
+PASS mobile: fixture capitale di prova
+PASS mobile: OE-060 preventivo: costo complessivo, terreno, liquidità prenotata al 100% (3.5.22.4, niente SAL), finanziamento M08
+shot mobile-01-costruzione-sal
+PASS mobile: OE-060 produzione L5 bloccata al livello giocatore 1 (conferma disabilitata)
+PASS mobile: OE-059 ampliamento magazzino L1 → L2 a 29.800,00 € in 12 h, indipendente (bloccato solo dal livello giocatore 1)
+shot mobile-02-ampliamenti
+ or: Istante precedente all'epoch del mondo
+    at seasonPosition (/home/claude/oliveempire/packages/simulation/src/v3522/time.ts:60:24)
+    at Object.enqueueFreshLot (/home/claude/oliveempire/packages/database/src/services/v3522/industry-pipeline.ts:145:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:52:9)
+    at async withTx (/home/claude/oliveempire/packages/database/src/db.ts:60:22)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:49:7)
+FAIL mobile: fixture olive fresche in coda e campagna DO retrodatate
+FAIL mobile: OE-061 crivellatura e molitura con capacità e tre lavori completati
+PASS mobile: OE-061 politica d'ingresso e filtro selezionabili
+PASS mobile: OE-061 senza overflow orizzontale
+shot mobile-03-coda
+shot mobile-ERRORE
+FAIL mobile: flusso completato senza eccezioni — Locator.click: Timeout 30000ms exceeded.
+RISULTATO 12/18

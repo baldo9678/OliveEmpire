@@ -1,0 +1,51 @@
+PASS desktop OE-007 liquidità contabile = disponibile, prenotata 0
+PASS desktop OE-007 credito bancario (3.5.22.10): rating BBB dinamico di partenza, mutuo dalla conferma dell'acquisto, fido bloccato
+PASS desktop OE-007 credito commerciale distinto
+PASS desktop OE-007 scadenziario vuoto con motivo
+shot desktop-31-finanza
+site ok {"created":true,"siteId":"b997202a-17ea-45db-b3e6-4fb27a5c5b57","totalEur":"172512.50"} 
+PASS desktop sede acquistata con il servizio reale
+PASS desktop intestazione aggiornata: cassa disponibile = disponibile della Finanza
+PASS desktop OE-007 cantiere: 15.000 € prenotati, distinti dal contabile
+shot desktop-32-prenotata
+PASS desktop OE-030 tasso 3,5% BBB, massimo 160.000 € (LTV 80%), rata 10.554,16 €
+PASS desktop OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, garanzia da verificare sul bene
+PASS desktop OE-030 simulazione: conferma dall'acquisto del bene
+PASS desktop OE-030 fido: limite startup 50.000 €, DSCR non calcolabile
+shot desktop-33-credito
+PASS desktop OE-031 stato patrimoniale in quadratura
+PASS desktop OE-031 cassa riconciliata, capitale e investimenti nei flussi
+PASS desktop OE-031 indicatori con definizione, n.d. senza ricavi
+PASS desktop OE-031 riconciliazione: tutti i controlli quadrano
+shot desktop-34-bilancio
+PASS desktop OE-031 movimento aperto: 1520 in dare
+PASS desktop OE-031 filtro e selezione nell’URL (ritorno preserva lo stato)
+PASS desktop OE-031 senza overflow
+shot desktop-35-movimento
+PASS desktop nessun errore in console
+PASS mobile OE-007 liquidità contabile = disponibile, prenotata 0
+PASS mobile OE-007 credito bancario (3.5.22.10): rating BBB dinamico di partenza, mutuo dalla conferma dell'acquisto, fido bloccato
+PASS mobile OE-007 credito commerciale distinto
+PASS mobile OE-007 scadenziario vuoto con motivo
+shot mobile-31-finanza
+site ok {"created":true,"siteId":"abc17910-a912-4e76-b94e-282b4c6bd082","totalEur":"172512.50"} 
+PASS mobile sede acquistata con il servizio reale
+PASS mobile intestazione aggiornata: cassa disponibile = disponibile della Finanza
+PASS mobile OE-007 cantiere: 15.000 € prenotati, distinti dal contabile
+shot mobile-32-prenotata
+PASS mobile OE-030 tasso 3,5% BBB, massimo 160.000 € (LTV 80%), rata 10.554,16 €
+PASS mobile OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, garanzia da verificare sul bene
+PASS mobile OE-030 simulazione: conferma dall'acquisto del bene
+PASS mobile OE-030 fido: limite startup 50.000 €, DSCR non calcolabile
+shot mobile-33-credito
+PASS mobile OE-031 stato patrimoniale in quadratura
+PASS mobile OE-031 cassa riconciliata, capitale e investimenti nei flussi
+PASS mobile OE-031 indicatori con definizione, n.d. senza ricavi
+PASS mobile OE-031 riconciliazione: tutti i controlli quadrano
+shot mobile-34-bilancio
+PASS mobile OE-031 movimento aperto: 1520 in dare
+PASS mobile OE-031 filtro e selezione nell’URL (ritorno preserva lo stato)
+PASS mobile OE-031 senza overflow
+shot mobile-35-movimento
+PASS mobile nessun errore in console
+RISULTATO 38/38

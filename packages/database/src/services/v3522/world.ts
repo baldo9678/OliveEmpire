@@ -1,6 +1,7 @@
 import { chargeManagementForSeason } from './management';
 import { reviewRevolvingForSeason } from './revolving';
 import { snapshotMachineHours } from './credit';
+import { chargeConsortiumDuesForSeason } from './consortium';
 import { balance, type BalanceRegistry } from '@olive/balance/v3522';
 import { clockModel, eventSpec, isMondayUtcMidnight, seasonBounds } from '@olive/simulation/v3522';
 import { toMoneyString } from '@olive/simulation';
@@ -95,6 +96,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await chargeResearchCentersForSeason(tx, worldId, seasonNo, logicalNow); // M09-S01: opex dei centri di ricerca attivi
   await chargeManagementForSeason(tx, worldId, seasonNo, logicalNow); // M09-S02: stipendi, costo amministrativo, diseconomie nette (5300)
   await snapshotMachineHours(tx, worldId, seasonNo); // MIG-DISC-35: ore di lavoro per macchina e annata
+  await chargeConsortiumDuesForSeason(tx, worldId, seasonNo, logicalNow); // M10-S01: quote annuali consortili (arretrate se senza liquidità)
   await reviewRevolvingForSeason(tx, worldId, seasonNo, logicalNow); // MIG-DISC-31: interessi del fido e revisione annua
   await assessTaxesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S02: imposta d'annata prima dell'istantanea
   await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata

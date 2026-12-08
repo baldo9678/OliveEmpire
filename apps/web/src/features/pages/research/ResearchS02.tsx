@@ -170,9 +170,9 @@ export function ProgressionPage() {
       </div>
       <Banner tone="info">{d.rules}</Banner>
       <Card title="Ultime consegne con XP">
-        {d.events.length === 0 ? <EmptyState title="Nessuna consegna confermata" message="L’XP matura alla partenza delle consegne B2B e alle vendite dirette; P2P e movimenti interni non danno XP." />
+        {d.events.length === 0 ? <EmptyState title="Nessuna consegna confermata" message="L’XP matura alla consegna B2B confermata (non alla partenza), alle vendite dirette e alle consegne consortili confermate; P2P e movimenti interni non danno XP." />
           : <DataTable caption="Consegne e valore aggiunto" rowId={(x) => x.eventId} rows={d.events} columns={[
-            { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 's', header: 'Fonte', render: (x) => (x.source === 'b2b' ? 'Consegna B2B' : 'Vendita diretta') },
+            { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 's', header: 'Fonte', render: (x) => (x.source === 'b2b' ? 'Consegna B2B confermata' : x.source === 'consortium' ? 'Commessa consortile' : 'Vendita diretta') },
             { key: 'r', header: 'Ricavo netto', align: 'right', render: (x) => <Money value={x.revenueNetEur} /> }, { key: 'e', header: 'Costo esterno', align: 'right', render: (x) => <Money value={x.extCostEur} /> },
             { key: 'v', header: 'VA', align: 'right', render: (x) => <Money value={x.vaEur} /> }, { key: 'x', header: 'XP', align: 'right', render: (x) => x.xp }]} />}
       </Card>

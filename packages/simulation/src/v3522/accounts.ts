@@ -41,6 +41,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '5700', name: 'Ricerca e sviluppo', type: 'expense' },
   { code: '5750', name: 'Oneri finanziari', type: 'expense' },
   { code: '5800', name: 'Perdite su scorte deperite', type: 'expense' },
+  { code: '5850', name: 'Quote e contributi consortili', type: 'expense' },
   { code: '5900', name: 'Imposte', type: 'expense' },
   { code: '5950', name: 'Minusvalenze da cessione cespiti', type: 'expense' },
 ];

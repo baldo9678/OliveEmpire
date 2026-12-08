@@ -1,0 +1,61 @@
+capital ok 
+site ok {"created":true,"siteId":"aefc2d3c-0c65-4aa7-9974-89ae3231c6c2","totalEur":"172512.50"} 
+PASS desktop fixture capitale e sede reale
+PASS desktop OE-006 bacino del distretto: 20.785 clienti
+PASS desktop OE-006 privati 12.000 / 6.000 / 2.000
+PASS desktop OE-006 olio annuo 7.099.600 L derivato
+shot desktop-21-bacino
+PASS desktop OE-029 preventivo livello 1: 15.000 €, 30 annate, gestione 1.000 €
+PASS desktop OE-029 cantiere avviato, liquidità prenotata
+shot desktop-22-cantiere
+retail_complete ok 7653a5b1-d542-46d2-8fe2-c0cf7e13e70b 
+retail_stock ok 0571040a-4516-4c6a-97f2-daad733d8035 
+PASS desktop fixture completamento del cantiere e lotto (FIXTURE DI TEST)
+PASS desktop OE-029 centro attivo: 0 di 5 posti pallet
+PASS desktop OE-029 vendita al tick bloccata con motivo MIG-DISC-27
+PASS desktop OE-029 600 confezioni nel centro
+PASS desktop OE-029 riscossione disabilitata senza incassi
+PASS desktop OE-029 senza overflow
+shot desktop-23-centro
+PASS desktop OE-028 crediti verso clienti: termini 30/45/60 e nessun credito
+PASS desktop OE-082 stand 2 della Regionale: 2.500 €, 20–60 prospect
+PASS desktop OE-082 conferma bloccata (MIG-DISC-28)
+shot desktop-24-fiere
+PASS desktop OE-083 BIO 10 ha: 3 annate, 1.000 € e 600 €
+PASS desktop OE-083 DOP: reputazione 50 < 80
+shot desktop-25-bio-dop
+PASS desktop OE-084 sette certificazioni astratte; Standard GDO 7.500 €
+PASS desktop OE-084 senza overflow
+shot desktop-26-commerciali
+PASS desktop nessun errore in console
+capital ok 
+site ok {"created":true,"siteId":"b6dc7f30-544c-42be-a3fa-1104d1ee5ef7","totalEur":"172512.50"} 
+PASS mobile fixture capitale e sede reale
+PASS mobile OE-006 bacino del distretto: 20.785 clienti
+PASS mobile OE-006 privati 12.000 / 6.000 / 2.000
+PASS mobile OE-006 olio annuo 7.099.600 L derivato
+shot mobile-21-bacino
+PASS mobile OE-029 preventivo livello 1: 15.000 €, 30 annate, gestione 1.000 €
+PASS mobile OE-029 cantiere avviato, liquidità prenotata
+shot mobile-22-cantiere
+retail_complete ok 5e018e29-e919-4260-a69e-265a8ab3c06d 
+retail_stock ok ce89e6e6-dced-4ecf-b0ec-5fe2e70ee41e 
+PASS mobile fixture completamento del cantiere e lotto (FIXTURE DI TEST)
+PASS mobile OE-029 centro attivo: 0 di 5 posti pallet
+PASS mobile OE-029 vendita al tick bloccata con motivo MIG-DISC-27
+PASS mobile OE-029 600 confezioni nel centro
+PASS mobile OE-029 riscossione disabilitata senza incassi
+PASS mobile OE-029 senza overflow
+shot mobile-23-centro
+PASS mobile OE-028 crediti verso clienti: termini 30/45/60 e nessun credito
+PASS mobile OE-082 stand 2 della Regionale: 2.500 €, 20–60 prospect
+PASS mobile OE-082 conferma bloccata (MIG-DISC-28)
+shot mobile-24-fiere
+PASS mobile OE-083 BIO 10 ha: 3 annate, 1.000 € e 600 €
+PASS mobile OE-083 DOP: reputazione 50 < 80
+shot mobile-25-bio-dop
+PASS mobile OE-084 sette certificazioni astratte; Standard GDO 7.500 €
+PASS mobile OE-084 senza overflow
+shot mobile-26-commerciali
+PASS mobile nessun errore in console
+RISULTATO 40/40

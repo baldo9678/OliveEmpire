@@ -1,0 +1,41 @@
+capital ok 
+PASS desktop: fixture capitale di prova
+ or: Istante precedente all'epoch del mondo
+    at seasonPosition (/home/claude/oliveempire/packages/simulation/src/v3522/time.ts:60:24)
+    at Object.enqueueFreshLot (/home/claude/oliveempire/packages/database/src/services/v3522/industry-pipeline.ts:145:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:67:9)
+    at async withTx (/home/claude/oliveempire/packages/database/src/db.ts:60:22)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:64:7)
+FAIL desktop: fixture fine vita della crivellatrice e olive in coda
+PASS desktop: OE-098 saturazione con area, vasche, inox e magazzino (12 posti pallet)
+FAIL desktop: OE-098 crivellatrice a fine vita e lavoro fermo con motivo
+PASS desktop: OE-098 senza overflow orizzontale
+shot desktop-01-produzione-saturazione
+FAIL desktop: OE-072 vita strutturale 40.000 h consumata, arresto obbligatorio, manutenzione automatica
+FAIL desktop: OE-072 storia con fine vita; revisione non disponibile
+PASS desktop: OE-072 senza overflow orizzontale
+shot desktop-02-condizione-fine-vita
+shot desktop-ERRORE
+FAIL desktop: flusso completato senza eccezioni — Locator.click: Timeout 30000ms exceeded.
+capital ok 
+PASS mobile: fixture capitale di prova
+ or: Istante precedente all'epoch del mondo
+    at seasonPosition (/home/claude/oliveempire/packages/simulation/src/v3522/time.ts:60:24)
+    at Object.enqueueFreshLot (/home/claude/oliveempire/packages/database/src/services/v3522/industry-pipeline.ts:145:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:67:9)
+    at async withTx (/home/claude/oliveempire/packages/database/src/db.ts:60:22)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:64:7)
+FAIL mobile: fixture fine vita della crivellatrice e olive in coda
+PASS mobile: OE-098 saturazione con area, vasche, inox e magazzino (12 posti pallet)
+FAIL mobile: OE-098 crivellatrice a fine vita e lavoro fermo con motivo
+PASS mobile: OE-098 senza overflow orizzontale
+shot mobile-01-produzione-saturazione
+FAIL mobile: OE-072 vita strutturale 40.000 h consumata, arresto obbligatorio, manutenzione automatica
+FAIL mobile: OE-072 storia con fine vita; revisione non disponibile
+PASS mobile: OE-072 senza overflow orizzontale
+shot mobile-02-condizione-fine-vita
+shot mobile-ERRORE
+FAIL mobile: flusso completato senza eccezioni — Locator.click: Timeout 30000ms exceeded.
+RISULTATO 8/18
