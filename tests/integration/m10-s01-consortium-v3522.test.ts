@@ -154,7 +154,7 @@ describe('Commesse e aste (OE-034)', () => {
   it('generazione bloccata con motivo (P0-12, fattibilità, P0-09): nessuna commessa senza fixture', async () => {
     const v = (await get(A, '/api/v1/consortium/contracts')).json() as { generation: { blocked: boolean; blocks: Array<{ code: string }> }; contracts: unknown[] };
     expect(v.generation.blocked).toBe(true);
-    expect(v.generation.blocks.map((b) => b.code)).toEqual(['P0-12', 'M10-D5', 'P0-09']); // P0-24 approvato in 3.5.22.12
+    expect(v.generation.blocks.map((b) => b.code)).toEqual(['P0-12', 'P0-09']); // P0-24 approvato in 3.5.22.12, fattibilità in 3.5.22.13
     expect(v.contracts).toEqual([]);
     expect((await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM cons_contracts WHERE origin = 'generated'`)).n).toBe(0);
   });

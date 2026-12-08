@@ -10,26 +10,31 @@
  * (`utilizzato × tasso × ore / annata`), maturati a ogni movimento e alla chiusura (5750 / 2150), pagati alla chiusura
  * dalla liquidità libera; non pagati restano dovuti e bloccano nuovi utilizzi (nessuna capitalizzazione che crei
  * disponibilità). Revisione annua senza azzeramento: concesso ricalcolato, utilizzo eccedente → aumenti bloccati.
- * Saturazione (3.5.22.12): soglia 80% del concesso, persistenza per revisioni annuali consecutive (2: blocco aumenti; 4: piano, termini pending).
+ * Saturazione (3.5.22.12): soglia 80% del concesso, persistenza per revisioni annuali consecutive (2: blocco aumenti; 4: piano).
+ * Piano da saturazione (3.5.22.13, `finance.revolving_saturation_plan_terms`): dall'innesco nessun nuovo utilizzo; conversione
+ * atomica su scelta della durata dell'azienda (entro `finance.restructure_annate`; chi sceglie e l'esito senza scelta sono
+ * pending: `finance.revolving_saturation_plan_duration_choice`) dell'utilizzato effettivo in un piano alla francese al tasso
+ * `finance.restructure_rate` (2150 → 2100, nessuna liquidità nuova, esposizione invariata); gli interessi maturati restano
+ * dovuti sul fido, non capitalizzati; il rientro automatico dagli incassi continua sull'utilizzato.
  */
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { revolvingTerms, saturationReview } from '@olive/simulation/v3522';
+import { restructuringPlan, revolvingTerms, saturationReview } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, startupContractualFlows } from './credit';
+import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, refreshCreditStatus, startupContractualFlows } from './credit';
 import { closings } from './finance';
-import { bankExposure } from './loans';
+import { bankExposure, LOAN_ACCOUNT, scheduleInstallments } from './loans';
 import { m09s02Active } from './management';
 
 export const REVOLVING_ACCOUNT = '2150';
 export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport';
 const money = (d: Decimal | string) => toMoneyString(D(d));
-interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null }
-const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text';
+interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null; saturation_plan_since: Date | null; saturation_plan_loan_id: string | null }
+const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text, saturation_plan_since, saturation_plan_loan_id';
 export async function activeRevolving(q: Queryable, companyId: string, lock = false): Promise<Rev | null> {
   return maybeOne<Rev>(q, `SELECT ${RCOLS} FROM fin_revolving WHERE company_id = $1 AND status = 'active' ${lock ? 'FOR UPDATE' : ''}`, [companyId]);
 }
@@ -105,6 +110,7 @@ export async function coverWithRevolving(tx: Tx, i: { companyId: string; use: Re
   const free = await lockOwnCash(tx, i.companyId);
   const short = i.amountEur.minus(free); if (short.lte(0)) return D(0);
   if (D(r0.interest_due_eur).gt(0) || r0.increase_blocked) return D(0); // interessi non pagati o utilizzo oltre il concesso: nessun nuovo utilizzo
+  if (r0.saturation_plan_required) return D(0); // 3.5.22.13: piano da saturazione dovuto o in corso, nessun nuovo utilizzo
   if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
   const r = await accrue(tx, w, r0, i.at);
   const avail = D(r.granted_eur).minus(r.used_eur); if (avail.lte(0)) return D(0);
@@ -127,7 +133,7 @@ export async function revolvingDrawable(tx: Tx, i: { companyId: string; use: Rev
   if (!r) return D(0);
   const w = await loadWorldV3522(tx, r.world_id);
   if (!m09s02Active(w) || !w.reg.param<string[]>('finance.revolving_eligible_uses').includes(i.use)) return D(0);
-  if (D(r.interest_due_eur).gt(0) || r.increase_blocked) return D(0);
+  if (D(r.interest_due_eur).gt(0) || r.increase_blocked || r.saturation_plan_required) return D(0);
   if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
   const a = D(r.granted_eur).minus(r.used_eur);
   return a.gt(0) ? a : D(0);
@@ -177,9 +183,14 @@ export async function reviewRevolvingForSeason(tx: Tx, worldId: string, seasonNo
       const newGranted = granted.lt(maxNow) ? granted : (maxNow.gt(used) ? maxNow : used); // nessun azzeramento forzato
       // 3.5.22.12: saturazione misurata alla revisione sul concesso in vigore nell'annata (prima dell'adeguamento), persistenza per revisioni consecutive
       const sat = saturationActive(w) ? saturationReview(w.reg, { usedEur: used, grantedEur: granted, streak: r.saturation_streak }) : null;
-      await tx.query(`UPDATE fin_revolving SET granted_eur = $2, increase_blocked = $3, review_at = $4, saturation_streak = $5, saturation_increase_blocked = $6, saturation_plan_required = $7, last_saturation = $8 WHERE id = $1`,
+      // 3.5.22.13: con il piano dovuto o in corso i blocchi restano fino alla chiusura del piano (nessun nuovo utilizzo durante il piano)
+      const planOpen = r.saturation_plan_required && (!r.saturation_plan_loan_id || !!(await maybeOne(tx, `SELECT 1 FROM fin_loans WHERE id = $1 AND status = 'active'`, [r.saturation_plan_loan_id])));
+      const planReq = planOpen || (sat?.planRequired ?? false);
+      const planSince = planReq ? (r.saturation_plan_since ?? at) : null;
+      await tx.query(`UPDATE fin_revolving SET granted_eur = $2, increase_blocked = $3, review_at = $4, saturation_streak = $5, saturation_increase_blocked = $6, saturation_plan_required = $7, last_saturation = $8,
+          saturation_plan_since = $9, saturation_plan_loan_id = CASE WHEN $7 THEN saturation_plan_loan_id ELSE NULL END WHERE id = $1`,
         [r.id, money(newGranted), used.gt(maxNow), new Date(r.review_at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000),
-          sat?.streak ?? 0, sat?.blockIncrease ?? false, sat?.planRequired ?? false, sat?.saturation ?? null]);
+          sat?.streak ?? 0, planOpen || (sat?.blockIncrease ?? false), planReq, sat?.saturation ?? null, planSince]);
       if (sat) await tx.query(`INSERT INTO fin_revolving_reviews(revolving_id, season_no, at, granted_eur, used_eur, saturation, saturated, streak, increase_blocked, plan_required, granted_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`,
         [r.id, seasonNo, at, money(granted), money(used), sat.saturation, sat.saturated, sat.streak, sat.blockIncrease, sat.planRequired, money(newGranted)]);
     }
@@ -201,7 +212,66 @@ export async function revolvingStatus(q: Queryable, worldId: string, companyId: 
       active: true, threshold: w.reg.param<number>('finance.revolving_saturation_threshold'), blockAfterAnnate: w.reg.param<number>('finance.saturated_block_increase_annate'), planAfterAnnate: w.reg.param<number>('finance.saturated_plan_annate'),
       current: r && D(r.granted_eur).gt(0) ? Number(D(r.used_eur).div(r.granted_eur).toFixed(6)) : null, lastReview: r?.last_saturation === null || !r ? null : Number(r.last_saturation),
       streak: r?.saturation_streak ?? 0, increaseBlocked: r?.saturation_increase_blocked ?? false, planRequired: r?.saturation_plan_required ?? false,
-      planNote: 'Termini del piano di rientro da saturazione non ancora approvati (finance.revolving_saturation_plan_terms): nessun piano creato, nessun effetto oltre il blocco degli aumenti.',
+      planSince: r?.saturation_plan_since?.toISOString() ?? null, planLoanId: r?.saturation_plan_loan_id ?? null,
+      planNote: r?.saturation_plan_loan_id ? 'Piano di rientro da saturazione in corso: nessun nuovo utilizzo del fido fino alla chiusura del piano; interessi del fido ancora dovuti pagati alla chiusura d’annata.'
+        : r?.saturation_plan_required ? 'Piano di rientro dovuto: nuovi utilizzi bloccati. Scegli la durata (4–12 annate) per convertire l’utilizzato in un piano alla francese al tasso fisso del registro; chi sceglie la durata e l’esito senza scelta sono da approvare (finance.revolving_saturation_plan_duration_choice).'
+        : null,
       reviews: r ? (await many<{ season_no: number; saturation: string | null; saturated: boolean; streak: number }>(q, 'SELECT season_no, saturation::text, saturated, streak FROM fin_revolving_reviews WHERE revolving_id = $1 ORDER BY season_no DESC LIMIT 8', [r.id]))
         .map((v) => ({ seasonNo: v.season_no, saturation: v.saturation === null ? null : Number(v.saturation), saturated: v.saturated, streak: v.streak })) : [] } };
+}
+
+// ------------------------------------------------------------------------------------------------ piano da saturazione (3.5.22.13)
+const planTermsActive = (w: WorldV3522) => { if (w.reg.isPending('finance.revolving_saturation_plan_terms')) return false; try { w.reg.param<unknown>('finance.revolving_saturation_plan_terms.amortization'); return true; } catch { return false; } };
+/** Anteprima della conversione: capitale = utilizzato effettivo (interessi maturati fino a `at` esclusi), piano alla francese. */
+export async function saturationPlanPreview(q: Queryable, worldId: string, companyId: string, annate: number | null, at: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const r = await activeRevolving(q, companyId);
+  const blocks: Array<{ code: string; reason: string }> = [];
+  if (!planTermsActive(w)) blocks.push({ code: 'PLAN_TERMS_PENDING', reason: 'Termini del piano da saturazione non presenti nello snapshot del mondo' });
+  if (!r) blocks.push({ code: 'NO_REVOLVING', reason: 'Nessun fido attivo' });
+  else {
+    if (!r.saturation_plan_required) blocks.push({ code: 'NOT_REQUIRED', reason: `Piano non dovuto: richiede ${w.reg.param<number>('finance.saturated_plan_annate')} revisioni consecutive in saturazione` });
+    if (r.saturation_plan_loan_id) blocks.push({ code: 'ALREADY_CONVERTED', reason: 'Utilizzato già convertito nel piano di rientro' });
+    if (!D(r.used_eur).gt(0)) blocks.push({ code: 'NOTHING_USED', reason: 'Nessun utilizzato da convertire' });
+  }
+  const [lo, hi] = w.reg.param<[number, number]>('finance.restructure_annate');
+  if (annate !== null && (!Number.isInteger(annate) || annate < lo || annate > hi)) blocks.push({ code: 'DURATION', reason: `Durata fuori intervallo ${lo}–${hi} annate` });
+  const principal = r ? D(r.used_eur) : D(0);
+  const p = annate !== null && !blocks.some((b) => b.code === 'DURATION') && principal.gt(0) ? restructuringPlan(w.reg, principal, annate, at) : null;
+  // interessi maturati dall'ultimo conteggio (restano dovuti sul fido, non capitalizzati)
+  const accruing = r ? principal.times(r.rate).times(Math.max(0, (at.getTime() - r.accrued_to.getTime()) / 3_600_000)).div(w.reg.param<number>('clock.season_real_h')).toDecimalPlaces(2) : D(0);
+  return { ok: blocks.length === 0 && !!p, blocks, range: [lo, hi] as [number, number], rate: w.reg.param<number>('finance.restructure_rate'), annate, principalEur: money(principal),
+    interestDueEur: r ? money(D(r.interest_due_eur).plus(accruing)) : '0.00', installmentEur: p?.installmentEur ?? null, totalInterestEur: p?.totalInterestEur ?? null,
+    plan: p?.plan.map((x) => ({ n: x.n, dueAt: new Date(x.dueAt).toISOString(), principalEur: x.principalEur, interestEur: x.interestEur, installmentEur: x.installmentEur })) ?? [],
+    durationChoice: w.reg.isPending('finance.revolving_saturation_plan_duration_choice') ? 'pending' : 'defined',
+    notes: ['Nessuna nuova liquidità: il debito passa dal fido (2150) al piano (2100) per lo stesso importo.', 'Interessi già maturati sul fido restano dovuti e si pagano dalla liquidità libera alla chiusura d’annata, non entrano nel piano.',
+      'Nessun nuovo utilizzo del fido durante il piano; il rientro automatico dagli incassi resta sull’utilizzato del fido.'] };
+}
+/** Conversione atomica e idempotente dell'utilizzato in piano di rientro (un solo piano per fido). */
+export async function convertSaturationPlan(pool: pg.Pool, i: { worldId: string; companyId: string; annate: number; idempotencyKey: string; now: Date }) {
+  return withTx(pool, async (tx) => {
+    await lockOwnCash(tx, i.companyId);
+    const r0 = await activeRevolving(tx, i.companyId, true);
+    if (r0?.saturation_plan_loan_id) {
+      const l = await one<{ purpose: string; annate: number }>(tx, 'SELECT purpose, annate FROM fin_loans WHERE id = $1', [r0.saturation_plan_loan_id]);
+      if (l.purpose === `restructuring:revolving-plan:${i.idempotencyKey}` && l.annate === i.annate) return { created: false, loanId: r0.saturation_plan_loan_id };
+      throw new DomainError('ACTION_BLOCKED', 'Utilizzato già convertito nel piano di rientro', { reason: 'ALREADY_CONVERTED' });
+    }
+    const w = await loadWorldV3522(tx, i.worldId);
+    const r = r0 ? await accrue(tx, w, r0, i.now) : null; // interessi maturati fino alla conversione: restano dovuti sul fido
+    const pv = await saturationPlanPreview(tx, i.worldId, i.companyId, i.annate, i.now);
+    if (!pv.ok || !r) throw new DomainError('ACTION_BLOCKED', pv.blocks.map((b) => b.reason).join('; ') || 'Conversione non ammessa', { reason: pv.blocks[0]?.code ?? 'NOT_ELIGIBLE' });
+    const principal = D(r.used_eur);
+    const plan = restructuringPlan(w.reg, principal, i.annate, i.now);
+    const loan = await one<{ id: string }>(tx, `INSERT INTO fin_loans(world_id, company_id, commitment_id, product, purpose, principal_eur, rate, annate, installment_eur, outstanding_eur, disbursed_at, restructured_from)
+      VALUES ($1,$2,NULL,'restructuring',$3,$4,$5,$6,$7,$4,$8,NULL) RETURNING id`, [i.worldId, i.companyId, `restructuring:revolving-plan:${i.idempotencyKey}`, money(principal), plan.rate, i.annate, plan.installmentEur, i.now]);
+    const ev = `fido-plan:${r.id}`;
+    await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'plan_conversion', effectiveAt: i.now, description: `Conversione dell’utilizzato del fido in piano di rientro (${i.annate} annate)`,
+      lines: [{ accountCode: REVOLVING_ACCOUNT, debit: money(principal) }, { accountCode: LOAN_ACCOUNT, credit: money(principal) }] });
+    await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'plan_conversion',$2,$3,$4)`, [r.id, money(principal), ev, i.now]);
+    await tx.query('UPDATE fin_revolving SET used_eur = 0, saturation_plan_loan_id = $2, saturation_increase_blocked = true WHERE id = $1', [r.id, loan.id]);
+    await scheduleInstallments(tx, i.worldId, i.companyId, loan.id, plan.plan);
+    await refreshCreditStatus(tx, i.worldId, i.companyId, i.now);
+    return { created: true, loanId: loan.id, principalEur: money(principal), installmentEur: plan.installmentEur };
+  });
 }

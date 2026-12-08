@@ -199,7 +199,7 @@ export function ProgressionPage() {
 interface RevStatus { active: boolean; terms: { rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
   revolving: { grantedEur: string; usedEur: string; availableEur: string; rate: number; interestDueEur: string; reviewAt: string; increaseBlocked: boolean } | null;
   moves: Array<{ kind: string; use: string | null; amountEur: string; at: string }>; eligibleUses: string[]; excludedUses: string[]; unclassified: string[];
-  saturation: { active: false; reason: string } | { active: true; threshold: number; blockAfterAnnate: number; planAfterAnnate: number; current: number | null; lastReview: number | null; streak: number; increaseBlocked: boolean; planRequired: boolean; planNote: string; reviews: Array<{ seasonNo: number; saturation: number | null; saturated: boolean; streak: number }> } }
+  saturation: { active: false; reason: string } | { active: true; threshold: number; blockAfterAnnate: number; planAfterAnnate: number; current: number | null; lastReview: number | null; streak: number; increaseBlocked: boolean; planRequired: boolean; planNote: string | null; planLoanId: string | null; planSince: string | null; reviews: Array<{ seasonNo: number; saturation: number | null; saturated: boolean; streak: number }> } }
 const USE: Record<string, string> = { olive_oil_purchase: 'acquisto di olive e olio', fertilizer_phyto: 'concimi e fitofarmaci', packaging: 'packaging', water_energy: 'acqua ed energia', ordinary_maintenance: 'manutenzione ordinaria', transport: 'trasporto',
   land_buildings: 'terreni e immobili', machinery: 'macchinari', construction: 'costruzioni', retrofit: 'retrofit', research: 'ricerca e sviluppo', loan_own_share: 'quota propria dei finanziamenti', bank_installments: 'rate bancarie',
   interest_and_restructuring: 'interessi e piani di rientro', taxes: 'imposte', auction_bids: 'rilanci d’asta', deposits: 'depositi' };
@@ -226,13 +226,35 @@ export function RevolvingCard() {
           Misurata alla revisione annuale: raggiungere la soglia non blocca; {d.saturation.blockAfterAnnate} revisioni consecutive sopra soglia bloccano gli aumenti, {d.saturation.planAfterAnnate} innescano il piano di rientro. Revisioni sature consecutive: {d.saturation.streak}.</p>
         {d.saturation.increaseBlocked ? <Banner tone="warning">Aumenti del fido bloccati per saturazione persistente.</Banner> : null}
         {d.saturation.planRequired ? <Banner tone="warning" title="Piano di rientro innescato">{d.saturation.planNote}</Banner> : null}
+        {d.saturation.planRequired && !d.saturation.planLoanId ? <SaturationPlan onDone={s.reload} /> : null}
       </div> : null}
       {d.moves.length ? <DataTable caption="Movimenti del fido" rowId={(x) => `${x.at}-${x.kind}-${x.amountEur}`} rows={d.moves} columns={[
-        { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 'k', header: 'Movimento', render: (x) => ({ draw: 'Utilizzo', repay: 'Rientro dall’incasso', interest: 'Interessi maturati', interest_paid: 'Interessi pagati' }[x.kind] ?? x.kind) + (x.use ? ` · ${USE[x.use] ?? x.use}` : '') },
+        { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 'k', header: 'Movimento', render: (x) => ({ draw: 'Utilizzo', repay: 'Rientro dall’incasso', interest: 'Interessi maturati', interest_paid: 'Interessi pagati', plan_conversion: 'Conversione nel piano di rientro' }[x.kind] ?? x.kind) + (x.use ? ` · ${USE[x.use] ?? x.use}` : '') },
         { key: 'v', header: 'Importo', align: 'right', render: (x) => <Money value={x.amountEur} /> }]} /> : null}
       {c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
       <ConfirmDialog open={open} title="Concessione del fido" summary={<p>Fido di <Money value={amount || '0'} />: conta per intero nel cap bancario; interessi solo sull’utilizzato; utilizzo automatico solo per gli usi ammessi.</p>}
         confirmLabel="Conferma" submitting={c.busy} onCancel={() => setOpen(false)} onConfirm={() => c.run('/finance/revolving/grant', { amountEur: amount }, () => { setOpen(false); setAmount(''); s.reload(); })} />
     </Card>
+  );
+}
+
+interface PlanPv { ok: boolean; blocks: Array<{ code: string; reason: string }>; range: [number, number]; rate: number; principalEur: string; interestDueEur: string; installmentEur: string | null; totalInterestEur: string | null;
+  plan: Array<{ n: number; dueAt: string; principalEur: string; interestEur: string; installmentEur: string }>; notes: string[] }
+/** Piano di rientro da saturazione (3.5.22.13): l'azienda sceglie la durata nell'intervallo del registro; preventivo e conversione dal server. */
+function SaturationPlan({ onDone }: { onDone: () => void }) {
+  const [annate, setAnnate] = useState(''); const [open, setOpen] = useState(false); const c = useCommit();
+  const n = /^\d{1,2}$/.test(annate) ? Number(annate) : null;
+  const pv = useApi<PlanPv>(n === null ? '/finance/revolving/plan' : `/finance/revolving/plan?annate=${n}`, [n]);
+  const q = pv.data;
+  return (
+    <div className="oe-stack">
+      <div className="oe-row"><label>Durata del piano (annate{q ? `, ${q.range[0]}–${q.range[1]}` : ''}) <input inputMode="numeric" value={annate} onChange={(e) => setAnnate(e.target.value)} /></label>
+        <Button {...(q?.ok ? {} : { disabledReason: q?.blocks.map((b) => b.reason).join('; ') || 'Indica la durata' })} onClick={() => setOpen(true)}>Converti in piano di rientro</Button></div>
+      {q && n !== null ? <p className="oe-meta">Capitale {q.principalEur} € (utilizzato) · tasso fisso {(q.rate * 100).toLocaleString('it-IT')}% · rata {q.installmentEur ?? '—'} € · interessi del piano {q.totalInterestEur ?? '—'} € · interessi del fido ancora dovuti {q.interestDueEur} €.</p> : null}
+      {c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
+      <ConfirmDialog open={open} title="Conversione nel piano di rientro" object={`${n ?? ''} annate`} submitting={c.busy}
+        summary={<ul>{(q?.notes ?? []).map((x) => <li key={x}>{x}</li>)}</ul>} consequences="La conversione è definitiva: una sola per fido; nessun nuovo utilizzo del fido fino alla chiusura del piano."
+        confirmLabel="Converti" onCancel={() => setOpen(false)} onConfirm={() => c.run('/finance/revolving/plan', { annate: n }, () => { setOpen(false); onDone(); })} />
+    </div>
   );
 }

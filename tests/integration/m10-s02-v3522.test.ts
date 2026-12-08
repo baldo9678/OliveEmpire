@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { drainDue, many, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { loadBalance } from '@olive/balance/v3522';
 import { D, VirtualClock } from '@olive/simulation';
-import { contractDeadlineHours, type SuccessionRules } from '@olive/simulation/v3522';
+import { contractDeadlineHours } from '@olive/simulation/v3522';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
  * M10-S02 su PostgreSQL isolato (Balance 3.5.22.12): scadenze P0-24 dall'aggiudicazione, conservazione dei lotti fino
- * alla consegna, decadenza dei consiglieri per inattività con obblighi intatti, votazione straordinaria (bloccata in
- * produzione; regole proposte DEC-203 passate esplicitamente come FIXTURE DI TEST), donazioni (OE-093), esito di
+ * alla consegna, decadenza dei consiglieri per inattività (solo accesso effettivo: presenza esplicita, mai letture GET) con
+ * obblighi intatti, votazione straordinaria con le regole approvate (DEC-203, 3.5.22.13), donazioni (OE-093), esito di
  * commessa fallita (OE-094), licenze e specialisti (OE-036 bloccate), saturazione del fido all'80% con persistenza,
  * rientro automatico anche dagli incassi consortili senza intaccare la liquidità prenotata.
  * FIXTURE DI TEST dichiarate: apporti di capitale e prelievi, ricavi documentati dell'annata 1, lotti confezionati,
@@ -61,12 +61,11 @@ const contract = (kind: 'pack' | 'bulk', units = 2) => withTx(pool, (tx) => v352
 const site = async (p: P) => { const r = await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 }); expect(r.statusCode, JSON.stringify(r.json())).toBe(201); return (r.json() as { siteId: string }).siteId; };
 const memberId = async (c: string) => (await one<{ id: string }>(pool, `SELECT id FROM cons_members WHERE company_id = $1 AND status IN ('pending','active')`, [c])).id;
 const row = <T>(sql: string, p: unknown[]) => one<T>(pool, sql, p);
-/** FIXTURE DI TEST: regole di voto PROPOSTE (DEC-203), non approvate; passate esplicitamente, mai lette dal registro. */
-const PROPOSAL: SuccessionRules = { candidacy_h: 24, quorum_fraction: 0.5, majority: 'relative', tie_break: 'earliest_candidacy', electorate: 'active_members_at_opening', candidates: 'active_non_councillors' };
 
 let X: P; let Y: P; let Z: P; let W: P; let V: P; let F1: P; let F2: P; let F3: P;
 let cons: string; let siteY: string;
-const touchAll = async (ps: P[]) => { for (const p of ps) expect((await get(p, '/api/v1/consortium')).statusCode).toBe(200); };
+/** Accesso effettivo esplicito (beacon di presenza dell'applicazione): le letture GET non contano più come attività. */
+const touchAll = async (ps: P[]) => { for (const p of ps) expect((await post(p, '/api/v1/presence', {}, null)).statusCode).toBe(200); };
 
 beforeAll(async () => {
   ({ pool } = await freshDatabase('2026-11-23T00:00:00.000Z', { recurring: false }));
@@ -80,7 +79,8 @@ beforeAll(async () => {
   await goTo(now);
   const r = await post(X, '/api/v1/consortium', { name: 'Consorzio Valle del Belice', districtId: 'IT-NOCELLARA-01', entryFeeEur: '1000.00', annualFeeEur: '0' });
   expect(r.statusCode).toBe(201); cons = (r.json() as { consortiumId: string }).consortiumId;
-  for (const p of [Y, Z, W, V]) { expect((await post(p, `/api/v1/consortium/${cons}/join`)).statusCode).toBe(201); expect((await post(X, `/api/v1/consortium/requests/${await memberId(p.companyId)}/decision`, { accept: true }, null)).statusCode).toBe(200); }
+  // ammissioni in istanti distinti (anzianità di adesione: Y > Z > W > V)
+  for (const p of [Y, Z, W, V]) { now += 0.01; await goTo(now); expect((await post(p, `/api/v1/consortium/${cons}/join`)).statusCode).toBe(201); expect((await post(X, `/api/v1/consortium/requests/${await memberId(p.companyId)}/decision`, { accept: true }, null)).statusCode).toBe(200); }
   siteY = await site(Y);
 }, 300_000);
 afterAll(async () => { await app?.close(); await pool?.end(); });
@@ -151,13 +151,18 @@ describe('OE-093 donazioni e OE-036 licenze', () => {
 });
 
 describe('Governo: decadenza per inattività e votazione straordinaria', () => {
-  it('consigliere inattivo per 168 h decade (offline); gli altri restano; obblighi e garanzie intatti; voto non attivabile in produzione', async () => {
+  it('consigliere senza accesso effettivo per 168 h decade (offline) anche se le sue letture continuano; obblighi intatti; votazione aperta automaticamente', async () => {
     const sinceZ = (await row<{ s: Date }>(`SELECT board_since AS s FROM cons_members WHERE company_id = $1 AND status = 'active'`, [Z.companyId])).s;
     // obbligo aperto durante il cambio di consiglio: commessa aggiudicata con conferimento vincolante di Y
     now = hOf(sinceZ) + 148; await goTo(now); await touchAll([X, Y, W, V]);
     const kO = (await contract('pack')).contractId;
     expect((await post(X, `/api/v1/consortium/contracts/${kO}/bid`, { discount: 0.05 })).statusCode).toBe(201);
-    now = hOf(sinceZ) + 160.5; await goTo(now); await touchAll([X, Y, W, V]); // Z non accede più
+    now = hOf(sinceZ) + 160.5; await goTo(now); await touchAll([X, Y, W, V]);
+    // Z continua a leggere (polling GET): non è accesso effettivo, l'ultima attività non si sposta
+    const zUser = (await row<{ u: string }>('SELECT user_id AS u FROM company_members WHERE company_id = $1', [Z.companyId])).u;
+    const zLast0 = (await row<{ t: Date | null }>('SELECT last_active_at AS t FROM users WHERE id = $1', [zUser])).t;
+    for (const u of ['/api/v1/consortium', '/api/v1/me', '/api/v1/consortium/contracts']) expect((await get(Z, u)).statusCode).toBe(200);
+    expect((await row<{ t: Date | null }>('SELECT last_active_at AS t FROM users WHERE id = $1', [zUser])).t).toEqual(zLast0);
     const lO = await packagedAtSite(Y.companyId, siteY, 600, null);
     expect((await post(Y, `/api/v1/consortium/contracts/${kO}/contributions`, { lotId: lO, units: 1 })).statusCode).toBe(201);
     const lockedBefore = (await fund(cons)).locked;
@@ -167,47 +172,72 @@ describe('Governo: decadenza per inattività e votazione straordinaria', () => {
     expect((await row<{ s: boolean }>(`SELECT board_seat AS s FROM cons_members WHERE company_id = $1 AND status = 'active'`, [Y.companyId])).s).toBe(true);
     const vac = await row<{ id: string; reason: string; status: string }>(`SELECT id, reason, status FROM cons_vacancies WHERE consortium_id = $1`, [cons]);
     expect(vac).toMatchObject({ reason: 'inactivity', status: 'open' });
-    expect((await many(pool, `SELECT 1 FROM cons_log WHERE consortium_id = $1 AND kind = 'vote_not_available'`, [cons])).length).toBe(1);
-    expect((await many(pool, `SELECT 1 FROM cons_elections`)).length).toBe(0);
+    expect((await many(pool, `SELECT 1 FROM cons_log WHERE consortium_id = $1 AND kind = 'vote_not_available'`, [cons])).length).toBe(0);
+    const e1 = await row<{ id: string; electorate: number; rules: { tie_break: string[] }; candidacy_until: Date; closes_at: Date; opened_at: Date }>(`SELECT id, electorate, rules, candidacy_until, closes_at, opened_at FROM cons_elections WHERE vacancy_id = $1`, [vac.id]);
+    expect(e1.electorate).toBe(5); // X, Y, Z, W, V attivi all'apertura
+    expect(e1.rules.tie_break).toEqual(['longest_membership', 'earliest_candidacy']);
+    expect([(e1.candidacy_until.getTime() - e1.opened_at.getTime()) / H, (e1.closes_at.getTime() - e1.opened_at.getTime()) / H]).toEqual([24, 48]);
     // il cambio di consiglio non tocca commesse, garanzie e conferimenti già assunti
     expect((await row<{ s: string }>('SELECT status AS s FROM cons_contracts WHERE id = $1', [kO])).s).toBe('awarded');
     expect((await fund(cons)).locked).toBe(lockedBefore);
     expect(Number((await row<{ r: string }>('SELECT reserved_quantity::text AS r FROM inventory_lots WHERE id = $1', [lO])).r)).toBe(600);
-    // la votazione non si apre in produzione: regole pending
-    expect(err(await post(W, `/api/v1/consortium/vacancies/${vac.id}/election`, {}, null))!.code).toBe('VOTE_RULES_PENDING');
-    const g = (await get(W, '/api/v1/consortium')).json() as { governance: { voteRulesActive: boolean; vacancies: unknown[]; councillors: Array<{ decayAt: string }> } };
-    expect(g.governance.voteRulesActive).toBe(false);
+    const g = (await get(W, '/api/v1/consortium')).json() as { governance: { voteRulesActive: boolean; vacancies: unknown[]; councillors: Array<{ decayAt: string }>; elections: Array<{ phase: string }> } };
+    expect(g.governance.voteRulesActive).toBe(true);
     expect(g.governance.vacancies).toHaveLength(1);
     expect(g.governance.councillors).toHaveLength(2);
-    // idempotenza dell'evento: un nuovo controllo non crea una seconda vacanza
+    expect(g.governance.elections[0]!.phase).toBe('candidacy');
+    // nessuna seconda votazione aperta sullo stesso seggio; idempotenza del controllo
+    expect(err(await post(W, `/api/v1/consortium/vacancies/${vac.id}/election`, {}, null))!.code).toBe('ELECTION_OPEN');
     expect(await withTx(pool, (tx) => v3522.councillorActivityCheck(tx, '00000000-0000-0000-0000-000000000000', clock.now()))).toBeNull();
   });
 
-  it('votazione con regole proposte (fixture): candidature, voto unico in concorrenza, quorum, parità alla candidatura più antica, offline', async () => {
+  it('senza candidati o senza quorum il seggio resta vacante e si può chiedere una nuova votazione; poi voto segreto, unico e immutabile, parità per anzianità di adesione', async () => {
     const vacId = (await row<{ id: string }>(`SELECT id FROM cons_vacancies WHERE consortium_id = $1 AND status = 'open'`, [cons])).id;
-    const { electionId: e } = await v3522.requestElection(pool, { worldId, companyId: W.companyId, vacancyId: vacId, now: clock.now(), rulesOverride: PROPOSAL });
+    const e1 = (await row<{ id: string; c: Date }>(`SELECT id, closes_at AS c FROM cons_elections WHERE vacancy_id = $1`, [vacId]));
+    now = hOf(e1.c) + 0.1; await goTo(now); await touchAll([X, Y, W, V]);
+    expect((await row<{ s: string }>('SELECT status AS s FROM cons_elections WHERE id = $1', [e1.id])).s).toBe('no_candidates');
+    expect((await row<{ s: string }>('SELECT status AS s FROM cons_vacancies WHERE id = $1', [vacId])).s).toBe('open');
+    // nuova votazione su richiesta: candidati ma nessun votante → quorum mancato, seggio ancora vacante
+    const r2 = await post(W, `/api/v1/consortium/vacancies/${vacId}/election`, {}, null); expect(r2.statusCode).toBe(201);
+    const e2 = (r2.json() as { electionId: string }).electionId;
+    expect((await post(W, `/api/v1/consortium/elections/${e2}/candidacy`, {}, null)).statusCode).toBe(201);
+    now += 48.2; await goTo(now); await touchAll([X, Y, W, V]);
+    expect((await row<{ s: string }>('SELECT status AS s FROM cons_elections WHERE id = $1', [e2])).s).toBe('no_quorum');
+    expect((await row<{ s: string }>('SELECT status AS s FROM cons_vacancies WHERE id = $1', [vacId])).s).toBe('open');
+    // terza votazione: V si candida per primo, W dopo; W ha maggiore anzianità di adesione
+    const r3 = await post(Y, `/api/v1/consortium/vacancies/${vacId}/election`, {}, null); expect(r3.statusCode).toBe(201);
+    const e = (r3.json() as { electionId: string }).electionId;
     const opened = hOf((await row<{ o: Date }>('SELECT opened_at AS o FROM cons_elections WHERE id = $1', [e])).o);
-    await expect(v3522.requestElection(pool, { worldId, companyId: W.companyId, vacancyId: vacId, now: clock.now(), rulesOverride: PROPOSAL })).rejects.toThrow(/già aperta/);
-    expect((await post(W, `/api/v1/consortium/elections/${e}/candidacy`, {}, null)).statusCode).toBe(201);
-    now += 0.5; await goTo(now);
     expect((await post(V, `/api/v1/consortium/elections/${e}/candidacy`, {}, null)).statusCode).toBe(201);
+    now += 0.5; await goTo(now);
+    expect((await post(W, `/api/v1/consortium/elections/${e}/candidacy`, {}, null)).statusCode).toBe(201);
     expect(err(await post(X, `/api/v1/consortium/elections/${e}/candidacy`, {}, null))!.code).toBe('ALREADY_COUNCILLOR');
     expect(err(await post(Y, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null))!.code).toBe('CANDIDACY_OPEN');
     now = opened + 24.5; await goTo(now); await touchAll([X, Y, W, V]);
     expect(err(await post(Z, `/api/v1/consortium/elections/${e}/candidacy`, {}, null))!.code).toBe('CANDIDACY_CLOSED');
-    // voto unico: due voti simultanei dello stesso elettore → una sola scheda; cambio di voto rifiutato
+    // voto unico in concorrenza: due voti simultanei dello stesso elettore → una sola scheda; nessun cambio di voto
     const rs = await Promise.all([post(Y, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: V.companyId }, null), post(Y, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: V.companyId }, null)]);
-    expect(rs.map((x) => x.statusCode).sort()).toEqual([200, 201]);
+    expect(rs.map((x) => x.statusCode === 201 ? 'ok' : err(x)!.code).sort()).toEqual(['ALREADY_VOTED', 'ok']);
     expect(err(await post(Y, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null))!.code).toBe('ALREADY_VOTED');
-    expect((await post(X, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null)).statusCode).toBe(201);
-    expect((await post(Z, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: V.companyId }, null)).statusCode).toBe(201);
-    expect((await post(W, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null)).statusCode).toBe(201);
+    // tre elettori diversi in parallelo: conteggio coerente
+    const par = await Promise.all([post(X, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null), post(Z, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: V.companyId }, null),
+      post(W, `/api/v1/consortium/elections/${e}/ballot`, { candidateCompanyId: W.companyId }, null)]);
+    expect(par.map((x) => x.statusCode)).toEqual([201, 201, 201]);
     expect((await many(pool, 'SELECT 1 FROM cons_ballots WHERE election_id = $1', [e])).length).toBe(4);
-    // segretezza: il log non riporta il candidato votato
+    expect(Number((await row<{ n: string }>('SELECT sum(votes)::text AS n FROM cons_ballot_tally WHERE election_id = $1', [e])).n)).toBe(4);
+    // segretezza: nessuna colonna del registro dei votanti identifica il candidato; log e API senza la scelta
+    expect((await many<{ c: string }>(pool, `SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'cons_ballots'`)).map((x) => x.c).sort()).toEqual(['at', 'election_id', 'voter_company_id']);
     expect(JSON.stringify((await many(pool, `SELECT detail FROM cons_log WHERE kind = 'ballot'`)))).not.toContain(V.companyId);
+    for (const p of [X, Y, Z, W, V]) {
+      const view = (await get(p, '/api/v1/consortium')).json() as { governance: { elections: Array<Record<string, unknown>> } };
+      const el = view.governance.elections.find((x) => x.id === e)!;
+      expect(Object.keys(el).sort()).toEqual(['ballots', 'candidacyUntil', 'candidates', 'closesAt', 'electorate', 'iAmElector', 'iVoted', 'id', 'openedAt', 'phase', 'status', 'winner']);
+      expect(JSON.stringify(el)).not.toMatch(/votes|candidateCompanyId/);
+    }
     now = opened + 48 + 0.1; await goTo(now); // chiusura offline
     const el = await row<{ status: string; winner_company_id: string }>('SELECT status, winner_company_id FROM cons_elections WHERE id = $1', [e]);
-    expect(el).toEqual({ status: 'elected', winner_company_id: W.companyId }); // 2 a 2: vince la candidatura più antica
+    expect(el).toEqual({ status: 'elected', winner_company_id: W.companyId }); // 2 a 2: anzianità di adesione di W prevale sulla candidatura più antica di V
+    expect((await row<{ d: { tieBreak: string } }>(`SELECT detail AS d FROM cons_log WHERE kind = 'election_closed' AND detail->>'electionId' = $1`, [e])).d.tieBreak).toBe('longest_membership');
     const w = await row<{ board_seat: boolean; board_since: Date }>(`SELECT board_seat, board_since FROM cons_members WHERE company_id = $1 AND status = 'active'`, [W.companyId]);
     expect(w.board_seat).toBe(true);
     expect(hOf(w.board_since)).toBeCloseTo(opened + 48, 6); // decorrenza alla chiusura
@@ -215,17 +245,19 @@ describe('Governo: decadenza per inattività e votazione straordinaria', () => {
     expect(await withTx(pool, (tx) => v3522.closeElection(tx, e, clock.now()))).toBeNull(); // idempotente
   });
 
-  it('seggi vacanti contemporanei: un candidato eletto non occupa due seggi; elettorato all’apertura; senza candidati il seggio resta vacante', async () => {
+  it('seggi vacanti contemporanei: votazioni automatiche per seggio, un candidato eletto non occupa due seggi, elettorato all’apertura', async () => {
     await touchAll([X, Y, W, V, Z]);
     expect((await post(X, '/api/v1/consortium/leave', {}, null)).statusCode).toBe(200);
     expect((await post(W, '/api/v1/consortium/leave', {}, null)).statusCode).toBe(200);
     const vs = await many<{ id: string; vacated_company_id: string }>(pool, `SELECT id, vacated_company_id FROM cons_vacancies WHERE consortium_id = $1 AND status = 'open' ORDER BY at, id`, [cons]);
     expect(vs).toHaveLength(2);
     const vA = vs.find((v) => v.vacated_company_id === X.companyId)!.id; const vB = vs.find((v) => v.vacated_company_id === W.companyId)!.id;
-    const { electionId: eA } = await v3522.requestElection(pool, { worldId, companyId: Y.companyId, vacancyId: vA, now: clock.now(), rulesOverride: PROPOSAL });
-    now += 0.1; await goTo(now);
-    const { electionId: eB } = await v3522.requestElection(pool, { worldId, companyId: Y.companyId, vacancyId: vB, now: clock.now(), rulesOverride: PROPOSAL });
-    expect((await row<{ n: number }>('SELECT electorate AS n FROM cons_elections WHERE id = $1', [eA])).n).toBe(3); // Y, Z, V
+    // votazioni aperte automaticamente all'uscita, una per seggio
+    const eA = (await row<{ id: string }>(`SELECT id FROM cons_elections WHERE vacancy_id = $1 AND status = 'open'`, [vA])).id;
+    const eB = (await row<{ id: string }>(`SELECT id FROM cons_elections WHERE vacancy_id = $1 AND status = 'open'`, [vB])).id;
+    expect((await row<{ n: number }>('SELECT electorate AS n FROM cons_elections WHERE id = $1', [eA])).n).toBe(4); // Y, Z, W, V all'uscita di X
+    expect((await row<{ n: number }>('SELECT electorate AS n FROM cons_elections WHERE id = $1', [eB])).n).toBe(3); // Y, Z, V all'uscita di W
+    expect(err(await post(W, `/api/v1/consortium/elections/${eA}/candidacy`, {}, null))!.code).toBe('NOT_ELIGIBLE'); // uscito: non più membro attivo
     for (const e of [eA, eB]) expect((await post(V, `/api/v1/consortium/elections/${e}/candidacy`, {}, null)).statusCode).toBe(201);
     expect((await post(Z, `/api/v1/consortium/elections/${eB}/candidacy`, {}, null)).statusCode).toBe(201);
     now += 24.5; await goTo(now);

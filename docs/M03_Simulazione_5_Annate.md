@@ -1,6 +1,6 @@
 # M03 — Simulazione integrata di 5 annate (clima sintetico di test)
 
-Generato da `tests/integration/m03-simulation-5-annate.test.ts` sul Balance 3.5.22.12, mondo con orologio virtuale e clima **SINTETICO DI TEST** (seed `sim5`): non è una climatologia osservata (P0-01 aperto). Nessun ricavo: vendita, trasformazione e conferimento arrivano con M04/M06/M09; il raccolto resta in campo e la sua qualità decade.
+Generato da `tests/integration/m03-simulation-5-annate.test.ts` sul Balance 3.5.22.13, mondo con orologio virtuale e clima **SINTETICO DI TEST** (seed `sim5`): non è una climatologia osservata (P0-01 aperto). Nessun ricavo: vendita, trasformazione e conferimento arrivano con M04/M06/M09; il raccolto resta in campo e la sua qualità decade.
 
 Programma identico per tutti: contoterzista ordinario (M) per CO01–CO04 a dose raccomandata e FT01 al primo passaggio, potatura CT ordinaria biennale, impianto irriguo nell’annata 1 con politica «quality» e budget 60.000 €/annata; raccolta Nocellara manuale (40 operai, mensa), Coratina scuotitore CT, Arbequina e Koroneiki scavallante CT (olio). Patologie non attive (MIG-DISC-14).
 

@@ -1,6 +1,8 @@
 # M11 — Preparazione: account, Premium, vacanza e inattività
 
 Documento di preparazione: **M11 non è avviato** e nulla di quanto segue è implementato o approvato, salvo dove indicato.
+
+> Aggiornamento 2026-12-08: M11-S01 eseguita (Balance 3.5.22.13). Stato delle otto decisioni, proposte e rapporto di preparazione in `docs/M11_S01_Decisioni_e_Proposte.md` §4–6. Il testo seguente resta la preparazione originale.
 Fonti: `docs/Development_Roadmap.md` M11; Master §17; Balance 3.5.22.12 `account`; UX OE-038, OE-095, OE-096; Functional Coverage FC-0113…0116, 0223…0225, 0348…0349.
 
 ## 1. Perimetro (roadmap)

@@ -56,7 +56,7 @@ const combos = (() => {
 
 describe('DEC-012 / MIG-DISC-07 — combinazioni ammesse dal Balance 3.5.22.1', () => {
   it('16 combinazioni: 9 T, 5 I, 2 S; Arbequina I e Koroneiki T (legacy) escluse; catalogo commerciale invariato a 100 SKU', () => {
-    expect(reg.version).toBe('3.5.22.12');
+    expect(reg.version).toBe('3.5.22.13');
     expect(combos).toHaveLength(16);
     const by = (t: string) => combos.filter((c) => c.tech === t).length;
     expect([by('T'), by('I'), by('S')]).toEqual([9, 5, 2]);

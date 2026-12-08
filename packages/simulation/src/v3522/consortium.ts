@@ -112,7 +112,6 @@ export function contractGenerationBlocks(reg: BalanceRegistry): Array<{ code: st
   const out: Array<{ code: string; reason: string }> = [];
   if (reg.isPending('market.npc_offer_seed_required')) out.push({ code: 'P0-12', reason: 'Valore base al prezzo corrente NPC non determinabile: offerte NPC non calibrate (P0-12)' });
   if (reg.isPending('consortium.contract_deadline_rules')) out.push({ code: 'P0-24', reason: 'Scadenze delle commesse per prodotto e stagione non approvate (P0-24)' });
-  out.push({ code: 'M10-D5', reason: 'Criterio di fattibilità della generazione (scorte, capacità, obblighi esistenti) da approvare (decisione M10 n. 5)' });
   if (reg.isPending('logistics.distance_matrix_km')) out.push({ code: 'P0-09', reason: 'Consegna integrale: matrice delle distanze e tempi di trasporto non approvati (P0-09)' });
   return out;
 }
@@ -131,14 +130,21 @@ export function councillorInactive(reg: BalanceRegistry, lastActivity: Date, now
   return now.getTime() - lastActivity.getTime() >= reg.param<number>('consortium.board_inactivity_h') * 3_600_000;
 }
 
-/** Regole della votazione straordinaria (proposta DEC-203; `consortium.succession_vote_rules` pending in 3.5.22.12). */
+/** Regole della votazione straordinaria (DEC-203 approvata, `consortium.succession_vote_rules` 3.5.22.13). */
 export interface SuccessionRules {
-  candidacy_h: number;            // finestra di candidatura dall'apertura (≤ succession_vote_h)
-  quorum_fraction: number;        // votanti / elettorato all'apertura
+  candidacy_h: number;            // candidature nelle prime ore dall'apertura
+  voting_h: number;               // voto nelle ore successive (candidacy_h + voting_h = succession_vote_h)
+  electorate: string;             // membri attivi all'apertura ancora attivi al voto
+  votes_per_company: number;      // 1
+  secret: boolean;
+  immutable: boolean;
+  candidates: string;             // membri attivi non consiglieri dell'elettorato
+  quorum_fraction: number;        // votanti / elettorato all'apertura, per eccesso
   majority: 'relative' | 'absolute';
-  tie_break: 'earliest_candidacy';
-  electorate: 'active_members_at_opening';
-  candidates: 'active_non_councillors';
+  tie_break: string[];            // ['longest_membership', 'earliest_candidacy']
+  no_candidates_or_no_quorum: string;
+  simultaneous_vacancies: string;
+  mandate_from: string;
 }
 /** Regole in vigore, oppure null se ancora pending (votazione non attivabile). */
 export function successionRules(reg: BalanceRegistry): SuccessionRules | null {
@@ -146,22 +152,77 @@ export function successionRules(reg: BalanceRegistry): SuccessionRules | null {
 }
 /**
  * Spoglio deterministico: nessun candidato → `no_candidates`; votanti sotto il quorum → `no_quorum`; maggioranza
- * relativa (o assoluta dei voti validi) → eletto; parità → candidatura più antica (poi id); maggioranza assoluta non
- * raggiunta → `no_majority`. Ogni elettore vota una volta per elezione (vincolo del chiamante).
+ * relativa (o assoluta dei votanti) → eletto. Parità secondo `tie_break`: maggiore anzianità di adesione al consorzio
+ * (istante di ammissione più antico), poi ordine di candidatura; ultimo criterio tecnico l'id, solo per stabilità.
+ * Riceve i voti già aggregati per candidato (il voto è segreto: nessun legame elettore → candidato).
  */
-export function tallySuccession(rules: SuccessionRules, i: { electorate: number; candidates: Array<{ companyId: string; at: Date }>; ballots: Array<{ voter: string; candidate: string }> }) {
-  const counts = new Map(i.candidates.map((c) => [c.companyId, 0]));
-  for (const b of i.ballots) if (counts.has(b.candidate)) counts.set(b.candidate, counts.get(b.candidate)! + 1);
-  const voters = new Set(i.ballots.map((b) => b.voter)).size;
-  const table = i.candidates.map((c) => ({ companyId: c.companyId, at: c.at, votes: counts.get(c.companyId)! }))
-    .sort((a, b) => b.votes - a.votes || a.at.getTime() - b.at.getTime() || a.companyId.localeCompare(b.companyId));
+export function tallySuccession(rules: SuccessionRules, i: { electorate: number; voters: number; candidates: Array<{ companyId: string; at: Date; admittedAt: Date }>; votes: Map<string, number> | Record<string, number> }) {
+  const get = (id: string) => (i.votes instanceof Map ? i.votes.get(id) : i.votes[id]) ?? 0;
+  const crit: Record<string, (a: { at: Date; admittedAt: Date }, b: { at: Date; admittedAt: Date }) => number> = {
+    longest_membership: (a, b) => a.admittedAt.getTime() - b.admittedAt.getTime(),
+    earliest_candidacy: (a, b) => a.at.getTime() - b.at.getTime(),
+  };
+  for (const k of rules.tie_break) if (!crit[k]) throw new Error(`Criterio di parità sconosciuto: ${k}`);
+  const table = i.candidates.map((c) => ({ companyId: c.companyId, at: c.at, admittedAt: c.admittedAt, votes: get(c.companyId) }))
+    .sort((a, b) => b.votes - a.votes || rules.tie_break.reduce((r, k) => r || crit[k]!(a, b), 0) || a.companyId.localeCompare(b.companyId));
+  const voters = i.voters;
   const quorum = Math.ceil(rules.quorum_fraction * i.electorate - 1e-9);
   if (!i.candidates.length) return { outcome: 'no_candidates' as const, winner: null, voters, quorum, table };
   if (voters < quorum || voters === 0) return { outcome: 'no_quorum' as const, winner: null, voters, quorum, table };
   const top = table[0]!;
   if (top.votes === 0) return { outcome: 'no_quorum' as const, winner: null, voters, quorum, table };
   if (rules.majority === 'absolute' && top.votes * 2 <= voters) return { outcome: 'no_majority' as const, winner: null, voters, quorum, table };
-  return { outcome: 'elected' as const, winner: top.companyId, voters, quorum, table, tie: table.length > 1 && table[1]!.votes === top.votes };
+  const tie = table.length > 1 && table[1]!.votes === top.votes;
+  return { outcome: 'elected' as const, winner: top.companyId, voters, quorum, table, tie,
+    tieBreak: tie ? (top.admittedAt.getTime() !== table[1]!.admittedAt.getTime() ? 'longest_membership' : top.at.getTime() !== table[1]!.at.getTime() ? 'earliest_candidacy' : 'id') : null };
+}
+
+// ------------------------------------------------------------------------------------------------ fattibilità (3.5.22.13)
+/** Lotto candidato per una commessa: quantità libera attuale (non riservata), unità richiesta, contenitore intero (sfuso). */
+export interface FeasibilityLot { lotId: string; freeQty: string; wholeContainer: boolean }
+export interface FeasibilitySpec {
+  key: string;
+  units: number;
+  unitSize: string;
+  /** 'first': genera solo se un consorzio idoneo copre tutte le unità e consuma da quello; 'all': commessa già aperta in asta,
+   * consuma prudenzialmente da ogni consorzio idoneo (l'aggiudicatario non è ancora noto); 'winner': aggiudicata, consuma le unità mancanti. */
+  mode: 'first' | 'all' | 'winner';
+  candidates: Array<{ consortiumId: string; lots: FeasibilityLot[] }>;
+}
+/**
+ * Allocazione deterministica della fattibilità (`consortium.contract_feasibility_rule`): ogni unità di scorta è assegnata
+ * al più a una commessa (aperte prima, poi le nuove nell'ordine dato). Solo scorte esistenti e libere: nessuna capacità
+ * futura, raccolto atteso o merce ipotetica entra nei lotti candidati (responsabilità del chiamante, verificata dai test).
+ */
+export function allocateFeasibility(specs: FeasibilitySpec[]) {
+  const used = new Map<string, Decimal>();
+  const rem = (l: FeasibilityLot) => D(l.freeQty).minus(used.get(l.lotId) ?? 0);
+  const unitsOf = (l: FeasibilityLot, size: Decimal) => {
+    const r = rem(l); if (r.lte(0)) return 0;
+    if (l.wholeContainer) return used.has(l.lotId) || !D(l.freeQty).eq(size) ? 0 : 1;
+    return r.div(size).floor().toNumber();
+  };
+  const take = (lots: FeasibilityLot[], size: Decimal, want: number) => {
+    let left = want;
+    for (const l of lots) { if (left <= 0) break; const u = Math.min(left, unitsOf(l, size)); if (u > 0) { used.set(l.lotId, (used.get(l.lotId) ?? D(0)).plus(size.times(u))); left -= u; } }
+    return want - left;
+  };
+  const out: Array<{ key: string; feasible: boolean; consortiumId: string | null; availableUnits: number }> = [];
+  for (const s of specs) {
+    const size = D(s.unitSize);
+    if (!size.gt(0) || !Number.isInteger(s.units) || s.units <= 0) throw new Error(`Commessa ${s.key}: unità non valide`);
+    const cands = [...s.candidates].sort((a, b) => a.consortiumId.localeCompare(b.consortiumId));
+    if (s.mode === 'first') {
+      let hit: { consortiumId: string; lots: FeasibilityLot[] } | null = null; let best = 0;
+      for (const c of cands) { const n = c.lots.reduce((t, l) => t + unitsOf(l, size), 0); best = Math.max(best, n); if (n >= s.units) { hit = c; break; } }
+      if (hit) take(hit.lots, size, s.units);
+      out.push({ key: s.key, feasible: !!hit, consortiumId: hit?.consortiumId ?? null, availableUnits: best });
+    } else {
+      for (const c of cands) take(c.lots, size, s.units);
+      out.push({ key: s.key, feasible: true, consortiumId: null, availableUnits: s.units });
+    }
+  }
+  return out;
 }
 
 /** Gate della partenza di una commessa coperta: trasporto verso l'acquirente (P0-09). */

@@ -117,7 +117,7 @@ export async function cancelCommitment(tx: Tx, commitmentId: string, at: Date): 
   await tx.query(`UPDATE fin_collateral SET status = 'released', released_at = $2 WHERE commitment_id = $1`, [commitmentId, at]);
   return true;
 }
-async function scheduleInstallments(tx: Tx, worldId: string, companyId: string, loanId: string, plan: ReturnType<typeof amortizationPlan>) {
+export async function scheduleInstallments(tx: Tx, worldId: string, companyId: string, loanId: string, plan: ReturnType<typeof amortizationPlan>) {
   for (const r of plan) {
     await tx.query('INSERT INTO fin_loan_installments(loan_id, n, due_at, principal_eur, interest_eur) VALUES ($1,$2,$3,$4,$5)', [loanId, r.n, r.dueAt, r.principalEur, r.interestEur]);
     await scheduleEvent(tx, { worldId, companyId, type: 'LOAN_PAYMENT', ...eventSpec('LOAN_PAYMENT'), executeAt: new Date(r.dueAt), payload: { loanId, n: r.n }, idempotencyKey: `loan:${loanId}:${r.n}` });

@@ -1,0 +1,18 @@
+m10/e2e-m10-s01 33/34 controlli superati (prima esecuzione: controllo superato dalla 3.5.22.13, log regr_m10_e2e-m10-s01-run1.txt)
+m10/e2e-m10-s01 34/34 controlli superati (ripetuta con il controllo aggiornato)
+m10/e2e-m10-s02 23/23 controlli superati
+m09/e2e-m09-s02 RISULTATO 32/32
+m09/e2e-research-s01 RISULTATO 40/40
+m04/e2e-industry RISULTATO 36/36
+m04/e2e-lifecycle RISULTATO 28/28
+m04/e2e-pipeline RISULTATO 38/38
+m05/e2e-warehouse RISULTATO 48/48
+m06/e2e-market RISULTATO 48/48
+m07/e2e-commercial RISULTATO 32/32
+m07/e2e-commercial-s02 RISULTATO 34/34
+m07/e2e-commercial-s03 RISULTATO 40/40
+m08/e2e-finance RISULTATO 38/38
+m08/e2e-finance-s02 RISULTATO 28/28
+p0-13/e2e-supplier-credit RISULTATO 38/38
+m08/e2e-finance-s03 RISULTATO 38/38 (mondo nuovo olive_s03r6_dev, orologio orchestrato)
+DONE

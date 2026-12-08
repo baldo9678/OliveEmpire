@@ -32,6 +32,7 @@ import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   antiSnipe, bidGuarantee, contractDeadlineAt, type ContractKind, consortiumLeague, consortiumLevel, consortiumMaxMembers, consortiumParams, contractDispatchBlock, contractGenerationBlocks,
   eventSpec, fulfilledXp, minNextDiscount, revenueSplit, validateDiscount, validateFees,
+  allocateFeasibility, type FeasibilityLot, type FeasibilitySpec,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { consumeReservation, lockOwnCash, releaseReservation } from '../context';
@@ -499,6 +500,56 @@ export async function consortiumContractsView(q: Queryable, worldId: string, com
   }
   return { asOf: now.toISOString(), generation: { blocked: contractGenerationBlocks(w.reg).length > 0, blocks: contractGenerationBlocks(w.reg) }, myConsortiumId: cons?.id ?? null,
     iAmCouncillor: !!(m && m.status === 'active' && m.board_seat), contracts: out };
+}
+
+// ------------------------------------------------------------------------------------------------ fattibilità (3.5.22.13)
+/** Specifica di una commessa da valutare per la generazione (nessuna rotta: la generazione resta bloccata da P0-12/P0-09). */
+export interface ContractSpec { key: string; cultivar: string; league: number; product: 'OIL' | 'TABLE_OLIVES' | 'FRESH_OLIVES'; kind: 'fresh' | 'bulk' | 'pack'; method?: string | null; formatId?: string | null;
+  containerFormat?: string | null; minQ: number; unitSize: string; unitLabel: string; units: number; deadlineAt: Date }
+/** Lotti candidati di un consorzio idoneo: solo scorte esistenti, libere e compatibili dei membri attivi, in siti del distretto, valide alla scadenza. */
+async function feasibilityLots(q: Queryable, w: WorldV3522, cons: Cons, c: Contract, now: Date): Promise<FeasibilityLot[]> {
+  const out: FeasibilityLot[] = [];
+  const rows = await many<{ id: string; company_id: string }>(q, `SELECT l.id, l.company_id FROM inventory_lots l JOIN cons_members m ON m.company_id = l.company_id AND m.consortium_id = $1 AND m.status = 'active'
+      JOIN companies co ON co.id = l.company_id AND NOT co.is_npc AND co.status = 'operating'
+     WHERE l.status = 'available' AND l.product_code = $2 AND l.cultivar_code = $3 AND l.quantity > l.reserved_quantity ORDER BY l.produced_at, l.id`, [cons.id, c.product, c.cultivar]);
+  for (const r of rows) {
+    const x = await lotCompatibility(q, w, c, cons, r.company_id, r.id, 1, now);
+    if (!x.lot || x.blocks.some((b) => b.code !== 'FREE_QTY')) continue;
+    out.push({ lotId: r.id, freeQty: x.lot.free.toString(), wholeContainer: c.kind === 'bulk' });
+  }
+  return out;
+}
+/**
+ * Fattibilità della generazione (`consortium.contract_feasibility_rule`). Le commesse già aperte consumano per prime le
+ * scorte (in asta: prudenzialmente in ogni consorzio idoneo; aggiudicate: le unità mancanti nel consorzio vincitore);
+ * poi le nuove specifiche, nell'ordine dato, ciascuna generabile solo se un consorzio idoneo copre tutte le unità con
+ * scorte non ancora assegnate. Sola lettura: nessuna riserva, nessuna generazione (P0-12 e P0-09 restano bloccanti).
+ */
+export async function contractFeasibility(q: Queryable, worldId: string, specs: ContractSpec[], now: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const consortia = await many<Cons>(q, `SELECT ${CCOLS} FROM cons_consortia WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId]);
+  const eligible = (cultivar: string, league: number) => consortia.filter((c) => c.cultivar === cultivar && consortiumLeague(w.reg, c.level).league === league);
+  const all: FeasibilitySpec[] = [];
+  const open = await many<Contract>(q, `SELECT ${KCOLS} FROM cons_contracts WHERE world_id = $1 AND status IN ('auction','awarded') ORDER BY published_at, id`, [worldId]);
+  for (const c of open) {
+    if (c.status === 'auction') {
+      const cands = []; for (const k of eligible(c.cultivar, c.league)) cands.push({ consortiumId: k.id, lots: await feasibilityLots(q, w, k, c, now) });
+      all.push({ key: `open:${c.id}`, units: c.units, unitSize: c.unit_size, mode: 'all', candidates: cands });
+    } else if (c.winner_consortium_id) {
+      const cov = await coverage(q, c.id); const missing = c.units - cov.reserved - cov.consumed;
+      const k = consortia.find((x) => x.id === c.winner_consortium_id);
+      if (missing > 0 && k) all.push({ key: `open:${c.id}`, units: missing, unitSize: c.unit_size, mode: 'winner', candidates: [{ consortiumId: k.id, lots: await feasibilityLots(q, w, k, c, now) }] });
+    }
+  }
+  for (const s of specs) {
+    const c = { id: s.key, world_id: worldId, origin: 'generated', cultivar: s.cultivar, league: s.league, product: s.product, kind: s.kind, method: s.method ?? null, format_id: s.formatId ?? null,
+      container_format: s.containerFormat ?? null, min_q: String(s.minQ), unit_size: s.unitSize, unit_label: s.unitLabel, units: s.units, deadline_at: s.deadlineAt } as Contract;
+    const cands = []; for (const k of eligible(s.cultivar, s.league)) cands.push({ consortiumId: k.id, lots: await feasibilityLots(q, w, k, c, now) });
+    all.push({ key: `new:${s.key}`, units: s.units, unitSize: s.unitSize, mode: 'first', candidates: cands });
+  }
+  const res = allocateFeasibility(all);
+  return { asOf: now.toISOString(), openContracts: open.length, generationBlocks: contractGenerationBlocks(w.reg),
+    specs: res.filter((r) => r.key.startsWith('new:')).map((r) => ({ key: r.key.slice(4), feasible: r.feasible, consortiumId: r.consortiumId, availableUnits: r.availableUnits })) };
 }
 
 // ------------------------------------------------------------------------------------------------ conferimenti (OE-035)

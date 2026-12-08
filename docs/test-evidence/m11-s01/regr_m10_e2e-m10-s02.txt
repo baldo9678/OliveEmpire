@@ -1,0 +1,25 @@
+PASS desktop costituzione (API ordinaria)
+PASS desktop OE-009 governo: mandato indeterminato, decadenza 168 h, votazione straordinaria 48 h
+PASS desktop OE-009 tre consiglieri con data di decadenza
+PASS desktop OE-093 anteprima: fondo dopo 14.000, +100 XP, irreversibile
+PASS desktop API: fondo 14.000 e XP 100
+PASS desktop OE-009 movimento «Donazione» nel fondo
+PASS desktop OE-036 slot 0/1 e moltiplicatore ×1 dal registro
+PASS desktop OE-036 aste bloccate con motivo (decisione 7, P0-12)
+PASS desktop OE-036 nessun overflow
+PASS desktop FIXTURE aggiudicazione
+PASS desktop OE-035 scadenza confezionato = chiusura asta + 72 h
+PASS desktop FIXTURE scadenza: commessa fallita
+PASS desktop OE-094 garanzia persa 4.000 = sconto 1.000 + penale 3.000
+PASS desktop OE-094 copertura insufficiente, ricavo 0, riserve liberate
+PASS desktop OE-094 cronologia della commessa
+PASS desktop API: fondo 14.000 − 4.000 = 10.000, nulla vincolato
+PASS desktop nessun errore JavaScript
+PASS mobile OE-009 governo del consiglio visibile
+PASS mobile OE-009 nessun overflow
+PASS mobile OE-093 donazione registrata
+PASS mobile OE-036 nessun overflow
+PASS mobile OE-094 nessun overflow
+PASS mobile nessun errore JavaScript
+
+23/23 controlli superati

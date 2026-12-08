@@ -121,4 +121,5 @@ export * from './consortium-gov';
 export * from './management';
 export * from './progression';
 export * from './revolving';
+export * from './account';
 export * from './commercial-s03';

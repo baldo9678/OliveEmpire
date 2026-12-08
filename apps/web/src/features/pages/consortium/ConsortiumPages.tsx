@@ -139,6 +139,7 @@ function GovernanceCard({ g, onChange }: { g: Governance; onChange: () => void }
   return (
     <Card title="Governo del consiglio">
       <p className="oe-meta">Mandato: {g.mandate ?? '—'}. Un consigliere senza accessi per {g.inactivityH ?? '—'} h reali decade; il seggio si copre solo con votazione straordinaria entro {g.voteH ?? '—'} h, mai per anzianità. Il cambio di consiglio non tocca offerte, garanzie, commesse e conferimenti.</p>
+      {g.voteRulesActive ? <p className="oe-meta">Votazione: candidature nelle prime 24 h, voto nelle successive 24 h; un voto segreto e non modificabile per azienda; quorum 50% dell’elettorato; eletto chi ha più voti; in parità prevale la maggiore anzianità di adesione, poi l’ordine di candidatura. Senza candidati o senza quorum il seggio resta vacante e si può chiedere una nuova votazione. Conta come accesso solo l’uso effettivo dell’applicazione, non gli aggiornamenti automatici.</p> : null}
       {msg ? <Banner tone="success">{msg}</Banner> : null}{c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
       <DataTable caption="Consiglieri in carica" rowId={(x) => x.companyId} rows={g.councillors} emptyMessage="Nessun consigliere in carica" columns={[
         { key: 'n', header: 'Consigliere', render: (x) => x.name }, { key: 's', header: 'In carica dal', render: (x) => x.since ? formatDateTimeUtc(x.since) : '—' },

@@ -5,7 +5,7 @@ import websocket from '@fastify/websocket';
 import {
   accountBalances, assertMember, authenticate, companyForUser, createInitialCompany, getCompany,
   assertWorldsOnCurrentBalance, getWorldByName, journal, landQuotes, login, logout, many, reconcile, registerUser, runIdempotent,
-  schedulerStats, withTx, worldState, type Pool,
+  schedulerStats, withTx, worldState, v3522, type Pool,
   tutorialScope, tutorialStatus, startTutorial, advanceTutorial, closeTutorial, completeLesson, skipLesson, encyclopedia, contextualGuide, seasonHandlers, simulationHandlers,
 } from '@olive/database';
 import {
@@ -89,6 +89,9 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     if (token) {
       req.user = await authenticate(pool, token, clock.now());
       req.sessionToken = req.user ? token : null;
+      // M11-S01 (3.5.22.13, consortium.board_inactivity_activity): solo i comandi espliciti dell'utente contano come accesso
+      // effettivo; letture GET (polling, refresh in background) mai. La presenza esplicita passa da POST /api/v1/presence.
+      if (req.user && v3522.isUserCommand(req.method)) await v3522.touchUserActivity(pool, req.user.id, clock.now());
     }
     if (req.headers[SCOPE_HEADER] === 'tutorial' && !req.url.startsWith('/api/v1/tutorial') && req.user) {
       const t = await tutorialScope(pool, req.user.id, clock.now());
@@ -150,6 +153,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     const user = await registerUser(pool, body, clock.now());
     const s = await login(pool, { email: body.email, password: body.password, userAgent: req.headers['user-agent'], ip: req.ip },
       { now: clock.now(), ttlHours: config.sessionTtlHours });
+    await v3522.touchUserActivity(pool, user.id, clock.now());
     setSessionCookie(reply, s.token, s.expiresAt);
     return reply.status(201).send({ user, token: s.token });
   });
@@ -158,6 +162,7 @@ export async function buildApp(deps: AppDeps): Promise<BuiltApp> {
     const body = LoginRequest.parse(req.body);
     const s = await login(pool, { ...body, userAgent: req.headers['user-agent'], ip: req.ip },
       { now: clock.now(), ttlHours: config.sessionTtlHours });
+    await v3522.touchUserActivity(pool, s.user.id, clock.now()); // login: accesso effettivo autenticato
     setSessionCookie(reply, s.token, s.expiresAt);
     return { user: s.user, token: s.token };
   });

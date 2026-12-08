@@ -4,10 +4,14 @@
  * Consiglio (P0-24 approvato 2026-12-08)
  * - Mandato a durata indeterminata. Decadenza del consigliere senza attività autenticata (richieste API di un utente
  *   dell'azienda) per `board_inactivity_h` = 168 h reali: evento offline per seggio, ripianificato sull'ultima attività.
+ * - Attività valida (3.5.22.13, `consortium.board_inactivity_activity`): soltanto l'accesso effettivo autenticato di un
+ *   utente dell'azienda (login, apertura o navigazione esplicita dell'applicazione, comandi dell'utente). Non contano
+ *   eventi dello scheduler, elaborazioni automatiche, refresh dei token, polling in background né attività economiche
+ *   automatiche (registrazione in `account.ts`, mai dalle letture GET).
  * - Seggio vacante (uscita a consiglio completo o decadenza) coperto solo da votazione straordinaria entro
- *   `succession_vote_h` = 48 h; mai per anzianità. Le regole di voto (`consortium.succession_vote_rules`) sono pending:
- *   in produzione la votazione non si apre e il seggio resta vacante con motivo. Le funzioni di votazione accettano le
- *   regole proposte (DEC-203) solo come parametro esplicito, per i test.
+ *   `succession_vote_h` = 48 h; mai per anzianità. Regole approvate (DEC-203, 3.5.22.13): candidature 24 h, voto 24 h,
+ *   un voto segreto e immutabile per azienda, quorum 50%, maggioranza relativa, parità per anzianità di adesione e poi
+ *   ordine di candidatura. Il voto è segreto anche nel database: registro dei votanti e conteggio per candidato separati.
  * - Un cambio di consiglio non tocca offerte, garanzie, commesse o conferimenti: sono del consorzio e dei soci.
  *
  * Donazioni (OE-093): irreversibili, dalla sola liquidità propria libera (mai fido né risorse prenotate), costo del
@@ -40,10 +44,6 @@ async function log(tx: Tx, consortiumId: string, at: Date, kind: string, company
 }
 
 // ------------------------------------------------------------------------------------------------ attività e decadenza
-/** Ultima attività autenticata (al più ogni 5 minuti, sull'orologio del server). */
-export async function touchUserActivity(pool: pg.Pool, userId: string, at: Date) {
-  await pool.query(`UPDATE users SET last_active_at = $2 WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - interval '5 minutes')`, [userId, at]);
-}
 export async function companyLastActivity(q: Queryable, companyId: string): Promise<Date | null> {
   return (await one<{ at: Date | null }>(q, `SELECT max(u.last_active_at) AS at FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = $1`, [companyId])).at;
 }
@@ -89,7 +89,7 @@ export async function openElection(tx: Tx, w: WorldV3522, vacancyId: string, at:
   if (v.status !== 'open') throw blockedError('VACANCY_FILLED', 'Seggio già coperto');
   if (await maybeOne(tx, `SELECT 1 FROM cons_elections WHERE vacancy_id = $1 AND status = 'open'`, [vacancyId])) throw blockedError('ELECTION_OPEN', 'Votazione già aperta per questo seggio');
   const voteH = w.reg.param<number>('consortium.succession_vote_h');
-  if (rules.candidacy_h <= 0 || rules.candidacy_h >= voteH) throw new DomainError('VALIDATION_ERROR', 'Finestra di candidatura fuori dalle 48 h della votazione');
+  if (rules.candidacy_h <= 0 || rules.voting_h <= 0 || rules.candidacy_h + rules.voting_h !== voteH) throw new DomainError('VALIDATION_ERROR', 'Candidature e voto devono coprire esattamente la durata della votazione');
   const voters = await many<{ company_id: string }>(tx, `SELECT company_id FROM cons_members WHERE consortium_id = $1 AND status = 'active' ORDER BY company_id`, [v.consortium_id]);
   const e = await one<{ id: string }>(tx, `INSERT INTO cons_elections(consortium_id, vacancy_id, rules, electorate, opened_at, candidacy_until, closes_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [v.consortium_id, vacancyId, JSON.stringify(rules), voters.length, at, new Date(at.getTime() + rules.candidacy_h * H), new Date(at.getTime() + voteH * H)]);
@@ -115,21 +115,25 @@ export async function standCandidate(pool: pg.Pool, i: { companyId: string; elec
     return { created: true };
   });
 }
-/** Voto unico e non modificabile per elettore, dopo la chiusura delle candidature e prima della chiusura del voto. */
+/**
+ * Voto unico, segreto e non modificabile per elettore, dopo la chiusura delle candidature e prima della chiusura del voto.
+ * Il registro dei votanti (unicità) e il conteggio per candidato sono separati: nessuna riga lega l'elettore alla scelta.
+ * Lock condiviso sulla votazione: lo spoglio (lock esclusivo) non può interlacciarsi con un voto in corso.
+ */
 export async function castBallot(pool: pg.Pool, i: { companyId: string; electionId: string; candidateCompanyId: string; now: Date }) {
   return withTx(pool, async (tx) => {
-    const e = await maybeOne<Election>(tx, `SELECT ${ECOLS} FROM cons_elections WHERE id = $1`, [i.electionId]);
+    const e = await maybeOne<Election>(tx, `SELECT ${ECOLS} FROM cons_elections WHERE id = $1 FOR SHARE`, [i.electionId]);
     if (!e) throw new DomainError('NOT_FOUND', 'Votazione inesistente');
-    const prev = await maybeOne<{ candidate_company_id: string }>(tx, 'SELECT candidate_company_id FROM cons_ballots WHERE election_id = $1 AND voter_company_id = $2', [e.id, i.companyId]);
-    if (prev) { if (prev.candidate_company_id !== i.candidateCompanyId) throw blockedError('ALREADY_VOTED', 'Voto già espresso: non modificabile'); return { created: false }; }
+    if (await maybeOne(tx, 'SELECT 1 FROM cons_ballots WHERE election_id = $1 AND voter_company_id = $2', [e.id, i.companyId])) throw blockedError('ALREADY_VOTED', 'Voto già espresso: segreto e non modificabile');
     if (e.status !== 'open' || i.now.getTime() >= e.closes_at.getTime()) throw blockedError('VOTE_CLOSED', 'Votazione chiusa');
     if (i.now.getTime() < e.candidacy_until.getTime()) throw blockedError('CANDIDACY_OPEN', 'Il voto si apre alla chiusura delle candidature');
     if (!(await maybeOne(tx, `SELECT 1 FROM cons_electorate x JOIN cons_members m ON m.company_id = x.company_id AND m.consortium_id = $3 AND m.status = 'active' WHERE x.election_id = $1 AND x.company_id = $2`, [e.id, i.companyId, e.consortium_id])))
       throw blockedError('NOT_ELECTOR', 'Vota solo chi era membro attivo all’apertura e lo è ancora');
     if (!(await maybeOne(tx, 'SELECT 1 FROM cons_candidates WHERE election_id = $1 AND company_id = $2', [e.id, i.candidateCompanyId]))) throw blockedError('NOT_CANDIDATE', 'Candidato inesistente');
-    const r = await tx.query(`INSERT INTO cons_ballots(election_id, voter_company_id, candidate_company_id, at) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [e.id, i.companyId, i.candidateCompanyId, i.now]);
-    if (r.rowCount === 0) throw blockedError('ALREADY_VOTED', 'Voto già espresso: non modificabile');
-    await log(tx, e.consortium_id, i.now, 'ballot', i.companyId, { electionId: e.id }); // voto segreto: il log non riporta il candidato
+    const r = await tx.query(`INSERT INTO cons_ballots(election_id, voter_company_id, at) VALUES ($1,$2,date_trunc('minute', $3::timestamptz)) ON CONFLICT DO NOTHING`, [e.id, i.companyId, i.now]);
+    if (r.rowCount === 0) throw blockedError('ALREADY_VOTED', 'Voto già espresso: segreto e non modificabile');
+    await tx.query(`INSERT INTO cons_ballot_tally(election_id, candidate_company_id, votes) VALUES ($1,$2,1) ON CONFLICT (election_id, candidate_company_id) DO UPDATE SET votes = cons_ballot_tally.votes + 1`, [e.id, i.candidateCompanyId]);
+    await log(tx, e.consortium_id, i.now, 'ballot', i.companyId, { electionId: e.id }); // il log registra la partecipazione, mai il candidato
     return { created: true };
   });
 }
@@ -139,10 +143,11 @@ export async function closeElection(tx: Tx, electionId: string, at: Date) {
   if (!e || e.status !== 'open' || at.getTime() < e.closes_at.getTime()) return null;
   await tx.query('SELECT 1 FROM cons_consortia WHERE id = $1 FOR UPDATE', [e.consortium_id]);
   // candidati ancora ammissibili alla chiusura (membri attivi non consiglieri: un eletto altrove non occupa due seggi)
-  const cands = await many<{ company_id: string; at: Date }>(tx, `SELECT c.company_id, c.at FROM cons_candidates c JOIN cons_members m ON m.company_id = c.company_id AND m.consortium_id = $2 AND m.status = 'active' AND NOT m.board_seat
+  const cands = await many<{ company_id: string; at: Date; admitted_at: Date }>(tx, `SELECT c.company_id, c.at, m.admitted_at FROM cons_candidates c JOIN cons_members m ON m.company_id = c.company_id AND m.consortium_id = $2 AND m.status = 'active' AND NOT m.board_seat
     WHERE c.election_id = $1 ORDER BY c.at, c.company_id`, [e.id, e.consortium_id]);
-  const ballots = await many<{ voter: string; candidate: string }>(tx, `SELECT b.voter_company_id AS voter, b.candidate_company_id AS candidate FROM cons_ballots b WHERE b.election_id = $1`, [e.id]);
-  const t = tallySuccession(e.rules, { electorate: e.electorate, candidates: cands.map((c) => ({ companyId: c.company_id, at: c.at })), ballots });
+  const voters = (await one<{ n: number }>(tx, 'SELECT count(*)::int AS n FROM cons_ballots WHERE election_id = $1', [e.id])).n;
+  const votes = Object.fromEntries((await many<{ c: string; v: number }>(tx, 'SELECT candidate_company_id AS c, votes AS v FROM cons_ballot_tally WHERE election_id = $1', [e.id])).map((x) => [x.c, x.v]));
+  const t = tallySuccession(e.rules, { electorate: e.electorate, voters, candidates: cands.map((c) => ({ companyId: c.company_id, at: c.at, admittedAt: c.admitted_at })), votes });
   await tx.query('UPDATE cons_elections SET status = $2, winner_company_id = $3, closed_at = $4 WHERE id = $1', [e.id, t.outcome, t.winner, at]);
   if (t.winner) {
     const m = await one<{ id: string; world_id: string }>(tx, `SELECT id, world_id FROM cons_members WHERE consortium_id = $1 AND company_id = $2 AND status = 'active' FOR UPDATE`, [e.consortium_id, t.winner]);
@@ -150,14 +155,14 @@ export async function closeElection(tx: Tx, electionId: string, at: Date) {
     await tx.query(`UPDATE cons_vacancies SET status = 'filled' WHERE id = $1`, [e.vacancy_id]);
     await scheduleInactivityCheck(tx, await loadWorldV3522(tx, m.world_id), m.id, at);
   }
-  await log(tx, e.consortium_id, at, 'election_closed', t.winner, { electionId: e.id, outcome: t.outcome, voters: t.voters, quorum: t.quorum, tie: 'tie' in t ? t.tie : false });
+  await log(tx, e.consortium_id, at, 'election_closed', t.winner, { electionId: e.id, outcome: t.outcome, voters: t.voters, quorum: t.quorum, tie: 'tie' in t ? t.tie : false, tieBreak: 'tieBreak' in t ? t.tieBreak : null });
   return t.outcome;
 }
 /** Nuova votazione su un seggio rimasto vacante (dopo un esito senza eletto), su richiesta di un membro attivo. */
-export async function requestElection(pool: pg.Pool, i: { worldId: string; companyId: string; vacancyId: string; now: Date; rulesOverride?: SuccessionRules }) {
+export async function requestElection(pool: pg.Pool, i: { worldId: string; companyId: string; vacancyId: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
-    const rules = i.rulesOverride ?? successionRules(w.reg);
+    const rules = successionRules(w.reg);
     if (!rules) throw blockedError('VOTE_RULES_PENDING', 'Regole della votazione straordinaria da approvare (consortium.succession_vote_rules): votazione non attivabile');
     const v = await maybeOne<{ consortium_id: string }>(tx, `SELECT consortium_id FROM cons_vacancies WHERE id = $1 AND status = 'open'`, [i.vacancyId]);
     if (!v) throw new DomainError('NOT_FOUND', 'Seggio vacante inesistente');

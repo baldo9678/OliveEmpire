@@ -1,0 +1,36 @@
+PASS desktop OE-009 senza adesione: requisiti e costituzione disponibile
+PASS desktop OE-009 preventivo di costituzione 25.000 € non conferiti al fondo
+PASS desktop OE-009 consorzio in costituzione, fondatore e consigliere
+PASS desktop API: fondo 0 dopo la costituzione (costo non conferito)
+PASS desktop OE-009 B: richiesta inviata e quota prenotata
+PASS desktop OE-009 C: richiesta inviata e quota prenotata
+PASS desktop OE-009 consorzio attivo con 3 membri reali
+PASS desktop OE-009 consiglio 3/3 senza votazioni
+PASS desktop OE-009 fondo 4.000 € dalle quote d’ingresso
+FAIL desktop OE-009 commesse bloccate con motivo (P0-12, fattibilità, P0-09)
+PASS desktop OE-009 registro trasparente (ammissioni)
+PASS desktop OE-009 nessun overflow orizzontale
+PASS desktop OE-034 nessuna asta (generazione bloccata con motivo)
+PASS desktop OE-034 garanzia 4.000 € (20.000 × (5% + 15%)) dal fondo libero
+PASS desktop OE-034 offerta in testa
+PASS desktop API: garanzia vincolata, fondo libero 0
+PASS desktop OE-034 B (consigliere) vede l’offerta del proprio consorzio in testa
+PASS desktop FIXTURE chiusura dell’asta: aggiudicata
+PASS desktop B: sede acquistata (API ordinaria)
+PASS desktop OE-035 copertura 0/2 e lotto compatibile
+PASS desktop OE-035 copertura integrale 2/2, riserva vincolante
+PASS desktop OE-035 partenza bloccata con motivo (P0-09)
+PASS desktop OE-009 B: uscita bloccata da obblighi e attesa
+PASS desktop API: uscita respinta dal server (409)
+PASS desktop nessun errore JavaScript
+PASS mobile OE-009 elenco dei consorzi
+PASS mobile OE-009 richiesta inviata
+PASS mobile OE-009 socio ammesso (4/5), senza seggio di consiglio
+PASS mobile OE-009 nessun overflow orizzontale
+PASS mobile OE-034 commessa del consorzio coperta; offerte riservate ai consiglieri
+PASS mobile OE-034 nessun overflow orizzontale
+PASS mobile OE-035 conferimenti chiusi con motivo (commessa coperta)
+PASS mobile OE-035 nessun overflow orizzontale
+PASS mobile nessun errore JavaScript
+
+33/34 controlli superati

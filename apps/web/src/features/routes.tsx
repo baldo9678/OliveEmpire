@@ -32,6 +32,12 @@ import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03P
 import { ManagementPage, ResearchPage, TechTreePage } from './pages/research/ResearchPages';
 import { ProgressionPage } from './pages/research/ResearchS02';
 import { ConsortiumAuctionsPage, ConsortiumContractPage, ConsortiumLicensesPage, ConsortiumPage } from './pages/consortium/ConsortiumPages';
+import { AccountPage } from './pages/account/AccountPage';
+import { post } from './api';
+
+/** Presenza esplicita (M11-S01): solo all'apertura e alla navigazione dell'utente, al più ogni 5 minuti; mai da timer o polling. */
+let lastPresence = 0;
+function sendPresence() { const t = Date.now(); if (t - lastPresence < 5 * 60_000) return; lastPresence = t; void post('/presence', {}).catch(() => { lastPresence = 0; }); }
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -40,6 +46,7 @@ export function Routes() {
   const facts: SessionFacts = { authenticated: status === 'authenticated', hasCompany: !!me?.company, nextStep: me?.onboarding?.nextStep ?? null };
   const guard = status === 'loading' || status === 'error' ? null : resolveGuard(facts, path, search);
   const redirect = guard && 'redirect' in guard ? guard.redirect : null;
+  useEffect(() => { if (status === 'authenticated') sendPresence(); }, [status, path]);
   useEffect(() => { if (redirect && redirect !== path + search) navigate(redirect, { replace: true }); }, [redirect, path, search, navigate]);
 
   if (status === 'loading') return <div style={{ padding: 24 }}><LoadingState label="Verifico la sessione" /></div>;
@@ -101,6 +108,7 @@ export function Routes() {
           case 'OE-032': return <ManagementPage />;
           case 'OE-037': return <ProgressionPage />;
           case 'OE-009': return <ConsortiumPage />;
+          case 'OE-038': return <AccountPage />;
           case 'OE-034': return <ConsortiumAuctionsPage />;
           case 'OE-035': return <ConsortiumContractPage />;
           case 'OE-036': return <ConsortiumLicensesPage />;

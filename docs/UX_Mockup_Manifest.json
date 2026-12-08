@@ -1,0 +1,818 @@
+{
+  "generated_from_commit": "fa12a9a",
+  "registry_screens": 100,
+  "search_dirs": [
+    "references/ux",
+    "references/ux_import",
+    "references/ux_imports",
+    "references"
+  ],
+  "counts": {
+    "mancante": 100
+  },
+  "unmatched_files": [],
+  "duplicate_content": [],
+  "screens": [
+    {
+      "id": "OE-001",
+      "label": "Dashboard",
+      "expected": "references/ux/OE-001.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-002",
+      "label": "Uliveti",
+      "expected": "references/ux/OE-002.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-003",
+      "label": "Stabilimenti",
+      "expected": "references/ux/OE-003.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-004",
+      "label": "Magazzino",
+      "expected": "references/ux/OE-004.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-005",
+      "label": "Mercato",
+      "expected": "references/ux/OE-005.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-006",
+      "label": "Commerciale",
+      "expected": "references/ux/OE-006.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-007",
+      "label": "Finanza",
+      "expected": "references/ux/OE-007.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-008",
+      "label": "Ricerca & Sviluppo",
+      "expected": "references/ux/OE-008.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-009",
+      "label": "Consorzio",
+      "expected": "references/ux/OE-009.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-010",
+      "label": "Mappa dei distretti",
+      "expected": "references/ux/OE-010.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-011",
+      "label": "Acquisto terreni",
+      "expected": "references/ux/OE-011.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-012",
+      "label": "Cartella agronomica",
+      "expected": "references/ux/OE-012.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-013",
+      "label": "Trattamenti cumulativi",
+      "expected": "references/ux/OE-013.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-014",
+      "label": "Parco macchine agricolo",
+      "expected": "references/ux/OE-014.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-015",
+      "label": "Raccolta",
+      "expected": "references/ux/OE-015.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-016",
+      "label": "Acquisto e ampliamento stabilimenti",
+      "expected": "references/ux/OE-016.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-017",
+      "label": "Layout interno stabilimento",
+      "expected": "references/ux/OE-017.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-018",
+      "label": "Acquisto e upgrade macchinari",
+      "expected": "references/ux/OE-018.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-019",
+      "label": "Silos e maturazione",
+      "expected": "references/ux/OE-019.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-020",
+      "label": "Cisterne e conservazione",
+      "expected": "references/ux/OE-020.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-021",
+      "label": "Laboratorio blend",
+      "expected": "references/ux/OE-021.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-022",
+      "label": "Configurazione confezionamento",
+      "expected": "references/ux/OE-022.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-023",
+      "label": "Marketplace P2P",
+      "expected": "references/ux/OE-023.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-024",
+      "label": "Aste degli asset",
+      "expected": "references/ux/OE-024.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-025",
+      "label": "Catalogo commerciale",
+      "expected": "references/ux/OE-025.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-026",
+      "label": "Campagne marketing",
+      "expected": "references/ux/OE-026.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-027",
+      "label": "CRM e agenti",
+      "expected": "references/ux/OE-027.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-028",
+      "label": "Commesse B2B e priorità",
+      "expected": "references/ux/OE-028.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-029",
+      "label": "Centro vendita diretta",
+      "expected": "references/ux/OE-029.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-030",
+      "label": "Richiesta finanziamenti e fido",
+      "expected": "references/ux/OE-030.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-031",
+      "label": "Bilancio aziendale",
+      "expected": "references/ux/OE-031.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-032",
+      "label": "Management",
+      "expected": "references/ux/OE-032.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-033",
+      "label": "Albero delle tecnologie",
+      "expected": "references/ux/OE-033.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-034",
+      "label": "Aste consortili",
+      "expected": "references/ux/OE-034.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-035",
+      "label": "Conferimento commesse consortili",
+      "expected": "references/ux/OE-035.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-036",
+      "label": "Licenze e specialisti",
+      "expected": "references/ux/OE-036.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-037",
+      "label": "Progressione e achievement",
+      "expected": "references/ux/OE-037.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-038",
+      "label": "Profilo e modalità vacanza",
+      "expected": "references/ux/OE-038.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-039",
+      "label": "Login e registrazione",
+      "expected": "references/ux/OE-039.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-040",
+      "label": "Creazione azienda",
+      "expected": "references/ux/OE-040.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-041",
+      "label": "Scelta primo distretto e cultivar",
+      "expected": "references/ux/OE-041.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-042",
+      "label": "Tutorial interattivo",
+      "expected": "references/ux/OE-042.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-043",
+      "label": "Dashboard mobile",
+      "expected": "references/ux/OE-043.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-044",
+      "label": "Navigazione mobile",
+      "expected": "references/ux/OE-044.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-045",
+      "label": "Gestione operativa mobile",
+      "expected": "references/ux/OE-045.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-046",
+      "label": "Installazione impianto irriguo",
+      "expected": "references/ux/OE-046.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-047",
+      "label": "Politica irrigua e budget",
+      "expected": "references/ux/OE-047.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-048",
+      "label": "Clima e bilancio idrico distrettuale",
+      "expected": "references/ux/OE-048.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-049",
+      "label": "Configurazione potatura selettiva",
+      "expected": "references/ux/OE-049.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-050",
+      "label": "Potatura meccanica su chioma bassa",
+      "expected": "references/ux/OE-050.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-051",
+      "label": "Diagnostica fitosanitaria",
+      "expected": "references/ux/OE-051.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-052",
+      "label": "Acquisto concimi e fitofarmaci",
+      "expected": "references/ux/OE-052.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-053",
+      "label": "Preventivo mezzi propri o contoterzista",
+      "expected": "references/ux/OE-053.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-054",
+      "label": "Agenda dei passaggi agricoli",
+      "expected": "references/ux/OE-054.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-055",
+      "label": "Storico agronomico e calibri",
+      "expected": "references/ux/OE-055.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-056",
+      "label": "Rinnovo uliveto intensivo",
+      "expected": "references/ux/OE-056.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-057",
+      "label": "Conferimento raccolto proprio",
+      "expected": "references/ux/OE-057.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-058",
+      "label": "Affitto complesso industriale",
+      "expected": "references/ux/OE-058.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-059",
+      "label": "Ampliamento indipendente del magazzino",
+      "expected": "references/ux/OE-059.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-060",
+      "label": "Costruzione nuova sede",
+      "expected": "references/ux/OE-060.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-061",
+      "label": "Coda automatica olive fresche",
+      "expected": "references/ux/OE-061.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-062",
+      "label": "Esito crivellatura e smistamento",
+      "expected": "references/ux/OE-062.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-063",
+      "label": "Avvio cumulativo maturazione",
+      "expected": "references/ux/OE-063.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-064",
+      "label": "Catena trasformazioni secondarie",
+      "expected": "references/ux/OE-064.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-065",
+      "label": "Pipeline Californiana e sterilizzazione",
+      "expected": "references/ux/OE-065.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-066",
+      "label": "Analisi chimica lotto olio",
+      "expected": "references/ux/OE-066.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-067",
+      "label": "Travaso sfuso da silo o inox",
+      "expected": "references/ux/OE-067.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-068",
+      "label": "Acquisto packaging e sconti volume",
+      "expected": "references/ux/OE-068.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-069",
+      "label": "Dettaglio distinta base pallet",
+      "expected": "references/ux/OE-069.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-070",
+      "label": "Blocco produzione per spazio insufficiente",
+      "expected": "references/ux/OE-070.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-071",
+      "label": "Scadenze e declassamento lotti",
+      "expected": "references/ux/OE-071.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-072",
+      "label": "Manutenzione automatica e fine vita",
+      "expected": "references/ux/OE-072.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-073",
+      "label": "Sostituzione asset a fine vita",
+      "expected": "references/ux/OE-073.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-074",
+      "label": "Acquisto olive NPC in campagna",
+      "expected": "references/ux/OE-074.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-075",
+      "label": "Pubblica inserzione P2P",
+      "expected": "references/ux/OE-075.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-076",
+      "label": "Conferma acquisto parziale P2P",
+      "expected": "references/ux/OE-076.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-077",
+      "label": "Pubblicazione asta asset",
+      "expected": "references/ux/OE-077.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-078",
+      "label": "Rilancio asta e liquidità vincolata",
+      "expected": "references/ux/OE-078.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-079",
+      "label": "Spedizioni e merce in transito",
+      "expected": "references/ux/OE-079.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-080",
+      "label": "Reso contenitori vuoti",
+      "expected": "references/ux/OE-080.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-081",
+      "label": "Credito fornitori e scadenze",
+      "expected": "references/ux/OE-081.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-082",
+      "label": "Fiere e scelta stand",
+      "expected": "references/ux/OE-082.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-083",
+      "label": "Certificazioni BIO e DOP",
+      "expected": "references/ux/OE-083.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-084",
+      "label": "Certificazioni commerciali astratte",
+      "expected": "references/ux/OE-084.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-085",
+      "label": "Accettazione offerta B2B",
+      "expected": "references/ux/OE-085.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-086",
+      "label": "Trasferimento stock al centro vendita",
+      "expected": "references/ux/OE-086.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-087",
+      "label": "Incasso vendita diretta e stockout",
+      "expected": "references/ux/OE-087.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-088",
+      "label": "Piano ammortamento finanziamento",
+      "expected": "references/ux/OE-088.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-089",
+      "label": "Previsione liquidità e fido",
+      "expected": "references/ux/OE-089.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-090",
+      "label": "Insolvenza e piano di rientro",
+      "expected": "references/ux/OE-090.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-091",
+      "label": "Assunzione manager e convenienza",
+      "expected": "references/ux/OE-091.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-092",
+      "label": "Avvio ricerca e pagamento per annata",
+      "expected": "references/ux/OE-092.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-093",
+      "label": "Fondo consortile e donazione",
+      "expected": "references/ux/OE-093.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-094",
+      "label": "Commessa consortile fallita",
+      "expected": "references/ux/OE-094.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-095",
+      "label": "Calendario avanzato Premium",
+      "expected": "references/ux/OE-095.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-096",
+      "label": "Rientro dalla modalità vacanza",
+      "expected": "references/ux/OE-096.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-097",
+      "label": "Mobile — irrigazione e trattamenti",
+      "expected": "references/ux/OE-097.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-098",
+      "label": "Mobile — produzione e saturazione",
+      "expected": "references/ux/OE-098.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-099",
+      "label": "Mobile — acquisto marketplace",
+      "expected": "references/ux/OE-099.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    },
+    {
+      "id": "OE-100",
+      "label": "Mobile — commessa consortile e garanzia",
+      "expected": "references/ux/OE-100.png",
+      "status": "mancante",
+      "files": [],
+      "audit": "non_auditata"
+    }
+  ],
+  "note": "Stato grafico non_auditata: il manifest verifica presenza, nome e formato, non la conformità visiva (M12)."
+}

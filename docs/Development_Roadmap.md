@@ -181,7 +181,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 
 Tranche di consultazione mockup (proprietà primaria):
 
-- M11-S01: OE-038 Profilo e modalità vacanza; OE-096 Rientro dalla modalità vacanza.
+- M11-S01: OE-038 Profilo e modalità vacanza; OE-096 Rientro dalla modalità vacanza. — implementata parzialmente 2026-12-08 (3.5.22.13): profilo, sessioni, piano Base, inattività senza avvisi né eliminazione, vacanza in lettura con guardie e anteprima del rientro; attivazione e rientro bloccati finché il congelamento per azienda non è approvato. Nella stessa sessione: votazione straordinaria attiva, piano da saturazione del fido, fattibilità delle commesse.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.
 

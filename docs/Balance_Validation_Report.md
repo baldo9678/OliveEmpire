@@ -5,11 +5,11 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.12 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `d9eda0bc68488aae3c9fff0ed3d5b013115259eb4c7012b0151839ed3d8f8fef` |
-| sha256 del file | `2bbd5ef6f5b4bd113496ac8936d96bf560c7598f837637223b7e185f871badaa` |
+| meta.version / schema_version | 3.5.22.13 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `1cd97ae165bdf3357ef973540608ce00244af0b6d92f0d9e4513225676d8a47b` |
+| sha256 del file | `73642ef9e051b5a88d36c4f6ead9dabf1ca5bd5b67e93ca4806088f103308a2f` |
 | Esito validazione schema + semantica | **valido** |
-| Parametri pending (bloccanti) | 9 (7 presenti come null, 2 assenti) |
+| Parametri pending (bloccanti) | 8 (7 presenti come null, 1 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
 | Avvertenze non bloccanti | 2 |
 
@@ -23,9 +23,8 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 4 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
 | 5 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
 | 6 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 7 | `consortium.succession_vote_rules` | null | Extraordinary succession vote approved in principle (within 48 real hours, no seniority succession) but electorate, candidacy, quorum, majority, tie-break, no-candidate/no-participation outcome, mandate start and simultaneous vacancies still need owner approval: vote not activatable. |
-| 8 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
-| 9 | `finance.revolving_saturation_plan_terms` | assente | Saturation threshold 0.80 approved 3.5.22.12; persistence over finance.saturated_plan_annate triggers the plan, but plan terms (duration, rate, conversion, effect on draws) are not defined: plan not created. |
+| 7 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 8 | `finance.revolving_saturation_plan_duration_choice` | null | Plan terms approved 3.5.22.13 (duration within finance.restructure_annate) but the Master does not say who chooses the duration nor what happens if the company does not convert: conversion only on the company's explicit choice, draws blocked from the trigger; default or deadline to be approved. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

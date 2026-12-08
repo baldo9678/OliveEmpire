@@ -1,0 +1,45 @@
+PASS desktop OE-006 bacino Privato 20.000 clienti, olio 210.000 L derivato (P0-15)
+PASS desktop OE-006 bacino condiviso, mai moltiplicato
+PASS desktop OE-006 CRM, B2B e retail raggiungibili con i blocchi residui nel motivo (M07-S02)
+PASS desktop OE-006 senza overflow
+shot desktop-01-commerciale
+PASS desktop OE-025 senza prodotto reale nessuna referenza attivabile
+packaged ok 46523ca9-c286-4950-aa23-e751b2d0eb68 
+PASS desktop fixture prodotto confezionato (FIXTURE DI TEST)
+PASS desktop OE-025 referenza con prodotto reale: 600 pz liberi, Q 88 EVO, attivabile
+PASS desktop OE-025 segmenti idonei Economy e Standard (brand 0)
+PASS desktop OE-025 canali ammessi con commissioni del registro
+shot desktop-02-referenza
+PASS desktop OE-025 referenza attiva con prezzo 9,50 €/pz
+PASS desktop OE-025 senza overflow
+shot desktop-03-catalogo
+PASS desktop OE-026 preventivo: pubblico 20.000, click, spesa e conversioni stimate
+PASS desktop OE-026 autorizzazione bloccata (acquisizione non implementata)
+PASS desktop OE-026 senza overflow
+shot desktop-04-campagne
+PASS desktop OE-081 sottoregistro riconciliato con il conto 2000
+shot desktop-05-sottoregistro
+PASS desktop nessun errore in console
+PASS mobile OE-006 bacino Privato 20.000 clienti, olio 210.000 L derivato (P0-15)
+PASS mobile OE-006 bacino condiviso, mai moltiplicato
+PASS mobile OE-006 CRM, B2B e retail raggiungibili con i blocchi residui nel motivo (M07-S02)
+PASS mobile OE-006 senza overflow
+shot mobile-01-commerciale
+PASS mobile OE-025 senza prodotto reale nessuna referenza attivabile
+packaged ok 0ac0b462-d61e-4399-8d59-65301a993aa5 
+PASS mobile fixture prodotto confezionato (FIXTURE DI TEST)
+PASS mobile OE-025 referenza con prodotto reale: 600 pz liberi, Q 88 EVO, attivabile
+PASS mobile OE-025 segmenti idonei Economy e Standard (brand 0)
+PASS mobile OE-025 canali ammessi con commissioni del registro
+shot mobile-02-referenza
+PASS mobile OE-025 referenza attiva con prezzo 9,50 €/pz
+PASS mobile OE-025 senza overflow
+shot mobile-03-catalogo
+PASS mobile OE-026 preventivo: pubblico 20.000, click, spesa e conversioni stimate
+PASS mobile OE-026 autorizzazione bloccata (acquisizione non implementata)
+PASS mobile OE-026 senza overflow
+shot mobile-04-campagne
+PASS mobile OE-081 sottoregistro riconciliato con il conto 2000
+shot mobile-05-sottoregistro
+PASS mobile nessun errore in console
+RISULTATO 32/32

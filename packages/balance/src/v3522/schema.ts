@@ -7,9 +7,9 @@ import { z } from 'zod';
  */
 
 /** 3.5.22.1: recepisce DEC-012, MIG-DISC-07 e P0-02 (approvazioni 2026-11-30). La 3.5.22 resta archiviata e immutabile. */
-export const SUPPORTED_VERSION = '3.5.22.12';
+export const SUPPORTED_VERSION = '3.5.22.13';
 /** Release precedenti, immutabili: caricabili solo come snapshot già registrato di un mondo esistente, mai come registro corrente. */
-export const HISTORICAL_VERSIONS: readonly string[] = ['3.5.22', '3.5.22.1', '3.5.22.2', '3.5.22.3', '3.5.22.4', '3.5.22.5', '3.5.22.6', '3.5.22.7', '3.5.22.8', '3.5.22.9', '3.5.22.10', '3.5.22.11'];
+export const HISTORICAL_VERSIONS: readonly string[] = ['3.5.22', '3.5.22.1', '3.5.22.2', '3.5.22.3', '3.5.22.4', '3.5.22.5', '3.5.22.6', '3.5.22.7', '3.5.22.8', '3.5.22.9', '3.5.22.10', '3.5.22.11', '3.5.22.12'];
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 export const REQUIRED_SECTIONS = [

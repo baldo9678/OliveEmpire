@@ -9,6 +9,7 @@ import { registerCommercialRoutes } from './routes-commercial-v3522';
 import { registerFinanceRoutes } from './routes-finance-v3522';
 import { registerResearchRoutes } from './routes-research-v3522';
 import { registerConsortiumRoutes } from './routes-consortium-v3522';
+import { registerAccountRoutes } from './routes-account-v3522';
 import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition } from '@olive/simulation/v3522';
 
 /**
@@ -44,8 +45,7 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
 
   async function myCompany(req: FastifyRequest): Promise<{ user: UserDto; companyId: string | null }> {
     const user = d.requireUser(req);
-    // M10-S02 (P0-24): ultima attività autenticata (orologio del server), aggiornata al massimo ogni 5 minuti; base della decadenza dei consiglieri.
-    await v3522.touchUserActivity(pool, user.id, d.clock.now());
+    // M11-S01: nessuna registrazione d'attività dalle letture (vedi hook onRequest in app.ts e POST /api/v1/presence).
     return { user, companyId: await v3522.companyForUser3522(pool, worldId, user.id) };
   }
   async function requireCompany(req: FastifyRequest): Promise<{ user: UserDto; companyId: string }> {
@@ -402,4 +402,5 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
   registerFinanceRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
   registerResearchRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
   registerConsortiumRoutes(app, { pool, clock, worldId, requireOnboarded, idem });
+  registerAccountRoutes(app, { pool, clock, worldId, requireOnboarded, idem, requireUser: d.requireUser });
 }
