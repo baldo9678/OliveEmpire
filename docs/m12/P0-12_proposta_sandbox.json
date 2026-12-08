@@ -1,0 +1,25 @@
+{
+  "status": "PROPOSTA — non approvata, non letta dal codice, non nel Balance. Solo per una sandbox sperimentale dopo approvazione (M12-A02).",
+  "pending_key": "market.npc_offer_seed_required",
+  "offer": {
+    "scope": "per azienda, categoria e cultivar, per annata",
+    "size": "k × capacità di campagna delle linee attive compatibili (ritmo per ora reale × clock.industrial_campaign_h)",
+    "k": 1.0, "k_variants": [0.5, 1.5],
+    "minimum": "un ciclo della linea compatibile più piccola",
+    "district_cap": "somma delle offerte del distretto ≤ f × (ettari del registro non controllati dai giocatori × resa T di riferimento della cultivar)",
+    "f": 0.10, "f_variants": [0.05, 0.20],
+    "price": "P* = Pbase·(D0/O)^(1/ε), D0 = O0 all'apertura; guardia market.price_guard; smoothing market.price_smoothing_new",
+    "regeneration": "solo all'apertura dell'annata, nessun riporto"
+  },
+  "demand": {
+    "scope": "per distretto, categoria e cultivar, condivisa fra le aziende, per annata",
+    "size": "m × produzione potenziale dei terreni controllati dai giocatori nel distretto",
+    "m": 1.0, "m_variants": [0.8, 1.2],
+    "price": "Pbase × (residuo/D0)^(1/ε), mai sopra Pbase, mai sotto price_guard[0] × Pbase; pool esaurito → nessun acquisto",
+    "delivery": "ritiro presso il sito del venditore (nessuna dipendenza da P0-09)"
+  },
+  "anti_arbitrage": ["prezzo d'acquisto NPC ≤ Pbase ≤ prezzo di vendita NPC dello stesso bene nello stesso istante", "lotti d'origine NPC non trasformati non rivendibili agli NPC", "licenze consortili: aumentano il prezzo entro il pool, non D0"],
+  "provenance": "origine del lotto persistita: own | npc_purchase | p2p | consortium",
+  "packaged": "nessun acquirente NPC: solo canali commerciali",
+  "categories": ["olive fresche da olio", "olive fresche da mensa", "olio sfuso", "olive da mensa semilavorate"]
+}

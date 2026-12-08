@@ -1,0 +1,86 @@
+[
+ {
+  "check": "pannello temporale visibile nella shell",
+  "ok": true
+ },
+ {
+  "check": "starter ufficiale: terreno gratuito e liquidità iniziale",
+  "ok": true
+ },
+ {
+  "check": "ordine di concime (decisione del giocatore)",
+  "ok": true
+ },
+ {
+  "check": "trinciatura autorizzata (decisione del giocatore)",
+  "ok": true
+ },
+ {
+  "check": "«Prossimo evento»: tempo avanzato all'evento ed elaborato",
+  "ok": true
+ },
+ {
+  "check": "scadenza di consegna elaborata (concime consegnato)",
+  "ok": true
+ },
+ {
+  "check": "«+24 ore» esatto",
+  "ok": true
+ },
+ {
+  "check": "«Prossima fase» su un confine fenologico",
+  "ok": true
+ },
+ {
+  "check": "lavorazione eseguita nella sua finestra (eventi intermedi)",
+  "ok": true
+ },
+ {
+  "check": "«Prossima annata»: annata 2 e chiusura d'annata elaborata",
+  "ok": true
+ },
+ {
+  "check": "bilancio dell'annata 1 consultabile (chiusa)",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile",
+  "ok": true
+ },
+ {
+  "check": "velocità 672× sostenuta e pausa",
+  "ok": true
+ },
+ {
+  "check": "comandi accettati in pausa",
+  "ok": true
+ },
+ {
+  "check": "nuova partita: mondo nuovo attivo, istante all'epoca",
+  "ok": true
+ },
+ {
+  "check": "nuova partita: si ricomincia dall'onboarding (strategia diversa)",
+  "ok": true
+ },
+ {
+  "check": "ripresa della partita salvata: mondo, istante e azienda conservati",
+  "ok": true
+ },
+ {
+  "check": "conferma esplicita obbligatoria",
+  "ok": true
+ },
+ {
+  "check": "desktop nessun overflow",
+  "ok": true
+ },
+ {
+  "check": "mobile: pannello senza overflow",
+  "ok": true
+ },
+ {
+  "check": "nessun errore JavaScript",
+  "ok": true
+ }
+]

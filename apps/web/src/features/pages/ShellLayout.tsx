@@ -7,6 +7,7 @@ import { Banner, Icon } from '../../ui/primitives';
 import { Link } from '../../routes/router';
 import { post, type NotificationRow, type ShellSummary } from '../api';
 import { useApi, useSession } from '../session';
+import { SandboxBar } from './SandboxBar';
 
 /** Voci della sidebar da Navigation.json: nove root + profilo, identiche su desktop e mobile (`drawer_uses_sidebar`). */
 export function sidebarItems(): { primary: SidebarItem[]; profile: SidebarItem } {
@@ -103,6 +104,7 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
           </MobileDrawer>
         </>}>
         <div className="oe-stack">
+          <SandboxBar />
           <Breadcrumb items={crumbs} />
           {tabs ? <ContextTabs tabs={tabs.tabs} activeId={tabs.activeId} /> : null}
           {shell.error && !shell.data ? <ErrorState message={shell.error.message} onRetry={shell.reload} />

@@ -65,5 +65,8 @@ export function useApi<T>(path: string | null, deps: unknown[] = []): { data: T 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, tick, ...deps]);
+  // Alpha sandbox (M12-A02): dopo un avanzamento del tempo il pannello chiede di ricaricare i dati. Mai emesso altrove.
+  useEffect(() => { const f = () => setTick((t) => t + 1); window.addEventListener(WORLD_ADVANCED, f); return () => window.removeEventListener(WORLD_ADVANCED, f); }, []);
   return { data, error, loading, reload: () => setTick((t) => t + 1) };
 }
+export const WORLD_ADVANCED = 'oe:world-advanced';

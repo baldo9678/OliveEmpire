@@ -1,0 +1,23 @@
+PASS pannello temporale visibile nella shell
+PASS starter ufficiale: terreno gratuito e liquidità iniziale
+PASS ordine di concime (decisione del giocatore)
+PASS trinciatura autorizzata (decisione del giocatore)
+PASS «Prossimo evento»: tempo avanzato all'evento ed elaborato
+PASS scadenza di consegna elaborata (concime consegnato)
+PASS «+24 ore» esatto
+PASS «Prossima fase» su un confine fenologico
+PASS lavorazione eseguita nella sua finestra (eventi intermedi)
+PASS «Prossima annata»: annata 2 e chiusura d'annata elaborata
+PASS bilancio dell'annata 1 consultabile (chiusa)
+PASS riconciliazione contabile
+PASS velocità 672× sostenuta e pausa
+PASS comandi accettati in pausa
+PASS nuova partita: mondo nuovo attivo, istante all'epoca
+PASS nuova partita: si ricomincia dall'onboarding (strategia diversa)
+PASS ripresa della partita salvata: mondo, istante e azienda conservati
+PASS conferma esplicita obbligatoria
+PASS desktop nessun overflow
+PASS mobile: pannello senza overflow
+PASS nessun errore JavaScript
+
+21/21 verifiche superate

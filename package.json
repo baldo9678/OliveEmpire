@@ -9,6 +9,7 @@
   },
   "scripts": {
     "db:migrate": "pnpm --filter @olive/database migrate",
+    "alpha": "bash scripts/alpha/start.sh",
     "db:seed": "pnpm --filter @olive/database seed",
     "db:reset": "pnpm --filter @olive/database reset",
     "db:status": "pnpm --filter @olive/database status",

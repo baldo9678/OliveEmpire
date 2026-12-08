@@ -194,6 +194,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - Stato iniziale: da verificare nel repository; nessuna implementazione attestata.
 - Nessun mockup dedicato obbligatorio; consultare riferimenti specifici solo per test/audit.
 - M12-A01: consolidamento normativo — completata 2026-12-08 (sola analisi): `docs/M12_A01_Registro_Decisioni.md`, `docs/M12_A01_Parametri_Pending.md`, `docs/M12_A01_Liquidazione.md`, `docs/M12_A01_Piano_Bilanciamento.md`.
+- M12-A02: alpha sandbox locale con pannello temporale — completata 2026-12-08 (`pnpm alpha`, `docs/M12_A02_Alpha.md`); ciclo di vendita ancora bloccato da P0-12, canale dei confezionati e P0-09.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.
 
