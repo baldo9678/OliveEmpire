@@ -1,0 +1,70 @@
+fixture capital capital ok 
+fixture revenue revenue ok 
+fixture capital capital ok 
+fixture revenue revenue ok 
+fixture capital capital ok 
+ore virtuali 87.76
+PASS vacanza attivata dalla UI (frazione di ora)
+PASS banner: attività interne sospese, rientro automatico
+shot s02-desktop-oe038-vacanza-attiva
+PASS comandi di gioco rifiutati dal server in vacanza
+PASS letture ammesse in vacanza
+PASS OE-096 esito reale: rientro anticipato
+shot s02-desktop-oe096-esito-anticipato
+PASS «Torna al gioco» registra la presa visione
+PASS ore effettive scalate senza arrotondamento a giornate
+PASS seconda vacanza di 2 h attiva
+PASS Base: programmazione futura bloccata con motivo
+PASS nessuna attivazione via API /account/subscription
+PASS nessuna attivazione via API /account/premium
+PASS nessuna attivazione via API /admin/premium
+fixture premium premium ok 
+PASS attivazione amministrativa di test (audit)
+PASS Premium attivo nel calendario
+PASS dialogo dell’annata successiva (Premium)
+shot s02-desktop-premium-preventivo
+PASS trattamento dell’annata successiva autorizzato
+shot s02-desktop-premium-calendario
+PASS piano Premium visibile solo per P
+fixture drain drain 3 
+ore virtuali 170.5
+PASS chiusura dell’annata 1 elaborata
+PASS rientro automatico elaborato offline
+PASS OE-096 esito del rientro automatico
+shot s02-desktop-oe096-esito-automatico
+fixture saturate saturate 9000.00 true 2026-12-15T02:29:58.292Z
+saturate ok 
+PASS fixture: quattro revisioni sature (m11s2f11)
+PASS scheda del fido: scadenza delle 24 ore e default 12 annate
+fixture saturate saturate 9000.00 true 2026-12-15T02:30:01.757Z
+saturate ok 
+PASS fixture: quattro revisioni sature (m11s2f21)
+PASS scheda del fido: scadenza delle 24 ore e default 12 annate
+shot s02-desktop-fido-scadenza-24h
+shot s02-desktop-fido-scelta-durata
+PASS F1: piano in 6 annate scelto dalla UI
+PASS F1: scheda mostra il piano in corso, nessuna nuova scelta
+fixture drain drain 12 
+PASS F2: conversione automatica in 12 annate sull’utilizzato
+PASS F2: un solo piano (nessuna duplicazione)
+PASS F2: scheda del fido con piano in corso e conversione nei movimenti
+shot s02-desktop-fido-conversione-automatica
+PASS F2: scelta dopo la conversione rifiutata
+PASS riconciliazione contabile (m11s2a17)
+PASS riconciliazione contabile (m11s2p17)
+PASS riconciliazione contabile (m11s2f11)
+PASS riconciliazione contabile (m11s2f21)
+PASS desktop nessun overflow
+PASS desktop nessun overflow
+PASS desktop nessun overflow
+PASS desktop nessun overflow
+PASS mobile: accesso
+PASS mobile oe038 senza overflow
+shot s02-mobile-oe038
+PASS mobile fido senza overflow
+shot s02-mobile-fido
+PASS mobile premium senza overflow
+shot s02-mobile-premium
+PASS nessun errore JavaScript
+
+43/43 verifiche superate
