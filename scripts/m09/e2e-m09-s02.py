@@ -94,7 +94,7 @@ def run(p, tag, vp, scale):
     # Finanza: fido
     nav_h1(page, "/finanza", "Finanza")
     fido = page.locator("section", has_text="Fido operativo").last
-    check(f"{tag} fido: usi ammessi ed esclusi, soglia di saturazione pending", "concimi e fitofarmaci" in fido.inner_text() and "saturazione" in fido.inner_text(), fido.inner_text()[:300])
+    check(f"{tag} fido: usi ammessi ed esclusi, soglia di saturazione 80% (3.5.22.12)", "concimi e fitofarmaci" in fido.inner_text() and "soglia 80%" in fido.inner_text(), fido.inner_text()[:300])
     shot(page, tag, "fido")
     check(f"{tag} nessun errore JavaScript", not errors, "; ".join(errors)[:300])
     b.close()

@@ -56,9 +56,9 @@ async function packagedAtSite(c: string, siteId: string, bottles: number, q = 88
   });
 }
 /** FIXTURE DI TEST: commessa consortile (generazione ordinaria bloccata). */
-const fixtureContract = (o: { units: number; vbase: string; reserve: number; deadlineH: number; minQ?: number }) => withTx(pool, (tx) => v3522.createFixtureContract(tx, {
+const fixtureContract = (o: { units: number; vbase: string; reserve: number; minQ?: number }) => withTx(pool, (tx) => v3522.createFixtureContract(tx, {
   worldId, marker: 'test_fixture', cultivar: 'Nocellara', league: 1, product: 'OIL', kind: 'pack', formatId: 'PK06', minQ: o.minQ ?? 80, unitSize: String(PALLET), unitLabel: 'pallet', units: o.units,
-  vbaseEur: o.vbase, reserveDiscount: o.reserve, now: clock.now(), deadlineAt: at(o.deadlineH) }));
+  vbaseEur: o.vbase, reserveDiscount: o.reserve, now: clock.now() })); // scadenza dalle regole P0-24 (confezionato 72 h dall'aggiudicazione)
 const lotQty = async (id: string) => one<{ q: string; r: string }>(pool, 'SELECT quantity::text AS q, reserved_quantity::text AS r FROM inventory_lots WHERE id = $1', [id]);
 const site = async (p: P) => { const r = await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 }); expect(r.statusCode, JSON.stringify(r.json())).toBe(201); return (r.json() as { siteId: string }).siteId; };
 
@@ -151,17 +151,17 @@ describe('Costituzione, adesione e consiglio (OE-009)', () => {
 });
 
 describe('Commesse e aste (OE-034)', () => {
-  it('generazione bloccata con motivo (P0-12, P0-24, P0-09): nessuna commessa senza fixture', async () => {
+  it('generazione bloccata con motivo (P0-12, fattibilità, P0-09): nessuna commessa senza fixture', async () => {
     const v = (await get(A, '/api/v1/consortium/contracts')).json() as { generation: { blocked: boolean; blocks: Array<{ code: string }> }; contracts: unknown[] };
     expect(v.generation.blocked).toBe(true);
-    expect(v.generation.blocks.map((b) => b.code)).toEqual(['P0-12', 'P0-24', 'P0-09']);
+    expect(v.generation.blocks.map((b) => b.code)).toEqual(['P0-12', 'M10-D5', 'P0-09']); // P0-24 approvato in 3.5.22.12
     expect(v.contracts).toEqual([]);
     expect((await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM cons_contracts WHERE origin = 'generated'`)).n).toBe(0);
   });
 
   it('offerte: solo consiglieri, passo minimo, garanzia piena dal fondo libero, rilascio se superata, nessuna sovrapposizione', async () => {
-    k1 = (await fixtureContract({ units: 3, vbase: '30000.00', reserve: 0.03, deadlineH: now + 100 })).contractId;
-    k2 = (await fixtureContract({ units: 2, vbase: '20000.00', reserve: 0.08, deadlineH: now + 100 })).contractId;
+    k1 = (await fixtureContract({ units: 3, vbase: '30000.00', reserve: 0.03 })).contractId;
+    k2 = (await fixtureContract({ units: 2, vbase: '20000.00', reserve: 0.08 })).contractId;
     expect(err(await post(D4, `/api/v1/consortium/contracts/${k1}/bid`, { discount: 0.05 }))!.code).toBe('NOT_COUNCILLOR');
     expect(err(await post(A, `/api/v1/consortium/contracts/${k1}/bid`, { discount: 0.004 }))!.code).toBe('DISCOUNT');
     expect(err(await post(A, `/api/v1/consortium/contracts/${k1}/bid`, { discount: 0.6 }))!.code).toBe('DISCOUNT');
@@ -276,7 +276,7 @@ describe('Conferimenti e consegna tutto o niente (OE-035)', () => {
   });
 
   it('fallimento alla scadenza: riserve liberate, garanzia persa per intero, zero ricavi e zero XP, idempotente', async () => {
-    k3 = (await fixtureContract({ units: 2, vbase: '10000.00', reserve: 0.02, deadlineH: now + 30 })).contractId;
+    k3 = (await fixtureContract({ units: 2, vbase: '10000.00', reserve: 0.02 })).contractId;
     expect((await post(A, `/api/v1/consortium/contracts/${k3}/bid`, { discount: 0.1 })).statusCode).toBe(201);
     now += 13; await goTo(now);
     expect((await one<{ s: string }>(pool, 'SELECT status AS s FROM cons_contracts WHERE id = $1', [k3])).s).toBe('awarded');
@@ -285,7 +285,7 @@ describe('Conferimenti e consegna tutto o niente (OE-035)', () => {
     const l = await packagedAtSite(B.companyId, siteB, 600);
     expect((await post(B, `/api/v1/consortium/contracts/${k3}/contributions`, { lotId: l, units: 1 })).statusCode).toBe(201);
     const rev0 = await acct(B.companyId, '4200'); const xp0 = (await many(pool, `SELECT 1 FROM prog_xp_events`)).length;
-    now += 20; await goTo(now);
+    now = (( await one<{ d: Date }>(pool, 'SELECT deadline_at AS d FROM cons_contracts WHERE id = $1', [k3])).d.getTime() - epoch.getTime()) / H + 0.5; await goTo(now);
     const c3 = await one<{ status: string }>(pool, 'SELECT status FROM cons_contracts WHERE id = $1', [k3]);
     expect(c3.status).toBe('failed');
     expect(await lotQty(l)).toEqual({ q: '600.000000', r: '0.000000' }); // merce libera, nessuna partenza
@@ -305,7 +305,7 @@ describe('Quote annuali, uscita e isolamento', () => {
   it('quota annuale alla chiusura (arretrata senza liquidità), uscita dopo obblighi e cooldown, seggio vacante non riassegnato', async () => {
     await withdrawTo(D4.companyId, 100);
     // obbligo che attraversa la chiusura d'annata: commessa aggiudicata con conferimento di C e scadenza nell'annata 2
-    const k4 = (await fixtureContract({ units: 2, vbase: '8000.00', reserve: 0.02, deadlineH: SEASON + 20 })).contractId;
+    const k4 = (await fixtureContract({ units: 2, vbase: '8000.00', reserve: 0.02 })).contractId; // scadenza oltre la chiusura dell'annata 1
     expect((await post(C, `/api/v1/consortium/contracts/${k4}/bid`, { discount: 0.05 })).statusCode).toBe(201);
     now += 12.5; await goTo(now);
     const lC4 = await packagedAtSite(C.companyId, siteC, 600);
@@ -329,10 +329,11 @@ describe('Quote annuali, uscita e isolamento', () => {
     expect((await post(B, '/api/v1/consortium/leave', {}, null)).json()).toMatchObject({ left: true, boardSeatVacated: true });
     const v = (await get(A, '/api/v1/consortium')).json() as { consortium: { status: string; board: { filled: number; vacancyRule: string } } };
     expect(v.consortium.board.filled).toBe(2);
-    expect(v.consortium.board.vacancyRule).toMatch(/P0-24/);
+    expect(v.consortium.board.vacancyRule).toMatch(/votazione straordinaria/);
     expect(v.consortium.status).toBe('inactive'); // 2 membri reali < 3
     // scadenza nell'annata 2 elaborata offline: fallimento, riserva liberata, garanzia persa
-    now = SEASON + 21; await goTo(now);
+    expect((await one<{ d: Date }>(pool, 'SELECT deadline_at AS d FROM cons_contracts WHERE id = $1', [k4])).d.getTime()).toBeGreaterThan(at(SEASON + 3).getTime());
+    now = ((await one<{ d: Date }>(pool, 'SELECT deadline_at AS d FROM cons_contracts WHERE id = $1', [k4])).d.getTime() - epoch.getTime()) / H + 0.5; await goTo(now);
     expect((await one<{ s: string }>(pool, 'SELECT status AS s FROM cons_contracts WHERE id = $1', [k4])).s).toBe('failed');
     expect(await lotQty(lC4)).toEqual({ q: '600.000000', r: '0.000000' });
     // nuova adesione solo dopo il cooldown

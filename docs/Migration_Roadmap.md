@@ -97,7 +97,9 @@ Nuovi: ricerca (MIG-039), persistenza manager/HQ (MIG-040, riuso di `adminCost`)
 ## M10 — Consorzi
 Nuovo integrale (MIG-041). Bloccato in parte da P0-24.
 
-**Stato 2026-12-08 — M10-S01 implementata** (migrazione 0057, Master/Balance 3.5.22.11 invariati): costituzione, adesione unica, consiglio, fondo e quote, uscita; aste a sconto con garanzia, conferimenti vincolanti, consegna tutto o niente e fallimento. Generazione delle commesse bloccata (P0-12, P0-24, P0-09), partenza bloccata (P0-09), successione straordinaria pending (P0-24). Consolidamento M09: DEC-182 approvata, XP B2B alla consegna confermata, fido su acqua. Decisioni: `docs/M10_S01_Decisioni_e_Proposte.md`. M10-S02 non avviata.
+**Stato 2026-12-08 — M10-S01 implementata** (migrazione 0057, Master/Balance 3.5.22.11 invariati): costituzione, adesione unica, consiglio, fondo e quote, uscita; aste a sconto con garanzia, conferimenti vincolanti, consegna tutto o niente e fallimento. Generazione delle commesse bloccata (P0-12, P0-24, P0-09), partenza bloccata (P0-09), successione straordinaria pending (P0-24). Consolidamento M09: DEC-182 approvata, XP B2B alla consegna confermata, fido su acqua. Decisioni: `docs/M10_S01_Decisioni_e_Proposte.md`.
+
+**Stato 2026-12-08 — M10-S02 implementata** (Master/Balance 3.5.22.12, migrazione 0058): P0-24 approvato (scadenze, mandato, decadenza a 168 h, votazione straordinaria entro 48 h con regole di voto pending), saturazione del fido all'80% (termini del piano pending), rientro dagli incassi consortili, donazioni OE-093, esito OE-094, OE-036 in consultazione. Decisioni: `docs/M10_S02_Decisioni_e_Proposte.md`. M10-S03 e M11 non avviati (`docs/M11_Preparazione.md`).
 
 ## M11 — Account, Premium, vacanza
 Riuso `subscriptions`, calendario premium (MIG-042); nuovo vacanza/inattività (MIG-043).

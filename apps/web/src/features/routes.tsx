@@ -31,7 +31,7 @@ import { B2BPage, CrmPage, RetailPage } from './pages/commercial/CommercialS02Pa
 import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03Pages';
 import { ManagementPage, ResearchPage, TechTreePage } from './pages/research/ResearchPages';
 import { ProgressionPage } from './pages/research/ResearchS02';
-import { ConsortiumAuctionsPage, ConsortiumContractPage, ConsortiumPage } from './pages/consortium/ConsortiumPages';
+import { ConsortiumAuctionsPage, ConsortiumContractPage, ConsortiumLicensesPage, ConsortiumPage } from './pages/consortium/ConsortiumPages';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -103,6 +103,7 @@ export function Routes() {
           case 'OE-009': return <ConsortiumPage />;
           case 'OE-034': return <ConsortiumAuctionsPage />;
           case 'OE-035': return <ConsortiumContractPage />;
+          case 'OE-036': return <ConsortiumLicensesPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;
         }
       }}

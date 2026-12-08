@@ -3,7 +3,7 @@
  * prodotti di credito. Funzioni pure: nessun parametro inventato; tutto ciò che dipende da regole non approvate
  * (rating dinamico P0-21, patrimonio prudenziale definitivo, cash flow documentato per il DSCR) è restituito come blocco.
  */
-import { D, type Decimal } from '../money';
+import { D, type Decimal, type DecimalLike } from '../money';
 import type { BalanceRegistry } from '@olive/balance/v3522';
 import { CHART_OF_ACCOUNTS_V3522, type AccountTypeV3522 } from './accounts';
 
@@ -555,4 +555,20 @@ export function restructuringPlan(reg: BalanceRegistry, amountEur: Decimal, anna
   const rate = reg.param<number>('finance.restructure_rate');
   const plan = amortizationPlan(amountEur, rate, annate, start, reg.param<number>('clock.season_real_h'));
   return { rate, annate, range: [lo, hi] as [number, number], installmentEur: plan[0]!.installmentEur, totalInterestEur: m2(plan.reduce((a, r) => a.plus(r.interestEur), D(0))), plan };
+}
+
+/**
+ * Saturazione del fido (3.5.22.12): utilizzato / concesso, misurata alla revisione annuale sul concesso in vigore
+ * durante l'annata (prima dell'adeguamento della revisione). Raggiungere la soglia non blocca: conta la persistenza in
+ * revisioni consecutive (DEC-205); `saturated_block_increase_annate` blocca gli aumenti, `saturated_plan_annate` innesca il
+ * piano (termini pending). Una revisione sotto soglia interrompe la persistenza.
+ */
+export function saturationReview(reg: BalanceRegistry, i: { usedEur: DecimalLike; grantedEur: DecimalLike; streak: number }) {
+  const th = reg.param<number>('finance.revolving_saturation_threshold');
+  const g = D(i.grantedEur); const u = D(i.usedEur);
+  const sat = g.gt(0) ? u.div(g) : null;
+  const saturated = sat !== null && sat.gte(th);
+  const streak = saturated ? i.streak + 1 : 0;
+  return { saturation: sat === null ? null : Number(sat.toFixed(6)), threshold: th, saturated, streak,
+    blockIncrease: streak >= reg.param<number>('finance.saturated_block_increase_annate'), planRequired: streak >= reg.param<number>('finance.saturated_plan_annate') };
 }

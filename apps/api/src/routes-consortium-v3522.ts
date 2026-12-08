@@ -42,6 +42,31 @@ export function registerConsortiumRoutes(app: FastifyInstance, d: IndustryRouteD
   });
   app.post('/api/v1/consortium/leave', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.leaveConsortium(pool, { worldId, companyId, now: clock.now() }); });
   app.post('/api/v1/consortium/dues/pay', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.payDues(pool, { worldId, companyId, now: clock.now() }); });
+  // ---------------------------------------------------------------- M10-S02: donazioni (OE-093), governo, licenze (OE-036)
+  app.post('/api/v1/consortium/donations/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const b = z.object({ amountEur: Money.optional() }).strict().parse(req.body ?? {});
+    return v3522.donationQuote(pool, worldId, companyId, b.amountEur ?? null);
+  });
+  app.post('/api/v1/consortium/donations', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const b = z.object({ amountEur: Money }).strict().parse(req.body);
+    return code(reply, await v3522.donate(pool, { worldId, companyId, amountEur: b.amountEur, idempotencyKey: d.idem(req), now: clock.now() }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/consortium/elections/:id/candidacy', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return code(reply, await v3522.standCandidate(pool, { companyId, electionId: z.string().uuid().parse(req.params.id), now: clock.now() }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/consortium/elections/:id/ballot', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const b = z.object({ candidateCompanyId: z.string().uuid() }).strict().parse(req.body);
+    return code(reply, await v3522.castBallot(pool, { companyId, electionId: z.string().uuid().parse(req.params.id), candidateCompanyId: b.candidateCompanyId, now: clock.now() }));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/consortium/vacancies/:id/election', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return reply.code(201).send(await v3522.requestElection(pool, { worldId, companyId, vacancyId: z.string().uuid().parse(req.params.id), now: clock.now() }));
+  });
+  app.get('/api/v1/consortium/licenses', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.licensesView(pool, worldId, companyId); });
   // ---------------------------------------------------------------- commesse, aste, conferimenti
   app.get('/api/v1/consortium/contracts', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.consortiumContractsView(pool, worldId, companyId, clock.now()); });
   app.get<{ Params: { id: string } }>('/api/v1/consortium/contracts/:id', async (req) => {

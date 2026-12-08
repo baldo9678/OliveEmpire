@@ -44,6 +44,8 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
 
   async function myCompany(req: FastifyRequest): Promise<{ user: UserDto; companyId: string | null }> {
     const user = d.requireUser(req);
+    // M10-S02 (P0-24): ultima attività autenticata (orologio del server), aggiornata al massimo ogni 5 minuti; base della decadenza dei consiglieri.
+    await v3522.touchUserActivity(pool, user.id, d.clock.now());
     return { user, companyId: await v3522.companyForUser3522(pool, worldId, user.id) };
   }
   async function requireCompany(req: FastifyRequest): Promise<{ user: UserDto; companyId: string }> {

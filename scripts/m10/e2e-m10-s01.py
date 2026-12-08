@@ -89,7 +89,7 @@ with sync_playwright() as p:
     check("desktop OE-009 consorzio attivo con 3 membri reali", "Attivo" in txt and "3/5" in txt, txt[:400])
     check("desktop OE-009 consiglio 3/3 senza votazioni", "Consiglio 3/3" in txt)
     check("desktop OE-009 fondo 4.000 € dalle quote d’ingresso", "4.000" in A.locator("section", has_text="Fondo cassa").inner_text())
-    check("desktop OE-009 commesse bloccate con motivo (P0-12, P0-24, P0-09)", "P0-12" in txt and "P0-24" in txt and "P0-09" in txt)
+    check("desktop OE-009 commesse bloccate con motivo (P0-12, fattibilità, P0-09)", "P0-12" in txt and "decisione M10 n. 5" in txt and "P0-09" in txt)
     check("desktop OE-009 registro trasparente (ammissioni)", A.locator("text=Ammissione").count() >= 2)
     shot(A, tag, "oe009-consorzio-attivo")
     check("desktop OE-009 nessun overflow orizzontale", overflow(A) <= 0)
@@ -98,7 +98,7 @@ with sync_playwright() as p:
     check("desktop OE-034 nessuna asta (generazione bloccata con motivo)", A.locator("text=Nessuna asta aperta").count() == 1 and A.locator("text=Nessuna nuova commessa in produzione").count() == 1)
     shot(A, tag, "oe034-nessuna-commessa")
     # FIXTURE DI PROVA: commessa test_fixture
-    k = fixture("contract", WORLD, "48")["contractId"]
+    k = fixture("contract", WORLD)["contractId"]
     A.reload(); A.wait_for_selector("text=Commessa di prova", timeout=15000)
     A.get_by_role("button", name="Presenta offerta").click()
     A.wait_for_selector("[role=dialog] >> text=Garanzia vincolata nel fondo", timeout=15000)

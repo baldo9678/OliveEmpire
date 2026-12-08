@@ -198,7 +198,8 @@ export function ProgressionPage() {
 // ------------------------------------------------------------------------------------------------ fido revolving
 interface RevStatus { active: boolean; terms: { rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
   revolving: { grantedEur: string; usedEur: string; availableEur: string; rate: number; interestDueEur: string; reviewAt: string; increaseBlocked: boolean } | null;
-  moves: Array<{ kind: string; use: string | null; amountEur: string; at: string }>; eligibleUses: string[]; excludedUses: string[]; unclassified: string[]; saturation: { reason: string } }
+  moves: Array<{ kind: string; use: string | null; amountEur: string; at: string }>; eligibleUses: string[]; excludedUses: string[]; unclassified: string[];
+  saturation: { active: false; reason: string } | { active: true; threshold: number; blockAfterAnnate: number; planAfterAnnate: number; current: number | null; lastReview: number | null; streak: number; increaseBlocked: boolean; planRequired: boolean; planNote: string; reviews: Array<{ seasonNo: number; saturation: number | null; saturated: boolean; streak: number }> } }
 const USE: Record<string, string> = { olive_oil_purchase: 'acquisto di olive e olio', fertilizer_phyto: 'concimi e fitofarmaci', packaging: 'packaging', water_energy: 'acqua ed energia', ordinary_maintenance: 'manutenzione ordinaria', transport: 'trasporto',
   land_buildings: 'terreni e immobili', machinery: 'macchinari', construction: 'costruzioni', retrofit: 'retrofit', research: 'ricerca e sviluppo', loan_own_share: 'quota propria dei finanziamenti', bank_installments: 'rate bancarie',
   interest_and_restructuring: 'interessi e piani di rientro', taxes: 'imposte', auction_bids: 'rilanci d’asta', deposits: 'depositi' };
@@ -219,7 +220,13 @@ export function RevolvingCard() {
       {d.terms.blocks.length ? d.terms.blocks.map((b) => <LockedAction key={b.code} label="Concessione del fido" kind="resource" reason={b.reason} />)
         : <div className="oe-row"><label>Importo concesso (€) <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={d.terms.upperBoundEur} /></label>
           <Button {...(/^\d+(\.\d{1,2})?$/.test(amount) ? {} : { disabledReason: 'Indica un importo in euro' })} onClick={() => setOpen(true)}>{r ? 'Aumenta il fido' : 'Richiedi il fido'}</Button></div>}
-      <p className="oe-meta">Usi ammessi: {d.eligibleUses.map((u) => USE[u] ?? u).join(', ')}. Esclusi: {d.excludedUses.map((u) => USE[u] ?? u).join(', ')}. Da classificare (non ammessi): {d.unclassified.join(', ')}. {d.saturation.reason}.</p>
+      <p className="oe-meta">Usi ammessi: {d.eligibleUses.map((u) => USE[u] ?? u).join(', ')}. Esclusi: {d.excludedUses.map((u) => USE[u] ?? u).join(', ')}. Da classificare (non ammessi): {d.unclassified.join(', ')}.{d.saturation.active ? '' : ` ${d.saturation.reason}.`}</p>
+      {d.saturation.active ? <div className="oe-stack">
+        <p>Saturazione {!r || d.saturation.current === null ? '—' : `${(d.saturation.current * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`} (soglia {(d.saturation.threshold * 100).toLocaleString('it-IT')}% del concesso).
+          Misurata alla revisione annuale: raggiungere la soglia non blocca; {d.saturation.blockAfterAnnate} revisioni consecutive sopra soglia bloccano gli aumenti, {d.saturation.planAfterAnnate} innescano il piano di rientro. Revisioni sature consecutive: {d.saturation.streak}.</p>
+        {d.saturation.increaseBlocked ? <Banner tone="warning">Aumenti del fido bloccati per saturazione persistente.</Banner> : null}
+        {d.saturation.planRequired ? <Banner tone="warning" title="Piano di rientro innescato">{d.saturation.planNote}</Banner> : null}
+      </div> : null}
       {d.moves.length ? <DataTable caption="Movimenti del fido" rowId={(x) => `${x.at}-${x.kind}-${x.amountEur}`} rows={d.moves} columns={[
         { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 'k', header: 'Movimento', render: (x) => ({ draw: 'Utilizzo', repay: 'Rientro dall’incasso', interest: 'Interessi maturati', interest_paid: 'Interessi pagati' }[x.kind] ?? x.kind) + (x.use ? ` · ${USE[x.use] ?? x.use}` : '') },
         { key: 'v', header: 'Importo', align: 'right', render: (x) => <Money value={x.amountEur} /> }]} /> : null}

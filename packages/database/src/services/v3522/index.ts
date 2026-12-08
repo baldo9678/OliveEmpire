@@ -27,6 +27,7 @@ import { refreshCreditStatus } from './credit';
 import { completeCenterWork, completeResearch, researchStepDue } from './research';
 import { completeRetrofit } from './retrofit';
 import { closeConsortiumAuction, consortiumContractDeadline } from './consortium';
+import { closeElection, councillorActivityCheck } from './consortium-gov';
 
 export * from './context';
 export * from './world';
@@ -95,6 +96,9 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     // M10-S01: chiusura delle aste consortili e scadenza delle commesse (idempotenti, offline)
     CONS_AUCTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeConsortiumAuction(tx, String(event.payload.contractId), logicalNow); },
     CONS_CONTRACT_DEADLINE: async ({ tx, event, logicalNow }) => { await consortiumContractDeadline(tx, String(event.payload.contractId), logicalNow); },
+    // M10-S02: decadenza dei consiglieri per inattività e chiusura delle votazioni straordinarie (offline, idempotenti)
+    CONS_BOARD_INACTIVITY: async ({ tx, event, logicalNow }) => { await councillorActivityCheck(tx, String(event.payload.memberId), logicalNow); },
+    CONS_ELECTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeElection(tx, String(event.payload.electionId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
@@ -113,6 +117,7 @@ export * from './financing-targets';
 export * from './research';
 export * from './retrofit';
 export * from './consortium';
+export * from './consortium-gov';
 export * from './management';
 export * from './progression';
 export * from './revolving';

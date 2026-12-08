@@ -5,9 +5,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.11 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `fdaf0c96fccaa0533260d045423fcea4b4cdfe7ed995a8e3660543bb69fd25f0` |
-| sha256 del file | `c8af2e9428c9287f746a3436c7b0aea74055e1dde7ba53d5c05b8aa5bf12c4f5` |
+| meta.version / schema_version | 3.5.22.12 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `d9eda0bc68488aae3c9fff0ed3d5b013115259eb4c7012b0151839ed3d8f8fef` |
+| sha256 del file | `2bbd5ef6f5b4bd113496ac8936d96bf560c7598f837637223b7e185f871badaa` |
 | Esito validazione schema + semantica | **valido** |
 | Parametri pending (bloccanti) | 9 (7 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
@@ -23,9 +23,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 4 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
 | 5 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
 | 6 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 7 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 7 | `consortium.succession_vote_rules` | null | Extraordinary succession vote approved in principle (within 48 real hours, no seniority succession) but electorate, candidacy, quorum, majority, tie-break, no-candidate/no-participation outcome, mandate start and simultaneous vacancies still need owner approval: vote not activatable. |
 | 8 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
-| 9 | `finance.revolving_saturation_threshold` | null | Intermediate saturation threshold (persistent use level and duration that blocks increases and triggers the plan) not defined; saturation component inactive. |
+| 9 | `finance.revolving_saturation_plan_terms` | assente | Saturation threshold 0.80 approved 3.5.22.12; persistence over finance.saturated_plan_annate triggers the plan, but plan terms (duration, rate, conversion, effect on draws) are not defined: plan not created. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

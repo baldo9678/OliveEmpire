@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { AuditTimeline, ConfirmDialog, DataTable, EmptyState, ErrorState, FormField, KPI, LoadingState, LockedAction, Money, ProgressTimer, QuoteSummary, StatusLabel } from '../../../ui/components';
+import { AlertList, AuditTimeline, ConfirmDialog, DataTable, EmptyState, ErrorState, FormField, KPI, LoadingState, LockedAction, Money, ProgressTimer, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
-import { formatDateTimeUtc } from '../../../ui/format';
+import { formatDateTimeUtc, formatMoney } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
@@ -34,24 +34,31 @@ interface ConsView {
   membership: null | { memberId: string; status: string; boardSeat: boolean; isFounder: boolean; admittedAt: string | null; canLeave: boolean; leaveBlocks: Block[]; canWithdraw: boolean };
   consortium: null | { id: string; name: string; localita: string | null; cultivar: string; status: string; level: number; leagueName: string; xp: string; nextLevelXp: number | null; entryFeeEur: string; annualFeeEur: string;
     activeMembers: number; realMembers: number; maxMembers: number; minMembers: number; board: { size: number; filled: number; initialized: boolean; vacancyRule: string | null };
-    fund: { cashEur: string; lockedEur: string; freeEur: string }; iAmCouncillor: boolean };
+    fund: { cashEur: string; lockedEur: string; freeEur: string }; iAmCouncillor: boolean; xpPerDonationEur: number };
+  governance?: Governance;
   members?: Array<{ memberId: string; companyId: string; name: string; status: string; boardSeat: boolean; isFounder: boolean; admittedAt: string | null; requestedAt: string; entryFeeEur: string; me: boolean;
     reliability: { promisedUnits: number; deliveredUnits: number; failedUnits: number } }>;
   dues?: Array<{ seasonNo: number; amountEur: string; status: string }>;
   fundMoves?: Array<{ kind: string; company: string | null; amountEur: string; cashAfter: string; lockedAfter: string; at: string }>;
   log?: Array<{ at: string; kind: string; company: string | null; detail: Record<string, unknown> }>;
 }
+interface Governance { mandate: string | null; inactivityH: number | null; voteH: number | null; voteRulesActive: boolean; voteRulesReason: string | null;
+  councillors: Array<{ companyId: string; name: string; since: string | null; lastActivity: string | null; decayAt: string | null }>;
+  vacancies: Array<{ id: string; reason: string; at: string; company: string | null }>;
+  elections: Array<{ id: string; status: string; phase: string; openedAt: string; candidacyUntil: string; closesAt: string; electorate: number; ballots: number; candidates: Array<{ companyId: string; name: string; me: boolean }>; winner: string | null; iVoted: boolean; iAmElector: boolean }> }
+const ELECT: Record<string, string> = { open: 'Aperta', elected: 'Eletto', no_candidates: 'Nessun candidato', no_quorum: 'Quorum non raggiunto', no_majority: 'Maggioranza non raggiunta' };
 const STATUS: Record<string, string> = { forming: 'In costituzione', active: 'Attivo', inactive: 'Inattivo (membri reali insufficienti)' };
-const MOVE: Record<string, string> = { entry_fee: 'Quota d’ingresso', annual_fee: 'Quota annuale', guarantee_lock: 'Garanzia vincolata', guarantee_release: 'Garanzia liberata', guarantee_forfeit: 'Garanzia persa', contract_share: 'Quota del fondo da commessa' };
+const MOVE: Record<string, string> = { donation: 'Donazione', entry_fee: 'Quota d’ingresso', annual_fee: 'Quota annuale', guarantee_lock: 'Garanzia vincolata', guarantee_release: 'Garanzia liberata', guarantee_forfeit: 'Garanzia persa', contract_share: 'Quota del fondo da commessa' };
 const LOG: Record<string, string> = { created: 'Costituzione', join_requested: 'Richiesta di adesione', join_admitted: 'Ammissione', join_rejected: 'Richiesta respinta', join_withdrawn: 'Richiesta ritirata', left: 'Uscita',
   status: 'Cambio di stato', bid: 'Offerta', bid_outbid: 'Offerta superata', awarded: 'Aggiudicazione', auction_unawarded: 'Asta non aggiudicata', contribution: 'Conferimento', covered: 'Copertura integrale',
-  dispatched: 'Partenza', delivered: 'Consegna confermata', failed: 'Commessa fallita', due_unpaid: 'Quota annuale arretrata' };
+  dispatched: 'Partenza', delivered: 'Consegna confermata', failed: 'Commessa fallita', due_unpaid: 'Quota annuale arretrata', donation: 'Donazione al fondo',
+  board_inactivity: 'Decadenza per inattività', board_vacancy: 'Seggio vacante', vote_not_available: 'Votazione straordinaria non attivabile', election_opened: 'Votazione aperta', candidacy: 'Candidatura', ballot: 'Voto espresso', election_closed: 'Votazione chiusa' };
 
 export function ConsortiumPage() {
   const v = useApi<ConsView>('/consortium');
   const list = useApi<{ consortia: Array<{ id: string; name: string; localita: string | null; cultivar: string; status: string; level: number; leagueName: string; members: number; maxMembers: number; entryFeeEur: string; annualFeeEur: string; canJoin: boolean; joinBlocks: Block[] }> }>('/consortium/list');
   const { refresh } = useSession();
-  const [dlg, setDlg] = useState<null | { kind: 'create' } | { kind: 'join'; id: string; name: string } | { kind: 'leave' } | { kind: 'withdraw' } | { kind: 'decide'; memberId: string; name: string; accept: boolean } | { kind: 'dues' }>(null);
+  const [dlg, setDlg] = useState<null | { kind: 'create' } | { kind: 'join'; id: string; name: string } | { kind: 'leave' } | { kind: 'withdraw' } | { kind: 'decide'; memberId: string; name: string; accept: boolean } | { kind: 'dues' } | { kind: 'donate' }>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const done = (t: string) => { setDlg(null); setMsg(t); v.reload(); list.reload(); void refresh(); };
   if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
@@ -105,31 +112,79 @@ export function ConsortiumPage() {
           <Card title="Fondo cassa">
             <p>Cassa <Money value={c.fund.cashEur} /> · vincolato da garanzie <Money value={c.fund.lockedEur} /> · libero <Money value={c.fund.freeEur} />. Il fondo è separato dalle aziende, non può indebitarsi né diventare negativo. Quote: ingresso <Money value={c.entryFeeEur} />, annuale <Money value={c.annualFeeEur} /> (alla chiusura d’annata).</p>
             {(d.dues ?? []).some((x) => x.status === 'unpaid') ? <div className="oe-row"><Banner tone="warning">Quote annuali arretrate: {(d.dues ?? []).filter((x) => x.status === 'unpaid').map((x) => `annata ${x.seasonNo}`).join(', ')}.</Banner><Button onClick={() => setDlg({ kind: 'dues' })}>Salda le quote</Button></div> : null}
-            <p className="oe-meta">Le donazioni volontarie al fondo appartengono alla tranche successiva (OE-093).</p>
+            {m.status === 'active' ? <div className="oe-row"><Button variant="secondary" onClick={() => setDlg({ kind: 'donate' })}>Dona al fondo</Button><span className="oe-meta">Irreversibile, senza prelievo; {c.xpPerDonationEur.toLocaleString('it-IT')} XP consortili per euro.</span></div> : null}
             <DataTable caption="Movimenti del fondo" rowId={(x) => `${x.at}-${x.kind}-${x.amountEur}`} rows={d.fundMoves ?? []} emptyMessage="Nessun movimento" columns={[
               { key: 'a', header: 'Data', render: (x) => formatDateTimeUtc(x.at) }, { key: 'k', header: 'Movimento', render: (x) => MOVE[x.kind] ?? x.kind }, { key: 'c', header: 'Azienda', render: (x) => x.company ?? '—' },
               { key: 'm', header: 'Importo', align: 'right', render: (x) => <Money value={x.amountEur} /> }, { key: 's', header: 'Cassa dopo', align: 'right', render: (x) => <Money value={x.cashAfter} /> }, { key: 'l', header: 'Vincolato dopo', align: 'right', render: (x) => <Money value={x.lockedAfter} /> }]} />
           </Card>
+          {d.governance ? <GovernanceCard g={d.governance} onChange={() => v.reload()} /> : null}
           <Card title="Registro trasparente">
             <AuditTimeline events={(d.log ?? []).map((l, i) => ({ id: `${l.at}-${i}`, at: l.at, actor: l.company ?? 'Consorzio', description: `${LOG[l.kind] ?? l.kind}${describeLog(l.detail)}` }))} emptyMessage="Nessun evento" />
           </Card>
-          <LockedAction label="Licenze e specialisti" kind="not_implemented" reason="Aste di licenze e specialisti, slot e bonus: tranche M10-S02 (OE-036)." />
+          <div className="oe-row"><Link to="/consorzio/licenze-specialisti">Licenze e specialisti</Link></div>
         </>
       ) : null}
       <Card><p className="oe-meta">{d.nonFunctions}</p></Card>
       {dlg?.kind === 'create' ? <CreateDialog districts={d.compatibleDistricts} onClose={() => setDlg(null)} onDone={() => done('Consorzio costituito: sei fondatore e consigliere.')} /> : null}
+      {dlg?.kind === 'donate' ? <DonationDialog onClose={() => setDlg(null)} onDone={(t) => done(t)} /> : null}
       {dlg?.kind === 'join' ? <JoinDialog id={dlg.id} name={dlg.name} onClose={() => setDlg(null)} onDone={() => done('Richiesta inviata: la quota d’ingresso è prenotata fino alla decisione di un consigliere.')} /> : null}
-      {dlg && dlg.kind !== 'create' && dlg.kind !== 'join' ? <SimpleAction dlg={dlg} memberId={m?.memberId ?? ''} onClose={() => setDlg(null)} onDone={done} /> : null}
+      {dlg && dlg.kind !== 'create' && dlg.kind !== 'join' && dlg.kind !== 'donate' ? <SimpleAction dlg={dlg} memberId={m?.memberId ?? ''} onClose={() => setDlg(null)} onDone={done} /> : null}
     </div>
   );
+}
+function GovernanceCard({ g, onChange }: { g: Governance; onChange: () => void }) {
+  const c = useCommit(); const [msg, setMsg] = useState<string | null>(null);
+  const act = (path: string, body: unknown, ok: string) => c.run(path, body, () => { setMsg(ok); onChange(); });
+  const open = g.elections.filter((e) => e.status === 'open');
+  return (
+    <Card title="Governo del consiglio">
+      <p className="oe-meta">Mandato: {g.mandate ?? '—'}. Un consigliere senza accessi per {g.inactivityH ?? '—'} h reali decade; il seggio si copre solo con votazione straordinaria entro {g.voteH ?? '—'} h, mai per anzianità. Il cambio di consiglio non tocca offerte, garanzie, commesse e conferimenti.</p>
+      {msg ? <Banner tone="success">{msg}</Banner> : null}{c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
+      <DataTable caption="Consiglieri in carica" rowId={(x) => x.companyId} rows={g.councillors} emptyMessage="Nessun consigliere in carica" columns={[
+        { key: 'n', header: 'Consigliere', render: (x) => x.name }, { key: 's', header: 'In carica dal', render: (x) => x.since ? formatDateTimeUtc(x.since) : '—' },
+        { key: 'a', header: 'Ultimo accesso', render: (x) => x.lastActivity ? formatDateTimeUtc(x.lastActivity) : '—' }, { key: 'd', header: 'Decadenza se inattivo', render: (x) => x.decayAt ? formatDateTimeUtc(x.decayAt) : '—' }]} />
+      {g.vacancies.length ? <div className="oe-stack">{g.vacancies.map((x) => (
+        <div key={x.id} className="oe-row"><StatusLabel state="locked" label={`Seggio vacante dal ${formatDateTimeUtc(x.at)} (${x.reason === 'inactivity' ? 'decadenza per inattività' : 'uscita'}${x.company ? ` di ${x.company}` : ''})`} />
+          {!g.voteRulesActive ? <LockedAction label="Apri votazione straordinaria" kind="not_implemented" reason={g.voteRulesReason ?? ''} />
+            : open.length === 0 ? <Button variant="secondary" {...(c.busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => act(`/consortium/vacancies/${x.id}/election`, {}, 'Votazione aperta.')}>Apri votazione straordinaria</Button> : null}</div>))}</div> : null}
+      {open.map((e) => (
+        <div key={e.id} className="oe-stack">
+          <p><strong>Votazione straordinaria</strong> · {e.phase === 'candidacy' ? `candidature fino al ${formatDateTimeUtc(e.candidacyUntil)}` : `voto fino al ${formatDateTimeUtc(e.closesAt)}`} · elettorato {e.electorate}, schede {e.ballots}</p>
+          {e.phase === 'candidacy' && e.iAmElector && !e.candidates.some((x) => x.me) ? <Button variant="secondary" {...(c.busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => act(`/consortium/elections/${e.id}/candidacy`, {}, 'Candidatura registrata.')}>Candidati</Button> : null}
+          <DataTable caption="Candidati" rowId={(x) => x.companyId} rows={e.candidates} emptyMessage="Nessun candidato" columns={[
+            { key: 'n', header: 'Candidato', render: (x) => <>{x.name}{x.me ? ' (tu)' : ''}</> },
+            { key: 'v', header: 'Voto', render: (x) => e.phase !== 'voting' ? <span className="oe-meta">Voto dopo le candidature</span> : e.iVoted ? <span className="oe-meta">Hai già votato</span> : !e.iAmElector ? <span className="oe-meta">Non elettore</span>
+              : <Button variant="secondary" {...(c.busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => act(`/consortium/elections/${e.id}/ballot`, { candidateCompanyId: x.companyId }, 'Voto registrato: unico e non modificabile.')}>Vota</Button> }]} />
+        </div>))}
+      {g.elections.filter((e) => e.status !== 'open').slice(0, 3).map((e) => <p key={e.id} className="oe-meta">Votazione del {formatDateTimeUtc(e.openedAt)}: {ELECT[e.status] ?? e.status}{e.winner ? ` — ${e.winner}` : ''}.</p>)}
+    </Card>
+  );
+}
+interface DonQ { ok: boolean; blocks: Block[]; freeCashEur: string; amountEur: string | null; xpGain: number; fund: { cashEur: string; lockedEur: string; freeEur: string; cashAfterEur: string; freeAfterEur: string } | null;
+  xp: { before: number; after: number; levelBefore: number; levelAfter: number; nextThreshold: number | null; leagueAfter: string } | null; notes: string }
+function DonationDialog({ onClose, onDone }: { onClose: () => void; onDone: (t: string) => void }) {
+  const [amount, setAmount] = useState(''); const [q, setQ] = useState<DonQ | null>(null); const [key, setKey] = useState<string | null>(null); const c = useCommit();
+  const valid = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
+  if (key !== amount) { setKey(amount); setQ(null); void post<DonQ>('/consortium/donations/preview', valid ? { amountEur: amount } : {}).then(setQ).catch((e) => c.setError(errMsg(e, 'Preventivo non disponibile'))); }
+  const summary = (<div className="oe-stack">
+    <FormField label="Importo della donazione" value={amount} onChange={setAmount} unit="€" inputMode="decimal" help={q ? `Liquidità propria libera ${formatMoney(q.freeCashEur)}` : undefined} />
+    {!q ? <LoadingState label="Effetti della donazione" /> : <QuoteSummary state={q.ok ? 'ready' : 'unavailable'} reason={q.blocks.map((b) => b.reason).join('; ') || 'Indica un importo'} lines={[
+      { label: 'Donazione irreversibile', amount: q.amountEur }, { label: 'Fondo dopo la conferma', amount: q.fund?.cashAfterEur ?? null }, { label: 'Fondo libero dopo la conferma', amount: q.fund?.freeAfterEur ?? null },
+      { label: `XP consortili +${q.xpGain.toLocaleString('it-IT', { maximumFractionDigits: 2 })}${q.xp ? ` (livello ${q.xp.levelBefore} → ${q.xp.levelAfter}, lega ${q.xp.leagueAfter})` : ''}` }]} />}
+    {q ? <p className="oe-meta">{q.notes}</p> : null}
+  </div>);
+  return (<>{c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
+    <ConfirmDialog open title="Donazione al fondo consortile" summary={summary} confirmLabel="Dona (irreversibile)" submitting={c.busy}
+      confirmDisabledReason={!q ? 'Preventivo in caricamento' : !q.ok ? (q.blocks.map((b) => b.reason).join('; ') || 'Indica un importo') : undefined}
+      onCancel={onClose} onConfirm={() => c.run('/consortium/donations', { amountEur: amount }, () => onDone(`Donazione di ${formatMoney(String(amount))} registrata nel fondo.`))} /></>);
 }
 function describeLog(d: Record<string, unknown>): string {
   const parts: string[] = [];
   if (typeof d.discount === 'number') parts.push(`sconto ${pct(d.discount)}`);
-  if (typeof d.guaranteeEur === 'string') parts.push(`garanzia € ${Number(d.guaranteeEur).toLocaleString('it-IT', { minimumFractionDigits: 2 })}`);
+  if (typeof d.guaranteeEur === 'string') parts.push(`garanzia ${formatMoney(String(d.guaranteeEur))}`);
   if (typeof d.units === 'number') parts.push(`${d.units} unità`);
   if (typeof d.to === 'string') parts.push(`→ ${STATUS[d.to] ?? d.to}`);
-  if (typeof d.guaranteeLostEur === 'string') parts.push(`garanzia persa € ${Number(d.guaranteeLostEur).toLocaleString('it-IT', { minimumFractionDigits: 2 })}`);
+  if (typeof d.guaranteeLostEur === 'string') parts.push(`garanzia persa ${formatMoney(String(d.guaranteeLostEur))}`);
   if (d.antiSnipe === true) parts.push('proroga anti-snipe');
   return parts.length ? ` — ${parts.join(', ')}` : '';
 }
@@ -235,7 +290,23 @@ function BidDialog({ c, onClose, onDone }: { c: ContractRow; onClose: () => void
 interface Detail { contract: ContractRow & { revenueEur: string | null; treasuryEur: string | null }; mine: boolean; coverage: { units: number; reservedUnits: number; consumedUnits: number; missingUnits: number };
   contributions: Array<{ id: string; member: string; me: boolean; units: number; quantity: string; status: string; revenueEur: string | null; createdAt: string }>;
   myLots: Array<{ lotId: string; q: number; formatLabel: string | null; quantity: string; free: string; maxUnits: number; compatible: boolean; blocks: Block[] }>;
-  canContribute: boolean; blocks: Block[]; outcome: null | { failed: boolean; guaranteeLostEur: string | null; note: string }; rules: string }
+  canContribute: boolean; blocks: Block[]; outcome: null | Outcome; rules: string }
+interface Outcome { failed: boolean; guaranteeLostEur: string | null; discountPartEur: string; penaltyPartEur: string; penaltyFraction: number; revenueEur: string; xp: number; failedAt: string | null; missingUnitsAtDeadline: number;
+  released: Array<{ member: string; me: boolean; units: number; quantity: string }>; timeline: Array<{ at: string; kind: string; company: string | null }>; note: string }
+/** OE-094 — esito negativo incorporato nella commessa: garanzia persa scomposta, riserve liberate, nessuna consegna parziale. */
+function FailedOutcome({ o, c }: { o: Outcome; c: ContractRow }) {
+  return (
+    <Card title="Commessa consortile fallita">
+      <AlertList items={[
+        { id: 'g', severity: 'danger', read: true, message: `Garanzia persa ${formatMoney(String(o.guaranteeLostEur))}: sconto ${pct(c.winningDiscount)} (${formatMoney(String(o.discountPartEur))}) + penale aggiuntiva ${pct(o.penaltyFraction)} (${formatMoney(String(o.penaltyPartEur))}) sul valore base`, href: '/consorzio', ...(o.failedAt ? { at: o.failedAt } : {}) },
+        { id: 'c', severity: 'warning', read: true, message: `Copertura insufficiente alla scadenza (mancavano ${o.missingUnitsAtDeadline} ${c.unitLabel}): nessuna spedizione, ricavo € 0, XP 0` },
+        { id: 'r', severity: 'info', read: true, message: o.released.length ? `Riserve liberate nei magazzini dei soci: ${o.released.map((x) => `${x.member}${x.me ? ' (tu)' : ''} ${x.units} ${c.unitLabel}`).join(', ')}` : 'Nessuna riserva da liberare', href: '/magazzino' },
+      ]} />
+      <p className="oe-meta">{o.note}</p>
+      <AuditTimeline events={o.timeline.map((t, i) => ({ id: `${t.at}-${i}`, at: t.at, actor: t.company ?? 'Consorzio', description: LOG[t.kind] ?? t.kind }))} emptyMessage="Nessun evento" />
+    </Card>
+  );
+}
 const XSTATUS: Record<string, string> = { reserved: 'Riservato (vincolante)', consumed: 'Partito', released: 'Liberato' };
 export function ConsortiumContractPage() {
   const { path } = useRouter();
@@ -251,11 +322,11 @@ export function ConsortiumContractPage() {
       {msg ? <Banner tone="success">{msg}</Banner> : null}
       <div className="oe-grid oe-grid--kpi">
         <KPI label="Valore base" value={{ status: 'available', value: <Money value={c.vbaseEur} /> }} scope={`Sconto ${pct(c.winningDiscount)}`} />
-        <KPI label="Garanzia vincolata" value={{ status: c.guaranteeEur ? 'available' : 'unavailable', value: <Money value={c.guaranteeEur} />, reason: 'Non aggiudicata' }} scope="Persa per intero se la commessa fallisce" />
+        <KPI label={d.outcome?.failed ? 'Garanzia persa' : 'Garanzia vincolata'} value={{ status: c.guaranteeEur ? 'available' : 'unavailable', value: <Money value={c.guaranteeEur} />, reason: 'Non aggiudicata' }} scope={d.outcome?.failed ? 'Uscita dal fondo alla scadenza' : 'Persa per intero se la commessa fallisce'} />
         <KPI label="Copertura" value={{ status: 'available', value: `${d.coverage.reservedUnits + d.coverage.consumedUnits}/${d.coverage.units} ${c.unitLabel}` }} scope={`Mancano ${d.coverage.missingUnits}`} />
         <KPI label="Scadenza" value={{ status: 'available', value: formatDateTimeUtc(c.deadlineAt) }} scope="Nessuna partenza parziale" />
       </div>
-      {d.outcome?.failed ? <Banner tone="danger" title="Commessa fallita">Garanzia persa <Money value={d.outcome.guaranteeLostEur} />. {d.outcome.note}</Banner> : null}
+      {d.outcome?.failed ? <FailedOutcome o={d.outcome} c={c} /> : null}
       {c.blockedReason ? <Banner tone="warning">{c.blockedReason}</Banner> : null}
       <Banner tone="info">{d.rules}</Banner>
       <Card title="Conferimenti dei soci">
@@ -285,4 +356,39 @@ function ContributeDialog({ c, lot, onClose, onDone }: { c: Detail['contract']; 
         <p>La merce resta nel tuo sito, riservata fino alla partenza integrale. Il conferimento non è revocabile; se la commessa fallisce la riserva è liberata senza penali individuali.</p></div>}
       confirmDisabledReason={valid ? undefined : 'Numero di unità non valido'} onCancel={onClose}
       onConfirm={() => k.run(`/consortium/contracts/${c.id}/contributions`, { lotId: lot.lotId, units: n }, () => onDone(`Conferite ${n} unità: riserva vincolante registrata.`))} /></>);
+}
+
+// ------------------------------------------------------------------------------------------------ OE-036
+interface Lic { consortium: { name: string; level: number; league: string } | null; slots: { license: number; specialist: number } | null; multiplier: number | null;
+  licenses: Array<{ code: string; baseEurPerUnit: number; bonusEurPerUnit: number | null }>; specialists: Array<{ code: string; baseFraction: number; bonusFraction: number | null }>;
+  durations: { licenseAuctionH: number; licenseDurationH: number; specialistAuctionH: number; specialistDurationH: number }; startRange: { license: number[]; specialist: number[] } | null;
+  auctions: unknown[]; active: unknown[]; blocks: Block[]; rules: string }
+const SPEC: Record<string, string> = { agronomist_cost: 'Agronomo (costi agricoli)', pathology_loss: 'Patologo (perdite da patologie)', harvest_capacity: 'Raccolta (capacità)', mill_cost: 'Frantoio (costi)', technology_cost: 'Tecnologo (costi)',
+  maintenance_cost: 'Manutenzione (costi)', pack_cost: 'Confezionamento (costi)', commercial_conversion: 'Commerciale (conversione)', quality_decay: 'Qualità (decadimento)' };
+export function ConsortiumLicensesPage() {
+  const v = useApi<Lic>('/consortium/licenses');
+  if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
+  if (!v.data) return <LoadingState label="Licenze e specialisti" />;
+  const d = v.data;
+  return (
+    <div className="oe-stack">
+      <div className="oe-page-head"><div><h1>Licenze e specialisti</h1><p className="oe-meta">{d.consortium ? `${d.consortium.name} · livello ${d.consortium.level} · lega ${d.consortium.league}` : 'Nessuna adesione'}</p></div><Link to="/consorzio">Torna al consorzio</Link></div>
+      {d.blocks.map((b) => <LockedAction key={b.code} label="Aste di licenze e specialisti" kind="not_implemented" reason={b.reason} />)}
+      {d.slots ? <div className="oe-grid oe-grid--kpi">
+        <KPI label="Slot licenze" value={{ status: 'available', value: `0/${d.slots.license}` }} scope={`Asta ${d.durations.licenseAuctionH} h · bonus ${d.durations.licenseDurationH} h`} />
+        <KPI label="Slot specialisti" value={{ status: 'available', value: `0/${d.slots.specialist}` }} scope={`Asta ${d.durations.specialistAuctionH} h · servizio ${d.durations.specialistDurationH} h`} />
+        <KPI label="Moltiplicatore di lega" value={{ status: 'available', value: `×${d.multiplier}` }} scope="Sul bonus base" />
+      </div> : <EmptyState title="Serve un consorzio" message="Licenze e specialisti appartengono al consorzio." />}
+      <Card title="Licenze (bonus sul prezzo NPC dei prodotti compatibili)">
+        <DataTable caption="Basi e bonus di lega" rowId={(x) => x.code} rows={d.licenses} columns={[{ key: 'c', header: 'Licenza', render: (x) => x.code },
+          { key: 'b', header: 'Base €/unità', align: 'right', render: (x) => x.baseEurPerUnit.toLocaleString('it-IT', { minimumFractionDigits: 2 }) }, { key: 'm', header: 'Bonus di lega €/unità', align: 'right', render: (x) => x.bonusEurPerUnit === null ? '—' : x.bonusEurPerUnit.toLocaleString('it-IT', { maximumFractionDigits: 4 }) }]} />
+      </Card>
+      <Card title="Specialisti (riduzione o incremento sulla componente eleggibile)">
+        <DataTable caption="Basi e bonus di lega" rowId={(x) => x.code} rows={d.specialists} columns={[{ key: 'c', header: 'Specialista', render: (x) => SPEC[x.code] ?? x.code },
+          { key: 'b', header: 'Base', align: 'right', render: (x) => pct(x.baseFraction) }, { key: 'm', header: 'Bonus di lega', align: 'right', render: (x) => x.bonusFraction === null ? '—' : pct(x.bonusFraction) }]} />
+      </Card>
+      <Card><p className="oe-meta">{d.rules}</p>{d.startRange ? <p className="oe-meta">Prezzo di partenza per la lega: licenze € {d.startRange.license.join('–')}, specialisti € {d.startRange.specialist.join('–')}.</p> : null}</Card>
+      <EmptyState title="Nessuna asta aperta" message="Le aste partiranno quando la decisione sui bonus sarà approvata." />
+    </div>
+  );
 }

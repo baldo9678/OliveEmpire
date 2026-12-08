@@ -1,0 +1,51 @@
+PASS desktop OE-081 massimale 20% del patrimonio prudenziale (250.000 €)
+PASS desktop OE-081 credito disponibile iniziale
+PASS desktop OE-081 separato dal fido bancario
+PASS desktop OE-081 condizioni dal punteggio
+PASS desktop OE-081 nessun impegno
+PASS desktop OE-081 nessun overflow orizzontale
+shot desktop-01-credito-iniziale
+PASS desktop preventivo: credito fornitori proposto per default
+PASS desktop preventivo: ripartizione liquidità e credito
+PASS desktop preventivo: anticipo minimo e giorno di saldo
+PASS desktop preventivo: link a OE-081
+shot desktop-02-preventivo-credito
+PASS desktop preventivo: senza credito tutto in liquidità
+PASS desktop ordine registrato con credito
+PASS desktop OE-081 disponibilità ridotta all'impegno
+PASS desktop OE-081 il debito nasce alla consegna
+shot desktop-03-impegno-prenotato
+supplier ok 1 
+PASS desktop fixture consegna anticipata
+PASS desktop OE-081 debito aperto con scadenza al mercoledì UTC
+shot desktop-04-debito-aperto
+PASS desktop saldo anticipato: disponibilità ripristinata
+PASS desktop OE-081 nessun overflow orizzontale dopo il saldo
+shot desktop-05-saldato
+PASS desktop nessun errore in console
+PASS mobile OE-081 massimale 20% del patrimonio prudenziale (250.000 €)
+PASS mobile OE-081 credito disponibile iniziale
+PASS mobile OE-081 separato dal fido bancario
+PASS mobile OE-081 condizioni dal punteggio
+PASS mobile OE-081 nessun impegno
+PASS mobile OE-081 nessun overflow orizzontale
+shot mobile-01-credito-iniziale
+PASS mobile preventivo: credito fornitori proposto per default
+PASS mobile preventivo: ripartizione liquidità e credito
+PASS mobile preventivo: anticipo minimo e giorno di saldo
+PASS mobile preventivo: link a OE-081
+shot mobile-02-preventivo-credito
+PASS mobile preventivo: senza credito tutto in liquidità
+PASS mobile ordine registrato con credito
+PASS mobile OE-081 disponibilità ridotta all'impegno
+PASS mobile OE-081 il debito nasce alla consegna
+shot mobile-03-impegno-prenotato
+supplier ok 1 
+PASS mobile fixture consegna anticipata
+PASS mobile OE-081 debito aperto con scadenza al mercoledì UTC
+shot mobile-04-debito-aperto
+PASS mobile saldo anticipato: disponibilità ripristinata
+PASS mobile OE-081 nessun overflow orizzontale dopo il saldo
+shot mobile-05-saldato
+PASS mobile nessun errore in console
+RISULTATO 38/38

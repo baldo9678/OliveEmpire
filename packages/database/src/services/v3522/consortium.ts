@@ -14,23 +14,23 @@
  *   `change_cooldown_h` dall'ammissione; nuova adesione dopo `change_cooldown_h` dall'uscita (DEC-187).
  *
  * Governo: consiglio di `board_size` seggi, nessuna votazione ordinaria. Composizione iniziale per ordine di ammissione
- * fino al completamento (DEC-186); i seggi resi vacanti restano vacanti finché la successione straordinaria (P0-24) non è
- * approvata. Solo i consiglieri ammettono i membri e offrono nelle aste. Log trasparente di ammissioni, fondi, offerte
+ * fino al completamento (DEC-186); i seggi resi vacanti dopo il completamento si coprono solo per votazione straordinaria (3.5.22.12, regole pending: consortium-gov.ts) (mai per
+ * anzianità). Solo i consiglieri ammettono i membri e offrono nelle aste. Log trasparente di ammissioni, fondi, offerte
  * e conferimenti.
  *
  * Fondo: separato dalle aziende, mai negativo, nessun debito né acquisto collettivo; quota vincolata dalle garanzie.
  * Entrate di questa tranche: quote d'ingresso, quote annuali (alla chiusura d'annata; se la liquidità propria non basta
- * la quota resta arretrata, senza debito contabile: DEC-189) e quota `treasury_share` delle commesse eseguite. Le
- * donazioni (OE-093) sono della tranche S02.
+ * la quota resta arretrata, senza debito contabile: DEC-189), quota `treasury_share` delle commesse eseguite e
+ * donazioni (OE-093, consortium-gov.ts).
  *
- * Commesse: generazione bloccata (P0-12, P0-24, P0-09); il motore d'asta, le garanzie, i conferimenti, la consegna tutto
+ * Commesse: generazione bloccata (P0-12, fattibilità da approvare, P0-09; scadenze P0-24 approvate in 3.5.22.12); il motore d'asta, le garanzie, i conferimenti, la consegna tutto
  * o niente e il fallimento sono completi e operano sulle commesse esistenti (oggi solo righe `test_fixture`).
  */
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  antiSnipe, bidGuarantee, consortiumLeague, consortiumLevel, consortiumMaxMembers, consortiumParams, contractDispatchBlock, contractGenerationBlocks,
+  antiSnipe, bidGuarantee, contractDeadlineAt, type ContractKind, consortiumLeague, consortiumLevel, consortiumMaxMembers, consortiumParams, contractDispatchBlock, contractGenerationBlocks,
   eventSpec, fulfilledXp, minNextDiscount, revenueSplit, validateDiscount, validateFees,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -44,6 +44,8 @@ import { blockedError } from './industry';
 import { inspectLot } from './market';
 import { awardXp, extCostOf } from './progression';
 import { consumeReservedLot, releaseLotReservation, reserveLot } from './reservations';
+import { repayFromCollection } from './revolving';
+import { deadlineRulesActive, governanceView, registerVacancy, scheduleInactivityCheck } from './consortium-gov';
 
 export const CONSORTIUM_ACCOUNT = '5850';
 const RECEIVABLE = '1100'; const REVENUE = '4200'; const COGS = '5000';
@@ -165,8 +167,9 @@ export async function createConsortium(pool: pg.Pool, i: { worldId: string; comp
     const c = await one<{ id: string }>(tx, `INSERT INTO cons_consortia(world_id, name, district_id, cultivar, founder_company_id, entry_fee_eur, annual_fee_eur, creation_eur, created_at, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [i.worldId, i.name.trim(), i.districtId, qt.cultivar, i.companyId, qt.entryFeeEur, qt.annualFeeEur, qt.creationEur, i.now, w.balanceVersionId, i.idempotencyKey]);
     await tx.query('INSERT INTO cons_fund(consortium_id) VALUES ($1)', [c.id]);
-    await tx.query(`INSERT INTO cons_members(consortium_id, world_id, company_id, status, board_seat, is_founder, requested_at, admitted_at, idempotency_key) VALUES ($1,$2,$3,'active',true,true,$4,$4,$5)`,
+    const fm = await one<{ id: string }>(tx, `INSERT INTO cons_members(consortium_id, world_id, company_id, status, board_seat, board_since, is_founder, requested_at, admitted_at, idempotency_key) VALUES ($1,$2,$3,'active',true,$4,true,$4,$4,$5) RETURNING id`,
       [c.id, i.worldId, i.companyId, i.now, `founder:${i.idempotencyKey}`]);
+    await scheduleInactivityCheck(tx, w, fm.id, i.now);
     await postEntry(tx, { companyId: i.companyId, eventId: `cons-create:${c.id}`, postingKey: 'creation', effectiveAt: i.now, description: `Costituzione del consorzio ${i.name.trim()} (costo, non conferito al fondo)`,
       lines: [{ accountCode: CONSORTIUM_ACCOUNT, debit: qt.creationEur }, { accountCode: '1000', credit: qt.creationEur }] });
     await log(tx, c.id, i.now, 'created', i.companyId, { name: i.name.trim(), districtId: i.districtId, cultivar: qt.cultivar, entryFeeEur: qt.entryFeeEur, annualFeeEur: qt.annualFeeEur });
@@ -188,7 +191,7 @@ export async function consortiumJoinQuote(q: Queryable, worldId: string, company
   if (!pres.compatible) blocks.push({ code: 'NOT_COMPATIBLE', reason: 'Membro non operativo nel distretto del consorzio (nessun appezzamento né sede industriale attiva)' });
   const max = consortiumMaxMembers(w.reg, c.level); const n = await activeCount(q, c.id);
   if (n >= max) blocks.push({ code: 'FULL', reason: `Limite di ${max} membri al livello ${c.level}` });
-  if (!(await maybeOne(q, `SELECT 1 FROM cons_members WHERE consortium_id = $1 AND status = 'active' AND board_seat`, [c.id]))) blocks.push({ code: 'NO_BOARD', reason: 'Nessun consigliere in carica per decidere le ammissioni (successione straordinaria P0-24 pending)' });
+  if (!(await maybeOne(q, `SELECT 1 FROM cons_members WHERE consortium_id = $1 AND status = 'active' AND board_seat`, [c.id]))) blocks.push({ code: 'NO_BOARD', reason: 'Nessun consigliere in carica per decidere le ammissioni (seggi vacanti: votazione straordinaria non ancora attivabile)' });
   const free = await lockOwnCashRead(q, companyId);
   if (free.lt(c.entry_fee_eur)) blocks.push({ code: 'INSUFFICIENT_FUNDS', reason: `Liquidità propria insufficiente per la quota d’ingresso (${money(c.entry_fee_eur)} €; il fido non è ammesso)` });
   return { consortiumId: c.id, entryFeeEur: money(c.entry_fee_eur), annualFeeEur: money(c.annual_fee_eur), members: n, maxMembers: max, ok: blocks.length === 0, blocks,
@@ -256,7 +259,8 @@ export async function decideJoin(pool: pg.Pool, i: { worldId: string; companyId:
     const seats = (await one<{ n: number }>(tx, `SELECT count(*)::int AS n FROM cons_members WHERE consortium_id = $1 AND status = 'active' AND board_seat`, [c.id])).n;
     const p = consortiumParams(w.reg);
     const seat = !c.board_initialized && seats < p.boardSize;
-    await tx.query(`UPDATE cons_members SET status = 'active', admitted_at = $2, decided_by = $3, board_seat = $4 WHERE id = $1`, [m.id, i.now, i.companyId, seat]);
+    await tx.query(`UPDATE cons_members SET status = 'active', admitted_at = $2, decided_by = $3, board_seat = $4, board_since = CASE WHEN $4 THEN $2::timestamptz ELSE NULL END WHERE id = $1`, [m.id, i.now, i.companyId, seat]);
+    if (seat) await scheduleInactivityCheck(tx, w, m.id, i.now);
     if (seat && seats + 1 >= p.boardSize) await tx.query('UPDATE cons_consortia SET board_initialized = true WHERE id = $1', [c.id]);
     await log(tx, c.id, i.now, 'join_admitted', m.company_id, { by: i.companyId, entryFeeEur: money(fee), boardSeat: seat });
     await refreshStatus(tx, w, c, i.now);
@@ -282,7 +286,8 @@ export async function leaveConsortium(pool: pg.Pool, i: { worldId: string; compa
     const w = await loadWorldV3522(tx, i.worldId);
     const b = await exitBlocks(tx, w, m, i.now);
     if (b.length) throw blockedError(b[0]!.code, b.map((x) => x.reason).join('; '));
-    await tx.query(`UPDATE cons_members SET status = 'left', left_at = $2, board_seat = false WHERE id = $1`, [m.id, i.now]);
+    await tx.query(`UPDATE cons_members SET status = 'left', left_at = $2, board_seat = false, board_since = NULL WHERE id = $1`, [m.id, i.now]);
+    if (m.board_seat && c.board_initialized) await registerVacancy(tx, w, c.id, i.companyId, 'exit', i.now);
     await log(tx, c.id, i.now, 'left', i.companyId, { boardSeatVacated: m.board_seat });
     await refreshStatus(tx, w, c, i.now);
     return { left: true, boardSeatVacated: m.board_seat };
@@ -357,8 +362,9 @@ export async function consortiumView(q: Queryable, worldId: string, companyId: s
     consortium: { id: c.id, name: c.name, districtId: c.district_id, localita: dmap.get(c.district_id)?.localita ?? null, cultivar: c.cultivar, status: c.status, level: c.level, league: lg.league, leagueName: lg.name,
       xp: Number(c.xp).toFixed(2), nextLevelXp: nextXp, entryFeeEur: money(c.entry_fee_eur), annualFeeEur: money(c.annual_fee_eur), createdAt: c.created_at.toISOString(),
       activeMembers: members.filter((x) => x.status === 'active').length, realMembers: real, maxMembers: max, minMembers: p.minMembers,
-      board: { size: p.boardSize, filled: seats, initialized: c.board_initialized, vacancyRule: c.board_initialized && seats < p.boardSize ? 'Seggio vacante: la successione straordinaria non è ancora approvata (P0-24); nessuna sostituzione automatica' : null },
-      fund: await fundOf(q, c.id), iAmCouncillor },
+      board: { size: p.boardSize, filled: seats, initialized: c.board_initialized, vacancyRule: c.board_initialized && seats < p.boardSize ? 'Seggio vacante: si copre solo con votazione straordinaria entro 48 h, mai per anzianità; regole di voto da approvare, votazione non attivabile' : null },
+      fund: await fundOf(q, c.id), iAmCouncillor, xpPerDonationEur: w.reg.param<number>('consortium.xp_per_donation_eur') },
+    governance: await governanceView(q, w, c.id, companyId, now),
     members: members.map((x) => { const r = rel.find((y) => y.company_id === x.company_id);
       return { memberId: x.id, companyId: x.company_id, name: x.name, status: x.status, boardSeat: x.board_seat, isFounder: x.is_founder, admittedAt: x.admitted_at?.toISOString() ?? null, requestedAt: x.requested_at.toISOString(),
         entryFeeEur: money(x.entry_fee_eur), reliability: { promisedUnits: r?.promised ?? 0, deliveredUnits: r?.delivered ?? 0, failedUnits: r?.failed ?? 0 }, me: x.company_id === companyId }; }),
@@ -462,7 +468,11 @@ export async function closeConsortiumAuction(tx: Tx, contractId: string, at: Dat
   const best = await bestBid(tx, c);
   if (best && Number(best.discount) >= Number(c.reserve_discount) - 1e-12) {
     await tx.query(`UPDATE cons_bids SET status = 'won' WHERE id = $1`, [best.id]);
-    await tx.query(`UPDATE cons_contracts SET status = 'awarded', winner_consortium_id = $2, winning_discount = $3, guarantee_eur = $4, version = version + 1 WHERE id = $1`, [c.id, best.consortium_id, best.discount, best.guarantee_eur]);
+    // P0-24 (3.5.22.12): scadenza dall'aggiudicazione (istante di chiusura dell'asta), in ore reali per tipo di prodotto
+    const w = await loadWorldV3522(tx, c.world_id);
+    if (deadlineRulesActive(w)) c.deadline_at = contractDeadlineAt(w.reg, c.kind as ContractKind, c.auction_ends_at);
+    await tx.query(`UPDATE cons_contracts SET status = 'awarded', winner_consortium_id = $2, winning_discount = $3, guarantee_eur = $4, awarded_at = $5, deadline_at = $6, version = version + 1 WHERE id = $1`,
+      [c.id, best.consortium_id, best.discount, best.guarantee_eur, c.auction_ends_at, c.deadline_at]);
     await scheduleEvent(tx, { worldId: c.world_id, type: 'CONS_CONTRACT_DEADLINE', ...eventSpec('CONS_CONTRACT_DEADLINE'), executeAt: c.deadline_at, payload: { contractId: c.id }, idempotencyKey: `cons-deadline:${c.id}` });
     await log(tx, best.consortium_id, at, 'awarded', null, { contractId: c.id, discount: Number(best.discount), guaranteeEur: money(best.guarantee_eur), deadlineAt: c.deadline_at.toISOString() });
     return 'awarded';
@@ -521,6 +531,10 @@ async function lotCompatibility(q: Queryable, w: WorldV3522, c: Contract, cons: 
     quantity = D(c.unit_size);
   }
   if (quantity.gt(l.free)) blocks.push({ code: 'FREE_QTY', reason: 'Quantità libera del lotto insufficiente (riserve già attive)' });
+  // P0-24: nessun conferimento di merce che scade o scende sotto la qualità minima prima della consegna (alla scadenza;
+  // il tempo di trasporto si aggiungerà con P0-09)
+  const atDeadline = await inspectLot(q, w, lotId, c.deadline_at, false);
+  if (atDeadline && (atDeadline.blocked.length || atDeadline.q < Number(c.min_q))) blocks.push({ code: 'PERISH', reason: `Il lotto ${atDeadline.blocked.length ? 'scade' : `scende a Q ${atDeadline.q.toFixed(1)}`} prima della consegna (${c.deadline_at.toISOString().slice(0, 16).replace('T', ' ')} UTC)` });
   return { blocks, lot: l, quantity };
 }
 export async function consortiumContractDetail(q: Queryable, worldId: string, companyId: string, contractId: string, now: Date) {
@@ -551,7 +565,14 @@ export async function consortiumContractDetail(q: Queryable, worldId: string, co
   return { contract: contractPublic(c), mine, coverage: { units: c.units, reservedUnits: cov.reserved, consumedUnits: cov.consumed, missingUnits: Math.max(0, c.units - cov.reserved - cov.consumed) },
     contributions: contribs.map((x) => ({ id: x.id, member: x.name, me: x.company_id === companyId, units: x.units, quantity: x.quantity, status: x.status, revenueEur: x.revenue_eur, createdAt: x.created_at.toISOString() })),
     myLots: lots, canContribute: blocks.length === 0, blocks,
-    outcome: failed ? { failed: true, guaranteeLostEur: c.guarantee_eur, revenueEur: '0.00', xp: 0, note: 'Nessuna partenza; riserve liberate presso i soci; garanzia (sconto + penale aggiuntiva) persa; nessuna penale individuale.' } : null,
+    // OE-094: esito negativo con scomposizione della garanzia, riserve liberate e cronologia della commessa
+    outcome: failed ? { failed: true, guaranteeLostEur: c.guarantee_eur, discountPartEur: money(D(c.vbase_eur).times(c.winning_discount!).toDecimalPlaces(2)),
+      penaltyPartEur: money(D(c.vbase_eur).times(consortiumParams(w.reg).penalty).toDecimalPlaces(2)), penaltyFraction: consortiumParams(w.reg).penalty, revenueEur: '0.00', xp: 0, failedAt: c.failed_at?.toISOString() ?? null,
+      missingUnitsAtDeadline: c.units - contribs.filter((x) => x.status === 'released').reduce((t, x) => t + x.units, 0),
+      released: contribs.filter((x) => x.status === 'released').map((x) => ({ member: x.name, me: x.company_id === companyId, units: x.units, quantity: x.quantity })),
+      timeline: (await many<{ at: Date; kind: string; company: string | null }>(q, `SELECT l.at, l.kind, co.name AS company FROM cons_log l LEFT JOIN companies co ON co.id = l.company_id WHERE l.consortium_id = $1 AND l.detail->>'contractId' = $2 ORDER BY l.at, l.id`, [c.winner_consortium_id, c.id]))
+        .map((l) => ({ at: l.at.toISOString(), kind: l.kind, company: l.company })),
+      note: 'Nessuna partenza né consegna parziale; riserve liberate nei magazzini dei soci (la merce può essere venduta altrove e conserva l’invecchiamento); garanzia persa per intero; nessuna penale individuale, nessun deposito consortile.' } : null,
     rules: 'Conferimenti volontari, vincolanti una volta registrati; la merce resta riservata nel sito del socio (nessun deposito consortile). Partenza solo a copertura integrale; ricavo netto valore base × (1 − sconto), quota fondo, resto ai soci per valore conferito.' };
 }
 export async function contributeToContract(pool: pg.Pool, i: { worldId: string; companyId: string; contractId: string; lotId: string; units: number; idempotencyKey: string; now: Date }) {
@@ -635,6 +656,8 @@ export async function confirmConsortiumDelivery(tx: Tx, contractId: string, at: 
       await postEntry(tx, { companyId: p.company_id, eventId: ev, postingKey: 'collect', effectiveAt: at, description: 'Incasso della quota della commessa consortile',
         lines: [{ accountCode: '1000', debit: money(p.revenue_eur) }, { accountCode: RECEIVABLE, credit: money(p.revenue_eur) }] });
     }
+    // 3.5.22.12: anche gli incassi consortili rimborsano automaticamente il fido (minore fra utilizzato, incasso e liquidità libera)
+    if (D(p.revenue_eur).gt(0)) await repayFromCollection(tx, { companyId: p.company_id, collectedEur: D(p.revenue_eur), ref: `cons:${p.id}`, at });
     await awardXp(tx, { worldId: c.world_id, companyId: p.company_id, eventId: ev, source: 'consortium', revenueNetEur: D(p.revenue_eur), extCostEur: D(p.ext_cost_eur), at });
   }
   await fundMove(tx, { consortiumId: cons.id, kind: 'contract_share', amount: D(c.treasury_eur!), dCash: D(c.treasury_eur!), dLocked: D(0), eventId: `cons-share:${c.id}`, at, ref: `contract:${c.id}` });
@@ -664,17 +687,19 @@ export async function consortiumContractDeadline(tx: Tx, contractId: string, at:
 
 // ------------------------------------------------------------------------------------------------ commesse di prova
 /**
- * Commessa `test_fixture` per test e prove isolate: la generazione ordinaria è bloccata (P0-12/P0-24/P0-09), quindi
+ * Commessa `test_fixture` per test e prove isolate: la generazione ordinaria è bloccata (P0-12, fattibilità, P0-09), quindi
  * valore, quantità e scadenza sono forniti esplicitamente dal chiamante e marcati come prova. Nessuna rotta API.
  */
 export async function createFixtureContract(tx: Tx, i: { worldId: string; marker: 'test_fixture'; cultivar: string; league: number; product: 'OIL' | 'TABLE_OLIVES'; kind: 'bulk' | 'pack';
-  method?: string | null; formatId?: string | null; containerFormat?: string | null; minQ: number; unitSize: string; unitLabel: string; units: number; vbaseEur: string; reserveDiscount: number; now: Date; deadlineAt: Date }) {
+  method?: string | null; formatId?: string | null; containerFormat?: string | null; minQ: number; unitSize: string; unitLabel: string; units: number; vbaseEur: string; reserveDiscount: number; now: Date }) {
   if (i.marker !== 'test_fixture') throw new Error('Solo commesse di prova');
   const w = await loadWorldV3522(tx, i.worldId);
   const ends = new Date(i.now.getTime() + consortiumParams(w.reg).orderAuctionH * H);
+  if (!deadlineRulesActive(w)) throw blockedError('P0-24', 'Snapshot del mondo senza scadenze approvate (P0-24)');
+  const deadline = contractDeadlineAt(w.reg, i.kind, ends); // provvisoria: ricalcolata all'aggiudicazione
   const r = await one<{ id: string }>(tx, `INSERT INTO cons_contracts(world_id, origin, cultivar, league, product, kind, method, format_id, container_format, min_q, unit_size, unit_label, units, vbase_eur, reserve_discount, published_at, auction_ends_at, deadline_at, balance_version_id)
     VALUES ($1,'test_fixture',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-    [i.worldId, i.cultivar, i.league, i.product, i.kind, i.method ?? null, i.formatId ?? null, i.containerFormat ?? null, i.minQ, i.unitSize, i.unitLabel, i.units, i.vbaseEur, i.reserveDiscount, i.now, ends, i.deadlineAt, w.balanceVersionId]);
+    [i.worldId, i.cultivar, i.league, i.product, i.kind, i.method ?? null, i.formatId ?? null, i.containerFormat ?? null, i.minQ, i.unitSize, i.unitLabel, i.units, i.vbaseEur, i.reserveDiscount, i.now, ends, deadline, w.balanceVersionId]);
   await scheduleEvent(tx, { worldId: i.worldId, type: 'CONS_AUCTION_CLOSE', ...eventSpec('CONS_AUCTION_CLOSE'), executeAt: ends, payload: { contractId: r.id }, idempotencyKey: `cons-auction:${r.id}:${ends.toISOString()}` });
   return { contractId: r.id, auctionEndsAt: ends };
 }

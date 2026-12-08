@@ -1,0 +1,16 @@
+m09/e2e-m09-s02 RISULTATO 30/32
+m09/e2e-research-s01 RISULTATO 40/40
+m04/e2e-industry RISULTATO 36/36
+m04/e2e-lifecycle RISULTATO 28/28
+m04/e2e-pipeline RISULTATO 38/38
+m05/e2e-warehouse RISULTATO 48/48
+m06/e2e-market RISULTATO 48/48
+m07/e2e-commercial RISULTATO 32/32
+m07/e2e-commercial-s02 RISULTATO 34/34
+m07/e2e-commercial-s03 RISULTATO 40/40
+m08/e2e-finance RISULTATO 38/38
+m08/e2e-finance-s02 RISULTATO 28/28
+p0-13/e2e-supplier-credit RISULTATO 38/38
+DONE
+m09/e2e-m09-s02 (ripetuta dopo l'aggiornamento del controllo sulla soglia 80%) RISULTATO 32/32
+m08/e2e-finance-s03 (orologio orchestrato) RISULTATO 38/38

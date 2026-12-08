@@ -10,12 +10,12 @@
  * (`utilizzato × tasso × ore / annata`), maturati a ogni movimento e alla chiusura (5750 / 2150), pagati alla chiusura
  * dalla liquidità libera; non pagati restano dovuti e bloccano nuovi utilizzi (nessuna capitalizzazione che crei
  * disponibilità). Revisione annua senza azzeramento: concesso ricalcolato, utilizzo eccedente → aumenti bloccati.
- * Saturazione: soglia intermedia pending (`finance.revolving_saturation_threshold`), componente non attiva.
+ * Saturazione (3.5.22.12): soglia 80% del concesso, persistenza per revisioni annuali consecutive (2: blocco aumenti; 4: piano, termini pending).
  */
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { revolvingTerms } from '@olive/simulation/v3522';
+import { revolvingTerms, saturationReview } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
@@ -28,8 +28,8 @@ import { m09s02Active } from './management';
 export const REVOLVING_ACCOUNT = '2150';
 export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport';
 const money = (d: Decimal | string) => toMoneyString(D(d));
-interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean }
-const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked';
+interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null }
+const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text';
 export async function activeRevolving(q: Queryable, companyId: string, lock = false): Promise<Rev | null> {
   return maybeOne<Rev>(q, `SELECT ${RCOLS} FROM fin_revolving WHERE company_id = $1 AND status = 'active' ${lock ? 'FOR UPDATE' : ''}`, [companyId]);
 }
@@ -76,8 +76,9 @@ export async function grantRevolving(pool: pg.Pool, i: { worldId: string; compan
     if (!amount.gt(0) || amount.decimalPlaces() > 2) throw new DomainError('VALIDATION_ERROR', 'Importo del fido non valido');
     const t = await revolvingTermsFor(tx, w, i.companyId, i.now);
     if (t.blocks.length) throw new DomainError('ACTION_BLOCKED', t.blocks.map((b) => b.reason).join('; '), { reason: t.blocks[0]!.code });
-    if (amount.gt(t.upperBoundEur)) throw new DomainError('ACTION_BLOCKED', `Importo oltre il massimo concedibile ${t.upperBoundEur} €`, { reason: 'OVER_LIMIT' });
     const cur = t.current;
+    if (cur?.saturation_increase_blocked && amount.gt(cur.granted_eur)) throw new DomainError('ACTION_BLOCKED', `Aumento bloccato: saturazione persistente per ${w.reg.param<number>('finance.saturated_block_increase_annate')} revisioni annuali consecutive`, { reason: 'SATURATION_BLOCK' });
+    if (amount.gt(t.upperBoundEur)) throw new DomainError('ACTION_BLOCKED', `Importo oltre il massimo concedibile ${t.upperBoundEur} €`, { reason: 'OVER_LIMIT' });
     if (cur?.increase_blocked) throw new DomainError('ACTION_BLOCKED', 'Aumento bloccato: utilizzo oltre il concesso alla revisione', { reason: 'INCREASE_BLOCKED' });
     if (cur && amount.eq(cur.granted_eur)) return { created: false, revolvingId: cur.id };
     if (cur && amount.lt(cur.granted_eur)) throw new DomainError('ACTION_BLOCKED', 'Riduzione del fido non prevista: si chiede solo un aumento', { reason: 'NOT_INCREASE' });
@@ -131,6 +132,11 @@ export async function revolvingDrawable(tx: Tx, i: { companyId: string; use: Rev
   const a = D(r.granted_eur).minus(r.used_eur);
   return a.gt(0) ? a : D(0);
 }
+/** Saturazione attiva solo per snapshot ≥ 3.5.22.12 (soglia definita). */
+export function saturationActive(w: WorldV3522): boolean {
+  if (w.reg.isPending('finance.revolving_saturation_threshold')) return false;
+  try { return typeof w.reg.param<unknown>('finance.revolving_saturation_threshold') === 'number'; } catch { return false; }
+}
 /** Rientro automatico da un incasso: min(utilizzato, incasso, liquidità libera), nella stessa transazione dell'incasso. */
 export async function repayFromCollection(tx: Tx, i: { companyId: string; collectedEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
   const r0 = await activeRevolving(tx, i.companyId, true);
@@ -169,8 +175,13 @@ export async function reviewRevolvingForSeason(tx: Tx, worldId: string, seasonNo
       const maxNow = t.blocks.length ? D(0) : D(t.upperBoundEur);
       const granted = D(r.granted_eur); const used = D(r.used_eur);
       const newGranted = granted.lt(maxNow) ? granted : (maxNow.gt(used) ? maxNow : used); // nessun azzeramento forzato
-      await tx.query('UPDATE fin_revolving SET granted_eur = $2, increase_blocked = $3, review_at = $4 WHERE id = $1',
-        [r.id, money(newGranted), used.gt(maxNow), new Date(r.review_at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000)]);
+      // 3.5.22.12: saturazione misurata alla revisione sul concesso in vigore nell'annata (prima dell'adeguamento), persistenza per revisioni consecutive
+      const sat = saturationActive(w) ? saturationReview(w.reg, { usedEur: used, grantedEur: granted, streak: r.saturation_streak }) : null;
+      await tx.query(`UPDATE fin_revolving SET granted_eur = $2, increase_blocked = $3, review_at = $4, saturation_streak = $5, saturation_increase_blocked = $6, saturation_plan_required = $7, last_saturation = $8 WHERE id = $1`,
+        [r.id, money(newGranted), used.gt(maxNow), new Date(r.review_at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000),
+          sat?.streak ?? 0, sat?.blockIncrease ?? false, sat?.planRequired ?? false, sat?.saturation ?? null]);
+      if (sat) await tx.query(`INSERT INTO fin_revolving_reviews(revolving_id, season_no, at, granted_eur, used_eur, saturation, saturated, streak, increase_blocked, plan_required, granted_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`,
+        [r.id, seasonNo, at, money(granted), money(used), sat.saturation, sat.saturated, sat.streak, sat.blockIncrease, sat.planRequired, money(newGranted)]);
     }
   }
 }
@@ -186,5 +197,11 @@ export async function revolvingStatus(q: Queryable, worldId: string, companyId: 
     moves: moves.map((m) => ({ kind: m.kind, use: m.use_code, amountEur: m.amount_eur, at: m.at.toISOString() })),
     eligibleUses: w.reg.param<string[]>('finance.revolving_eligible_uses'), excludedUses: w.reg.param<string[]>('finance.revolving_excluded_uses'),
     unclassified: ['lavoro e salari', 'affitti', 'servizi agricoli di terzi', 'commissioni', 'marketing'],
-    saturation: { active: false, reason: 'Soglia intermedia di saturazione non definita (finance.revolving_saturation_threshold, pending)' } };
+    saturation: !saturationActive(w) ? { active: false, reason: 'Soglia di saturazione non definita nello snapshot del mondo' } : {
+      active: true, threshold: w.reg.param<number>('finance.revolving_saturation_threshold'), blockAfterAnnate: w.reg.param<number>('finance.saturated_block_increase_annate'), planAfterAnnate: w.reg.param<number>('finance.saturated_plan_annate'),
+      current: r && D(r.granted_eur).gt(0) ? Number(D(r.used_eur).div(r.granted_eur).toFixed(6)) : null, lastReview: r?.last_saturation === null || !r ? null : Number(r.last_saturation),
+      streak: r?.saturation_streak ?? 0, increaseBlocked: r?.saturation_increase_blocked ?? false, planRequired: r?.saturation_plan_required ?? false,
+      planNote: 'Termini del piano di rientro da saturazione non ancora approvati (finance.revolving_saturation_plan_terms): nessun piano creato, nessun effetto oltre il blocco degli aumenti.',
+      reviews: r ? (await many<{ season_no: number; saturation: string | null; saturated: boolean; streak: number }>(q, 'SELECT season_no, saturation::text, saturated, streak FROM fin_revolving_reviews WHERE revolving_id = $1 ORDER BY season_no DESC LIMIT 8', [r.id]))
+        .map((v) => ({ seasonNo: v.season_no, saturation: v.saturation === null ? null : Number(v.saturation), saturated: v.saturated, streak: v.streak })) : [] } };
 }

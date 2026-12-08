@@ -112,9 +112,58 @@ export function contractGenerationBlocks(reg: BalanceRegistry): Array<{ code: st
   const out: Array<{ code: string; reason: string }> = [];
   if (reg.isPending('market.npc_offer_seed_required')) out.push({ code: 'P0-12', reason: 'Valore base al prezzo corrente NPC non determinabile: offerte NPC non calibrate (P0-12)' });
   if (reg.isPending('consortium.contract_deadline_rules')) out.push({ code: 'P0-24', reason: 'Scadenze delle commesse per prodotto e stagione non approvate (P0-24)' });
+  out.push({ code: 'M10-D5', reason: 'Criterio di fattibilità della generazione (scorte, capacità, obblighi esistenti) da approvare (decisione M10 n. 5)' });
   if (reg.isPending('logistics.distance_matrix_km')) out.push({ code: 'P0-09', reason: 'Consegna integrale: matrice delle distanze e tempi di trasporto non approvati (P0-09)' });
   return out;
 }
+
+// ------------------------------------------------------------------------------------------------ P0-24 (3.5.22.12)
+export type ContractKind = 'fresh' | 'bulk' | 'pack';
+/** Ore reali dall'aggiudicazione alla scadenza di consegna (fresco 12, sfuso 48, confezionato 72): nessuna compressione. */
+export function contractDeadlineHours(reg: BalanceRegistry, kind: ContractKind): number {
+  return reg.param<number>(`consortium.contract_deadline_rules.${kind}_h`);
+}
+export function contractDeadlineAt(reg: BalanceRegistry, kind: ContractKind, awardAt: Date): Date {
+  return new Date(awardAt.getTime() + contractDeadlineHours(reg, kind) * 3_600_000);
+}
+/** Decadenza del consigliere: inattivo se l'ultima attività autenticata risale ad almeno `board_inactivity_h` ore reali. */
+export function councillorInactive(reg: BalanceRegistry, lastActivity: Date, now: Date): boolean {
+  return now.getTime() - lastActivity.getTime() >= reg.param<number>('consortium.board_inactivity_h') * 3_600_000;
+}
+
+/** Regole della votazione straordinaria (proposta DEC-203; `consortium.succession_vote_rules` pending in 3.5.22.12). */
+export interface SuccessionRules {
+  candidacy_h: number;            // finestra di candidatura dall'apertura (≤ succession_vote_h)
+  quorum_fraction: number;        // votanti / elettorato all'apertura
+  majority: 'relative' | 'absolute';
+  tie_break: 'earliest_candidacy';
+  electorate: 'active_members_at_opening';
+  candidates: 'active_non_councillors';
+}
+/** Regole in vigore, oppure null se ancora pending (votazione non attivabile). */
+export function successionRules(reg: BalanceRegistry): SuccessionRules | null {
+  return reg.isPending('consortium.succession_vote_rules') ? null : reg.param<SuccessionRules>('consortium.succession_vote_rules');
+}
+/**
+ * Spoglio deterministico: nessun candidato → `no_candidates`; votanti sotto il quorum → `no_quorum`; maggioranza
+ * relativa (o assoluta dei voti validi) → eletto; parità → candidatura più antica (poi id); maggioranza assoluta non
+ * raggiunta → `no_majority`. Ogni elettore vota una volta per elezione (vincolo del chiamante).
+ */
+export function tallySuccession(rules: SuccessionRules, i: { electorate: number; candidates: Array<{ companyId: string; at: Date }>; ballots: Array<{ voter: string; candidate: string }> }) {
+  const counts = new Map(i.candidates.map((c) => [c.companyId, 0]));
+  for (const b of i.ballots) if (counts.has(b.candidate)) counts.set(b.candidate, counts.get(b.candidate)! + 1);
+  const voters = new Set(i.ballots.map((b) => b.voter)).size;
+  const table = i.candidates.map((c) => ({ companyId: c.companyId, at: c.at, votes: counts.get(c.companyId)! }))
+    .sort((a, b) => b.votes - a.votes || a.at.getTime() - b.at.getTime() || a.companyId.localeCompare(b.companyId));
+  const quorum = Math.ceil(rules.quorum_fraction * i.electorate - 1e-9);
+  if (!i.candidates.length) return { outcome: 'no_candidates' as const, winner: null, voters, quorum, table };
+  if (voters < quorum || voters === 0) return { outcome: 'no_quorum' as const, winner: null, voters, quorum, table };
+  const top = table[0]!;
+  if (top.votes === 0) return { outcome: 'no_quorum' as const, winner: null, voters, quorum, table };
+  if (rules.majority === 'absolute' && top.votes * 2 <= voters) return { outcome: 'no_majority' as const, winner: null, voters, quorum, table };
+  return { outcome: 'elected' as const, winner: top.companyId, voters, quorum, table, tie: table.length > 1 && table[1]!.votes === top.votes };
+}
+
 /** Gate della partenza di una commessa coperta: trasporto verso l'acquirente (P0-09). */
 export function contractDispatchBlock(reg: BalanceRegistry): string | null {
   return reg.isPending('logistics.distance_matrix_km') ? 'Partenza bloccata: tratta e tempi di trasporto verso l’acquirente non definiti (P0-09)' : null;

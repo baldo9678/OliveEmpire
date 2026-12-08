@@ -73,8 +73,8 @@ describe('Riparto del ricavo (Master §12)', () => {
 });
 
 describe('Gate della generazione e della partenza', () => {
-  it('P0-12, P0-24 e P0-09 pending bloccano la generazione; P0-09 blocca la partenza', () => {
-    expect(contractGenerationBlocks(reg).map((b) => b.code)).toEqual(['P0-12', 'P0-24', 'P0-09']);
+  it('P0-12, fattibilità (decisione 5) e P0-09 bloccano la generazione; P0-09 blocca la partenza', () => {
+    expect(contractGenerationBlocks(reg).map((b) => b.code)).toEqual(['P0-12', 'M10-D5', 'P0-09']);
     expect(contractDispatchBlock(reg)).toMatch(/P0-09/);
   });
 });

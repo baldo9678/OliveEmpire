@@ -55,9 +55,9 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(async () => { await app?.close(); await pool?.end(); });
 
-describe('Snapshot 3.5.22.11', () => {
-  it('il mondo nuovo registra la 3.5.22.11', async () => {
-    expect((await one<{ v: string }>(pool, 'SELECT b.version AS v FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1', [worldId])).v).toBe('3.5.22.11');
+describe('Snapshot corrente (≥ 3.5.22.11)', () => {
+  it('il mondo nuovo registra lo snapshot corrente (3.5.22.12, che include le regole 3.5.22.11)', async () => {
+    expect((await one<{ v: string }>(pool, 'SELECT b.version AS v FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1', [worldId])).v).toBe('3.5.22.12');
   });
 
   it('startup senza flussi contrattuali: cap 50% del patrimonio prudenziale e richiesta respinta', async () => {

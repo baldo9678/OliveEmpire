@@ -3,7 +3,8 @@
  * La generazione delle commesse è bloccata (P0-12, P0-24, P0-09): per mostrare OE-034/OE-035 si crea una commessa
  * `test_fixture` dichiarata, si chiude l'asta invocando il gestore dell'evento all'istante di chiusura (al posto
  * dell'attesa di 12 h reali) e si apporta un lotto di olio confezionato nel magazzino della sede di un socio.
- * Uso: DATABASE_URL=… npx tsx scripts/m10/fixture.ts contract "MONDO" <deadlineH>
+ * Uso: DATABASE_URL=… npx tsx scripts/m10/fixture.ts contract "MONDO"
+ *      DATABASE_URL=… npx tsx scripts/m10/fixture.ts fail <contractId>
  *      DATABASE_URL=… npx tsx scripts/m10/fixture.ts award <contractId>
  *      DATABASE_URL=… npx tsx scripts/m10/fixture.ts lot <companyId> <siteId> <bottles>
  */
@@ -17,11 +18,15 @@ void (async () => {
   if (cmd === 'contract') {
     const w = await one<{ id: string }>(pool, 'SELECT id FROM worlds WHERE name = $1', [a1]);
     const r = await withTx(pool, (tx) => v3522.createFixtureContract(tx, { worldId: w.id, marker: 'test_fixture', cultivar: 'Nocellara', league: 1, product: 'OIL', kind: 'pack', formatId: 'PK06',
-      minQ: 80, unitSize: '600', unitLabel: 'pallet', units: 2, vbaseEur: '20000.00', reserveDiscount: 0.03, now: now(), deadlineAt: new Date(now().getTime() + Number(a2 ?? 48) * 3_600_000) }));
+      minQ: 80, unitSize: '600', unitLabel: 'pallet', units: 2, vbaseEur: '20000.00', reserveDiscount: 0.03, now: now() })); // scadenza P0-24: 72 h dall'aggiudicazione
     console.log(JSON.stringify(r));
   } else if (cmd === 'award') {
     const c = await one<{ e: Date }>(pool, 'SELECT auction_ends_at AS e FROM cons_contracts WHERE id = $1', [a1]);
     console.log(JSON.stringify({ result: await withTx(pool, (tx) => v3522.closeConsortiumAuction(tx, a1!, c.e)) }));
+  } else if (cmd === 'fail') {
+    // FIXTURE DI PROVA: gestore dell'evento di scadenza invocato all'istante di scadenza (al posto dell'attesa di 72 h reali)
+    const c = await one<{ d: Date }>(pool, 'SELECT deadline_at AS d FROM cons_contracts WHERE id = $1', [a1]);
+    console.log(JSON.stringify({ result: await withTx(pool, (tx) => v3522.consortiumContractDeadline(tx, a1!, c.d)) }));
   } else if (cmd === 'lot') {
     const id = await withTx(pool, async (tx) => {
       const w = await one<{ world_id: string }>(tx, 'SELECT world_id FROM companies WHERE id = $1', [a1]);

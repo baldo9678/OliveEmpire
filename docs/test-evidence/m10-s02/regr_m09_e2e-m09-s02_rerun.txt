@@ -1,0 +1,33 @@
+PASS desktop sede acquistata (API ordinaria)
+PASS desktop OE-008 preventivo del centro (25 m², 37,5 m² di terreno, 15.000 €)
+PASS desktop OE-008 centro attivo livello 1
+PASS desktop OE-008 ampliamento proposto al livello 2 (12 h)
+PASS desktop OE-008 retrofit: nessuna macchina o bloccato con motivo
+PASS desktop OE-092 ricerca AG 1 avviata (nodo in corso)
+PASS desktop OE-008 ricerca in corso con rata pagata
+PASS desktop OE-091 CEO assunto
+PASS desktop OE-032 azioni sul contratto
+PASS desktop unicità del ruolo HQ (API)
+PASS desktop OE-032 nessun overflow
+PASS desktop OE-037 livello, XP, premi, sblocchi
+PASS desktop OE-037 P2P senza XP (P0-25)
+PASS desktop OE-037 nessun overflow
+PASS desktop fido: usi ammessi ed esclusi, soglia di saturazione 80% (3.5.22.12)
+PASS desktop nessun errore JavaScript
+PASS mobile sede acquistata (API ordinaria)
+PASS mobile OE-008 preventivo del centro (25 m², 37,5 m² di terreno, 15.000 €)
+PASS mobile OE-008 centro attivo livello 1
+PASS mobile OE-008 ampliamento proposto al livello 2 (12 h)
+PASS mobile OE-008 retrofit: nessuna macchina o bloccato con motivo
+PASS mobile OE-092 ricerca AG 1 avviata (nodo in corso)
+PASS mobile OE-008 ricerca in corso con rata pagata
+PASS mobile OE-091 CEO assunto
+PASS mobile OE-032 azioni sul contratto
+PASS mobile unicità del ruolo HQ (API)
+PASS mobile OE-032 nessun overflow
+PASS mobile OE-037 livello, XP, premi, sblocchi
+PASS mobile OE-037 P2P senza XP (P0-25)
+PASS mobile OE-037 nessun overflow
+PASS mobile fido: usi ammessi ed esclusi, soglia di saturazione 80% (3.5.22.12)
+PASS mobile nessun errore JavaScript
+RISULTATO 32/32
