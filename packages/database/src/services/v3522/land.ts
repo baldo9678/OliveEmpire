@@ -228,14 +228,14 @@ export async function listPlots(q: Queryable, worldId: string, companyId: string
   const w = await loadWorldV3522(q, worldId);
   const season = await currentSeasonNo(w, now);
   const rows = await many<{ id: string; district_id: string; sku: string | null; cultivar: string; tech: Tech; ha: string; purchase_age: number; origin: string; acquired_season_no: number;
-    health: string; fertility: string; reserves: string; state_season_no: number; renewed_season_no: number | null; renewal_age: number | null }>(q,
+    health: string; fertility: string; reserves: string; state_season_no: number; renewed_season_no: number | null; renewal_age: number | null; paused_annate: number }>(q,
     `SELECT p.id, p.district_id, p.sku, p.cultivar, p.tech, p.ha::text, p.purchase_age, p.origin, p.acquired_season_no,
-            s.health::text, s.fertility::text, s.reserves::text, s.state_season_no, s.renewed_season_no, s.renewal_age
+            s.health::text, s.fertility::text, s.reserves::text, s.state_season_no, s.renewed_season_no, s.renewal_age, s.paused_annate
        FROM agri_plots p JOIN agri_plot_state s ON s.plot_id = p.id
       WHERE p.world_id = $1 AND p.company_id = $2 AND ($3::text IS NULL OR p.district_id = $3) AND ($4::uuid IS NULL OR p.id = $4)
       ORDER BY p.acquired_at, p.id`, [worldId, companyId, filter?.districtId ?? null, filter?.plotId ?? null]);
   return rows.map((r) => {
-    const age = plotAge(r.purchase_age, r.acquired_season_no, season, { seasonNo: r.renewed_season_no, age: r.renewal_age });
+    const age = plotAge(r.purchase_age, r.acquired_season_no + r.paused_annate, season, { seasonNo: r.renewed_season_no, age: r.renewal_age });
     const pot = potentialKg(w.reg, { cultivar: r.cultivar, tech: r.tech, ha: r.ha, age });
     const mature = matureKg(w.reg, { cultivar: r.cultivar, tech: r.tech, ha: r.ha });
     return {

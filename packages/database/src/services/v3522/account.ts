@@ -18,20 +18,61 @@
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
-import { many, maybeOne, one, type Queryable } from '../../db';
+import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
+import { eventSpec, inactivityNoticesDue } from '@olive/simulation/v3522';
+import { scheduleEvent } from '../scheduler';
+import { V3522_ENGINE_VERSION } from '../../guards';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { creditStatusView } from './credit';
-import { blockedError } from './industry';
+import { vacationView } from './vacation';
+import { premiumActive } from './premium';
 
 const H = 3_600_000; const DAY = 24 * H;
 const money = (d: unknown) => toMoneyString(D(d as string));
-/** Prodotti alimentari azzerati al rientro (Master §17): fresco, olio in ogni contenitore, olive da mensa e semilavorati. */
-export const FOOD_PRODUCTS = ['FRESH_OLIVES', 'OIL', 'TABLE_OLIVES'] as const;
 
 // ------------------------------------------------------------------------------------------------ attività valida
 /** Accesso effettivo autenticato (al più una scrittura ogni 5 minuti sull'orologio del server). */
 export async function touchUserActivity(q: Queryable, userId: string, at: Date) {
-  await q.query(`UPDATE users SET last_active_at = $2 WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - interval '5 minutes')`, [userId, at]);
+  const r = await q.query(`UPDATE users SET last_active_at = $2 WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - interval '5 minutes') RETURNING id`, [userId, at]);
+  if (r.rowCount) await scheduleAccountInactivityCheck(q, userId, at); // 3.5.22.14: nuovo periodo d'inattività
+}
+/**
+ * Avvisi d'inattività in app (3.5.22.14, `account.inactivity_rules`): un solo controllo pendente per utente, al primo
+ * giorno di avviso del periodo corrente; un nuovo accesso effettivo annulla il precedente e apre un nuovo periodo.
+ */
+export async function scheduleAccountInactivityCheck(q: Queryable, userId: string, lastAccess: Date) {
+  const c = await maybeOne<{ world_id: string; company_id: string }>(q, `SELECT co.world_id, co.id AS company_id FROM company_members m JOIN companies co ON co.id = m.company_id JOIN worlds wd ON wd.id = co.world_id
+     WHERE m.user_id = $1 AND wd.engine_version = $2 ORDER BY co.created_at LIMIT 1`, [userId, V3522_ENGINE_VERSION]);
+  if (!c) return;
+  const w = await loadWorldV3522(q, c.world_id);
+  const first = w.reg.param<number[]>('account.inactive_notice_days')[0]!;
+  await q.query(`UPDATE scheduled_events SET status = 'cancelled' WHERE world_id = $1 AND type = 'ACCOUNT_INACTIVITY_CHECK' AND status = 'pending' AND payload->>'userId' = $2`, [c.world_id, userId]);
+  await scheduleEvent(q, { worldId: c.world_id, companyId: c.company_id, type: 'ACCOUNT_INACTIVITY_CHECK', ...eventSpec('ACCOUNT_INACTIVITY_CHECK'), executeAt: new Date(lastAccess.getTime() + first * DAY),
+    payload: { userId, periodStart: lastAccess.toISOString() }, idempotencyKey: `inactivity:${userId}:${lastAccess.getTime()}:${first}` });
+}
+/** Controllo (evento): avvisi dovuti nel periodo corrente, idempotenti; poi il controllo successivo del periodo. */
+export async function inactivityCheck(tx: Tx, worldId: string, userId: string, periodStart: Date, at: Date) {
+  const u = await maybeOne<{ last_active_at: Date | null }>(tx, 'SELECT last_active_at FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  if (!u?.last_active_at || u.last_active_at.getTime() !== periodStart.getTime()) return { sent: [] as number[] }; // periodo chiuso da un nuovo accesso
+  const w = await loadWorldV3522(tx, worldId);
+  const d = inactivityNoticesDue(w.reg, periodStart, at);
+  const co = await maybeOne<{ company_id: string }>(tx, `SELECT m.company_id FROM company_members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = $1 AND c.world_id = $2 LIMIT 1`, [userId, worldId]);
+  const sent: number[] = [];
+  for (const day of d.due) {
+    const ins = await maybeOne<{ day: number }>(tx, `INSERT INTO acct_inactivity_notices(user_id, period_start, day, notified_at) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING day`, [userId, periodStart, day, at]);
+    if (!ins) continue;
+    const left = w.reg.param<number>('account.inactive_days') - day;
+    const n = await one<{ id: string }>(tx, `INSERT INTO notifications(world_id, company_id, user_id, type, message, payload, created_at) VALUES ($1,$2,$3,'ACCOUNT_INACTIVITY',$4,$5,$6) RETURNING id`,
+      [worldId, co?.company_id ?? null, userId, `Nessun accesso da ${day} giorni: la soglia d’inattività è a ${w.reg.param<number>('account.inactive_days')} giorni (mancano ${left} giorni). Basta un accesso per azzerare il periodo.`,
+        JSON.stringify({ day, periodStart: periodStart.toISOString(), thresholdDays: w.reg.param<number>('account.inactive_days') }), at]);
+    await tx.query('UPDATE acct_inactivity_notices SET notification_id = $4 WHERE user_id = $1 AND period_start = $2 AND day = $3', [userId, periodStart, day, n.id]);
+    sent.push(day);
+  }
+  if (d.next) {
+    const nd = Math.round((d.next.getTime() - periodStart.getTime()) / DAY);
+    await scheduleEvent(tx, { worldId, companyId: co?.company_id ?? null, type: 'ACCOUNT_INACTIVITY_CHECK', ...eventSpec('ACCOUNT_INACTIVITY_CHECK'), executeAt: d.next,
+      payload: { userId, periodStart: periodStart.toISOString() }, idempotencyKey: `inactivity:${userId}:${periodStart.getTime()}:${nd}` });
+  }
+  return { sent };
 }
 /** Metodi che rappresentano un comando esplicito dell'utente (le letture GET/HEAD/OPTIONS non contano mai). */
 export function isUserCommand(method: string): boolean {
@@ -66,8 +107,8 @@ export function inactivityStatus(w: WorldV3522, lastAccess: Date | null, now: Da
     noticesDue: inactiveDays === null ? [] : notices.filter((n) => inactiveDays >= n),
     nextNoticeAt: lastAccess ? (notices.map((n) => new Date(lastAccess.getTime() + n * DAY)).find((d) => d > now)?.toISOString() ?? null) : null,
     thresholdAt: lastAccess ? new Date(lastAccess.getTime() + days * DAY).toISOString() : null,
-    noticeChannel: { active: false, reason: 'Canale degli avvisi (notifiche in app, email) da approvare: decisione M11 n. 7' },
-    deletion: { active: false, reason: 'Eliminazione per inattività non attiva: regole contabili e verso le controparti da approvare (decisione M11 n. 5)' },
+    noticeChannel: { active: true, channel: 'in_app', reason: 'Notifiche in app a 30, 60 e 83 giorni, una volta per periodo; nessuna email' },
+    deletion: { active: false, reason: 'Eliminazione per inattività non attiva: regole di liquidazione da approvare (account.inactive_liquidation_rules)' },
     rule: 'Conta solo l’accesso effettivo autenticato; la vacanza non azzera il conteggio (Master §17).',
   };
 }
@@ -112,74 +153,6 @@ export async function inactivityDeletionImpact(q: Queryable, companyId: string) 
       'Crediti verso clienti già maturati', 'Garanzie e beni gravati', 'Aste e offerte in corso, contratti e conferimenti vincolanti', 'Seggio consortile e voti in corso', 'Conservazione tecnica della storia contabile (privacy)'] };
 }
 
-// ------------------------------------------------------------------------------------------------ vacanza
-interface Guard { code: string; label: string; ok: boolean; count: number; detail: string | null }
-/** Guardie d'attivazione (Master §17): ciascuna obbligazione esterna incompatibile blocca. */
-export async function vacationGuards(q: Queryable, w: WorldV3522, companyId: string, now: Date): Promise<Guard[]> {
-  const c = async (sql: string) => (await one<{ n: number }>(q, sql, [companyId])).n;
-  const credit = await creditStatusView(q, w, companyId, now);
-  const insolvent = credit.state === 'insolvente' || credit.severe;
-  const g = (code: string, label: string, count: number, detail: string | null = null): Guard => ({ code, label, ok: count === 0, count, detail: count ? detail : null });
-  return [
-    g('INSOLVENCY', 'Nessuna insolvenza già maturata', insolvent ? 1 : 0, `Stato del credito: ${credit.state}${credit.severe ? ' (insolvenza grave)' : ''}`),
-    g('CONSORTIUM_CONTRIBUTIONS', 'Nessun conferimento consortile vincolante', await c(`SELECT count(*)::int AS n FROM cons_contributions WHERE company_id = $1 AND status = 'reserved'`), 'Conferimenti riservati su commesse in corso'),
-    g('B2B_ORDERS', 'Nessuna commessa B2B accettata o coperta', await c(`SELECT count(*)::int AS n FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`), 'Ordini accettati da evadere'),
-    g('MARKET_CONTRACTS', 'Nessun contratto di mercato da eseguire', await c(`SELECT count(*)::int AS n FROM mkt_contracts WHERE (seller_company_id = $1 OR buyer_company_id = $1) AND status = 'accepted'`), 'Contratti accettati non ancora partiti'),
-    g('AUCTION_BIDS', 'Nessuna offerta vincolante in asta', await c(`SELECT count(*)::int AS n FROM mkt_auction_bids b JOIN mkt_auctions a ON a.id = b.auction_id WHERE b.bidder_company_id = $1 AND b.status = 'leading' AND a.status = 'active'`), 'Offerte in testa su aste attive'),
-    g('AUCTIONS', 'Nessuna asta propria con offerte', await c(`SELECT count(*)::int AS n FROM mkt_auctions WHERE seller_company_id = $1 AND status = 'active' AND bids_count > 0`), 'Aste attive con offerte: vincolanti verso gli offerenti'),
-    g('GOODS_IN_TRANSIT', 'Nessuna merce in transito', await c(`SELECT ((SELECT count(*) FROM mkt_contracts WHERE (seller_company_id = $1 OR buyer_company_id = $1) AND status = 'in_transit')
-        + (SELECT count(*) FROM com_b2b_orders WHERE company_id = $1 AND status = 'dispatched') + (SELECT count(*) FROM shipments WHERE company_id = $1 AND status = 'in_transit')
-        + (SELECT count(*) FROM cons_contracts k JOIN cons_contributions x ON x.contract_id = k.id WHERE x.company_id = $1 AND k.status = 'dispatched'))::int AS n`), 'Spedizioni partite e non consegnate'),
-    g('INBOUND_DELIVERIES', 'Nessuna fornitura in consegna', await c(`SELECT ((SELECT count(*) FROM agri_material_orders WHERE company_id = $1 AND status = 'ordered') + (SELECT count(*) FROM pkg_orders WHERE company_id = $1 AND status = 'in_transit'))::int AS n`),
-      'Ordini a fornitori in consegna: obbligazione esterna incompatibile con la sospensione'),
-    g('CONTAINER_RETURNS', 'Nessuna restituzione di contenitori pendente', await c(`SELECT count(*)::int AS n FROM pkg_container_returns WHERE company_id = $1 AND status IN ('awaiting_empty','scheduled')`), 'Contenitori di terzi da restituire'),
-  ];
-}
-/** Budget della vacanza su finestra mobile (`account.vacation_budget_*`): nessuna vacanza registrata finché l'attivazione resta bloccata. */
-function vacationBudget(w: WorldV3522) {
-  const budget = w.reg.param<number>('account.vacation_budget_rolling_days');
-  return { maxDays: w.reg.param<number>('account.vacation_max_days'), budgetDays: budget, periodDays: w.reg.param<number>('account.vacation_budget_period_days'), usedDays: 0, remainingDays: budget };
-}
-/** Anteprima del rientro (OE-096): scorte alimentari che sarebbero azzerate al costo storico; materiali conservati. */
-export async function vacationReturnPreview(q: Queryable, companyId: string) {
-  const food = await many<{ product: string; loc: string; lots: number; qty: string; unit: string; book: string }>(q, `SELECT l.product_code AS product, coalesce(s.type::text, 'n.d.') AS loc, count(*)::int AS lots, sum(l.quantity)::text AS qty, min(l.unit::text) AS unit, coalesce(sum(l.book_value),0)::text AS book
-      FROM inventory_lots l LEFT JOIN storage_locations s ON s.id = l.location_id WHERE l.company_id = $1 AND l.status = 'available' AND l.quantity > 0 AND l.product_code = ANY($2::text[]) GROUP BY 1, 2 ORDER BY 1, 2`, [companyId, [...FOOD_PRODUCTS]]);
-  const kept = await many<{ product: string; lots: number; book: string }>(q, `SELECT product_code AS product, count(*)::int AS lots, coalesce(sum(book_value),0)::text AS book FROM inventory_lots
-      WHERE company_id = $1 AND status = 'available' AND quantity > 0 AND NOT (product_code = ANY($2::text[])) GROUP BY 1 ORDER BY 1`, [companyId, [...FOOD_PRODUCTS]]);
-  const jobs = (await one<{ n: number }>(q, `SELECT count(*)::int AS n FROM ind_jobs WHERE company_id = $1 AND status IN ('queued','running')`, [companyId])).n;
-  const total = food.reduce((a, f) => a.plus(f.book), D(0));
-  return { foodWriteOff: food.map((f) => ({ product: f.product, location: f.loc, lots: f.lots, quantity: f.qty, unit: f.unit, historicalCostEur: money(f.book) })), foodWriteOffEur: money(total),
-    retained: kept.map((k) => ({ product: k.product, lots: k.lots, bookValueEur: money(k.book) })), processingJobs: jobs,
-    notes: ['Azzeramento di ogni scorta alimentare al costo storico: fresco, semilavorati, olive nei silos, olio anche in inox e IBC, confezionati e retail (regola ludica).',
-      'Restano packaging non utilizzato, concimi, fitofarmaci e contenitori vuoti; i contenitori svuotati dalla perdita non sono duplicati.',
-      'Asset, salute, età e fertilità preservati; nessun raccolto o ricavo retroattivo; fenologia riallineata al calendario corrente.',
-      jobs ? `${jobs} lavorazioni industriali in corso: il loro semilavorato rientrerebbe nella perdita al costo storico.` : 'Nessuna lavorazione industriale in corso.'] };
-}
-const FREEZE_SCOPE = ['biologia', 'età', 'salute', 'riserve', 'crescita', 'lavori agricoli', 'irrigazione', 'produzione', 'usura', 'ammortamenti', 'rate', 'interessi', 'fornitori', 'imposte', 'salari', 'affitti', 'R&D', 'campagne', 'vendite', 'XP', 'liquidità'];
-export const VACATION_PENDING = { code: 'VACATION_FREEZE_PENDING', reason: 'Attivazione non disponibile: meccanismo di congelamento per azienda, scadenze ammissibili, chiusure d’annata durante la vacanza, riallineamento fenologico e conteggio del budget da approvare (decisioni M11 n. 2 e n. 4; proposte M11-S01)' };
-export async function vacationView(q: Queryable, w: WorldV3522, companyId: string, now: Date) {
-  const guards = await vacationGuards(q, w, companyId, now);
-  const listings = (await one<{ n: number }>(q, `SELECT count(*)::int AS n FROM mkt_listings WHERE company_id = $1 AND status = 'active'`, [companyId])).n;
-  const nonContractual = (await one<{ n: number }>(q, `SELECT count(*)::int AS n FROM ind_warehouse_reservations WHERE company_id = $1 AND state = 'active'`, [companyId])).n;
-  const seat = await maybeOne<{ board_seat: boolean }>(q, `SELECT board_seat FROM cons_members WHERE company_id = $1 AND status = 'active'`, [companyId]);
-  const blocks = guards.filter((g) => !g.ok).map((g) => ({ code: g.code, reason: `${g.label}: ${g.detail ?? ''} (${g.count})` }));
-  return { status: 'inactive' as const, budget: vacationBudget(w), guards, eligible: blocks.length === 0,
-    activation: { allowed: false, blocks: [...blocks, VACATION_PENDING] },
-    automaticActions: { ordinaryListingsToWithdraw: listings, nonContractualReservationsToRelease: nonContractual },
-    freeze: { scope: FREEZE_SCOPE, rules: ['Non produce né spende; debiti non cancellati; timer propri e scadenze ammissibili posticipati della durata effettiva.', 'Il server e le altre aziende continuano; nessun diritto retroattivo a raccolti, premi o opportunità.', 'Rientro anticipato consentito, ripresa automatica alla scadenza.'] },
-    councillor: seat?.board_seat ? 'Sei consigliere: la vacanza non sospende il conteggio delle 168 h di inattività (proposta M11-S01, nessuna eccezione).' : null,
-    returnPreview: await vacationReturnPreview(q, companyId) };
-}
-/** Attivazione (comando): guardie verificate lato server, poi blocco esplicito finché il congelamento non è approvato. */
-export async function activateVacation(pool: pg.Pool, i: { worldId: string; companyId: string; days: number; now: Date }) {
-  const w = await loadWorldV3522(pool, i.worldId);
-  const max = w.reg.param<number>('account.vacation_max_days');
-  if (!Number.isInteger(i.days) || i.days < 1 || i.days > max) throw new DomainError('VALIDATION_ERROR', `Durata da 1 a ${max} giorni`);
-  const blocks = (await vacationGuards(pool, w, i.companyId, i.now)).filter((g) => !g.ok);
-  if (blocks.length) throw blockedError(blocks[0]!.code, blocks.map((b) => `${b.label} (${b.count})`).join('; '));
-  throw blockedError(VACATION_PENDING.code, VACATION_PENDING.reason);
-}
-
 // ------------------------------------------------------------------------------------------------ profilo (OE-038)
 export async function accountProfile(q: Queryable, worldId: string, userId: string, companyId: string, currentTokenHash: string | null, now: Date) {
   const w = await loadWorldV3522(q, worldId);
@@ -189,14 +162,14 @@ export async function accountProfile(q: Queryable, worldId: string, userId: stri
   const last = (await one<{ at: Date | null }>(q, `SELECT max(u.last_active_at) AS at FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = $1`, [companyId])).at;
   const sites = await many<{ district: string | null; is_hq: boolean; status: string; tenure: string }>(q, `SELECT d.name AS district, s.is_hq, s.status, s.tenure FROM ind_sites s
       LEFT JOIN districts d ON d.id = s.district_id AND d.balance_version_id = $2 WHERE s.company_id = $1 ORDER BY s.is_hq DESC, s.acquired_at, s.id`, [companyId, w.balanceVersionId]);
-  const sub = await maybeOne<{ plan: string; valid_until: Date | null }>(q, `SELECT plan::text, valid_until FROM subscriptions WHERE user_id = $1 AND valid_from <= $2 AND (valid_until IS NULL OR valid_until > $2) ORDER BY valid_from DESC LIMIT 1`, [userId, now]);
+  const prem = await premiumActive(q, companyId, now);
   return { asOf: now.toISOString(),
     user: { displayName: u.display_name, email: u.email, timezone: u.timezone, status: u.status, createdAt: u.created_at.toISOString(), lastAccessAt: u.last_active_at?.toISOString() ?? null },
     company: { name: co.name, status: co.status, createdAt: co.created_at.toISOString(), sites: sites.map((s) => ({ district: s.district, hq: s.is_hq, status: s.status, tenure: s.tenure })) },
-    plan: { current: sub?.plan === 'premium' ? 'premium' : 'base', premium: { purchasable: false, reason: 'Nessun sistema di pagamento: Premium non acquistabile (decisione M11 n. 6). Nessun vantaggio economico in ogni caso.' },
+    plan: { current: prem.active ? 'premium' : 'base', validUntil: prem.validUntil, premium: { purchasable: false, reason: 'Premium attivabile solo dall’amministrazione per test (3.5.22.14): nessun pagamento né attivazione autonoma. Nessun vantaggio economico.' },
       monthEur: w.reg.param<number>('account.premium_month_eur'), yearEur: w.reg.param<number>('account.premium_year_eur'), trialDays: w.reg.param<number>('account.premium_trial_days'),
-      premiumScope: 'Pianificazione avanzata su orizzonte configurato e strumenti di analisi; nessun bonus di produzione, prezzo, XP, capienza o cultivar (Master §17).' },
+      premiumScope: `Programmazione di trattamenti e potature delle annate successive entro ${w.reg.param<number>('clock.premium_schedule_days')} giorni (OE-095); nessun bonus di produzione, prezzo, XP, capienza o cultivar (Master §17).` },
     sessions: await sessionsView(q, userId, currentTokenHash, now),
-    inactivity: inactivityStatus(w, last, now),
+    inactivity: { ...inactivityStatus(w, last, now), noticesSent: u.last_active_at ? (await many<{ day: number; notified_at: Date }>(q, 'SELECT day, notified_at FROM acct_inactivity_notices WHERE user_id = $1 AND period_start = $2 ORDER BY day', [userId, u.last_active_at])).map((n) => ({ day: n.day, at: n.notified_at.toISOString() })) : [] },
     vacation: await vacationView(q, w, companyId, now) };
 }

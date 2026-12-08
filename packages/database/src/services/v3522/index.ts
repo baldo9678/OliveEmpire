@@ -1,3 +1,6 @@
+import { returnFromVacation } from './vacation';
+import { saturationPlanDeadline } from './revolving';
+import { inactivityCheck } from './account';
 /**
  * Servizi database del motore 3.5.22 (M01). Usati solo per mondi `engine_version = '3.5.22'`; riusano le
  * infrastrutture conformi (transazioni, scheduler, ledger, outbox, idempotenza, prenotazioni di cassa, lotti).
@@ -102,6 +105,10 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
+    // M11-S02 (3.5.22.14)
+    VACATION_END: async ({ tx, event, logicalNow }) => { await returnFromVacation(tx, String(event.payload.vacationId), logicalNow, 'auto'); },
+    FIN_SATURATION_PLAN_DEADLINE: async ({ tx, event, logicalNow }) => { await saturationPlanDeadline(tx, String(event.payload.revolvingId), logicalNow); },
+    ACCOUNT_INACTIVITY_CHECK: async ({ tx, event, logicalNow }) => { await inactivityCheck(tx, event.world_id, String(event.payload.userId), new Date(String(event.payload.periodStart)), logicalNow); },
   };
 }
 export * from './commercial';
@@ -122,4 +129,7 @@ export * from './management';
 export * from './progression';
 export * from './revolving';
 export * from './account';
+export * from './vacation';
+export * from './vacation-state';
+export * from './premium';
 export * from './commercial-s03';

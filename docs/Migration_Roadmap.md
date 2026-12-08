@@ -103,6 +103,8 @@ Nuovo integrale (MIG-041). Bloccato in parte da P0-24.
 
 **Stato 2026-12-08 — M11-S01 implementata parzialmente** (Master/Balance 3.5.22.13, 3.5.22.12 archiviata, migrazione 0059): DEC-203 approvata e votazione straordinaria attiva con voto segreto anche nel database; attività valida = accesso effettivo autenticato (mai polling o automatismi); piano di rientro da saturazione del fido (conversione atomica, durata 4–12 a scelta dell'azienda pending); fattibilità delle commesse in sola lettura (P0-12 e P0-09 restano); OE-038 profilo, sessioni, piano Base, inattività e vacanza in lettura con guardie; OE-096 in anteprima; attivazione della vacanza, avvisi ed eliminazione per inattività bloccati in attesa delle decisioni M11. Mockup OE-001…OE-100 assenti dal repository (manifest `docs/UX_Mockup_Manifest.md`). Decisioni: `docs/M11_S01_Decisioni_e_Proposte.md`.
 
+**Stato 2026-12-08 — M11-S02 completata** (Master/Balance 3.5.22.14, 3.5.22.13 archiviata, migrazione 0060): vacanza attiva (eventi interni sospesi e riprogrammati, obblighi e incassi verso terzi alle scadenze originali, budget 336/672 h, rientro anticipato e automatico, perdita alimentare), consiglieri senza deroghe, avvisi d'inattività 30/60/83, Premium amministrativo di test, piano da saturazione con conversione automatica in 12 annate dopo 24 h. Eliminazione per inattività non attiva (`account.inactive_liquidation_rules` pending). Decisioni: `docs/M11_S02_Decisioni_e_Proposte.md`; preparazione M12: `docs/M12_Preparazione.md`.
+
 ## M11 — Account, Premium, vacanza
 Riuso `subscriptions`, calendario premium (MIG-042); nuovo vacanza/inattività (MIG-043).
 

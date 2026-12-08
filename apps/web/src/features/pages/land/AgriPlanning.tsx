@@ -6,7 +6,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
-import { IrrigationPolicyDialog, TreatmentDialog } from './AgriOps';
+import { IrrigationPolicyDialog, PruningDialog, TreatmentDialog } from './AgriOps';
 import { TECH_LABEL, pct } from './shared';
 
 /**
@@ -96,15 +96,33 @@ export function AgendaPage() {
 
 // ------------------------------------------------------------------------------------------------ OE-095
 export function PremiumCalendarPage() {
-  const c = useApi<{ horizonDays: number; until: string; seasons: Array<{ seasonNo: number; startsAt: string; endsAt: string }>; entitlement: { status: string; reason: string };
+  const c = useApi<{ horizonDays: number; until: string; seasons: Array<{ seasonNo: number; startsAt: string; endsAt: string }>; entitlement: { status: string; reason: string | null; validUntil: string | null }; plannableSeasons: number[];
     items: Array<{ type: string; label: string; at: string | null; until: string | null; costEur: string }>; funds: { cashEur: string; reservedEur: string; availableEur: string; conflict: boolean }; rules: string[] }>('/agronomy/agenda/premium');
+  const plots = useApi<{ plots: Array<{ id: string; districtId: string; cultivar: string; tech: string; ha: string }> }>('/land/plots');
+  const [season, setSeason] = useState<number | null>(null); const [plotId, setPlotId] = useState('');
+  const [dlg, setDlg] = useState<'treat' | 'prune' | null>(null); const trigger = useRef<HTMLButtonElement>(null);
   if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
   if (!c.data) return <LoadingState label="Carico il calendario" />;
-  const d = c.data;
+  const d = c.data; const active = d.entitlement.status === 'active';
+  const ps = plots.data?.plots ?? []; const sel = ps.find((p) => p.id === plotId) ?? null; const target = season ?? d.plannableSeasons[0] ?? null;
+  const label = sel ? `${sel.cultivar} · ${formatDecimal(sel.ha)} ha` : '';
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Calendario avanzato</h1><p className="oe-meta">Orizzonte {d.horizonDays} giorni reali, fino al {fmtUtc(d.until)} · {d.seasons.length} annate</p></div><StatusLabel state="locked" label="Premium non attivo" /></div>
-      <LockedAction label="Programmazione futura Premium" kind="unlock" reason={d.entitlement.reason} />
+      <div className="oe-page-head"><div><h1>Calendario avanzato</h1><p className="oe-meta">Orizzonte {d.horizonDays} giorni reali, fino al {fmtUtc(d.until)} · {d.seasons.length} annate</p></div><StatusLabel state={active ? 'ready' : 'locked'} label={active ? 'Premium attivo' : 'Piano Base'} /></div>
+      {active ? (
+        <Card title="Programma le annate successive">
+          <p className="oe-meta">Trattamenti e potature con finestra entro l’orizzonte; stesso preventivo, conferma e riserve dell’annata corrente. Nessun vantaggio economico.</p>
+          {d.plannableSeasons.length ? (<>
+            <div className="oe-row">
+              <label>Annata <select value={target ?? ''} onChange={(e) => setSeason(Number(e.target.value))}>{d.plannableSeasons.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+              <label>Appezzamento <select value={plotId} onChange={(e) => setPlotId(e.target.value)}><option value="">Scegli…</option>{ps.map((p) => <option key={p.id} value={p.id}>{p.cultivar} · {formatDecimal(p.ha)} ha · {p.districtId}</option>)}</select></label>
+            </div>
+            <div className="oe-row">
+              <Button ref={trigger} {...(sel ? {} : { disabledReason: 'Scegli un appezzamento' })} onClick={() => setDlg('treat')}>Programma trattamenti</Button>
+              <Button variant="secondary" {...(sel ? {} : { disabledReason: 'Scegli un appezzamento' })} onClick={() => setDlg('prune')}>Programma potatura</Button>
+            </div></>) : <p className="oe-meta">Nessuna annata successiva inizia entro l’orizzonte.</p>}
+        </Card>
+      ) : <LockedAction label="Programmazione futura Premium" kind="unlock" reason={d.entitlement.reason ?? ''} />}
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Liquidità" value={{ status: 'available', value: <Money value={d.funds.cashEur} /> }} />
         <KPI label="Prenotata" value={{ status: 'available', value: <Money value={d.funds.reservedEur} /> }} />
@@ -114,8 +132,10 @@ export function PremiumCalendarPage() {
       {d.items.length ? <DataTable caption="Lavori e consegne nell’orizzonte" rows={d.items} rowId={(x) => `${x.type}-${x.label}-${x.at}`} columns={[
         { key: 't', header: 'Tipo', render: (x) => (x.type === 'pass' ? 'Lavorazione' : 'Consegna') }, { key: 'l', header: 'Voce', render: (x) => PASS[x.label] ?? x.label },
         { key: 'a', header: 'Quando', render: (x) => fmtUtc(x.at) }, { key: 'c', header: 'Importo', align: 'right', render: (x) => <Money value={x.costEur} /> }]} />
-        : <EmptyState title="Nessun lavoro nell’orizzonte" kind="no_data" message="Le autorizzazioni Base dell’annata compaiono qui." />}
+        : <EmptyState title="Nessun lavoro nell’orizzonte" kind="no_data" message="Le autorizzazioni compaiono qui." />}
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
+      {sel && target && dlg === 'treat' ? <TreatmentDialog open seasonNo={target} plot={{ id: sel.id, districtId: sel.districtId, label }} onClose={() => setDlg(null)} onDone={c.reload} returnFocusRef={trigger} /> : null}
+      {sel && target && dlg === 'prune' ? <PruningDialog open seasonNo={target} plot={{ id: sel.id, districtId: sel.districtId, label, tech: sel.tech }} onClose={() => setDlg(null)} onDone={c.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { ACCOUNT, eventSpec, finishedPlaces, packFormat, retailBuildRealH, retailDemandMultiplier, retailLevels, retailLifeAnnate, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { vacationCompanyIds } from './vacation-state';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
@@ -282,7 +283,9 @@ export async function collectRetail(pool: pg.Pool, i: { worldId: string; company
 /** Chiusura d'annata dei centri attivi: ammortamento sulla vita (affitto: residuo del contratto) e gestione (cassa o debito). */
 export async function chargeRetailForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const w = await loadWorldV3522(tx, worldId);
+  const vac = await vacationCompanyIds(tx, worldId, at);
   for (const c of await many<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE world_id = $1 AND status = 'active' AND active_season_no <= $2 ORDER BY company_id, site_id FOR UPDATE`, [worldId, seasonNo])) {
+    if (vac.has(c.company_id)) continue; // M11-S02: vendite e gestione sospese in vacanza
     const lv = retailLevels(w.reg).find((x) => x.level === c.level)!;
     const residual = D(c.capex_eur).minus(c.depreciated_eur);
     const quota = D(c.capex_eur).div(c.life_annate).toDecimalPlaces(2);

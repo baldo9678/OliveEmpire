@@ -5,11 +5,12 @@ import {
   ACCOUNT, ATTACHMENT_OF, METHOD_INDEX, plotAge, carrierLitres, classifyHarvest, cropModel, ctEquivalentAttachment, ctTariffEurHa,
   cultivarHarvestWindows, cultivarOperationWindows, edfPlanWithExclusions, electricTeam, eventSpec, harvestCompatible, isTractor,
   machineHarvestPlan, manualTeam, mechanicalPruningOwn, nutrientCoverage, passDependents, passWorkHours, plantsPerHa, potentialKg,
-  harvestMaturity, pruningFactor, pruningType, recommendedKgPerPlant, seasonPosition, selectivePruningOwn, speedFactor, teamHarvestPlan, timingFactor,
+  harvestMaturity, pruningFactor, pruningType, recommendedKgPerPlant, seasonBounds, seasonPosition, selectivePruningOwn, speedFactor, teamHarvestPlan, timingFactor,
   tractorCompatible, workHPerRealH, agriMachines, type AgriMachine, type HarvestMethod, type OpKind, type PruningIntensity, type Tech, type Tier,
 } from '@olive/simulation/v3522';
 import type { BalanceRegistry } from '@olive/balance/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { premiumActive } from './premium';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
@@ -50,6 +51,21 @@ function ctx(w: WorldV3522, now: Date): Ctx {
   const sp = seasonPosition(w.clock, w.epoch, now);
   return { w, season: sp.season, startsAt: sp.startsAt, endsAt: sp.endsAt, nowH: sp.elapsedH.toNumber(),
     abs: (h) => new Date(sp.startsAt.getTime() + Math.round(h * H_MS)), rel: (d) => (d.getTime() - sp.startsAt.getTime()) / H_MS };
+}
+/**
+ * M11-S02 (Master §5, §17): l'annata corrente per tutti; un'annata successiva solo con Premium attivo, con passaggi la cui
+ * finestra inizia entro `clock.premium_schedule_days` da ora (pianificazione futura, nessun vantaggio economico).
+ */
+async function planCtx(q: Queryable, w: WorldV3522, companyId: string, seasonNo: number | undefined, now: Date): Promise<Ctx & { horizonH: number; future: boolean }> {
+  const cur = ctx(w, now);
+  if (seasonNo === undefined || seasonNo === cur.season) return { ...cur, horizonH: Number.POSITIVE_INFINITY, future: false };
+  if (!Number.isInteger(seasonNo) || seasonNo < cur.season) throw new DomainError('VALIDATION_ERROR', 'Annata non pianificabile');
+  if (!(await premiumActive(q, companyId, now)).active) throw new DomainError('ACTION_BLOCKED', 'La programmazione oltre l’annata corrente richiede Premium', { reason: 'PREMIUM_REQUIRED' });
+  const sb = seasonBounds(w.clock, w.epoch, seasonNo);
+  const horizon = new Date(now.getTime() + w.reg.param<number>('clock.premium_schedule_days') * 24 * H_MS);
+  if (sb.startsAt.getTime() >= horizon.getTime()) throw new DomainError('ACTION_BLOCKED', 'Annata oltre l’orizzonte di pianificazione Premium', { reason: 'BEYOND_HORIZON' });
+  const rel = (d: Date) => (d.getTime() - sb.startsAt.getTime()) / H_MS;
+  return { w, season: seasonNo, startsAt: sb.startsAt, endsAt: sb.endsAt, nowH: rel(now), abs: (h) => new Date(sb.startsAt.getTime() + Math.round(h * H_MS)), rel, horizonH: rel(horizon), future: true };
 }
 async function busy(q: Queryable, c: Ctx, companyId: string, keys: string[]) {
   if (!keys.length) return [];
@@ -99,6 +115,8 @@ async function materialAvailability(q: Queryable, companyId: string, districtId:
 // ------------------------------------------------------------------------------------------------ trattamenti cumulativi
 export interface TreatmentRequest {
   districtId: string; plotIds: string[]; mode: 'own' | 'ct'; ctTier?: Tier;
+  /** Annata da pianificare: assente = corrente; successiva solo con Premium (M11-S02). */
+  seasonNo?: number;
   fleet?: Partial<Record<'concime' | 'fito' | 'trincia', Array<{ tractorId: string; attachmentId: string }>>>;
   passes: Array<{ passId: string; sku?: string; doseFraction?: number }>;
 }
@@ -123,7 +141,7 @@ async function fleetFor(tx: Tx, companyId: string, districtId: string, kind: 'co
 }
 
 export async function treatmentQuote(tx: Tx, worldId: string, companyId: string, req: TreatmentRequest, now: Date): Promise<OperationQuote> {
-  const w = await loadWorldV3522(tx, worldId); const c = ctx(w, now); const reg = w.reg;
+  const w = await loadWorldV3522(tx, worldId); const c = await planCtx(tx, w, companyId, req.seasonNo, now); const reg = w.reg;
   const plots = await lockPlots(tx, worldId, companyId, req.districtId, req.plotIds);
   if (!req.passes.length) throw new DomainError('VALIDATION_ERROR', 'Seleziona almeno un passaggio');
   const fleets = {} as Record<'concime' | 'fito' | 'trincia', Awaited<ReturnType<typeof fleetFor>>>;
@@ -153,6 +171,7 @@ export async function treatmentQuote(tx: Tx, worldId: string, companyId: string,
       if (req.mode === 'own' && !fl) preExcluded = `Nessun trattore con attrezzo ${kind} assegnato`;
       if (live.has(`${p.id}:${rq.passId}`)) preExcluded = 'Passaggio già autorizzato o eseguito in questa annata';
       if (win.endH <= c.nowH + 1e-9) preExcluded = 'Finestra già chiusa per questa annata';
+      if (win.startH > c.horizonH) preExcluded = 'Finestra oltre l’orizzonte di pianificazione Premium';
       const att: AgriMachine = fl ? fl.attachment : ctEquivalentAttachment(reg, kind, ctTier);
       const n = fl ? fl.n : 1;
       const hours = passWorkHours(reg, att, wp, n, win.kind === 'phytosanitary' ? carrierLitres(reg, wp) : materialKg);
@@ -192,9 +211,9 @@ async function quoteOf(q: Queryable, w: WorldV3522, kind: OperationQuote['kind']
 }
 
 // ------------------------------------------------------------------------------------------------ potatura
-export interface PruningRequest { districtId: string; plotIds: string[]; intensity: PruningIntensity; mode: 'own' | 'ct'; kitIds?: string[]; tractorId?: string; trailerId?: string; prunerId?: string }
+export interface PruningRequest { districtId: string; plotIds: string[]; intensity: PruningIntensity; mode: 'own' | 'ct'; seasonNo?: number; kitIds?: string[]; tractorId?: string; trailerId?: string; prunerId?: string }
 export async function pruningQuote(tx: Tx, worldId: string, companyId: string, req: PruningRequest, now: Date): Promise<OperationQuote> {
-  const w = await loadWorldV3522(tx, worldId); const c = ctx(w, now); const reg = w.reg;
+  const w = await loadWorldV3522(tx, worldId); const c = await planCtx(tx, w, companyId, req.seasonNo, now); const reg = w.reg;
   const plots = await lockPlots(tx, worldId, companyId, req.districtId, req.plotIds);
   const [ws, we] = reg.param<[number, number]>('agriculture.pruning.window_h');
   const cooldown = reg.param<number>('agriculture.pruning.cooldown_annate');
@@ -210,6 +229,7 @@ export async function pruningQuote(tx: Tx, worldId: string, companyId: string, r
     const ha = Number(p.ha); let pre: string | undefined; let workH = 0; let durationH = 0; let cost = 0; let resources: string[] = []; const detail: Record<string, unknown> = { tech: p.tech, ha: p.ha, intensity: req.intensity };
     const last = states.get(p.id);
     if (last !== null && last !== undefined && c.season - last < cooldown) pre = `Cooldown: ultima potatura nell'annata ${last}, prossima dall'annata ${last + cooldown}`;
+    if (ws > c.horizonH) pre ??= 'Finestra oltre l’orizzonte di pianificazione Premium';
     if (p.tech === 'T') {
       if (req.mode === 'own') {
         if (!kits.length || !tractor || !trailer || !isTractor(tractor.spec) || trailer.spec.asset !== 'rimorchio') pre ??= 'Servono almeno un kit di potatura selettiva, un trattore e un rimorchio propri nel distretto';
@@ -258,7 +278,7 @@ export interface HarvestRequest {
 }
 /** Stato colturale corrente dell'appezzamento (frutti e peso alla data, Master §4 «distribuire secondo fenologia»). */
 export async function cropNow(q: Queryable, w: WorldV3522, plotId: string, seasonNo: number) {
-  const p = await one<PlotRow>(q, 'SELECT id, company_id, district_id, cultivar, tech, ha::text, purchase_age, acquired_season_no FROM agri_plots WHERE id = $1', [plotId]);
+  const p = await one<PlotRow>(q, 'SELECT p.id, p.company_id, p.district_id, p.cultivar, p.tech, p.ha::text, p.purchase_age, (p.acquired_season_no + coalesce((SELECT z.paused_annate FROM agri_plot_state z WHERE z.plot_id = p.id), 0)) AS acquired_season_no FROM agri_plots p WHERE p.id = $1', [plotId]); // età al netto delle annate di vacanza
   const s = await maybeOne<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string; slot_done: number }>(q,
     'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text, slot_done FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2', [plotId, seasonNo]);
   if (!s || Number(s.wf_demand) <= 0 || Number(s.ws_demand) <= 0) return null;
@@ -459,7 +479,7 @@ async function releasePassHolds(tx: Tx, p: PassRow) {
  * Non sono dipendenti: passaggi di altri appezzamenti, altri prodotti sullo stesso appezzamento per cause di dose,
  * passaggi che condividono solo trattore o attrezzo (il fallimento libera tempo, non lo consuma).
  */
-export type FailureCause = 'plot' | 'material';
+export type FailureCause = 'plot' | 'material' | 'window';
 async function failPass(tx: Tx, p: PassRow, reason: string, at: Date, cause: FailureCause) {
   await tx.query(`UPDATE agri_passes SET status = 'failed', block_reason = $2 WHERE id = $1`, [p.id, reason]);
   await releasePassHolds(tx, p);
@@ -467,7 +487,7 @@ async function failPass(tx: Tx, p: PassRow, reason: string, at: Date, cause: Fai
     [p.operation_id, p.plot_id, p.product, p.id])).map((r) => r.id));
   if (cause === 'plot') {
     for (const r of await many<{ id: string }>(tx, `SELECT id FROM agri_passes WHERE company_id = $1 AND plot_id = $2 AND status = 'authorized' AND id <> $3`, [p.company_id, p.plot_id, p.id])) ids.add(r.id);
-  } else {
+  } else if (cause === 'material') {
     const lots = ((p.detail.lots as Array<{ lotId: string }> | undefined) ?? []).map((l) => l.lotId);
     if (lots.length) {
       for (const r of await many<{ id: string; detail: { lots?: Array<{ lotId: string }> } }>(tx, `SELECT id, detail FROM agri_passes WHERE company_id = $1 AND status = 'authorized' AND id <> $2`, [p.company_id, p.id])) {
@@ -482,7 +502,7 @@ async function failPass(tx: Tx, p: PassRow, reason: string, at: Date, cause: Fai
   const ops = new Set<string>([p.operation_id]);
   for (const id of ids) {
     const dp = (await lockPass(tx, id))!;
-    await tx.query(`UPDATE agri_passes SET status = 'blocked', block_reason = $2 WHERE id = $1`, [id, `Dipende dal passaggio ${p.pass_id} fallito (${cause === 'plot' ? 'appezzamento' : 'materiale'}): ${reason}`]);
+    await tx.query(`UPDATE agri_passes SET status = 'blocked', block_reason = $2 WHERE id = $1`, [id, `Dipende dal passaggio ${p.pass_id} fallito (${cause === 'plot' ? 'appezzamento' : cause === 'window' ? 'finestra' : 'materiale'}): ${reason}`]);
     await releasePassHolds(tx, dp);
     ops.add(dp.operation_id);
   }
@@ -619,3 +639,31 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
 }
 
 export { ensureSeasonRow };
+
+/**
+ * M11-S02 (3.5.22.14): al rientro dalla vacanza i passaggi autorizzati e non avviati slittano della durata effettiva
+ * (segmenti e prenotazioni delle risorse); se il passaggio slittato uscirebbe dalla propria finestra biologica normativa
+ * fallisce senza esecuzione (nessuna lavorazione o raccolta fuori finestra), con rilascio di risorse, materiali e cassa.
+ */
+export async function shiftPassesAfterVacation(tx: Tx, companyId: string, durationMs: number, at: Date) {
+  const rows = await many<{ id: string; window_end: Date }>(tx, `SELECT id, window_end FROM agri_passes WHERE company_id = $1 AND status = 'authorized' ORDER BY id`, [companyId]);
+  let shifted = 0; const failed: string[] = [];
+  for (const r of rows) {
+    const p = (await lockPass(tx, r.id))!;
+    if (p.status !== 'authorized') continue; // bloccato da un fallimento precedente in questo stesso rientro
+    const seg = p.segments.map((x) => ({ from: new Date(new Date(x.from).getTime() + durationMs).toISOString(), to: new Date(new Date(x.to).getTime() + durationMs).toISOString() }));
+    if (!seg.length || new Date(seg[seg.length - 1]!.to).getTime() > r.window_end.getTime()) {
+      await failPass(tx, p, 'Finestra biologica chiusa durante la vacanza: passaggio non eseguito', at, 'window');
+      await tx.query(`UPDATE scheduled_events SET status = 'cancelled' WHERE status = 'pending' AND company_id = $1 AND type IN ('AGRI_PASS_START','AGRI_HARVEST_TICK','AGRI_PASS_COMPLETE') AND payload->>'passId' = $2`, [companyId, p.id]);
+      failed.push(p.id); continue;
+    }
+    // prenotazioni spostate in avanti partendo dall'ultima: nessuna sovrapposizione transitoria
+    for (let k = p.segments.length - 1; k >= 0; k--) {
+      await tx.query(`UPDATE resource_bookings SET period = tstzrange(lower(period) + $4 * interval '1 millisecond', upper(period) + $4 * interval '1 millisecond', '[)')
+        WHERE company_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [companyId, PASS_SOURCE, `${p.id}:${k}`, durationMs]);
+    }
+    await tx.query('UPDATE agri_passes SET segments = $2 WHERE id = $1', [p.id, JSON.stringify(seg)]);
+    shifted++;
+  }
+  return { shifted, failed };
+}

@@ -5,9 +5,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.13 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `1cd97ae165bdf3357ef973540608ce00244af0b6d92f0d9e4513225676d8a47b` |
-| sha256 del file | `73642ef9e051b5a88d36c4f6ead9dabf1ca5bd5b67e93ca4806088f103308a2f` |
+| meta.version / schema_version | 3.5.22.14 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `c280913bde15de9168de3c9a95187ee0fe4c19d7f2fbe585afc761b265fc2ffc` |
+| sha256 del file | `f7db45abb4a42266cec3a2b26c95123157de64784944841e2607794de6404e8f` |
 | Esito validazione schema + semantica | **valido** |
 | Parametri pending (bloccanti) | 8 (7 presenti come null, 1 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
@@ -24,7 +24,7 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | 5 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
 | 6 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
 | 7 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
-| 8 | `finance.revolving_saturation_plan_duration_choice` | null | Plan terms approved 3.5.22.13 (duration within finance.restructure_annate) but the Master does not say who chooses the duration nor what happens if the company does not convert: conversion only on the company's explicit choice, draws blocked from the trigger; default or deadline to be approved. |
+| 8 | `account.inactive_liquidation_rules` | null | Deletion of companies inactive for account.inactive_days: liquidation of starter grant, purchased land, buildings, machinery, stocks, receivables, bank, trade and tax debts, guarantees, auctions and contracts, consortium membership, residual cash and accounting history not approved: no irreversible deletion. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

@@ -119,7 +119,7 @@ describe('OE-038 profilo, sessioni e isolamento', () => {
     expect(v.company.name).toMatch(/^Az M11 A/);
     expect(v.user.email).toBe(A.email);
     expect(v.plan).toMatchObject({ current: 'base', premium: { purchasable: false }, monthEur: reg.param<number>('account.premium_month_eur'), trialDays: reg.param<number>('account.premium_trial_days') });
-    expect(v.inactivity).toMatchObject({ thresholdDays: 90, noticeDays: [30, 60, 83], deletion: { active: false }, noticeChannel: { active: false } });
+    expect(v.inactivity).toMatchObject({ thresholdDays: 90, noticeDays: [30, 60, 83], deletion: { active: false }, noticeChannel: { active: true } }); // avvisi in app dalla 3.5.22.14
     expect(v.sessions.filter((s) => s.current)).toHaveLength(1);
     // isolamento: B vede solo la propria azienda
     expect(((await get(B, '/api/v1/account')).json() as { company: { name: string } }).company.name).toMatch(/^Az M11 B/);
@@ -142,24 +142,24 @@ describe('OE-038 profilo, sessioni e isolamento', () => {
   });
 });
 
-describe('Modalità vacanza: guardie, anteprima del rientro e attivazione bloccata', () => {
-  it('fornitura in consegna blocca; poi resta il blocco del congelamento non approvato; nessun effetto economico', async () => {
+describe('Modalità vacanza: guardie e anteprima del rientro (attivazione reale in M11-S02)', () => {
+  it('fornitura in consegna blocca l’attivazione; anteprima senza effetti economici', async () => {
     const o = await post(C, '/api/v1/agronomy/materials/orders', { districtId: 'IT-NOCELLARA-01', sku: 'CO01', qtyKg: 100, supplierTier: 'locale' });
     expect(o.statusCode, JSON.stringify(o.json())).toBe(201);
-    const v1 = (await get(C, '/api/v1/account/vacation')).json() as { guards: Array<{ code: string; ok: boolean }>; eligible: boolean; activation: { allowed: boolean; blocks: Array<{ code: string }> }; budget: { maxDays: number; budgetDays: number; periodDays: number; remainingDays: number } };
-    expect(v1.budget).toMatchObject({ maxDays: 14, budgetDays: 28, periodDays: 365, remainingDays: 28 });
+    const v1 = (await get(C, '/api/v1/account/vacation')).json() as { guards: Array<{ code: string; ok: boolean }>; eligible: boolean; activation: { allowed: boolean; blocks: Array<{ code: string }> }; budget: { maxConsecutiveH: number; budgetH: number; periodDays: number; remainingH: number } };
+    expect(v1.budget).toMatchObject({ maxConsecutiveH: 336, budgetH: 672, periodDays: 365, remainingH: 672 });
     expect(v1.guards.find((g) => g.code === 'INBOUND_DELIVERIES')!.ok).toBe(false);
     expect(v1.activation).toMatchObject({ allowed: false });
-    expect(v1.activation.blocks.map((b) => b.code)).toEqual(['INBOUND_DELIVERIES', 'VACATION_FREEZE_PENDING']);
-    expect(err(await post(C, '/api/v1/account/vacation', { days: 15 }, null))!.code).toBe('VALIDATION_ERROR');
-    expect(err(await post(C, '/api/v1/account/vacation', { days: 7 }, null))!.code).toBe('INBOUND_DELIVERIES');
+    expect(v1.activation.blocks.map((b) => b.code)).toEqual(['INBOUND_DELIVERIES']);
+    expect(err(await post(C, '/api/v1/account/vacation', { hours: 337 }))!.code).toBe('MAX_CONSECUTIVE');
+    expect(err(await post(C, '/api/v1/account/vacation', { hours: 7 }))!.code).toBe('INBOUND_DELIVERIES');
     now += 1; await goTo(now); // consegna elaborata offline
     const food = await packagedAtSite(B.companyId, siteB, 120);
     const j0 = (await row<{ n: number }>('SELECT count(*)::int AS n FROM journal_entries WHERE company_id = ANY($1)', [[B.companyId, C.companyId]])).n;
     const v2 = (await get(C, '/api/v1/account/vacation')).json() as { guards: Array<{ ok: boolean }>; eligible: boolean; returnPreview: { retained: Array<{ product: string }>; foodWriteOffEur: string } };
     expect(v2.eligible).toBe(true);
     expect(v2.returnPreview.retained.map((x) => x.product)).toContain('CO01'); // concimi conservati
-    expect(err(await post(C, '/api/v1/account/vacation', { days: 7 }, null))!.code).toBe('VACATION_FREEZE_PENDING');
+    expect(((await get(C, '/api/v1/account/vacation')).json() as { activation: { allowed: boolean } }).activation.allowed).toBe(true);
     // anteprima OE-096 per B: olio al costo storico; il lotto resta intatto
     const pb = (await get(B, '/api/v1/account/vacation')).json() as { councillor: string | null; returnPreview: { foodWriteOff: Array<{ product: string; historicalCostEur: string }>; foodWriteOffEur: string } };
     expect(pb.returnPreview.foodWriteOffEur).toBe('480.00');
@@ -197,6 +197,7 @@ describe('Piano di rientro da saturazione del fido (3.5.22.13)', () => {
     const st = (await get(F, '/api/v1/finance/revolving/status')).json() as { saturation: { streak: number; planRequired: boolean; planNote: string } };
     expect(st.saturation).toMatchObject({ streak: 4, planRequired: true });
     expect(st.saturation.planNote).toMatch(/Piano di rientro dovuto/);
+    expect((st.saturation as unknown as { planDeadlineAt: string | null }).planDeadlineAt).not.toBeNull(); // 24 h per scegliere (3.5.22.14)
     // dall'innesco nessun nuovo utilizzo (anche con disponibile residuo)
     await payInterest(F); // FIXTURE: interessi pagati, per isolare il blocco del piano
     expect((await withTx(pool, (tx) => v3522.revolvingDrawable(tx, { companyId: F.companyId, use: 'packaging', at: clock.now() }))).toFixed(2)).toBe('0.00');
@@ -204,7 +205,7 @@ describe('Piano di rientro da saturazione del fido (3.5.22.13)', () => {
     // anteprima: durata fuori intervallo, poi 6 annate alla francese al 6%
     expect(((await get(F, '/api/v1/finance/revolving/plan?annate=3')).json() as { blocks: Array<{ code: string }> }).blocks.map((b) => b.code)).toEqual(['DURATION']);
     const pv = (await get(F, '/api/v1/finance/revolving/plan?annate=6')).json() as { ok: boolean; principalEur: string; rate: number; plan: Array<{ principalEur: string; installmentEur: string }>; durationChoice: string };
-    expect(pv).toMatchObject({ ok: true, principalEur: '9000.00', rate: 0.06, durationChoice: 'pending' });
+    expect(pv).toMatchObject({ ok: true, principalEur: '9000.00', rate: 0.06, durationChoice: 'company_within_window' });
     expect(pv.plan).toHaveLength(6);
     expect(pv.plan.reduce((a, r) => a + Number(r.principalEur), 0)).toBeCloseTo(9000, 2);
     expect(new Set(pv.plan.slice(0, 5).map((r) => r.installmentEur)).size).toBe(1); // rata costante

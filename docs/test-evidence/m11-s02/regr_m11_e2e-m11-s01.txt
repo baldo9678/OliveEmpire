@@ -1,0 +1,21 @@
+PASS GET (polling) non conta come accesso
+PASS apertura dell’applicazione registra la presenza
+PASS ordine di concime registrato
+PASS OE-038 piano Base
+PASS OE-038 abbonamento non acquistabile con motivo (3.5.22.14: solo amministrativo per test)
+PASS OE-038 sessione corrente
+PASS OE-038 inattività: soglia 90 giorni, eliminazione non attiva
+PASS OE-038 budget vacanza in ore reali: 336 h consecutive, 672 h su 365 giorni (3.5.22.14)
+PASS OE-038 guardia: fornitura in consegna bloccante
+PASS OE-038 attivazione bloccata con motivo dal server (fornitura in consegna)
+PASS OE-038 nessun pulsante di attivazione operativo finché bloccata
+PASS OE-096 anteprima del rientro con perdita al costo storico
+PASS sessione revocata non autentica più
+PASS attivazione via API rifiutata dal server
+PASS desktop nessun overflow
+PASS desktop nessun errore JavaScript
+PASS mobile OE-038 nessun overflow
+PASS mobile OE-096 senza scorte alimentari
+PASS mobile nessun errore JavaScript
+
+19/19 controlli superati

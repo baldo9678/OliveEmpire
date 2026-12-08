@@ -101,7 +101,7 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 const machineOpts = (ms: OwnedMachine[], pred: (m: OwnedMachine) => boolean) => [{ value: '', label: '— nessuno —' }, ...ms.filter(pred).map((m) => ({ value: m.id, label: `${m.machineId} · ${m.id.slice(0, 8)}` }))];
 
 // ------------------------------------------------------------------------------------------------ OE-013 trattamenti
-export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number }) {
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const [mode, setMode] = useState<'own' | 'ct'>('ct');
@@ -112,9 +112,9 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef }:
   const [tr, setTr] = useState(''); const [co, setCo] = useState(''); const [fi, setFi] = useState(''); const [tc, setTc] = useState('');
   const passes = Object.entries(sel).filter(([, v]) => v).map(([k]) => (k.startsWith('FT') ? { passId: k, sku: ft } : k.startsWith('CO') ? { passId: k, doseFraction: Number(dose) } : { passId: k }));
   const pairs = (att: string) => (tr && att ? [{ tractorId: tr, attachmentId: att }] : undefined);
-  const req = passes.length ? { districtId: plot.districtId, plotIds: [plot.id], mode, ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
+  const req = passes.length ? { districtId: plot.districtId, plotIds: [plot.id], mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
   return (
-    <OperationDialog open={open} title="Trattamenti cumulativi" object={plot.label} kind="treatment" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+    <OperationDialog open={open} title={seasonNo ? `Trattamenti dell’annata ${seasonNo} (Premium)` : 'Trattamenti cumulativi'} object={plot.label} kind="treatment" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
       form={
         <div className="oe-stack">
           <fieldset className="oe-stack"><legend>Passaggi (un passaggio per prodotto e appezzamento)</legend>
@@ -142,7 +142,7 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef }:
 }
 
 // ------------------------------------------------------------------------------------------------ OE-049 / OE-050 potatura
-export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number }) {
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const low = plot.tech !== 'T';
@@ -150,9 +150,9 @@ export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef }: {
   const [mode, setMode] = useState<'own' | 'ct'>('ct');
   const [tr, setTr] = useState(''); const [tl, setTl] = useState(''); const [pr, setPr] = useState('');
   const kits = owned.filter((m) => m.asset === 'kit_potatura_selettiva').map((m) => m.id);
-  const req = { districtId: plot.districtId, plotIds: [plot.id], intensity, mode, ...(mode === 'own' ? (low ? { tractorId: tr || undefined, prunerId: pr || undefined } : { kitIds: kits, tractorId: tr || undefined, trailerId: tl || undefined }) : {}) };
+  const req = { districtId: plot.districtId, plotIds: [plot.id], intensity, mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'own' ? (low ? { tractorId: tr || undefined, prunerId: pr || undefined } : { kitIds: kits, tractorId: tr || undefined, trailerId: tl || undefined }) : {}) };
   return (
-    <OperationDialog open={open} title={low ? 'Potatura meccanica su chioma bassa' : 'Potatura selettiva'} object={plot.label} kind="pruning" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+    <OperationDialog open={open} title={`${low ? 'Potatura meccanica su chioma bassa' : 'Potatura selettiva'}${seasonNo ? ` dell’annata ${seasonNo} (Premium)` : ''}`} object={plot.label} kind="pruning" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
       form={
         <div className="oe-stack">
           <p className="oe-meta">{low ? 'Chioma bassa I/S: potatrice compatibile o servizio CT; la riforma strutturale resta distinta.' : 'Tradizionale: squadra con strumenti manuali; trattore e rimorchio solo per i residui (smaltimento astratto).'} Cooldown biennale per appezzamento.</p>

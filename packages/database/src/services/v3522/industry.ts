@@ -9,6 +9,7 @@ import {
   type BuildingKind, type Levels,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { vacationCompanyIds } from './vacation-state';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { machineFinanceableLife } from './credit';
@@ -605,7 +606,11 @@ export async function reviseAsset(pool: pg.Pool, i: { worldId: string; companyId
  */
 export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<number> {
   const w = await loadWorldV3522(tx, worldId); let n = 0;
+  // M11-S02: aziende in vacanza — nessun ammortamento né manutenzione; età degli impianti congelata (un'annata in più all'acquisizione)
+  const vac = await vacationCompanyIds(tx, worldId, at);
+  if (vac.size) await tx.query('UPDATE ind_assets SET acquired_season_no = acquired_season_no + 1 WHERE company_id = ANY($1::uuid[]) AND acquired_season_no IS NOT NULL', [[...vac]]);
   const charge = async (type: string, id: string, companyId: string, dep: Decimal, maint: Decimal, label: string, update: string) => {
+    if (vac.has(companyId)) return;
     const ins = await maybeOne<{ asset_id: string }>(tx, `INSERT INTO ind_season_charges(asset_type, asset_id, season_no, company_id, depreciation_eur, maintenance_eur) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING asset_id`,
       [type, id, seasonNo, companyId, money(dep), money(maint)]);
     if (!ins) return; n++;

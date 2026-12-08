@@ -238,7 +238,7 @@ export function RevolvingCard() {
   );
 }
 
-interface PlanPv { ok: boolean; blocks: Array<{ code: string; reason: string }>; range: [number, number]; rate: number; principalEur: string; interestDueEur: string; installmentEur: string | null; totalInterestEur: string | null;
+interface PlanPv { ok: boolean; blocks: Array<{ code: string; reason: string }>; range: [number, number]; deadlineAt: string | null; defaultAnnate: number; rate: number; principalEur: string; interestDueEur: string; installmentEur: string | null; totalInterestEur: string | null;
   plan: Array<{ n: number; dueAt: string; principalEur: string; interestEur: string; installmentEur: string }>; notes: string[] }
 /** Piano di rientro da saturazione (3.5.22.13): l'azienda sceglie la durata nell'intervallo del registro; preventivo e conversione dal server. */
 function SaturationPlan({ onDone }: { onDone: () => void }) {
@@ -250,6 +250,7 @@ function SaturationPlan({ onDone }: { onDone: () => void }) {
     <div className="oe-stack">
       <div className="oe-row"><label>Durata del piano (annate{q ? `, ${q.range[0]}–${q.range[1]}` : ''}) <input inputMode="numeric" value={annate} onChange={(e) => setAnnate(e.target.value)} /></label>
         <Button {...(q?.ok ? {} : { disabledReason: q?.blocks.map((b) => b.reason).join('; ') || 'Indica la durata' })} onClick={() => setOpen(true)}>Converti in piano di rientro</Button></div>
+      {q?.deadlineAt ? <p><strong>Scegli entro il {formatDateTimeUtc(q.deadlineAt)}</strong>: poi la conversione avviene automaticamente in {q.defaultAnnate} annate sull’utilizzato a quel momento (i rimborsi ricevuti nel frattempo lo riducono).</p> : null}
       {q && n !== null ? <p className="oe-meta">Capitale {q.principalEur} € (utilizzato) · tasso fisso {(q.rate * 100).toLocaleString('it-IT')}% · rata {q.installmentEur ?? '—'} € · interessi del piano {q.totalInterestEur ?? '—'} € · interessi del fido ancora dovuti {q.interestDueEur} €.</p> : null}
       {c.error ? <Banner tone="danger" role="alert">{c.error}</Banner> : null}
       <ConfirmDialog open={open} title="Conversione nel piano di rientro" object={`${n ?? ''} annate`} submitting={c.busy}

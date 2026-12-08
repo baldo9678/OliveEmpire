@@ -1,0 +1,49 @@
+PASS desktop OE-006 CRM, commesse e vendita diretta raggiungibili
+PASS desktop OE-027 nessuna sede: capienza nulla e motivo
+PASS desktop OE-027 CRM vuoto con motivo (acquisizione non implementata)
+PASS desktop OE-027 organico: costo 2.000 €, 60 prospect, oltre capienza
+PASS desktop OE-027 assunzione bloccata (acquisizione)
+PASS desktop OE-027 senza overflow
+shot desktop-11-crm
+PASS desktop OE-028 coda vuota e partenza bloccata da P0-09
+packaged ok 631ec3e3-3774-4c9a-8f1d-1e8ffd9a0b1f 
+b2b ok 
+PASS desktop fixture lotto confezionato e offerte (FIXTURE DI TEST)
+PASS desktop OE-028 due offerte ricevute con nuove offerte bloccate (acquisizione non implementata)
+shot desktop-12-offerte
+PASS desktop OE-028 ordine coperto con output reale: 400 · 400 pz
+PASS desktop OE-028 rifiuto senza ordine in coda
+PASS desktop OE-028 senza overflow
+shot desktop-13-coda
+PASS desktop OE-029 sei livelli dal registro (livello 2: 60 m², 15 pallet)
+PASS desktop OE-029 senza sede: costruzione non disponibile con motivo
+PASS desktop OE-029 senza overflow
+shot desktop-14-retail
+PASS desktop OE-024 terreno starter non cedibile con motivo
+shot desktop-15-aste-terreni
+PASS desktop nessun errore in console
+PASS mobile OE-006 CRM, commesse e vendita diretta raggiungibili
+PASS mobile OE-027 nessuna sede: capienza nulla e motivo
+PASS mobile OE-027 CRM vuoto con motivo (acquisizione non implementata)
+PASS mobile OE-027 organico: costo 2.000 €, 60 prospect, oltre capienza
+PASS mobile OE-027 assunzione bloccata (acquisizione)
+PASS mobile OE-027 senza overflow
+shot mobile-11-crm
+PASS mobile OE-028 coda vuota e partenza bloccata da P0-09
+packaged ok 01d099e1-6f30-4525-90bd-20d4036ef9c3 
+b2b ok 
+PASS mobile fixture lotto confezionato e offerte (FIXTURE DI TEST)
+PASS mobile OE-028 due offerte ricevute con nuove offerte bloccate (acquisizione non implementata)
+shot mobile-12-offerte
+PASS mobile OE-028 ordine coperto con output reale: 400 · 400 pz
+PASS mobile OE-028 rifiuto senza ordine in coda
+PASS mobile OE-028 senza overflow
+shot mobile-13-coda
+PASS mobile OE-029 sei livelli dal registro (livello 2: 60 m², 15 pallet)
+PASS mobile OE-029 senza sede: costruzione non disponibile con motivo
+PASS mobile OE-029 senza overflow
+shot mobile-14-retail
+PASS mobile OE-024 terreno starter non cedibile con motivo
+shot mobile-15-aste-terreni
+PASS mobile nessun errore in console
+RISULTATO 34/34

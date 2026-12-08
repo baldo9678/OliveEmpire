@@ -9,6 +9,7 @@ import {
 } from '@olive/simulation/v3522';
 import type { BalanceRegistry } from '@olive/balance/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { vacationCompanyIds } from './vacation-state';
 import { postEntry } from '../ledger';
 import { coverWithRevolving, revolvingDrawable } from './revolving';
 import { writeOutbox } from '../outbox';
@@ -184,7 +185,9 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
   const eff = reg.param<number>('agriculture.climate.irrigation_efficiency');
   const unitPerMmHa = 10 * (reg.param<number>('agriculture.irrigation.water_eur_m3') + reg.param<number>('agriculture.irrigation.operation_eur_m3'));
   let n = 0;
+  const vac = await vacationCompanyIds(tx, worldId, at); // M11-S02: biologia, irrigazione e spese sospese in vacanza
   for (const p of plots) {
+    if (vac.has(p.company_id)) continue;
     const cl = climate.get(p.district_id);
     if (!cl) continue;
     await ensureSeasonRow(tx, w, p.id, seasonNo, slot);
@@ -237,11 +240,20 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
 export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const w = await loadWorldV3522(tx, worldId); const reg = w.reg;
   await assertAgronomyComplete(tx, worldId, seasonNo, at); // chiusura (barriera) sospesa se un aggiornamento è fallito
-  const rows = await many<{ plot_id: string; closed: boolean }>(tx, 'SELECT plot_id, closed FROM agri_plot_seasons WHERE world_id = $1 AND season_no = $2 ORDER BY plot_id', [worldId, seasonNo]);
+  const rows = await many<{ plot_id: string; closed: boolean; company_id: string }>(tx, 'SELECT s.plot_id, s.closed, p.company_id FROM agri_plot_seasons s JOIN agri_plots p ON p.id = s.plot_id WHERE s.world_id = $1 AND s.season_no = $2 ORDER BY s.plot_id', [worldId, seasonNo]);
+  // M11-S02 (3.5.22.14): aziende in vacanza alla chiusura — nessuna chiusura biologica (salute, fertilità, riserve, età
+  // congelate); età (annate sospese in agri_plot_state.paused_annate, identità immutabile) e potatura non avanzano. Nessuna crescita né raccolto.
+  const vac = await vacationCompanyIds(tx, worldId, at);
+  if (vac.size) {
+    const ids = [...vac];
+    await tx.query(`UPDATE agri_plot_state s SET paused_annate = s.paused_annate + 1 FROM agri_plots p WHERE p.id = s.plot_id AND p.world_id = $1 AND p.company_id = ANY($2::uuid[])`, [worldId, ids]);
+    await tx.query(`UPDATE agri_plot_state s SET renewed_season_no = s.renewed_season_no + 1 FROM agri_plots p WHERE p.id = s.plot_id AND p.company_id = ANY($1::uuid[]) AND s.renewed_season_no IS NOT NULL`, [ids]);
+    await tx.query(`UPDATE agri_plot_state s SET last_pruning_season = s.last_pruning_season + 1 FROM agri_plots p WHERE p.id = s.plot_id AND p.company_id = ANY($1::uuid[]) AND s.last_pruning_season IS NOT NULL`, [ids]);
+  }
   for (const r of rows) {
-    if (r.closed) continue;
+    if (r.closed || vac.has(r.company_id)) continue;
     const p = await one<{ cultivar: string; tech: Tech; ha: string; district_id: string; purchase_age: number; acquired_season_no: number }>(tx,
-      'SELECT cultivar, tech, ha::text, district_id, purchase_age, acquired_season_no FROM agri_plots WHERE id = $1', [r.plot_id]);
+      'SELECT p.cultivar, p.tech, p.ha::text, p.district_id, p.purchase_age, (p.acquired_season_no + coalesce((SELECT z.paused_annate FROM agri_plot_state z WHERE z.plot_id = p.id), 0)) AS acquired_season_no FROM agri_plots p WHERE p.id = $1', [r.plot_id]);
     const s = await one<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string }>(tx,
       'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2 FOR UPDATE', [r.plot_id, seasonNo]);
     const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null; renewed_season_no: number | null; renewal_age: number | null }>(tx,

@@ -20,6 +20,7 @@ import {
   researchBenefit, researchCenterLevels, researchCenterSpec, researchLevelSpec, researchLevels, researchSchedule, seasonPosition, type ResearchArea,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { vacationCompanyIds } from './vacation-state';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
@@ -222,8 +223,10 @@ export async function completeResearch(tx: Tx, projectId: string, at: Date): Pro
 /** Alla chiusura: opex d'annata (5700) e ammortamento del centro (vita degli edifici, 5600/1590). Idempotente per (centro, annata). */
 export async function chargeResearchCentersForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const w = await loadWorldV3522(tx, worldId); const life = w.reg.param<number>('property.life_building_annate');
+  const vac = await vacationCompanyIds(tx, worldId, at);
   for (const c of await many<{ id: string; company_id: string; level: number; capex_eur: string; depreciated_eur: string }>(tx,
     `SELECT id, company_id, level, capex_eur::text, depreciated_eur::text FROM rd_centers WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId])) {
+    if (vac.has(c.company_id)) continue; // M11-S02: centro di ricerca sospeso in vacanza
     const opex = researchCenterSpec(w.reg, c.level).opexEur;
     const residual = D(c.capex_eur).minus(c.depreciated_eur);
     const dep = D(c.capex_eur).div(life).toDecimalPlaces(2); const depEur = dep.gt(residual) ? residual : dep;

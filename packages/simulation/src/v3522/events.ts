@@ -37,6 +37,7 @@ export const EVENT_ORDER_V3522 = {
   LOAN_PAYMENT: 160,
   TAX_PAYMENT: 161,
   CREDIT_STATUS_CHECK: 162,
+  FIN_SATURATION_PLAN_DEADLINE: 163,
   RD_STEP: 170,
   RD_COMPLETE: 171,
   RD_CENTER_COMPLETE: 172,
@@ -58,6 +59,7 @@ export const EVENT_ORDER_V3522 = {
   // 5. Nuove partenze
   VACATION_START: 350,
   VACATION_END: 360,
+  ACCOUNT_INACTIVITY_CHECK: 365,
   SCHEDULED_START: 400,
 } as const;
 
@@ -66,8 +68,20 @@ export type EventTypeV3522 = keyof typeof EVENT_ORDER_V3522;
 /** Barriere: nessun evento successivo parte prima che chiusura/apertura dell'annata siano concluse. */
 export const BARRIER_EVENTS_V3522: readonly EventTypeV3522[] = ['SEASON_CLOSE', 'SEASON_OPEN'];
 
-export function eventSpec(type: EventTypeV3522): { priority: number; isBarrier: boolean } {
+export function eventSpec(type: EventTypeV3522): { priority: number; isBarrier: boolean; suspendable: boolean } {
   const priority = EVENT_ORDER_V3522[type];
   if (priority === undefined) throw new Error(`Tipo evento v3.5.22 sconosciuto: ${type}`);
-  return { priority, isBarrier: BARRIER_EVENTS_V3522.includes(type) };
+  return { priority, isBarrier: BARRIER_EVENTS_V3522.includes(type), suspendable: VACATION_SUSPENDED_EVENTS.includes(type) };
 }
+
+/**
+ * M11-S02 (3.5.22.14, `account.vacation_rules`): eventi interni dell'azienda sospesi durante la vacanza e riprogrammati al
+ * rientro della durata effettiva. Tutti gli altri (pagamenti, incassi, rate, imposte, eventi consortili, consegne di terzi,
+ * controlli di credito, fine vacanza) mantengono le scadenze originali.
+ */
+export const VACATION_SUSPENDED_EVENTS: readonly EventTypeV3522[] = [
+  'OPERATION_OUTPUT_TICK', 'OPERATION_COMPLETE', 'AGRI_HARVEST_TICK', 'AGRI_PASS_START', 'AGRI_PASS_COMPLETE', 'AGRI_RENEWAL_COMPLETE',
+  'IRRIGATION_INSTALL_COMPLETE', 'IND_EXPANSION_COMPLETE', 'IND_ASSET_READY', 'IND_UPGRADE_COMPLETE', 'IND_BLEND_COMPLETE', 'IND_CONSTRUCTION_STEP',
+  'IND_JOB_COMPLETE', 'IND_CAMPAIGN_COMPLETE', 'RETAIL_BUILD_COMPLETE', 'RETAIL_TICK', 'FERMENTATION_COMPLETE', 'PKG_CONTAINER_CLEAN',
+  'RD_STEP', 'RD_COMPLETE', 'RD_CENTER_COMPLETE', 'IND_RETROFIT_COMPLETE', 'B2B_AGGREGATION_CLOSE', 'SCHEDULED_START',
+];

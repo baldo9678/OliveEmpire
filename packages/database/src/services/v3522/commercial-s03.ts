@@ -51,7 +51,7 @@ export async function certificationsView(q: Queryable, worldId: string, companyI
   const season = seasonPosition(w.clock, w.epoch, now).season;
   const rep = w.reg.param<number>('commercial.rep_initial');
   const plots = await many<{ id: string; sku: string; district_id: string; cultivar: string; tech: string; ha: string; purchase_age: number; acquired_season_no: number; productive: string }>(q,
-    `SELECT p.id, p.sku, p.district_id, p.cultivar, p.tech, p.ha::text, p.purchase_age, p.acquired_season_no,
+    `SELECT p.id, p.sku, p.district_id, p.cultivar, p.tech, p.ha::text, p.purchase_age, (p.acquired_season_no + coalesce((SELECT z.paused_annate FROM agri_plot_state z WHERE z.plot_id = p.id), 0)) AS acquired_season_no,
             (SELECT count(*) FROM agri_plot_seasons s WHERE s.plot_id = p.id AND s.closed AND s.harvested_kg > 0)::text AS productive
        FROM agri_plots p WHERE p.company_id = $1 AND p.world_id = $2 ORDER BY p.acquired_at, p.id`, [companyId, worldId]);
   return {

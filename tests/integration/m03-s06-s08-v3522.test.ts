@@ -176,7 +176,7 @@ describe('OE-095 / OE-055 — calendario Premium e storico', () => {
     const c = (await get(p, '/api/v1/agronomy/agenda/premium')).json() as { horizonDays: number; seasons: unknown[]; entitlement: { status: string; reason: string }; funds: { conflict: boolean } };
     expect(c.horizonDays).toBe(reg.param<number>('clock.premium_schedule_days'));
     expect(c.seasons.length).toBeGreaterThanOrEqual(2);
-    expect(c.entitlement.status).toBe('unavailable');
+    expect(c.entitlement.status).toBe('base'); // 3.5.22.14: Premium attivabile solo dall'amministrazione per test
     expect(c.funds.conflict).toBe(false);
     const h = (await get(p, `/api/v1/agronomy/plots/${p.plotId}/history`)).json() as { calibreGroups: Record<string, string>; seasons: unknown[] };
     expect(h.calibreGroups.large).toBe('≤ 160 olive/kg');

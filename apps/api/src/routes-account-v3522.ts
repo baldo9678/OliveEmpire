@@ -23,10 +23,24 @@ export function registerAccountRoutes(app: FastifyInstance, d: IndustryRouteDeps
     const { companyId } = await d.requireOnboarded(req);
     return v3522.vacationView(pool, await v3522.loadWorldV3522(pool, worldId), companyId, clock.now());
   });
-  app.post('/api/v1/account/vacation', async (req) => {
+  app.post('/api/v1/account/vacation', async (req, reply) => {
+    const { user, companyId } = await d.requireOnboarded(req);
+    const b = z.object({ hours: z.number().positive().max(10_000) }).strict().parse(req.body);
+    const r = await v3522.activateVacation(pool, { worldId, companyId, userId: user.id, hours: b.hours, idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  app.get<{ Querystring: { hours?: string } }>('/api/v1/account/vacation/budget', async (req) => {
     const { companyId } = await d.requireOnboarded(req);
-    const b = z.object({ days: z.number().int() }).strict().parse(req.body);
-    return v3522.activateVacation(pool, { worldId, companyId, days: b.days, now: clock.now() });
+    const h = req.query.hours === undefined ? null : z.coerce.number().positive().parse(req.query.hours);
+    return v3522.vacationBudgetView(pool, await v3522.loadWorldV3522(pool, worldId), companyId, clock.now(), h);
+  });
+  app.post('/api/v1/account/vacation/return', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return v3522.returnEarly(pool, { companyId, now: clock.now() });
+  });
+  app.post('/api/v1/account/vacation/ack', async (req) => {
+    const { companyId } = await d.requireOnboarded(req);
+    return v3522.acknowledgeReturn(pool, { companyId, now: clock.now() });
   });
   app.post<{ Params: { id: string } }>('/api/v1/account/sessions/:id/revoke', async (req) => {
     const user = d.requireUser(req);

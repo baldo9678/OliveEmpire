@@ -52,6 +52,8 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const { user, companyId } = await myCompany(req);
     if (!companyId) throw new DomainError('NOT_FOUND', 'Azienda non ancora creata');
     await assertMember(pool, companyId, user.id);
+    // M11-S02: azienda in vacanza — comandi rifiutati lato server salvo rientro e funzioni d'account
+    await v3522.assertNotOnVacation(pool, companyId, req.method, req.url);
     return { user, companyId };
   }
   /**
@@ -243,11 +245,11 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
   const Tier = z.enum(['S', 'M', 'L']);
   const Pair = z.object({ tractorId: Uuid, attachmentId: Uuid });
   const Treatment = z.object({
-    districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), mode: z.enum(['own', 'ct']), ctTier: Tier.optional(),
+    districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), mode: z.enum(['own', 'ct']), ctTier: Tier.optional(), seasonNo: z.number().int().min(1).max(100_000).optional(),
     fleet: z.object({ concime: z.array(Pair).max(10).optional(), fito: z.array(Pair).max(10).optional(), trincia: z.array(Pair).max(10).optional() }).optional(),
     passes: z.array(z.object({ passId: z.string().min(3).max(12), sku: z.string().max(8).optional(), doseFraction: z.number().min(0).max(2).optional() })).min(1).max(20),
   });
-  const Pruning = z.object({ districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), intensity: z.enum(['light', 'ordinary', 'intense', 'reform']), mode: z.enum(['own', 'ct']),
+  const Pruning = z.object({ districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), intensity: z.enum(['light', 'ordinary', 'intense', 'reform']), mode: z.enum(['own', 'ct']), seasonNo: z.number().int().min(1).max(100_000).optional(),
     kitIds: z.array(Uuid).max(20).optional(), tractorId: Uuid.optional(), trailerId: Uuid.optional(), prunerId: Uuid.optional() });
   const Harvest = z.object({ districtId: z.string().min(3).max(40), plotIds: z.array(Uuid).min(1).max(50), method: z.enum(['manual', 'electric', 'shaker', 'overrow']), destination: z.enum(['table', 'oil']),
     mode: z.enum(['own', 'ct']), workers: z.number().int().min(0).max(500).optional(), operators: z.number().int().min(0).max(500).optional(), helpers: z.number().int().min(0).max(500).optional(),

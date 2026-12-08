@@ -20,7 +20,8 @@
 import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { restructuringPlan, revolvingTerms, saturationReview } from '@olive/simulation/v3522';
+import { eventSpec, restructuringPlan, revolvingTerms, saturationReview } from '@olive/simulation/v3522';
+import { scheduleEvent } from '../scheduler';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
@@ -33,8 +34,8 @@ import { m09s02Active } from './management';
 export const REVOLVING_ACCOUNT = '2150';
 export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport';
 const money = (d: Decimal | string) => toMoneyString(D(d));
-interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null; saturation_plan_since: Date | null; saturation_plan_loan_id: string | null }
-const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text, saturation_plan_since, saturation_plan_loan_id';
+interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null; saturation_plan_since: Date | null; saturation_plan_loan_id: string | null; saturation_plan_deadline_at: Date | null }
+const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text, saturation_plan_since, saturation_plan_loan_id, saturation_plan_deadline_at';
 export async function activeRevolving(q: Queryable, companyId: string, lock = false): Promise<Rev | null> {
   return maybeOne<Rev>(q, `SELECT ${RCOLS} FROM fin_revolving WHERE company_id = $1 AND status = 'active' ${lock ? 'FOR UPDATE' : ''}`, [companyId]);
 }
@@ -145,11 +146,11 @@ export function saturationActive(w: WorldV3522): boolean {
 }
 /** Rientro automatico da un incasso: min(utilizzato, incasso, liquidità libera), nella stessa transazione dell'incasso. */
 export async function repayFromCollection(tx: Tx, i: { companyId: string; collectedEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
+  const free = await lockOwnCash(tx, i.companyId); // M11-S02: stesso ordine dei lock della conversione (cassa, poi fido)
   const r0 = await activeRevolving(tx, i.companyId, true);
   if (!r0 || D(r0.used_eur).lte(0)) return D(0);
   const w = await loadWorldV3522(tx, r0.world_id);
   const r = await accrue(tx, w, r0, i.at);
-  const free = await lockOwnCash(tx, i.companyId);
   const amt = [D(r.used_eur), i.collectedEur, free].reduce((a, b) => (b.lt(a) ? b : a)).toDecimalPlaces(2, 1);
   if (amt.lte(0)) return D(0);
   const ev = `fido-repay:${r.id}:${i.ref}`;
@@ -191,6 +192,12 @@ export async function reviewRevolvingForSeason(tx: Tx, worldId: string, seasonNo
           saturation_plan_since = $9, saturation_plan_loan_id = CASE WHEN $7 THEN saturation_plan_loan_id ELSE NULL END WHERE id = $1`,
         [r.id, money(newGranted), used.gt(maxNow), new Date(r.review_at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000),
           sat?.streak ?? 0, planOpen || (sat?.blockIncrease ?? false), planReq, sat?.saturation ?? null, planSince]);
+      // 3.5.22.14: all'innesco l'azienda ha `choice_window_h` ore reali per scegliere la durata, poi conversione automatica
+      if (planReq && !r.saturation_plan_required && !r.saturation_plan_loan_id) {
+        const deadline = new Date(at.getTime() + w.reg.param<number>('finance.revolving_saturation_plan_duration_choice.choice_window_h') * 3_600_000);
+        await tx.query('UPDATE fin_revolving SET saturation_plan_deadline_at = $2 WHERE id = $1', [r.id, deadline]);
+        await scheduleEvent(tx, { worldId, companyId: x.company_id, type: 'FIN_SATURATION_PLAN_DEADLINE', ...eventSpec('FIN_SATURATION_PLAN_DEADLINE'), executeAt: deadline, payload: { revolvingId: r.id }, idempotencyKey: `fido-plan-deadline:${r.id}` });
+      }
       if (sat) await tx.query(`INSERT INTO fin_revolving_reviews(revolving_id, season_no, at, granted_eur, used_eur, saturation, saturated, streak, increase_blocked, plan_required, granted_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`,
         [r.id, seasonNo, at, money(granted), money(used), sat.saturation, sat.saturated, sat.streak, sat.blockIncrease, sat.planRequired, money(newGranted)]);
     }
@@ -212,9 +219,10 @@ export async function revolvingStatus(q: Queryable, worldId: string, companyId: 
       active: true, threshold: w.reg.param<number>('finance.revolving_saturation_threshold'), blockAfterAnnate: w.reg.param<number>('finance.saturated_block_increase_annate'), planAfterAnnate: w.reg.param<number>('finance.saturated_plan_annate'),
       current: r && D(r.granted_eur).gt(0) ? Number(D(r.used_eur).div(r.granted_eur).toFixed(6)) : null, lastReview: r?.last_saturation === null || !r ? null : Number(r.last_saturation),
       streak: r?.saturation_streak ?? 0, increaseBlocked: r?.saturation_increase_blocked ?? false, planRequired: r?.saturation_plan_required ?? false,
-      planSince: r?.saturation_plan_since?.toISOString() ?? null, planLoanId: r?.saturation_plan_loan_id ?? null,
+      planSince: r?.saturation_plan_since?.toISOString() ?? null, planLoanId: r?.saturation_plan_loan_id ?? null, planDeadlineAt: r?.saturation_plan_deadline_at?.toISOString() ?? null,
+      planDefaultAnnate: w.reg.param<number>('finance.revolving_saturation_plan_duration_choice.default_annate'),
       planNote: r?.saturation_plan_loan_id ? 'Piano di rientro da saturazione in corso: nessun nuovo utilizzo del fido fino alla chiusura del piano; interessi del fido ancora dovuti pagati alla chiusura d’annata.'
-        : r?.saturation_plan_required ? 'Piano di rientro dovuto: nuovi utilizzi bloccati. Scegli la durata (4–12 annate) per convertire l’utilizzato in un piano alla francese al tasso fisso del registro; chi sceglie la durata e l’esito senza scelta sono da approvare (finance.revolving_saturation_plan_duration_choice).'
+        : r?.saturation_plan_required ? 'Piano di rientro dovuto: nuovi utilizzi bloccati. Scegli entro la scadenza la durata (4–12 annate) per convertire l’utilizzato in un piano alla francese al tasso fisso del registro; senza scelta la conversione avviene automaticamente in 12 annate sull’utilizzato a quel momento.'
         : null,
       reviews: r ? (await many<{ season_no: number; saturation: string | null; saturated: boolean; streak: number }>(q, 'SELECT season_no, saturation::text, saturated, streak FROM fin_revolving_reviews WHERE revolving_id = $1 ORDER BY season_no DESC LIMIT 8', [r.id]))
         .map((v) => ({ seasonNo: v.season_no, saturation: v.saturation === null ? null : Number(v.saturation), saturated: v.saturated, streak: v.streak })) : [] } };
@@ -223,7 +231,7 @@ export async function revolvingStatus(q: Queryable, worldId: string, companyId: 
 // ------------------------------------------------------------------------------------------------ piano da saturazione (3.5.22.13)
 const planTermsActive = (w: WorldV3522) => { if (w.reg.isPending('finance.revolving_saturation_plan_terms')) return false; try { w.reg.param<unknown>('finance.revolving_saturation_plan_terms.amortization'); return true; } catch { return false; } };
 /** Anteprima della conversione: capitale = utilizzato effettivo (interessi maturati fino a `at` esclusi), piano alla francese. */
-export async function saturationPlanPreview(q: Queryable, worldId: string, companyId: string, annate: number | null, at: Date) {
+export async function saturationPlanPreview(q: Queryable, worldId: string, companyId: string, annate: number | null, at: Date, auto = false) {
   const w = await loadWorldV3522(q, worldId);
   const r = await activeRevolving(q, companyId);
   const blocks: Array<{ code: string; reason: string }> = [];
@@ -232,6 +240,7 @@ export async function saturationPlanPreview(q: Queryable, worldId: string, compa
   else {
     if (!r.saturation_plan_required) blocks.push({ code: 'NOT_REQUIRED', reason: `Piano non dovuto: richiede ${w.reg.param<number>('finance.saturated_plan_annate')} revisioni consecutive in saturazione` });
     if (r.saturation_plan_loan_id) blocks.push({ code: 'ALREADY_CONVERTED', reason: 'Utilizzato già convertito nel piano di rientro' });
+    else if (!auto && r.saturation_plan_deadline_at && at.getTime() >= r.saturation_plan_deadline_at.getTime()) blocks.push({ code: 'CHOICE_EXPIRED', reason: 'Scadenza della scelta superata: conversione automatica in 12 annate' });
     if (!D(r.used_eur).gt(0)) blocks.push({ code: 'NOTHING_USED', reason: 'Nessun utilizzato da convertire' });
   }
   const [lo, hi] = w.reg.param<[number, number]>('finance.restructure_annate');
@@ -240,14 +249,15 @@ export async function saturationPlanPreview(q: Queryable, worldId: string, compa
   const p = annate !== null && !blocks.some((b) => b.code === 'DURATION') && principal.gt(0) ? restructuringPlan(w.reg, principal, annate, at) : null;
   // interessi maturati dall'ultimo conteggio (restano dovuti sul fido, non capitalizzati)
   const accruing = r ? principal.times(r.rate).times(Math.max(0, (at.getTime() - r.accrued_to.getTime()) / 3_600_000)).div(w.reg.param<number>('clock.season_real_h')).toDecimalPlaces(2) : D(0);
-  return { ok: blocks.length === 0 && !!p, blocks, range: [lo, hi] as [number, number], rate: w.reg.param<number>('finance.restructure_rate'), annate, principalEur: money(principal),
+  return { ok: blocks.length === 0 && !!p, blocks, range: [lo, hi] as [number, number], deadlineAt: r?.saturation_plan_deadline_at?.toISOString() ?? null,
+    defaultAnnate: w.reg.param<number>('finance.revolving_saturation_plan_duration_choice.default_annate'), rate: w.reg.param<number>('finance.restructure_rate'), annate, principalEur: money(principal),
     interestDueEur: r ? money(D(r.interest_due_eur).plus(accruing)) : '0.00', installmentEur: p?.installmentEur ?? null, totalInterestEur: p?.totalInterestEur ?? null,
     plan: p?.plan.map((x) => ({ n: x.n, dueAt: new Date(x.dueAt).toISOString(), principalEur: x.principalEur, interestEur: x.interestEur, installmentEur: x.installmentEur })) ?? [],
-    durationChoice: w.reg.isPending('finance.revolving_saturation_plan_duration_choice') ? 'pending' : 'defined',
+    durationChoice: 'company_within_window',
     notes: ['Nessuna nuova liquidità: il debito passa dal fido (2150) al piano (2100) per lo stesso importo.', 'Interessi già maturati sul fido restano dovuti e si pagano dalla liquidità libera alla chiusura d’annata, non entrano nel piano.',
       'Nessun nuovo utilizzo del fido durante il piano; il rientro automatico dagli incassi resta sull’utilizzato del fido.'] };
 }
-/** Conversione atomica e idempotente dell'utilizzato in piano di rientro (un solo piano per fido). */
+/** Conversione atomica e idempotente dell'utilizzato in piano di rientro (un solo piano per fido), su scelta entro la scadenza. */
 export async function convertSaturationPlan(pool: pg.Pool, i: { worldId: string; companyId: string; annate: number; idempotencyKey: string; now: Date }) {
   return withTx(pool, async (tx) => {
     await lockOwnCash(tx, i.companyId);
@@ -257,21 +267,41 @@ export async function convertSaturationPlan(pool: pg.Pool, i: { worldId: string;
       if (l.purpose === `restructuring:revolving-plan:${i.idempotencyKey}` && l.annate === i.annate) return { created: false, loanId: r0.saturation_plan_loan_id };
       throw new DomainError('ACTION_BLOCKED', 'Utilizzato già convertito nel piano di rientro', { reason: 'ALREADY_CONVERTED' });
     }
-    const w = await loadWorldV3522(tx, i.worldId);
-    const r = r0 ? await accrue(tx, w, r0, i.now) : null; // interessi maturati fino alla conversione: restano dovuti sul fido
-    const pv = await saturationPlanPreview(tx, i.worldId, i.companyId, i.annate, i.now);
-    if (!pv.ok || !r) throw new DomainError('ACTION_BLOCKED', pv.blocks.map((b) => b.reason).join('; ') || 'Conversione non ammessa', { reason: pv.blocks[0]?.code ?? 'NOT_ELIGIBLE' });
-    const principal = D(r.used_eur);
-    const plan = restructuringPlan(w.reg, principal, i.annate, i.now);
-    const loan = await one<{ id: string }>(tx, `INSERT INTO fin_loans(world_id, company_id, commitment_id, product, purpose, principal_eur, rate, annate, installment_eur, outstanding_eur, disbursed_at, restructured_from)
-      VALUES ($1,$2,NULL,'restructuring',$3,$4,$5,$6,$7,$4,$8,NULL) RETURNING id`, [i.worldId, i.companyId, `restructuring:revolving-plan:${i.idempotencyKey}`, money(principal), plan.rate, i.annate, plan.installmentEur, i.now]);
-    const ev = `fido-plan:${r.id}`;
-    await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'plan_conversion', effectiveAt: i.now, description: `Conversione dell’utilizzato del fido in piano di rientro (${i.annate} annate)`,
-      lines: [{ accountCode: REVOLVING_ACCOUNT, debit: money(principal) }, { accountCode: LOAN_ACCOUNT, credit: money(principal) }] });
-    await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'plan_conversion',$2,$3,$4)`, [r.id, money(principal), ev, i.now]);
-    await tx.query('UPDATE fin_revolving SET used_eur = 0, saturation_plan_loan_id = $2, saturation_increase_blocked = true WHERE id = $1', [r.id, loan.id]);
-    await scheduleInstallments(tx, i.worldId, i.companyId, loan.id, plan.plan);
-    await refreshCreditStatus(tx, i.worldId, i.companyId, i.now);
-    return { created: true, loanId: loan.id, principalEur: money(principal), installmentEur: plan.installmentEur };
+    if (r0?.saturation_plan_deadline_at && i.now.getTime() >= r0.saturation_plan_deadline_at.getTime())
+      throw new DomainError('ACTION_BLOCKED', 'Scadenza della scelta superata: la conversione avviene automaticamente in 12 annate', { reason: 'CHOICE_EXPIRED' });
+    return convertPlanTx(tx, i.worldId, i.companyId, i.annate, i.idempotencyKey, i.now, false);
   });
+}
+async function convertPlanTx(tx: Tx, worldId: string, companyId: string, annate: number, key: string, at: Date, auto: boolean) {
+  const r0 = await activeRevolving(tx, companyId, true);
+  const w = await loadWorldV3522(tx, worldId);
+  const r = r0 ? await accrue(tx, w, r0, at) : null; // interessi maturati fino alla conversione: restano dovuti sul fido
+  const pv = await saturationPlanPreview(tx, worldId, companyId, annate, at, auto);
+  if (!pv.ok || !r) throw new DomainError('ACTION_BLOCKED', pv.blocks.map((b) => b.reason).join('; ') || 'Conversione non ammessa', { reason: pv.blocks[0]?.code ?? 'NOT_ELIGIBLE' });
+  const principal = D(r.used_eur); // utilizzato al momento della conversione: i rimborsi già ricevuti lo hanno ridotto
+  const plan = restructuringPlan(w.reg, principal, annate, at);
+  const loan = await one<{ id: string }>(tx, `INSERT INTO fin_loans(world_id, company_id, commitment_id, product, purpose, principal_eur, rate, annate, installment_eur, outstanding_eur, disbursed_at, restructured_from)
+    VALUES ($1,$2,NULL,'restructuring',$3,$4,$5,$6,$7,$4,$8,NULL) RETURNING id`, [worldId, companyId, `restructuring:revolving-plan:${key}`, money(principal), plan.rate, annate, plan.installmentEur, at]);
+  const ev = `fido-plan:${r.id}`;
+  await postEntry(tx, { companyId, eventId: ev, postingKey: 'plan_conversion', effectiveAt: at, description: `Conversione ${auto ? 'automatica ' : ''}dell’utilizzato del fido in piano di rientro (${annate} annate)`,
+    lines: [{ accountCode: REVOLVING_ACCOUNT, debit: money(principal) }, { accountCode: LOAN_ACCOUNT, credit: money(principal) }] });
+  await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'plan_conversion',$2,$3,$4)`, [r.id, money(principal), ev, at]);
+  await tx.query('UPDATE fin_revolving SET used_eur = 0, saturation_plan_loan_id = $2, saturation_increase_blocked = true WHERE id = $1', [r.id, loan.id]);
+  await scheduleInstallments(tx, worldId, companyId, loan.id, plan.plan);
+  await refreshCreditStatus(tx, worldId, companyId, at);
+  return { created: true, loanId: loan.id, principalEur: money(principal), installmentEur: plan.installmentEur, annate, auto };
+}
+/** Scadenza della scelta (evento, idempotente): senza scelta, conversione automatica in `default_annate` sull'utilizzato attuale. */
+export async function saturationPlanDeadline(tx: Tx, revolvingId: string, at: Date) {
+  const x = await maybeOne<{ company_id: string; world_id: string }>(tx, 'SELECT company_id, world_id FROM fin_revolving WHERE id = $1', [revolvingId]);
+  if (!x) return null;
+  await lockOwnCash(tx, x.company_id);
+  const r = await one<Rev>(tx, `SELECT ${RCOLS} FROM fin_revolving WHERE id = $1 FOR UPDATE`, [revolvingId]);
+  if (r.saturation_plan_loan_id || !r.saturation_plan_required) return null; // già convertito dall'azienda
+  const w = await loadWorldV3522(tx, x.world_id);
+  if (!D(r.used_eur).gt(0)) { // rimborsato per intero durante la finestra: nessun debito da convertire
+    await tx.query('UPDATE fin_revolving SET saturation_plan_required = false, saturation_plan_deadline_at = NULL WHERE id = $1', [r.id]);
+    return { converted: false, reason: 'nothing_used' };
+  }
+  return convertPlanTx(tx, x.world_id, x.company_id, w.reg.param<number>('finance.revolving_saturation_plan_duration_choice.default_annate'), `auto:${r.id}`, at, true);
 }

@@ -1,0 +1,53 @@
+PASS desktop OE-007 startup: rating BBB 65 dinamico
+PASS desktop OE-007 patrimonio prudenziale base operativa
+PASS desktop OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, finanziamento non approvabile
+shot desktop-51-startup-rifiuto
+revenue  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL desktop FIXTURE ricavi dell'annata 1
+PASS mobile OE-007 startup: rating BBB 65 dinamico
+PASS mobile OE-007 patrimonio prudenziale base operativa
+PASS mobile OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, finanziamento non approvabile
+shot mobile-51-startup-rifiuto
+revenue  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL mobile FIXTURE ricavi dell'annata 1
+drain  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL FIXTURE avanzamento eventi fino alla chiusura dell'annata 1
+FAIL desktop OE-007 rating aggiornato alla chiusura dell'annata 1 (A, una classe)
+PASS desktop OE-030 importo oltre LTV: verifica fallita con il motivo
+shot desktop-ERRORE-2
+FAIL desktop fase 2 senza eccezioni — Locator.wait_for: Timeout 15000ms exceeded.
+withdraw  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL desktop FIXTURE prelievo dei soci (liquidità a zero)
+FAIL mobile OE-007 rating aggiornato alla chiusura dell'annata 1 (A, una classe)
+PASS mobile OE-030 importo oltre LTV: verifica fallita con il motivo
+shot mobile-ERRORE-2
+FAIL mobile fase 2 senza eccezioni — Locator.wait_for: Timeout 15000ms exceeded.
+withdraw  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL mobile FIXTURE prelievo dei soci (liquidità a zero)
+drain  Error: atteso 1 risultato, ottenuti 0: SELECT m.company_id, co.world_id, u.id AS user_id FROM users u JOIN company_memb
+    at one (/home/claude/oliveempire/packages/database/src/db.ts:81:31)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async main (/home/claude/oliveempire/scripts/m04/e2e-fixture-pipeline.ts:36:13)
+FAIL FIXTURE avanzamento eventi oltre scadenza e grace
+FAIL desktop OE-090 insolvente: rata oltre la grace, nuovo credito bloccato
+shot desktop-ERRORE-3
+FAIL desktop fase 3 senza eccezioni — Locator.scroll_into_view_if_needed: Timeout 30000ms exceeded.
+FAIL mobile OE-090 insolvente: rata oltre la grace, nuovo credito bloccato
+shot mobile-ERRORE-3
+FAIL mobile fase 3 senza eccezioni — Locator.scroll_into_view_if_needed: Timeout 30000ms exceeded.
+RISULTATO 8/22

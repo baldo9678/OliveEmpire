@@ -1,6 +1,6 @@
 # Manifest mockup OE-001…OE-100
 
-Generato da `scripts/m11/ux-manifest.py` sul commit `fa12a9a`. Fonte dei percorsi attesi: `docs/UX_Registry.json` (campo `mockup`).
+Generato da `scripts/m11/ux-manifest.py` sul commit `e6f6634`. Fonte dei percorsi attesi: `docs/UX_Registry.json` (campo `mockup`).
 Il manifest controlla presenza, collocazione, nome e formato. Non apre le immagini e non sostituisce l'audit grafico (M12): ogni schermata resta `non_auditata`.
 
 ## Riepilogo

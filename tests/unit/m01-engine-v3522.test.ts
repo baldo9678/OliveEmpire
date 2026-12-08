@@ -185,7 +185,7 @@ describe('M01-c: ordine degli eventi a parità di istante (Master §2)', () => {
     expect(o.SEASON_CLOSE).toBeLessThan(o.SEASON_OPEN);
     expect(o.SEASON_OPEN).toBeLessThan(o.SCHEDULED_START);
     expect(BARRIER_EVENTS_V3522).toEqual(['SEASON_CLOSE', 'SEASON_OPEN']);
-    expect(eventSpec('SEASON_CLOSE')).toEqual({ priority: o.SEASON_CLOSE, isBarrier: true });
+    expect(eventSpec('SEASON_CLOSE')).toEqual({ priority: o.SEASON_CLOSE, isBarrier: true, suspendable: false });
   });
   it('tutti i tipi elencati dal Master §2 sono presenti', () => {
     for (const t of ['AGRICULTURE_UPDATE', 'WEATHER_UPDATE', 'OPERATION_OUTPUT_TICK', 'OPERATION_COMPLETE', 'FERMENTATION_COMPLETE', 'MARKET_PRICE_UPDATE',

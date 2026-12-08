@@ -4,6 +4,7 @@ import {
   ACCOUNT, cultivarHarvestWindows, cultivarOperationWindows, eventSpec, plotAge, seasonBounds, seasonPosition, type Tech, type Tier,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { premiumActive } from './premium';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
@@ -249,7 +250,7 @@ export async function deliverFreshLots(pool: pg.Pool, i: { companyId: string; de
 }
 
 // ------------------------------------------------------------------------------------------------ OE-095 Premium
-/** Calendario avanzato: orizzonte `clock.premium_schedule_days`; consultazione. La pianificazione futura richiede l'abbonamento Premium (M10). */
+/** Calendario avanzato (OE-095): orizzonte `clock.premium_schedule_days`; con Premium attivo le annate successive nell'orizzonte sono programmabili (M11-S02). */
 export async function premiumCalendar(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const days = w.reg.param<number>('clock.premium_schedule_days');
@@ -258,13 +259,15 @@ export async function premiumCalendar(q: Queryable, worldId: string, companyId: 
   const seasons: Array<{ seasonNo: number; startsAt: string; endsAt: string }> = [];
   for (let s = sp.season; ; s++) { const b = seasonBounds(w.clock, w.epoch, s); if (b.startsAt.getTime() > until.getTime()) break; seasons.push({ seasonNo: s, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString() }); }
   const passes = await many<{ pass_id: string; plot_id: string; status: string; segments: Array<{ from: string; to: string }>; cost_eur: string }>(q,
-    `SELECT pass_id, plot_id, status, segments, cost_eur::text FROM agri_passes WHERE company_id = $1 AND status IN ('authorized','running')`, [companyId]);
+    `SELECT pass_id, plot_id, status, segments, cost_eur::text, season_no FROM agri_passes WHERE company_id = $1 AND status IN ('authorized','running')`, [companyId]);
   const orders = await many<{ sku: string; deliver_at: Date; total_eur: string }>(q, `SELECT sku, deliver_at, total_eur::text FROM agri_material_orders WHERE company_id = $1 AND status = 'ordered' AND deliver_at <= $2`, [companyId, until]);
   const reserved = await one<{ r: string }>(q, `SELECT coalesce(sum(amount),0)::text AS r FROM cash_reservations WHERE company_id = $1 AND state = 'active'`, [companyId]);
+  const prem = await premiumActive(q, companyId, now);
   const cash = await one<{ b: string }>(q, `SELECT balance::text AS b FROM accounts WHERE company_id = $1 AND code = '1000'`, [companyId]);
   return {
     horizonDays: days, until: until.toISOString(), seasons,
-    entitlement: { status: 'unavailable', reason: 'Abbonamento Premium non ancora attivo nel motore 3.5.22 (modulo M10): consultazione disponibile, nuove programmazioni future non autorizzabili' },
+    entitlement: prem.active ? { status: 'active', reason: null, validUntil: prem.validUntil } : { status: 'base', reason: 'Piano Base: consultazione dell’orizzonte; programmare le annate successive richiede Premium (attivazione solo amministrativa per test)', validUntil: null },
+    plannableSeasons: prem.active ? seasons.filter((x) => x.seasonNo > sp.season).map((x) => x.seasonNo) : [],
     items: [...passes.map((p) => ({ type: 'pass', label: `${p.pass_id}`, plotId: p.plot_id, at: p.segments[0]?.from ?? null, until: p.segments[p.segments.length - 1]?.to ?? null, costEur: p.cost_eur })),
       ...orders.map((o) => ({ type: 'delivery', label: `Consegna ${o.sku}`, plotId: null, at: o.deliver_at.toISOString(), until: null, costEur: o.total_eur }))].sort((a, b) => String(a.at).localeCompare(String(b.at))),
     funds: { cashEur: cash.b, reservedEur: reserved.r, availableEur: D(cash.b).minus(reserved.r).toFixed(2), conflict: D(cash.b).lt(reserved.r) },

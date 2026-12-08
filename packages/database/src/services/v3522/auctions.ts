@@ -117,8 +117,8 @@ async function plotInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock
     `SELECT id, company_id, world_id, district_id, sku, cultivar, tech, ha::text, purchase_age, acquired_season_no, origin, transfers FROM agri_plots WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
   if (!p || p.world_id !== w.id) return null;
   const season = seasonPosition(w.clock, w.epoch, now).season;
-  const st = await one<{ health: string; fertility: string; reserves: string; renewed_season_no: number | null; renewal_age: number | null }>(q,
-    `SELECT health::text, fertility::text, reserves::text, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [p.id]);
+  const st = await one<{ health: string; fertility: string; reserves: string; renewed_season_no: number | null; renewal_age: number | null; paused_annate: number }>(q,
+    `SELECT health::text, fertility::text, reserves::text, renewed_season_no, renewal_age, paused_annate FROM agri_plot_state WHERE plot_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [p.id]);
   const blockers: string[] = [];
   if (p.origin === 'starter_grant') blockers.push('Concessione starter gratuita: non cedibile, vendibile o messa all’asta');
   if (await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND status IN ('proposed','authorized','running','blocked')`, [p.id])) blockers.push('Lavorazioni agricole autorizzate o in corso');
@@ -132,7 +132,7 @@ async function plotInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock
   { const enc = m09s02Active(w) ? await pendingEncumbrance(q, p.id) : await encumbranceBlocker(q, p.id); if (enc) blockers.push(enc); } // 3.5.22.11 (MIG-DISC-36)
   if (!basis) blockers.push(`Annata ${season} avviata e raccolto non chiuso: cessione solo prima delle lavorazioni dell’annata o a raccolta completata`);
   const book = await plotBook(q, p.id);
-  const age = plotAge(p.purchase_age, p.acquired_season_no, season, { seasonNo: st.renewed_season_no, age: st.renewal_age });
+  const age = plotAge(p.purchase_age, p.acquired_season_no + st.paused_annate, season, { seasonNo: st.renewed_season_no, age: st.renewal_age });
   return { assetType: 'agri_plot', id: p.id, companyId: p.company_id, districtId: p.district_id, feeKey: 'market.p2p_fee_land', blockers,
     label: `${p.sku} · ${p.cultivar} ${p.tech} · ${Number(p.ha)} ha`,
     snapshot: { sku: p.sku, cultivar: p.cultivar, tech: p.tech, ha: p.ha, ageAnnate: age, seasonNo: season, basis, health: Number(st.health), fertility: Number(st.fertility), reserves: Number(st.reserves),

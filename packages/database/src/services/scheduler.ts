@@ -36,6 +36,8 @@ export interface ScheduleInput {
    */
   priority?: number;
   isBarrier?: boolean;
+  /** Evento interno sospendibile durante la vacanza dell'azienda (3.5.22.14). */
+  suspendable?: boolean;
 }
 
 /** Programma un evento. Idempotente su (world_id, idempotency_key). Restituisce l'id. */
@@ -43,14 +45,17 @@ export async function scheduleEvent(q: Queryable, e: ScheduleInput): Promise<str
   const priority = e.priority ?? eventPriorities[e.type as EventType];
   if (priority === undefined) throw new Error(`Tipo evento sconosciuto: ${e.type}`);
   const isBarrier = e.isBarrier ?? barrierEventTypes.includes(e.type as EventType);
+  // M11-S02: un evento interno di un'azienda in vacanza nasce sospeso (riprogrammato al rientro).
+  const heldBy = e.companyId && e.suspendable
+    ? (await maybeOne<{ id: string }>(q, `SELECT id FROM acct_vacations WHERE company_id = $1 AND status = 'active'`, [e.companyId]))?.id ?? null : null;
   const inserted = await maybeOne<{ id: string }>(
     q,
-    `INSERT INTO scheduled_events(world_id, company_id, type, execute_at, priority, is_barrier, payload, idempotency_key, max_attempts)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    `INSERT INTO scheduled_events(world_id, company_id, type, execute_at, priority, is_barrier, payload, idempotency_key, max_attempts, held_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      ON CONFLICT (world_id, idempotency_key) DO NOTHING
      RETURNING id`,
     [e.worldId, e.companyId ?? null, e.type, e.executeAt, priority, isBarrier,
-     JSON.stringify(e.payload ?? {}), e.idempotencyKey, e.maxAttempts ?? 5],
+     JSON.stringify(e.payload ?? {}), e.idempotencyKey, e.maxAttempts ?? 5, heldBy],
   );
   if (inserted) return inserted.id;
   const existing = await maybeOne<{ id: string }>(
@@ -125,12 +130,14 @@ export async function claimNext(
           WHERE e.status = 'pending'
             AND e.execute_at <= $1
             AND e.available_at <= $1
+            AND e.held_by IS NULL
             AND e.world_id IN (SELECT id FROM worlds WHERE engine_version = $4)
             AND ${opts.worldId ? 'e.world_id = $5' : `e.world_id NOT IN (SELECT id FROM worlds WHERE kind = 'tutorial')`}
             AND NOT EXISTS (
               SELECT 1 FROM scheduled_events b
                WHERE b.world_id = e.world_id
                  AND b.status IN ('pending','running')
+                 AND b.held_by IS NULL
                  AND (b.is_barrier OR e.is_barrier)
                  AND (b.execute_at, b.priority, b.seq) < (e.execute_at, e.priority, e.seq)
             )

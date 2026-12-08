@@ -1,5 +1,5 @@
 """
-M11-S01 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) su un mondo nuovo 3.5.22.13.
+M11-S01 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) su un mondo nuovo 3.5.22.13 (aggiornato alla 3.5.22.14).
 
 Percorso: onboarding dall'interfaccia; OE-038 Profilo e modalità vacanza (azienda, piano Base senza pagamenti, sessioni,
 inattività senza eliminazione, guardie della vacanza, attivazione bloccata con motivo dal server, anteprima OE-096 del
@@ -57,13 +57,13 @@ with sync_playwright() as p:
     nav_h1(A, "/azienda", "Profilo e modalità vacanza")
     A.wait_for_selector("text=Modalità vacanza", timeout=15000)
     check("OE-038 piano Base", A.locator("text=Base").count() >= 1)
-    check("OE-038 abbonamento non acquistabile con motivo", A.locator("text=Nessun sistema di pagamento").count() >= 1)
+    check("OE-038 abbonamento non acquistabile con motivo (3.5.22.14: solo amministrativo per test)", A.locator("text=nessun pagamento").count() >= 1)
     check("OE-038 sessione corrente", A.locator("text=Questa sessione").count() == 1)
     check("OE-038 inattività: soglia 90 giorni, eliminazione non attiva", A.locator("text=90 giorni").count() >= 1 and A.locator("text=Eliminazione per inattività").count() >= 1)
-    check("OE-038 budget vacanza 28/365 e massimo 14", A.locator("text=28 giorni / 365").count() == 1 and A.locator("text=14 giorni consecutivi").count() == 1)
+    check("OE-038 budget vacanza in ore reali: 336 h consecutive, 672 h su 365 giorni (3.5.22.14)", A.locator("text=Massimo consecutivo").count() == 1 and A.locator("text=Budget mobile (365 giorni)").count() == 1)
     check("OE-038 guardia: fornitura in consegna bloccante", A.locator("text=Bloccante (1)").count() >= 1)
-    check("OE-038 attivazione bloccata con motivo dal server", A.locator("text=meccanismo di congelamento").count() >= 1)
-    check("OE-038 nessun pulsante di attivazione operativo", A.get_by_role("button", name="Attiva modalità vacanza").count() == 0)
+    check("OE-038 attivazione bloccata con motivo dal server (fornitura in consegna)", A.locator("text=Attiva modalità vacanza").count() >= 1 and A.locator("text=Bloccante (1)").count() >= 1)
+    check("OE-038 nessun pulsante di attivazione operativo finché bloccata", A.get_by_role("button", name="Attiva modalità vacanza").count() == 0)
     check("OE-096 anteprima del rientro con perdita al costo storico", A.locator("text=Rientro dalla vacanza").count() == 1 and A.locator("text=Perdita alimentare al costo storico").count() == 1)
     shot(A, tag, "oe038-profilo")
     A.locator("section", has_text="Modalità vacanza").last.scroll_into_view_if_needed(); shot(A, tag, "oe038-vacanza")
@@ -75,8 +75,8 @@ with sync_playwright() as p:
     A.get_by_role("dialog").get_by_role("button", name="Revoca").click(); A.wait_for_selector("text=Sessione revocata", timeout=15000)
     st2 = ctx2.request.get(f"{BASE}/api/v1/account", headers={"authorization": f"Bearer {token2}"}).status
     check("sessione revocata non autentica più", st2 == 401, str(st2))
-    st, r = api(A, "POST", "/account/vacation", {"days": 7})
-    check("attivazione via API rifiutata dal server", st == 409 and r["error"]["details"]["reason"] in ("INBOUND_DELIVERIES", "VACATION_FREEZE_PENDING"), str(r))
+    st, r = api(A, "POST", "/account/vacation", {"hours": 7})
+    check("attivazione via API rifiutata dal server", st == 409 and r["error"]["details"]["reason"] == "INBOUND_DELIVERIES", str(r))
     check("desktop nessun overflow", overflow(A) <= 0, str(overflow(A)))
     check("desktop nessun errore JavaScript", not errors, "; ".join(errors[:3]))
 

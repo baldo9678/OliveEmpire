@@ -6,6 +6,7 @@ import {
   type AgriMachine,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { vacationCompanyIds } from './vacation-state';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
@@ -210,6 +211,9 @@ export async function chargeAgriAssetsForSeason(tx: Tx, worldId: string, seasonN
     // dopo una cessione del terreno: vita residua (M07-S02)
     items.push({ type: 'irrigation', id: r.plot_id, companyId: r.company_id, capex: r.owner_cost_eur ?? r.capex_eur, maintBase: r.capex_eur, life: r.life_annate ?? w.reg.param<number>('agriculture.irrigation.life_annate'), depreciated: r.depreciated_eur, maintFrac: w.reg.param<number>('agriculture.irrigation.maintenance_fraction') });
   }
+  // M11-S02: nessun ammortamento né manutenzione per le aziende in vacanza alla chiusura (attività interne sospese)
+  const vac = await vacationCompanyIds(tx, worldId, at);
+  for (let k = items.length - 1; k >= 0; k--) if (vac.has(items[k]!.companyId)) items.splice(k, 1);
   let n = 0;
   for (const it of items) {
     const dep = D(it.capex).div(it.life).toDecimalPlaces(2);

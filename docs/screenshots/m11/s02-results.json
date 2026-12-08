@@ -1,0 +1,174 @@
+[
+ {
+  "check": "vacanza attivata dalla UI (frazione di ora)",
+  "ok": true
+ },
+ {
+  "check": "banner: attività interne sospese, rientro automatico",
+  "ok": true
+ },
+ {
+  "check": "comandi di gioco rifiutati dal server in vacanza",
+  "ok": true
+ },
+ {
+  "check": "letture ammesse in vacanza",
+  "ok": true
+ },
+ {
+  "check": "OE-096 esito reale: rientro anticipato",
+  "ok": true
+ },
+ {
+  "check": "«Torna al gioco» registra la presa visione",
+  "ok": true
+ },
+ {
+  "check": "ore effettive scalate senza arrotondamento a giornate",
+  "ok": true
+ },
+ {
+  "check": "seconda vacanza di 2 h attiva",
+  "ok": true
+ },
+ {
+  "check": "Base: programmazione futura bloccata con motivo",
+  "ok": true
+ },
+ {
+  "check": "nessuna attivazione via API /account/subscription",
+  "ok": true
+ },
+ {
+  "check": "nessuna attivazione via API /account/premium",
+  "ok": true
+ },
+ {
+  "check": "nessuna attivazione via API /admin/premium",
+  "ok": true
+ },
+ {
+  "check": "attivazione amministrativa di test (audit)",
+  "ok": true
+ },
+ {
+  "check": "Premium attivo nel calendario",
+  "ok": true
+ },
+ {
+  "check": "dialogo dell’annata successiva (Premium)",
+  "ok": true
+ },
+ {
+  "check": "trattamento dell’annata successiva autorizzato",
+  "ok": true
+ },
+ {
+  "check": "piano Premium visibile solo per P",
+  "ok": true
+ },
+ {
+  "check": "chiusura dell’annata 1 elaborata",
+  "ok": true
+ },
+ {
+  "check": "rientro automatico elaborato offline",
+  "ok": true
+ },
+ {
+  "check": "OE-096 esito del rientro automatico",
+  "ok": true
+ },
+ {
+  "check": "fixture: quattro revisioni sature (m11s2f11)",
+  "ok": true
+ },
+ {
+  "check": "scheda del fido: scadenza delle 24 ore e default 12 annate",
+  "ok": true
+ },
+ {
+  "check": "fixture: quattro revisioni sature (m11s2f21)",
+  "ok": true
+ },
+ {
+  "check": "scheda del fido: scadenza delle 24 ore e default 12 annate",
+  "ok": true
+ },
+ {
+  "check": "F1: piano in 6 annate scelto dalla UI",
+  "ok": true
+ },
+ {
+  "check": "F1: scheda mostra il piano in corso, nessuna nuova scelta",
+  "ok": true
+ },
+ {
+  "check": "F2: conversione automatica in 12 annate sull’utilizzato",
+  "ok": true
+ },
+ {
+  "check": "F2: un solo piano (nessuna duplicazione)",
+  "ok": true
+ },
+ {
+  "check": "F2: scheda del fido con piano in corso e conversione nei movimenti",
+  "ok": true
+ },
+ {
+  "check": "F2: scelta dopo la conversione rifiutata",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile (m11s2a17)",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile (m11s2p17)",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile (m11s2f11)",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile (m11s2f21)",
+  "ok": true
+ },
+ {
+  "check": "desktop nessun overflow",
+  "ok": true
+ },
+ {
+  "check": "desktop nessun overflow",
+  "ok": true
+ },
+ {
+  "check": "desktop nessun overflow",
+  "ok": true
+ },
+ {
+  "check": "desktop nessun overflow",
+  "ok": true
+ },
+ {
+  "check": "mobile: accesso",
+  "ok": true
+ },
+ {
+  "check": "mobile oe038 senza overflow",
+  "ok": true
+ },
+ {
+  "check": "mobile fido senza overflow",
+  "ok": true
+ },
+ {
+  "check": "mobile premium senza overflow",
+  "ok": true
+ },
+ {
+  "check": "nessun errore JavaScript",
+  "ok": true
+ }
+]

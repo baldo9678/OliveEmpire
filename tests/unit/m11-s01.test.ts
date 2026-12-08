@@ -39,7 +39,7 @@ describe('Piano da saturazione: termini del registro', () => {
   it('capitale = utilizzato, durata 4–12, tasso fisso 6%, alla francese', () => {
     expect(reg.param('finance.revolving_saturation_plan_terms.amortization')).toBe('french');
     expect(reg.param('finance.revolving_saturation_plan_terms.revolving_draws_during_plan')).toBe(false);
-    expect(reg.isPending('finance.revolving_saturation_plan_duration_choice')).toBe(true);
+    expect(reg.param('finance.revolving_saturation_plan_duration_choice.default_annate')).toBe(12);
     const p = restructuringPlan(reg, D('9000'), 6, new Date('2026-12-08T00:00:00Z'));
     expect([p.rate, p.plan.length]).toEqual([0.06, 6]);
     expect(p.plan.reduce((a, r) => a.plus(r.principalEur), D(0)).toFixed(2)).toBe('9000.00');
