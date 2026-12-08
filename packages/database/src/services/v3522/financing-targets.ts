@@ -3,6 +3,8 @@
  * finalità, garanzia e vita utile dal bene indicato con le stesse funzioni dei servizi d'acquisto; nessuna scrittura.
  * Al commit l'acquisto ricalcola tutto: il preventivo è informativo (preventivo obsoleto → nuova verifica).
  */
+import { machineFinanceableLife } from './credit';
+import { m09s02Active } from './management';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import { complexValue, expansionQuote, inoxUpgradeQuote, machinePurchaseQuote, machineUpgradeCost, seasonPosition, siloBlockSpec, siloUpgradeQuote, undergroundPrepCost } from '@olive/simulation/v3522';
@@ -46,19 +48,21 @@ export async function purchaseFinancingQuote(q: Queryable, worldId: string, comp
         collateral: asset('site_expansion', s.id, { owned: s.tenure === 'owned', onRentedProperty: s.tenure !== 'owned' }) };
     } else if (t.kind === 'machine') {
       const mq = machinePurchaseQuote(w.reg, t.family, t.level, await historicalCapacity(q, companyId, t.family));
-      p = { purpose: 'new_machine', assetAccount: '1530', sourceType: 'ind_asset', sourceRef: NEW, assetPriceEur: toMoneyString(mq.totalEur), assetLifeAnnate: null, collateral: asset('ind_asset', NEW) };
+      const ml = m09s02Active(w) ? await machineFinanceableLife(q, w, companyId, t.family, '0') : null; // MIG-DISC-35: macchina nuova, ore residue = vita intera
+      p = { purpose: 'new_machine', assetAccount: '1530', sourceType: 'ind_asset', sourceRef: NEW, assetPriceEur: toMoneyString(mq.totalEur), assetLifeAnnate: ml?.annate ?? null, assetLifeNote: ml?.note ?? null, collateral: asset('ind_asset', NEW) };
     } else {
       p = { purpose: 'silo', assetAccount: '1530', sourceType: 'ind_asset', sourceRef: NEW, assetPriceEur: toMoneyString(siloBlockSpec(w.reg, t.level, !!t.underground).capexEur),
         assetLifeAnnate: w.reg.param<number>('industry.silo.life_annate'), collateral: asset('ind_asset', NEW) };
     }
   } else if (t.kind === 'upgrade') {
-    const a = await maybeOne<{ id: string; kind: string; family: string | null; level: number; underground: boolean; acquired_season_no: number }>(q,
-      'SELECT id, kind, family, level, underground, acquired_season_no FROM ind_assets WHERE id = $1 AND company_id = $2 AND world_id = $3', [t.assetId, companyId, worldId]);
+    const a = await maybeOne<{ id: string; kind: string; family: string | null; level: number; underground: boolean; acquired_season_no: number; structural_used_h: string }>(q,
+      'SELECT id, kind, family, level, underground, acquired_season_no, structural_used_h::text FROM ind_assets WHERE id = $1 AND company_id = $2 AND world_id = $3', [t.assetId, companyId, worldId]);
     if (!a) throw new DomainError('NOT_FOUND', 'Asset inesistente');
     const to = a.level + 1;
     const cost = a.kind === 'machine' ? machineUpgradeCost(w.reg, a.family!, to) : a.kind === 'silo_block' ? siloUpgradeQuote(w.reg, a.level, to, a.underground).costEur : inoxUpgradeQuote(w.reg, a.level, to).costEur;
     const life = a.kind === 'machine' ? null : Math.max(0, w.reg.param<number>(a.kind === 'silo_block' ? 'industry.silo.life_annate' : 'industry.inox.life_annate') - (seasonPosition(w.clock, w.epoch, now).season - a.acquired_season_no));
-    p = { purpose: 'upgrade', assetAccount: '1530', sourceType: 'ind_upgrade', sourceRef: NEW, assetPriceEur: toMoneyString(cost), assetLifeAnnate: life, collateral: asset('asset_upgrade', a.id) };
+    const ml = a.kind === 'machine' && m09s02Active(w) ? await machineFinanceableLife(q, w, companyId, a.family!, a.structural_used_h) : null;
+    p = { purpose: 'upgrade', assetAccount: '1530', sourceType: 'ind_upgrade', sourceRef: NEW, assetPriceEur: toMoneyString(cost), assetLifeAnnate: ml ? ml.annate : life, assetLifeNote: ml?.note ?? null, collateral: asset('asset_upgrade', a.id) };
   } else {
     const rq = await renewalQuote(q, worldId, companyId, t.plotId, now);
     const starter = !!(await maybeOne(q, 'SELECT 1 FROM agri_plots WHERE id = $1 AND origin = \'starter_grant\'', [t.plotId]));

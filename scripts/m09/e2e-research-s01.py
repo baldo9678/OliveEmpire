@@ -1,6 +1,6 @@
 """
 M09-S01 — Verifica end-to-end in browser reale (desktop 1440x900, mobile 390x844 @2x) su un mondo nuovo 3.5.22.10:
-OE-008 Ricerca & Sviluppo (nessun centro, costruzione bloccata P0-10 con motivo, catalogo del centro dal Balance, aree),
+OE-008 Ricerca & Sviluppo (nessun centro; dalla 3.5.22.11 costruzione bloccata finché non c'è una sede di proprietà, catalogo del centro dal Balance, aree),
 OE-033 Albero delle tecnologie (7×10 nodi, stati, dettaglio, prerequisito, preventivo con blocco motivato),
 OE-032 Management (cinque ruoli, sei livelli, compatibilità HQ, assunzione bloccata M09-S02, costo amministrativo non addebitato).
 Nessuna FIXTURE: percorso di produzione. Prerequisiti: database isolato migrato, mondo creato con scripts/m08/create-world.ts,
@@ -43,9 +43,9 @@ def run(p, tag, vp, scale):
     # OE-008
     nav_h1(page, "/ricerca", "Ricerca")
     check(f"{tag} OE-008 nessun centro", page.locator("text=Nessun centro di ricerca").count() > 0)
-    check(f"{tag} OE-008 costruzione bloccata P0-10", page.locator("[data-locked-kind=parameter]", has_text="P0-10").count() > 0)
+    check(f"{tag} OE-008 costruzione bloccata senza sede di proprietà (3.5.22.11)", page.locator("[data-locked-kind=resource]", has_text="sede di proprietà").count() > 0)
     cat = page.locator("table", has=page.locator("caption", has_text="Livelli del centro"))
-    check(f"{tag} OE-008 catalogo centro dal Balance", cat.locator("tbody tr").count() == 5 and "75.000" in cat.inner_text() and "Non definita" in cat.inner_text(), cat.inner_text()[:200])
+    check(f"{tag} OE-008 catalogo centro dal Balance", cat.locator("tbody tr").count() == 5 and "75.000" in cat.inner_text() and "25 m²" in cat.inner_text() and "750 m²" in cat.inner_text(), cat.inner_text()[:200])
     areas = page.locator("table", has=page.locator("caption", has_text="prossimo livello per area"))
     check(f"{tag} OE-008 sette aree, livello 0, blocco motivato", areas.locator("tbody tr").count() == 7 and "centro di ricerca" in areas.inner_text().lower(), areas.inner_text()[:200])
     check(f"{tag} OE-008 nessuna ricerca in corso", page.locator("text=Nessuna ricerca in corso").count() > 0)
@@ -78,8 +78,8 @@ def run(p, tag, vp, scale):
     txt = t.inner_text()
     check(f"{tag} OE-032 COO livello 2: 15.000 €, bonus 3.750 €, 6 annate", "15.000" in txt and "3.750" in txt and "6 / 1 annate" in txt, txt[:300])
     check(f"{tag} OE-032 sei livelli", t.locator("tbody tr").count() == 6)
-    check(f"{tag} OE-032 assunzione bloccata M09-S02", page.locator("[data-locked-kind=not_implemented]", has_text="M09-S02").count() > 0)
-    check(f"{tag} OE-032 costo amministrativo non addebitato", page.locator("text=non ancora addebitato").count() > 0)
+    check(f"{tag} OE-032 assunzione bloccata senza HQ", page.locator("[data-locked-kind=resource]", has_text="HQ").count() > 0)
+    check(f"{tag} OE-032 costo amministrativo addebitato alla chiusura", page.locator("text=Addebitato alla chiusura (5300)").count() > 0)
     check(f"{tag} OE-032 nessun overflow orizzontale", overflow(page) <= 0, str(overflow(page)))
     shot(page, tag, "oe032-management")
     check(f"{tag} nessun errore JavaScript", not errors, "; ".join(errors)[:300])

@@ -1,8 +1,9 @@
 import { DomainError } from '@olive/shared';
+import { coverWithRevolving } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   ACCOUNT, BUILDING_KINDS, MACHINE_FAMILIES, buildingCost, buildingMaxLevel, buildingSeasonCharges, complexValue, districtById, eventSpec, expansionQuote,
-  inoxSpec, inoxUpgradeQuote, machineArea, machineNominal, machinePurchaseQuote, machineRatePerRealH, machineSpec, machineTechnicalCost, machineUpgradeCost,
+  inoxSpec, inoxUpgradeQuote, machineArea, machineInBenefit, machineNominal, machinePurchaseQuote, machineRatePerRealH, machineSpec, machineTechnicalCost, machineUpgradeCost,
   machineMaintenanceCost, machineUsageDepreciation, maxSites, npcOffer, officeCapacity, productionUsableM2, rentQuote, revisionQuote, seasonPosition, siloBlockSpec, siloUpgradeQuote,
   slotLimits, structuralAfterUpgrade, tankSeasonCharges, undergroundGate, undergroundPrepCost, unlockedLevels, upgradeDurationH, warehousePallets,
   type BuildingKind, type Levels,
@@ -10,6 +11,8 @@ import {
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
+import { machineFinanceableLife } from './credit';
+import { m09s02Active } from './management';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
@@ -46,12 +49,12 @@ export interface SiteRow {
 export interface AssetRow {
   id: string; site_id: string; company_id: string; world_id: string; kind: 'machine' | 'silo_block' | 'inox'; family: string | null; level: number; underground: boolean;
   area_m2: string; underground_m2: string; status: string; ready_at: Date | null; condition: string; work_h: string; structural_used_h: string; revisions: number;
-  capacity_counted: string; technical_eur: string; capex_eur: string; premium_factor: string; depreciated_eur: string; acquired_at: Date; acquired_season_no: number;
+  capacity_counted: string; technical_eur: string; capex_eur: string; premium_factor: string; depreciated_eur: string; acquired_at: Date; acquired_season_no: number; in_level?: number;
 }
 export const SITE_COLS = `id, world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, land_eur::text, building_eur::text,
   depreciated_eur::text, underground_prepared_m2::text, acquired_at, acquired_season_no`;
 export const ASSET_COLS = `id, site_id, company_id, world_id, kind, family, level, underground, area_m2::text, underground_m2::text, status, ready_at, condition::text, work_h::text,
-  structural_used_h::text, revisions, capacity_counted::text, technical_eur::text, capex_eur::text, premium_factor::text, depreciated_eur::text, acquired_at, acquired_season_no`;
+  structural_used_h::text, revisions, capacity_counted::text, technical_eur::text, capex_eur::text, premium_factor::text, depreciated_eur::text, acquired_at, acquired_season_no, in_level`;
 
 export async function playerLevel(q: Queryable, companyId: string): Promise<number> {
   return (await one<{ player_level: number }>(q, 'SELECT player_level FROM companies WHERE id = $1', [companyId])).player_level;
@@ -99,9 +102,10 @@ async function assetDto(w: WorldV3522, a: AssetRow, now: Date) {
     bookValueEur: money(D(a.capex_eur).minus(a.depreciated_eur)), revisions: a.revisions, acquiredAt: a.acquired_at.toISOString() };
   if (a.kind === 'machine') {
     const s = machineSpec(w.reg, a.family!); const used = Number(a.structural_used_h) / s.life_work_h;
-    const op = a.status === 'active';
+    const op = a.status === 'active'; const inb = machineInBenefit(w.reg, a.in_level ?? 0); // retrofit installato (livelli senza componente fisica: vedi pipeline)
     return { ...base, nominal: machineNominal(w.reg, a.family!, a.level), unit: s.capacity_unit, workH: Number(a.work_h), structuralUsedH: Number(a.structural_used_h), lifeWorkH: s.life_work_h,
-      residualLifeFraction: Math.max(0, 1 - used), ratePerRealH: op ? machineRatePerRealH(w.reg, w.clock, a.family!, a.level, Number(a.condition), used).toNumber() : 0,
+      inLevel: a.in_level ?? 0, inBenefit: inb,
+      residualLifeFraction: Math.max(0, 1 - used), ratePerRealH: op ? machineRatePerRealH(w.reg, w.clock, a.family!, a.level, Number(a.condition), used).times(1 + inb.capacity).toNumber() : 0,
       processEurPerInput: s.process_eur_per_input ? s.process_eur_per_input[a.level - 1] : null, operational: op, now: now.toISOString() };
   }
   if (a.kind === 'silo_block') { const b = siloBlockSpec(w.reg, a.level, a.underground); return { ...base, tanks: b.tanks, tankKg: b.tankKg.toNumber(), totalKg: b.totalKg.toNumber(), lifeAnnate: w.reg.param<number>('industry.silo.life_annate') }; }
@@ -415,9 +419,14 @@ export async function payCapex(tx: Tx, companyId: string, eventId: string, at: D
 }
 
 /** Pagamento di un acquisto industriale immediato, in contanti o con finanziamento strumentale (garanzia: il bene acquistato). */
-export async function payCapexFinanced(tx: Tx, worldId: string, companyId: string, assetId: string, at: Date, amount: Decimal, description: string, financing: FinancingRequest | undefined, f: { purpose: string; assetLifeAnnate: number | null }) {
+/** MIG-DISC-35 (mondi 3.5.22.11): vita finanziabile della macchina dalle ore residue e dall'utilizzo storico della famiglia. */
+async function machineLifeFor(q: Queryable, w: WorldV3522, companyId: string, family: string, usedH: string): Promise<{ assetLifeAnnate: number | null; assetLifeNote: string | null }> {
+  if (!m09s02Active(w)) return { assetLifeAnnate: null, assetLifeNote: null };
+  const ml = await machineFinanceableLife(q, w, companyId, family, usedH); return { assetLifeAnnate: ml.annate, assetLifeNote: ml.note };
+}
+export async function payCapexFinanced(tx: Tx, worldId: string, companyId: string, assetId: string, at: Date, amount: Decimal, description: string, financing: FinancingRequest | undefined, f: { purpose: string; assetLifeAnnate: number | null; assetLifeNote?: string | null }) {
   if (!financing) return payCapex(tx, companyId, `ind-asset:${assetId}`, at, amount, description);
-  await commitFinancing(tx, worldId, companyId, { purpose: f.purpose, assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: 'ind_asset', sourceRef: assetId, assetPriceEur: money(amount), assetLifeAnnate: f.assetLifeAnnate,
+  await commitFinancing(tx, worldId, companyId, { purpose: f.purpose, assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: 'ind_asset', sourceRef: assetId, assetPriceEur: money(amount), assetLifeAnnate: f.assetLifeAnnate, assetLifeNote: f.assetLifeNote ?? null,
     collateral: { kind: 'ind_asset', assetRef: assetId, componentRef: assetId, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, financing, at);
   const pay = await settlePurchase(tx, { companyId, sourceType: 'ind_asset', sourceRef: assetId, totalEur: money(amount), at, cash: null, verify: { owned: true } });
   await postEntry(tx, { companyId, eventId: `ind-asset:${assetId}`, postingKey: 'capex', effectiveAt: at, description: `${description} con finanziamento strumentale`, lines: [{ accountCode: MACHINE_ASSET_ACCOUNT, debit: money(amount) }, ...pay.lines] });
@@ -442,7 +451,7 @@ export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; 
     const a = await insertAsset(tx, w, { companyId: i.companyId, siteId: s.id, kind: 'machine', family: i.family, level: i.level, areaM2: machineArea(w.reg, i.family, i.level), status: readyAt ? 'installing' : 'active',
       readyAt, capacityCounted: D(machineNominal(w.reg, i.family, i.level)), technical: qte.technicalEur, capex: qte.totalEur, premium: qte.premiumFactor, now: i.now, idempotencyKey: i.idempotencyKey });
     await payCapexFinanced(tx, i.worldId, i.companyId, a.id, i.now, qte.totalEur, `Acquisto macchina ${i.family}${i.level} (premio storico ×${qte.premiumFactor.toFixed(4)})`, i.financing,
-      { purpose: 'new_machine', assetLifeAnnate: null });
+      { purpose: 'new_machine', ...(await machineLifeFor(tx, w, i.companyId, i.family, '0')) });
     if (readyAt) await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_ASSET_READY', ...eventSpec('IND_ASSET_READY'), executeAt: readyAt, payload: { assetId: a.id }, idempotencyKey: `ind-asset-ready:${a.id}` });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_MACHINE_BOUGHT', aggregateType: 'ind_asset', aggregateId: a.id, payload: { family: i.family, level: i.level, totalEur: money(qte.totalEur) }, actor: `user:${i.userId}` });
     return { created: true, assetId: a.id, totalEur: money(qte.totalEur), readyAt: readyAt?.toISOString() ?? null };
@@ -529,8 +538,9 @@ export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; com
     const u = await one<{ id: string }>(tx, `INSERT INTO ind_upgrades(world_id, company_id, asset_id, from_level, to_level, cost_eur, area_after_m2, started_at, ready_at, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [i.worldId, i.companyId, a.id, a.level, to, money(cost), area.toString(), i.now, readyAt, i.idempotencyKey]);
     if (i.financing) { // M08-S03: finanziamento strumentale dell'upgrade (garanzia: il solo upgrade, nessun rifinanziamento del bene già posseduto)
-      const life = a.kind === 'machine' ? null : Math.max(0, w.reg.param<number>(a.kind === 'silo_block' ? 'industry.silo.life_annate' : 'industry.inox.life_annate') - (seasonPosition(w.clock, w.epoch, i.now).season - a.acquired_season_no));
-      await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'upgrade', assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: SRC.upgrade, sourceRef: u.id, assetPriceEur: money(cost), assetLifeAnnate: life,
+      const ml = a.kind === 'machine' ? await machineLifeFor(tx, w, i.companyId, a.family!, a.structural_used_h) : null;
+      const life = ml ? ml.assetLifeAnnate : Math.max(0, w.reg.param<number>(a.kind === 'silo_block' ? 'industry.silo.life_annate' : 'industry.inox.life_annate') - (seasonPosition(w.clock, w.epoch, i.now).season - a.acquired_season_no));
+      await commitFinancing(tx, i.worldId, i.companyId, { purpose: 'upgrade', assetAccount: MACHINE_ASSET_ACCOUNT, sourceType: SRC.upgrade, sourceRef: u.id, assetPriceEur: money(cost), assetLifeAnnate: life, assetLifeNote: ml?.assetLifeNote ?? null,
         collateral: { kind: 'asset_upgrade', assetRef: a.id, componentRef: u.id, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null } }, i.financing, i.now);
     } else {
       const res = await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: SRC.upgrade, sourceId: u.id, amount: money(cost) });
@@ -605,6 +615,7 @@ export async function chargeIndustryForSeason(tx: Tx, worldId: string, seasonNo:
       await tx.query(update, [id, money(dep)]);
     }
     if (maint.gt(0)) {
+      await coverWithRevolving(tx, { companyId, use: 'ordinary_maintenance', amountEur: maint, ref: `maint:${type}:${id}:${seasonNo}`, at });
       const cash = await lockOwnCash(tx, companyId);
       await postEntry(tx, { companyId, eventId: ev, postingKey: 'maintenance', effectiveAt: at, description: `Manutenzione ${label} annata ${seasonNo}`,
         lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(maint) }, { accountCode: cash.gte(maint) ? ACCOUNT.CASH : SUPPLIER_PAYABLE_ACCOUNT, credit: money(maint) }] });

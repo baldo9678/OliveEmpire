@@ -5,9 +5,9 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 | Campo | Valore |
 |---|---|
 | File | `docs/Olive_Empire_Balance_v3.5.22.json` |
-| meta.version / schema_version | 3.5.22.10 / 1 |
-| Hash canonico (sha256, chiavi ordinate) | `f4d94729cb086a4e8189185c9c2eac7a45ebadd405c96704a5e377e95288b5fc` |
-| sha256 del file | `0bcb71e2f53b2f975c8f5536ac2d11c507da11789fa33fd24d8e4f965f3773d3` |
+| meta.version / schema_version | 3.5.22.11 / 1 |
+| Hash canonico (sha256, chiavi ordinate) | `fdaf0c96fccaa0533260d045423fcea4b4cdfe7ed995a8e3660543bb69fd25f0` |
+| sha256 del file | `c8af2e9428c9287f746a3436c7b0aea74055e1dde7ba53d5c05b8aa5bf12c4f5` |
 | Esito validazione schema + semantica | **valido** |
 | Parametri pending (bloccanti) | 9 (7 presenti come null, 2 assenti) |
 | Percorsi null non pending (non applicabili) | 90 |
@@ -19,13 +19,13 @@ Generato da `pnpm m00:validate` (scripts/m00/validate-balance.ts). Non modificar
 |---:|---|---|---|
 | 1 | `agriculture.climate.historical_daily_data` | null | Observed/reanalysis climate not fetched; synthetic seed usable in tests only. |
 | 2 | `logistics.distance_matrix_km` | null | 48x48 fixed validated distance matrix absent; no invented route costs. |
-| 3 | `research.center_area_m2` | null | Research center space unresolved. |
-| 4 | `research.retrofit_prices` | null | Physical activation costs other than IN incremental percentages missing. |
-| 5 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
-| 6 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
-| 7 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
-| 8 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
-| 9 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 3 | `research.retrofit_prices.other_areas` | null | IN approved 3.5.22.11 (cumulative 20% of machine technical cost, upgrade duration, no life recovery); physical activation prices for AG, BI, PR, LG, CM, EN still missing: those retrofits stay blocked. |
+| 4 | `market.npc_offer_seed_required` | null | Finite supply and aggregate market D0/O calibration pending. |
+| 5 | `market.supplier_minimum_by_sku` | null | Minima not yet defined. |
+| 6 | `market.contract_quote_expiry_h` | null | Quote TTL not set; backend validates current state at commit regardless. |
+| 7 | `consortium.contract_deadline_rules` | assente | Deadline by product/season and exceptional board succession need explicit validated rules. |
+| 8 | `progression.p2p_anti_wash` | assente | Benchmark and abuse threshold need calibration. |
+| 9 | `finance.revolving_saturation_threshold` | null | Intermediate saturation threshold (persistent use level and duration that blocks increases and triggers the plan) not defined; saturation component inactive. |
 
 `param()` e `optional()` sollevano `PendingParameterError` su questi percorsi e su ogni sezione che li contiene; nessun fallback numerico.
 

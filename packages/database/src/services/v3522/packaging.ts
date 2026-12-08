@@ -233,7 +233,7 @@ export async function completePack(tx: Tx, jobId: string, at: Date): Promise<boo
     `SELECT id, world_id, company_id, site_id, family, input_lot_id, quantity::text, status, cost_eur::text, detail FROM ind_jobs WHERE id = $1 AND kind = 'pack' FOR UPDATE`, [jobId]);
   if (!j || j.status !== 'running') return false;
   const w = await loadWorldV3522(tx, j.world_id); const d = j.detail; const ev = `ind-job:${j.id}`;
-  const loadM = (ids: string[]) => many<Mach>(tx, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text FROM ind_assets WHERE id = ANY($1::uuid[])`, [ids]);
+  const loadM = (ids: string[]) => many<Mach>(tx, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text, in_level, coalesce((SELECT r.level FROM rd_levels r WHERE r.company_id = ind_assets.company_id AND r.area = 'IN'), 0) AS rd_in FROM ind_assets WHERE id = ANY($1::uuid[])`, [ids]);
   const workH = (await chargeWork(tx, w, await loadM(d.machines), D(d.cfRealH), at)).plus(d.stMachines.length ? await chargeWork(tx, w, await loadM(d.stMachines), D(d.stRealH), at) : D(0));
   await lockOwnCash(tx, j.company_id);
   if (D(j.cost_eur).gt(0)) {

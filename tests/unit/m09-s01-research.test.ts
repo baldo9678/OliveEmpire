@@ -23,8 +23,8 @@ describe('Ricerca', () => {
     expect(researchBenefit(reg, 'AG', 3)).toMatchObject({ L: 3, 'Riduz. costi controllabili': 0.035 });
     expect(researchBenefit(reg, 'IN', 10)).toMatchObject({ 'Retrofit incrementale % CAPEX base': 0.06 });
   });
-  it('centro: capex, opex, livello massimo e slot dal registro; superficie assente (P0-10)', () => {
-    expect(researchCenterSpec(reg, 2)).toEqual({ level: 2, capexEur: '75000.00', opexEur: '15000.00', maxResearchLevel: 4, slots: 2, areaM2: null });
+  it('centro: capex, opex, livello massimo, slot, superficie e terreno dal registro (P0-10 approvato 3.5.22.11)', () => {
+    expect(researchCenterSpec(reg, 2)).toEqual({ level: 2, capexEur: '75000.00', opexEur: '15000.00', maxResearchLevel: 4, slots: 2, areaM2: 60, landM2: 90 });
   });
   it('ammissibilità: sequenziale, un progetto per area, senza centro nessuno slot, livello massimo e slot del centro', () => {
     const c = (o: Partial<Parameters<typeof researchAdmissibility>[1]> = {}) => researchAdmissibility(reg, { area: 'AG', currentLevel: 0, projectActiveInArea: false, center: { level: 1 }, slotsUsed: 0, ...o });

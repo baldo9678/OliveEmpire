@@ -68,7 +68,7 @@ describe('Startup e snapshot', () => {
     expect(o.equity.prudential.operative).toBe(true);
     const r = await post(B, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1, financing: { principalEur: '100000.00', annate: 10 } });
     expect(r.statusCode).toBe(409);
-    expect(err(r)!.code).toBe('ACTION_BLOCKED'); expect(err(r)!.message).toMatch(/DSCR non dimostrabile/);
+    expect(err(r)!.code).toBe('ACTION_BLOCKED'); expect(err(r)!.message).toMatch(/flusso contrattuale/); // 3.5.22.11: procedura startup
     expect(await maybeOne(pool, 'SELECT 1 FROM ind_sites WHERE company_id = $1', [B.companyId])).toBeNull(); // tutto o niente
     expect(await maybeOne(pool, 'SELECT 1 FROM fin_loan_commitments WHERE company_id = $1', [B.companyId])).toBeNull();
     // nessuna via di approvazione fuori dalle regole: la conferma generica resta respinta
@@ -154,9 +154,9 @@ describe('Rating d’annata e finanziamenti con l’acquisto', () => {
     expect((await recon(B)).ok, JSON.stringify((await recon(B)).checks.filter((x) => !x.ok))).toBe(true);
   });
 
-  it('bene gravato: cessione all’asta bloccata fino all’estinzione', async () => {
+  it('bene gravato: 3.5.22.11 vendita con estinzione contestuale (non più bloccata dal gravame)', async () => {
     const pv = (await post(B, '/api/v1/market/auctions/preview', { assetType: 'agri_plot', assetId: plotB, startPriceEur: '1000.00' })).json() as { blocked: string[] };
-    expect(pv.blocked.join(' | ')).toMatch(/gravato da garanzia/);
+    expect(pv.blocked.join(' | ')).not.toMatch(/gravato da garanzia/);
   });
 
   it('E: sede con mutuo; patrimonio prudenziale = base del credito fornitori', async () => {

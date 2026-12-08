@@ -63,7 +63,7 @@ describe('Percorso di produzione: nessun centro, nessuna ricerca (P0-10)', () =>
   it('vista, albero e preventivo mostrano il blocco motivato; l’avvio non scrive nulla', async () => {
     const v = await view(Bp);
     expect(v.center).toBeNull();
-    expect(v.centerConstruction).toMatchObject({ blocked: true, code: 'P0-10' });
+    expect(v.centerConstruction).toMatchObject({ blocked: true, blocks: [{ code: 'NO_OWNED_SITE' }] }); // 3.5.22.11: serve una sede di proprietà
     expect(v.areas).toHaveLength(7);
     expect(v.areas.every((a) => a.level === 0 && !a.admissible && a.blocks.some((b) => b.code === 'NO_CENTER'))).toBe(true);
     expect(areaOf(v, 'AG').next).toMatchObject({ level: 1, costEur: '5000.00' });
@@ -207,7 +207,7 @@ describe('Motore della ricerca (FIXTURE DI TEST: centro di livello 1)', () => {
 });
 
 describe('Management (OE-032)', () => {
-  it('consultazione: livelli compatibili con la HQ, costo amministrativo non addebitato, assunzione bloccata', async () => {
+  it('consultazione: livelli compatibili con la HQ, costo amministrativo addebitato alle chiusure (3.5.22.11), assunzione disponibile', async () => {
     const m = (await get(A, '/api/v1/management')).json() as { hq: { officeLevel: number; maxManagerLevel: number } | null; roles: Array<{ role: string; hired: unknown; levels: Array<{ level: number; salaryEur: string; compatible: boolean }> }>;
       admin: { totalEur: string; charged: boolean; sites: number }; inefficiency: Array<{ role: string; rate: number | null }>; hiring: { blocked: boolean; code: string }; hqUnlock: unknown[] };
     expect(m.roles.map((r) => r.role)).toEqual(['CEO', 'CFO', 'COO', 'CMO', 'CHRO']);
@@ -215,15 +215,13 @@ describe('Management (OE-032)', () => {
     expect(m.roles[0]!.levels[0]!.salaryEur).toBe('5000.00');
     const max = m.hq?.maxManagerLevel ?? 0;
     expect(m.roles[0]!.levels.filter((l) => l.compatible).length).toBe(max);
-    expect(m.admin.charged).toBe(false); expect(m.admin.sites).toBeGreaterThanOrEqual(1);
+    expect(m.admin.charged).toBe(true); expect(m.admin.sites).toBeGreaterThanOrEqual(1);
     expect(m.inefficiency.find((x) => x.role === 'CEO')!.rate).toBe(0);
-    expect(m.inefficiency.filter((x) => x.role !== 'CEO').every((x) => x.rate === null)).toBe(true);
-    expect(m.hiring).toMatchObject({ blocked: true, code: 'M09-S02' });
+    expect(m.inefficiency.find((x) => x.role === 'CHRO')!.rate).toBeNull();
+    expect(m.hiring).toMatchObject({ blocked: false });
     expect(m.hqUnlock).toHaveLength(6);
     const mb = (await get(Bp, '/api/v1/management')).json() as { hq: unknown; roles: Array<{ levels: Array<{ compatible: boolean }> }> };
     if (mb.hq === null) expect(mb.roles[0]!.levels.every((l) => !l.compatible)).toBe(true);
-    // nessuna scrittura di costi amministrativi
-    expect(await maybeOne(pool, `SELECT 1 FROM journal_entries WHERE company_id = $1 AND description ILIKE '%amministrativ%'`, [A.companyId])).toBeNull();
   });
   it('autorizzazione: senza sessione nessun accesso', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/v1/research' })).statusCode).toBe(401);

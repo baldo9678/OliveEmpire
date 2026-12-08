@@ -9,6 +9,7 @@
  *   delle quadrature; i prospetti d'annata sono differenze tra istantanee (nessuna scrittura di chiusura nel ledger).
  * - Imposte (finance.tax_*): non calcolate in questa tranche (tab Fiscalità); il conto 5900 è esposto se movimentato.
  */
+import { revolvingTermsFor } from './revolving';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
@@ -293,10 +294,8 @@ export async function loanPreview(q: Queryable, worldId: string, companyId: stri
 }
 export async function revolvingView(q: Queryable, worldId: string, companyId: string, now: Date = new Date()) {
   const w = await loadWorldV3522(q, worldId);
-  const dyn = creditRulesActive(w);
-  return revolvingTerms(w.reg, { equityEur: await creditEquityBase(q, w, companyId), closedAnnateRevenue: await closedAnnateRevenue(q, companyId), committedEur: (await bankExposure(q, companyId)).committed,
-    rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: dyn ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null,
-    existingServiceEur: dyn ? await annualDebtService(q, w, companyId, now) : D(0) });
+  const t = await revolvingTermsFor(q, w, companyId, now);
+  return { ...t, current: undefined };
 }
 /** Conferma generica dalla simulazione: il credito si richiede dall'acquisto concreto (garanzia = bene acquistato); fido non attivabile. */
 export function creditConfirmationBlocked(kind: 'loan' | 'revolving'): never {
@@ -349,7 +348,7 @@ export async function liquidityForecast(q: Queryable, worldId: string, companyId
   const rev = revolvingAvailability(exp.revolvingGranted, exp.revolvingUsed);
   const f = forecastLiquidity((bal['1000'] ?? D(0)).minus(res.total), flows, D(rev.availableEur));
   return { asOf: now.toISOString(), horizonH: h, horizonAt: until.toISOString(), bookEur: money(bal['1000'] ?? D(0)), reservedEur: money(res.total), ...f,
-    revolving: { ...rev, status: 'not_granted' as const, reason: 'Fido non concedibile: limite DSCR non calcolabile (definizione del cash flow documentato da approvare).' },
+    revolving: { ...rev, status: exp.revolvingGranted.gt(0) ? 'granted' as const : 'not_granted' as const, reason: exp.revolvingGranted.gt(0) ? 'Disponibile del fido utilizzabile solo per gli usi ammessi (3.5.22.11)' : 'Fido non concesso' },
     retailCollectibleEur: money(bal['1110'] ?? D(0)),
     excluded: ['Merci invendute e ricavi ipotetici', 'Incassi retail da riscuotere (su richiesta, esposti a parte)', 'Uscite già prenotate (dedotte dalla cassa disponibile)', 'Costi d’annata non contrattuali (manutenzioni, gestione) addebitati alla chiusura'] };
 }

@@ -81,7 +81,7 @@ export const IS_GROUPS = {
   operatingRevenue: ['4000', '4100', '4200'],
   grants: ['4900'],
   cogs: ['5000'],
-  operatingCosts: ['5100', '5200', '5450', '5700', '5800'],
+  operatingCosts: ['5100', '5200', '5300', '5450', '5700', '5800'],
   depreciation: ['5600'],
   disposalGains: ['4950'],
   disposalLosses: ['5950'],
@@ -135,10 +135,10 @@ export const CASH_CATEGORY_LABEL: Record<CashCategory, string> = {
 export function cashCategory(counterparts: readonly string[]): CashCategory {
   const has = (cs: readonly string[]) => counterparts.some((c) => cs.includes(c));
   if (has(['1500', '1510', '1520', '1530', '1590', '1300', '4950', '5950'])) return 'investing';
-  if (has(['3000', '3100', '2100', '5750'])) return 'financing';
+  if (has(['3000', '3100', '2100', '2150', '5750'])) return 'financing';
   if (has(['2200', '5900'])) return 'op_taxes';
   if (has(['1100', '1110', '4000', '4100', '4200', '4900'])) return 'op_sales';
-  if (has(['2000', '1200', '1210', '1220', '1230', '1240', '5000', '5100', '5200', '5450', '5700', '5800'])) return 'op_purchases';
+  if (has(['2000', '1200', '1210', '1220', '1230', '1240', '5000', '5100', '5200', '5300', '5450', '5700', '5800'])) return 'op_purchases';
   return 'op_other';
 }
 export interface CashFlowStatement {
@@ -205,7 +205,7 @@ export function frenchInstallment(principal: Decimal, rate: number, annate: numb
 export interface CreditBlock { code: string; reason: string }
 export type Check = { key: string; label: string; ok: boolean | null; detail: string };
 export interface LoanQuote {
-  product: LoanProduct | null; purpose: string; rating: string; ratingDynamic: boolean; rate: number | null;
+  product: LoanProduct | null; purpose: string; rating: string; ratingDynamic: boolean; rate: number | null; classRate: number | null; cfoDiscountPp: number; startup: boolean;
   assetPriceEur: string; requestedEur: string; ltvMax: number; ltvMaxEur: string; ownShareEur: string; durationRange: [number, number]; durationAnnate: number;
   installmentEur: string | null; totalInterestEur: string | null; globalCapEur: string; committedEur: string; capHeadroomEur: string; dscrMin: number | null; dscrProspective: number | null;
   collateralValueEur: string | null; collateralFinanceableEur: string | null;
@@ -217,6 +217,22 @@ export interface CreditContext {
   rating: string; ratingDynamic: boolean; prudentialEquityEur: Decimal; committedEur: Decimal; availableCashEur: Decimal;
   averageOperatingCashFlow: Decimal | null; existingServiceEur: Decimal;
   collateral: CollateralInput | null; assetLifeAnnate: number | null; stateBlocks: CreditBlock[];
+  /** M09-S02: sconto CFO sul tasso dei soli nuovi contratti (punti percentuali, `management.cfo_rate_discount_pp`); 0 senza CFO. */
+  cfoDiscountPp?: number;
+  /** 3.5.22.11 (MIG-DISC-34): azienda senza annate chiuse → procedura startup sui flussi contrattuali netti documentati. */
+  startup?: { contractualNetFlowsEur: Decimal; detail: string } | null;
+  /** 3.5.22.11 (MIG-DISC-35): spiegazione della vita finanziabile delle macchine a ore. */
+  assetLifeNote?: string | null;
+}
+/**
+ * Tasso del nuovo contratto con lo sconto CFO (Master §15, decisione 6 approvata): tasso di classe − sconto in punti
+ * percentuali, mai sotto `management.cfo_rate_floor`; se il tasso di classe è già sotto il pavimento resta invariato.
+ */
+export function cfoRate(reg: BalanceRegistry, classRate: number | null, discountPp: number): number | null {
+  if (classRate === null || !(discountPp > 0)) return classRate;
+  const floor = reg.param<number>('management.cfo_rate_floor');
+  if (classRate <= floor) return classRate;
+  return Math.max(floor, Number((classRate - discountPp / 100).toFixed(6)));
 }
 /**
  * Preventivo e verifica di mutuo o finanziamento strumentale (OE-030, 3.5.22.10): tasso per classe di rating corrente,
@@ -231,24 +247,31 @@ export function loanQuote(reg: BalanceRegistry, i: { purpose: string; assetPrice
   const rating = c.rating;
   const product = purposeProduct(reg, i.purpose);
   const ltv = ltvTable[i.purpose]!; const range = durTable[i.purpose]!;
-  const rate = product ? reg.param<Record<string, Record<string, number | null>>>('finance.rates')[product]![rating] ?? null : null;
+  const classRate = product ? reg.param<Record<string, Record<string, number | null>>>('finance.rates')[product]![rating] ?? null : null;
+  const rate = cfoRate(reg, classRate, c.cfoDiscountPp ?? 0);
   const capFactor = reg.param<Record<string, number>>('finance.rating_cap')[rating]!;
-  const cap = D(Math.max(0, c.prudentialEquityEur.toNumber())).times(capFactor);
+  const startup = c.ratingDynamic && c.averageOperatingCashFlow === null && c.startup ? c.startup : null;
+  const ratingCap = D(Math.max(0, c.prudentialEquityEur.toNumber())).times(capFactor);
+  const startupCap = startup ? D(Math.max(0, c.prudentialEquityEur.toNumber())).times(reg.param<number>('finance.startup_capacity_fraction')) : null;
+  const cap = startupCap && startupCap.lt(ratingCap) ? startupCap : ratingCap;
   const ltvMaxEur = i.assetPriceEur.times(ltv); const own = i.assetPriceEur.minus(i.requestedEur);
   const headroom = cap.minus(c.committedEur);
   const n = i.durationAnnate;
   const inst = rate !== null && n > 0 && Number.isInteger(n) ? frenchInstallment(i.requestedEur, rate, n) : null;
   const dscrMin = reg.param<Record<string, number | null>>('finance.dscr')[rating] ?? null;
-  const ds = c.ratingDynamic ? prospectiveDscr({ averageOperatingCashFlow: c.averageOperatingCashFlow, existingServiceEur: c.existingServiceEur, newServiceEur: inst ?? D(0), minDscr: dscrMin }) : null;
+  const ds0 = c.ratingDynamic ? prospectiveDscr({ averageOperatingCashFlow: startup ? startup.contractualNetFlowsEur : c.averageOperatingCashFlow, existingServiceEur: c.existingServiceEur, newServiceEur: inst ?? D(0), minDscr: dscrMin }) : null;
+  const ds = ds0 && startup && !ds0.ok && startup.contractualNetFlowsEur.lte(0) ? { ...ds0, code: 'STARTUP_NO_CONTRACT_FLOWS', reason: 'Procedura startup: nessun flusso contrattuale netto documentato per l’annata successiva (vendite ipotetiche, merce invenduta e clienti non acquisiti esclusi)' } : ds0;
   const col = c.ratingDynamic && c.collateral ? collateralCheck(c.collateral, ltv, i.requestedEur) : null;
   const checks: Check[] = [
     { key: 'ltv', label: 'Importo entro LTV', ok: i.requestedEur.gt(0) && i.requestedEur.lte(ltvMaxEur), detail: `massimo ${ltvMaxEur.toFixed(2)} € (LTV ${Math.round(ltv * 100)}%)` },
     { key: 'duration', label: 'Durata ammessa', ok: Number.isInteger(n) && n >= range[0] && n <= range[1], detail: `${range[0]}–${range[1]} annate` },
-    { key: 'useful_life', label: 'Durata entro la vita utile residua', ok: c.assetLifeAnnate === null ? true : n <= c.assetLifeAnnate, detail: c.assetLifeAnnate === null ? 'bene non ammortizzato (terreno)' : `vita utile residua ${c.assetLifeAnnate} annate` },
-    { key: 'cap', label: 'Margine del cap bancario', ok: i.requestedEur.lte(headroom), detail: `cap ${cap.toFixed(2)} € = max(0, patrimonio prudenziale ${c.prudentialEquityEur.toFixed(2)}) × ${capFactor} (rating ${rating}); impegnato ${c.committedEur.toFixed(2)} €` },
+    { key: 'useful_life', label: 'Durata entro la vita utile residua', ok: c.assetLifeAnnate === null ? true : n <= c.assetLifeAnnate, detail: c.assetLifeNote ?? (c.assetLifeAnnate === null ? 'bene non ammortizzato (terreno)' : `vita utile residua ${c.assetLifeAnnate} annate`) },
+    { key: 'cap', label: 'Margine del cap bancario', ok: i.requestedEur.lte(headroom), detail: startupCap && cap.eq(startupCap)
+      ? `cap startup ${cap.toFixed(2)} € = ${reg.param<number>('finance.startup_capacity_fraction') * 100}% del patrimonio prudenziale positivo ${c.prudentialEquityEur.toFixed(2)} € (nessuna annata chiusa); impegnato ${c.committedEur.toFixed(2)} €`
+      : `cap ${cap.toFixed(2)} € = max(0, patrimonio prudenziale ${c.prudentialEquityEur.toFixed(2)}) × ${capFactor} (rating ${rating}); impegnato ${c.committedEur.toFixed(2)} €` },
     { key: 'own_share', label: 'Quota propria dalla liquidità disponibile (mai dal fido)', ok: own.gte(0) && own.lte(c.availableCashEur), detail: `quota propria ${own.toFixed(2)} €, disponibile ${c.availableCashEur.toFixed(2)} €` },
     { key: 'collateral', label: 'Garanzia sul bene finanziato', ok: col ? col.ok : null, detail: col ? (col.reason ?? `valore ${col.valueEur} €, finanziabile ${col.financeableEur} €`) : c.ratingDynamic ? 'Bene da indicare nell’acquisto' : 'Regole di garanzia non attive per lo snapshot del mondo' },
-    { key: 'dscr', label: `DSCR prospettico ≥ ${dscrMin ?? '—'}`, ok: ds ? ds.ok : null, detail: ds ? (ds.reason ?? `DSCR ${ds.dscr === null ? 'n.d. (nessun servizio)' : ds.dscr.toFixed(2)}`) : 'Regole DSCR non attive per lo snapshot del mondo' },
+    { key: 'dscr', label: `DSCR prospettico ≥ ${dscrMin ?? '—'}${startup ? ' (procedura startup: flussi contrattuali netti)' : ''}`, ok: ds ? ds.ok : null, detail: ds ? (ds.reason ?? `DSCR ${ds.dscr === null ? 'n.d. (nessun servizio)' : ds.dscr.toFixed(2)}${startup ? ` su flussi contrattuali netti ${startup.contractualNetFlowsEur.toFixed(2)} € (${startup.detail})` : ''}`) : 'Regole DSCR non attive per lo snapshot del mondo' },
   ];
   const blocks: CreditBlock[] = [
     ...(product ? [] : [{ code: 'PRODUCT_UNDEFINED', reason: `Nessun prodotto di credito assegnato alla finalità ${i.purpose}` }]),
@@ -256,7 +279,7 @@ export function loanQuote(reg: BalanceRegistry, i: { purpose: string; assetPrice
     ...(rate === null && product ? [{ code: 'RATE_UNDEFINED', reason: `Nessun tasso per la classe ${rating}: nessun nuovo credito` }] : []),
     ...c.stateBlocks,
   ];
-  return { product, purpose: i.purpose, rating, ratingDynamic: c.ratingDynamic, rate, assetPriceEur: m2(i.assetPriceEur), requestedEur: m2(i.requestedEur), ltvMax: ltv, ltvMaxEur: m2(ltvMaxEur),
+  return { product, purpose: i.purpose, rating, ratingDynamic: c.ratingDynamic, rate, classRate, cfoDiscountPp: c.cfoDiscountPp ?? 0, startup: !!startup, assetPriceEur: m2(i.assetPriceEur), requestedEur: m2(i.requestedEur), ltvMax: ltv, ltvMaxEur: m2(ltvMaxEur),
     ownShareEur: m2(own), durationRange: range, durationAnnate: n, installmentEur: inst ? m2(inst) : null, totalInterestEur: inst ? m2(inst.times(n).minus(i.requestedEur)) : null,
     globalCapEur: m2(cap), committedEur: m2(c.committedEur), capHeadroomEur: m2(headroom), dscrMin, dscrProspective: ds?.dscr ?? null,
     collateralValueEur: col?.valueEur ?? null, collateralFinanceableEur: col?.financeableEur ?? null, checks, blocks };
@@ -270,7 +293,7 @@ export function quoteApprovable(q: LoanQuote): boolean { return q.blocks.length 
  * Concessione e utilizzo restano non attivabili finché non sono definiti i costi operativi ammessi al draw automatico e
  * la soglia di saturazione (MIG-DISC-31).
  */
-export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; closedAnnateRevenue: Decimal[]; committedEur: Decimal; rating?: string; averageOperatingCashFlow?: Decimal | null; existingServiceEur?: Decimal; dynamic?: boolean }) {
+export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; closedAnnateRevenue: Decimal[]; committedEur: Decimal; rating?: string; averageOperatingCashFlow?: Decimal | null; existingServiceEur?: Decimal; dynamic?: boolean; usesApproved?: boolean; startupContractFlowsEur?: Decimal | null; grantedEur?: Decimal }) {
   const rating = i.rating ?? reg.param<string>('finance.rating_start');
   const rolling = reg.param<number>('finance.rolling_annate');
   const last = i.closedAnnateRevenue.slice(-rolling);
@@ -279,16 +302,19 @@ export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; cl
   const avg = startup ? null : last.reduce((a, b) => a.plus(b), D(0)).div(last.length);
   const revenueTerm = startup ? D(reg.param<number>('finance.revolving_startup_revenue_limit_eur')) : avg!.times(reg.param<number>('finance.revolving_revenue_cap'));
   const cap = D(Math.max(0, i.equityEur.toNumber())).times(reg.param<Record<string, number>>('finance.rating_cap')[rating]!);
-  const capTerm = cap.minus(i.committedEur);
+  const capTerm = cap.minus(i.committedEur).plus(i.grantedEur ?? D(0)); // il fido già concesso è nell'impegnato: non contarlo due volte
   const rate = reg.param<Record<string, Record<string, number | null>>>('finance.rates').revolving?.[rating] ?? null;
   const dscrMin = reg.param<Record<string, number | null>>('finance.dscr')[rating] ?? null;
-  const head = i.dynamic ? dscrServiceHeadroom(i.averageOperatingCashFlow ?? null, i.existingServiceEur ?? D(0), dscrMin) : null;
+  // 3.5.22.11: senza annate chiuse il limite DSCR usa i soli flussi contrattuali netti documentati (procedura startup)
+  const ocf = i.averageOperatingCashFlow ?? (i.usesApproved && i.startupContractFlowsEur && i.startupContractFlowsEur.gt(0) ? i.startupContractFlowsEur : null);
+  const head = i.dynamic ? dscrServiceHeadroom(ocf, i.existingServiceEur ?? D(0), dscrMin) : null;
   const dscrTerm = head !== null && rate ? head.div(rate) : null;
   const terms = [equityTerm, revenueTerm, capTerm, ...(dscrTerm ? [dscrTerm] : [])];
   const computable = Decimal_min(terms);
   const blocks: CreditBlock[] = [
-    ...(i.dynamic ? (dscrTerm === null ? [{ code: 'DSCR_NO_HISTORY', reason: 'Limite DSCR non calcolabile: nessuna annata chiusa con flussi documentati' }] : []) : [{ code: 'P0-21', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico' }]),
-    { code: 'MIG-DISC-31', reason: 'Concessione e utilizzo del fido non attivabili: costi operativi ammessi al draw automatico e soglia di saturazione non definiti dal Master' },
+    ...(i.dynamic ? (dscrTerm === null ? [{ code: 'DSCR_NO_HISTORY', reason: 'Limite DSCR non calcolabile: nessuna annata chiusa con flussi documentati né flussi contrattuali netti positivi' }] : []) : [{ code: 'P0-21', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico' }]),
+    ...(i.usesApproved ? [] : [{ code: 'MIG-DISC-31', reason: 'Concessione e utilizzo del fido non attivabili: costi operativi ammessi al draw automatico e soglia di saturazione non definiti dal Master' }]),
+    ...(rate === null ? [{ code: 'RATE_UNDEFINED', reason: `Nessun tasso del fido per la classe ${rating}` }] : []),
   ];
   return { rating, rate, equityTermEur: m2(equityTerm), revenueTermEur: m2(revenueTerm),
     revenueBasis: startup ? 'startup' as const : 'average' as const, annateUsed: last.length, averageRevenueEur: avg ? m2(avg) : null, capTermEur: m2(capTerm), dscrTermEur: dscrTerm ? m2(dscrTerm) : null,
@@ -466,7 +492,7 @@ export function ratingUpdate(reg: BalanceRegistry, n: RatingNormalization, i: { 
 export function prospectiveDscr(i: { averageOperatingCashFlow: Decimal | null; existingServiceEur: Decimal; newServiceEur: Decimal; minDscr: number | null }): { dscr: number | null; ok: boolean; code: string | null; reason: string | null } {
   const service = i.existingServiceEur.plus(i.newServiceEur);
   if (i.minDscr === null) return { dscr: null, ok: false, code: 'RATING_NO_CREDIT', reason: 'Classe di rating senza DSCR minimo: nessun nuovo credito' };
-  if (i.averageOperatingCashFlow === null) return { dscr: null, ok: false, code: 'DSCR_NO_HISTORY', reason: 'DSCR non dimostrabile: nessuna annata chiusa con flussi documentati (procedura startup da approvare)' };
+  if (i.averageOperatingCashFlow === null) return { dscr: null, ok: false, code: 'DSCR_NO_HISTORY', reason: 'DSCR non dimostrabile: nessuna annata chiusa con flussi documentati' };
   if (service.lte(0)) return { dscr: null, ok: true, code: null, reason: null };
   const d = i.averageOperatingCashFlow.div(service).toNumber();
   if (i.averageOperatingCashFlow.lte(0)) return { dscr: d, ok: false, code: 'DSCR_BELOW_MIN', reason: 'Flusso di cassa operativo medio nullo o negativo' };

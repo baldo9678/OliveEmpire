@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { coverWithRevolving } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   ACCOUNT, ageOil, containerCleaningEur, containerUseCharge, eventSpec, palletEquivalents, finishedPlaces, fifoCost, isContainerFormat, nextEmptyReturnAt, oilQuality, packFormat, packagedOilMode, pkgOrderQuote, pkgPlaces,
@@ -105,6 +106,7 @@ export async function orderPackaging(pool: pg.Pool, i: { worldId: string; compan
       [i.worldId, i.companyId, p.s.id, i.request.sku, i.request.units, i.request.supplierTier, money(p.quote.totalEur), p.places, JSON.stringify({ ...p.quote, unitEur: p.quote.unitEur.toFixed(6), totalEur: money(p.quote.totalEur) }), i.now, deliverAt, i.idempotencyKey]);
     if (p.places > 0) await reserveWarehousePlaces(tx, { worldId: i.worldId, companyId: i.companyId, siteId: p.s.id, refType: PKG_RES, refId: o.id, places: p.places, at: i.now });
     const pay = await reserveSupplierCredit(tx, w, { companyId: i.companyId, sourceType: PKG_RES, sourceId: o.id, total: p.quote.totalEur, useCredit: i.request.useSupplierCredit !== false, expectedCreditEur: i.expectedCreditEur, at: i.now });
+    if (pay.cashEur.gt(0)) await coverWithRevolving(tx, { companyId: i.companyId, use: 'packaging', amountEur: pay.cashEur, ref: `pkg:${o.id}`, at: i.now });
     if (pay.cashEur.gt(0)) await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: PKG_RES, sourceId: o.id, amount: pay.cashEur });
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'PKG_ORDER_DELIVERY', ...eventSpec('PKG_ORDER_DELIVERY'), executeAt: deliverAt, payload: { orderId: o.id }, idempotencyKey: `pkg-order:${o.id}` });
     return { created: true, orderId: o.id, totalEur: money(p.quote.totalEur), cashEur: money(pay.cashEur), creditEur: money(pay.creditEur), places: p.places, deliverAt: deliverAt.toISOString() };

@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { ACCOUNT, aggregationGroup, channelCommissionRate, eventSpec, packFormat, paymentTermRealH } from '@olive/simulation/v3522';
 import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
@@ -7,6 +8,7 @@ import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { INVENTORY_ACCOUNT } from './agri-assets';
+import { awardXp, extCostOf } from './progression';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeReservedLot } from './reservations';
 
@@ -47,9 +49,10 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   if (o.status !== 'covered') throw new DomainError('ACTION_BLOCKED', 'Partenza solo a ordine integralmente coperto', { reason: 'NOT_COVERED' });
   const w = await loadWorldV3522(tx, o.world_id);
   const ev = `b2b-dispatch:${o.id}`;
-  let cogs = D(0);
+  let cogs = D(0); let ext = D(0);
   for (const r of await many<{ lot_id: string; source_id: string; quantity: string }>(tx, `SELECT lot_id, source_id, quantity::text FROM inventory_reservations WHERE company_id = $1 AND source_type = 'b2b_order' AND state = 'active' AND split_part(source_id, '#', 1) = $2 ORDER BY lot_id`, [o.company_id, o.id]))
-    cogs = cogs.plus((await consumeReservedLot(tx, { companyId: o.company_id, lotId: r.lot_id, sourceType: 'b2b_order', sourceId: r.source_id, quantity: r.quantity, eventId: ev, at })).value);
+    { ext = ext.plus(await extCostOf(tx, r.lot_id, r.quantity));
+    cogs = cogs.plus((await consumeReservedLot(tx, { companyId: o.company_id, lotId: r.lot_id, sourceType: 'b2b_order', sourceId: r.source_id, quantity: r.quantity, eventId: ev, at })).value); }
   const revenue = D(o.unit_price_eur).times(o.units).toDecimalPlaces(2);
   await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'sale', effectiveAt: at, description: `Vendita B2B ${o.units} pz (${o.channel})`, lines: [{ accountCode: RECEIVABLE_ACCOUNT, debit: money(revenue) }, { accountCode: REVENUE, credit: money(revenue) }] });
   const cg = cogs.toDecimalPlaces(2);
@@ -64,6 +67,7 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   // competenza: la commissione è un costo dello stesso periodo del ricavo, con obbligazione verso il canale fino all'incasso
   if (commission.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'commission', effectiveAt: at, description: `Commissione di canale maturata (${o.channel}, ${(rate * 100).toLocaleString('it-IT')}%)`,
     lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }, { accountCode: COMMISSION_PAYABLE_ACCOUNT, credit: money(commission) }] });
+  await awardXp(tx, { worldId: w.id, companyId: o.company_id, eventId: ev, source: 'b2b', revenueNetEur: revenue.minus(commission), extCostEur: ext, at }); // M09-S02: XP a consegna confermata
   await tx.query(`UPDATE com_b2b_orders SET status = 'dispatched', priority = NULL, blocked_reason = NULL, version = version + 1 WHERE id = $1`, [o.id]);
   if (dueAt.getTime() <= at.getTime()) await collectReceivable(tx, rec.id, at);
   else await scheduleEvent(tx, { worldId: w.id, type: 'RECEIVABLE_DUE', ...eventSpec('RECEIVABLE_DUE'), executeAt: dueAt, payload: { receivableId: rec.id }, idempotencyKey: `receivable:${rec.id}` });
@@ -92,6 +96,7 @@ export async function collectReceivable(tx: Tx, receivableId: string, at: Date):
   await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: `Incasso credito verso cliente alla scadenza (${r.channel})`,
     lines: [{ accountCode: ACCOUNT.CASH, debit: money(net) }, ...(commission.gt(0) ? [{ accountCode: r.accrued ? COMMISSION_PAYABLE_ACCOUNT : COMMISSION_ACCOUNT, debit: money(commission) }] : []), { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
   await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2, net_collected_eur = $3 WHERE id = $1`, [r.id, at, money(net)]);
+  await repayFromCollection(tx, { companyId: r.company_id, collectedEur: net, ref: `receivable:${r.id}`, at }); // MIG-DISC-31: rientro automatico del fido
   return true;
 }
 

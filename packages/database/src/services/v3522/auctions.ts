@@ -9,7 +9,8 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, IRRIGATION_ASSET_ACCOUNT, MACHINE_ASSET_ACCOUNT } from './agri-assets';
 import { BUILDING_ACCOUNT, LAND_ACCOUNT, playerLevel, siteLimit } from './industry';
-import { encumbranceBlocker } from './loans';
+import { earlyRepay, encumbranceBlocker, payoffForAsset } from './loans';
+import { m09s02Active } from './management';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { releaseCashReservation, reserveCashV3522, consumeCashReservation } from './reservations';
 
@@ -75,6 +76,7 @@ async function siteInfo(q: Queryable, w: WorldV3522, id: string, lock: boolean):
   const checks: Array<[string, string]> = [
     [`SELECT 1 FROM ind_assets WHERE site_id = $1 AND status <> 'retired'`, 'Impianti installati: trasferimento con l’immobile non definito (vendere o dismettere prima gli impianti)'],
     [`SELECT 1 FROM ind_expansions WHERE site_id = $1 AND status = 'running'`, 'Ampliamento in corso'],
+    [`SELECT 1 FROM rd_centers WHERE site_id = $1 AND status = 'active' UNION ALL SELECT 1 FROM rd_center_works WHERE site_id = $1 AND status = 'running'`, 'Centro di ricerca nella sede: cessione non definita (la ricerca resta all’azienda)'],
     [`SELECT 1 FROM ind_constructions WHERE site_id = $1 AND status <> 'completed'`, 'Costruzione in corso'],
     [`SELECT 1 FROM ind_jobs WHERE site_id = $1 AND status IN ('queued','running','blocked')`, 'Lavori industriali in coda o in corso'],
     [`SELECT 1 FROM ind_campaigns WHERE site_id = $1 AND status = 'maturing'`, 'Campagna di maturazione in corso'],
@@ -86,7 +88,7 @@ async function siteInfo(q: Queryable, w: WorldV3522, id: string, lock: boolean):
     [`SELECT 1 FROM storage_locations st JOIN pkg_containers c ON c.location_id = st.id OR c.home_location_id = st.id WHERE st.site_ref = $1`, 'Contenitori della sede (fusti/IBC): non trasferibili senza trasporto'],
   ];
   for (const [sql, msg] of checks) if (await maybeOne(q, sql, [s.id])) blockers.push(msg);
-  { const enc = await encumbranceBlocker(q, s.id); if (enc) blockers.push(enc); } // M08-S03: estinzione del gravame prima della cessione
+  { const enc = m09s02Active(w) ? await pendingEncumbrance(q, s.id) : await encumbranceBlocker(q, s.id); if (enc) blockers.push(enc); } // 3.5.22.11: estinzione contestuale alla vendita (MIG-DISC-36)
   return { assetType: 'site', id: s.id, companyId: s.company_id, districtId: s.district_id, feeKey: 'market.p2p_fee_realestate', blockers,
     label: `Sede P${s.production_level}/M${s.warehouse_level}/U${s.office_level}`,
     snapshot: { levels: { production: s.production_level, warehouse: s.warehouse_level, office: s.office_level }, landEur: s.land_eur, buildingNetEur: money(D(s.building_eur).minus(s.depreciated_eur)),
@@ -127,7 +129,7 @@ async function plotInfo(q: Queryable, w: WorldV3522, id: string, now: Date, lock
   const harvested = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND kind = 'harvest' AND status = 'completed'`, [p.id, season]);
   const worked = await maybeOne(q, `SELECT 1 FROM agri_passes WHERE plot_id = $1 AND season_no = $2 AND status = 'completed'`, [p.id, season]);
   const basis: 'before_season_work' | 'harvest_closed' | null = harvested || ps?.harvest_closed ? 'harvest_closed' : !worked && Number(ps?.harvested_kg ?? 0) === 0 ? 'before_season_work' : null;
-  { const enc = await encumbranceBlocker(q, p.id); if (enc) blockers.push(enc); } // M08-S03
+  { const enc = m09s02Active(w) ? await pendingEncumbrance(q, p.id) : await encumbranceBlocker(q, p.id); if (enc) blockers.push(enc); } // 3.5.22.11 (MIG-DISC-36)
   if (!basis) blockers.push(`Annata ${season} avviata e raccolto non chiuso: cessione solo prima delle lavorazioni dell’annata o a raccolta completata`);
   const book = await plotBook(q, p.id);
   const age = plotAge(p.purchase_age, p.acquired_season_no, season, { seasonNo: st.renewed_season_no, age: st.renewal_age });
@@ -142,6 +144,17 @@ async function assetInfo(q: Queryable, w: WorldV3522, type: AuctionAssetType, id
 }
 
 /** L'appezzamento in un'asta attiva non riceve nuove lavorazioni, rinnovi o impianti (chiamato dai flussi agricoli). */
+/** Finanziamento approvato non ancora erogato sul bene: la vendita contestuale riguarda solo finanziamenti in essere. */
+async function pendingEncumbrance(q: Queryable, assetRef: string): Promise<string | null> {
+  return (await maybeOne(q, `SELECT 1 FROM fin_collateral WHERE asset_ref = $1 AND status = 'reserved'`, [assetRef])) ? 'Finanziamento approvato non ancora erogato sul bene: vendita non ammessa' : null;
+}
+const PAYOFF_RES = 'auction_payoff';
+/** Integrazione del venditore al prezzo minimo: max(0, estinzione − prezzo di partenza), da prenotare alla pubblicazione. */
+async function payoffTopUp(q: Queryable, assetId: string, priceEur: Decimal, at: Date) {
+  const p = await payoffForAsset(q, assetId, at);
+  const t = p.totalEur.minus(priceEur);
+  return { payoff: p, topUpEur: t.gt(0) ? t.toDecimalPlaces(2, 0) : D(0) };
+}
 export async function assertPlotsNotAtAuction(q: Queryable, ids: string[]): Promise<void> {
   if (!ids.length) return;
   if (await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_type = 'agri_plot' AND status = 'active' AND asset_id = ANY($1::uuid[])`, [ids]))
@@ -275,9 +288,11 @@ export async function publishAuction(pool: pg.Pool, i: { worldId: string; compan
     const w = await loadWorldV3522(tx, i.worldId);
     const p = await publishPlan(tx, w, i.companyId, i.request, i.now, true);
     if (p.blockers.length) throw new DomainError('ACTION_BLOCKED', p.blockers[0]!, { reason: 'ASSET_NOT_FREE', blockers: p.blockers });
+    const top = m09s02Active(w) ? await payoffTopUp(tx, p.a.id, D(i.request.startPriceEur), i.now) : null;
     const a = await one<{ id: string }>(tx, `INSERT INTO mkt_auctions(world_id, seller_company_id, asset_type, asset_id, asset_snapshot, district_id, start_price_eur, min_raise_fraction, fee_key, fee_rate, duration_h, published_at, ends_at, balance_version_id, idempotency_key)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
       [w.id, i.companyId, p.a.assetType, p.a.id, JSON.stringify({ label: p.a.label, ...p.a.snapshot }), p.a.districtId, i.request.startPriceEur, p.minRaise, p.a.feeKey, p.feeRate, p.durationH, i.now, p.endsAt, w.balanceVersionId, i.idempotencyKey]);
+    if (top && top.topUpEur.gt(0)) await reserveCashV3522(tx, { worldId: w.id, companyId: i.companyId, sourceType: PAYOFF_RES, sourceId: a.id, amount: money(top.topUpEur) }); // MIG-DISC-36: integrazione prenotata
     await scheduleEvent(tx, { worldId: w.id, companyId: i.companyId, type: 'AUCTION_CLOSE', ...eventSpec('AUCTION_CLOSE'), executeAt: p.endsAt, payload: { auctionId: a.id }, idempotencyKey: `auction-close:${a.id}` });
     await writeOutbox(tx, { worldId: w.id, companyId: i.companyId, type: 'AUCTION_PUBLISHED', aggregateType: 'mkt_auction', aggregateId: a.id, payload: { assetType: p.a.assetType, startPriceEur: i.request.startPriceEur }, actor: 'engine:3.5.22' });
     return { created: true, auctionId: a.id, endsAt: p.endsAt.toISOString() };
@@ -293,6 +308,7 @@ export async function cancelAuction(pool: pg.Pool, i: { companyId: string; aucti
     if (a.status !== 'active') throw new DomainError('VALIDATION_ERROR', 'Asta già chiusa');
     if (a.bids_count > 0) throw new DomainError('ACTION_BLOCKED', 'Niente ritiro dopo la prima offerta', { reason: 'AUCTION_HAS_BIDS' });
     await tx.query(`UPDATE mkt_auctions SET status = 'cancelled', closed_at = $2, result = '{"outcome":"cancelled"}', version = version + 1 WHERE id = $1`, [i.auctionId, i.now]);
+    if (await maybeOne(tx, `SELECT 1 FROM cash_reservations WHERE company_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [i.companyId, PAYOFF_RES, i.auctionId])) await releaseCashReservation(tx, i.companyId, PAYOFF_RES, i.auctionId);
     return { cancelled: true, created: true };
   });
 }
@@ -388,7 +404,8 @@ export async function closeAuction(tx: Tx, auctionId: string, at: Date): Promise
     await writeOutbox(tx, { worldId: a.world_id, companyId: a.seller_company_id, type: 'AUCTION_CLOSED', aggregateType: 'mkt_auction', aggregateId: a.id, payload: { status, ...result }, actor: 'engine:3.5.22' });
     return status;
   };
-  if (!best) return finish('unsold', { outcome: 'unsold', reason: 'Nessuna offerta: asset disponibile al venditore' });
+  const releasePayoff = async () => { if (await maybeOne(tx, `SELECT 1 FROM cash_reservations WHERE company_id = $1 AND source_type = $2 AND source_id = $3 AND state = 'active'`, [a.seller_company_id, PAYOFF_RES, a.id])) await releaseCashReservation(tx, a.seller_company_id, PAYOFF_RES, a.id); };
+  if (!best) { await releasePayoff(); return finish('unsold', { outcome: 'unsold', reason: 'Nessuna offerta: asset disponibile al venditore' }); }
   if (a.asset_type === 'agri_plot') { // stesso ordine di lock dell'acquisto NPC: azienda → registro del distretto → cassa
     await tx.query('SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', [best.bidder_company_id]);
     await tx.query('SELECT 1 FROM district_land_ledger WHERE world_id = $1 AND district_id = $2 FOR UPDATE', [a.world_id, a.district_id]);
@@ -396,16 +413,30 @@ export async function closeAuction(tx: Tx, auctionId: string, at: Date): Promise
   await lockOwnCash(tx, best.bidder_company_id);
   const info = await assetInfo(tx, w, a.asset_type, a.asset_id, at, true);
   const blockers = !info ? ['Asset non più esistente'] : info.companyId !== a.seller_company_id ? ['Asset non più del venditore'] : [...info.blockers, ...await buyerBlockers(tx, w, a, best.bidder_company_id)];
-  if (blockers.length) { // gravami non risolti: nessun trasferimento, liquidità rilasciata
+  // MIG-DISC-36: estinzione contestuale; importi ricalcolati alla chiusura, integrazione del venditore dalla prenotazione e dalla liquidità libera
+  const bidRow = await one<{ amount_eur: string }>(tx, 'SELECT amount_eur::text FROM mkt_auction_bids WHERE id = $1', [best.id]);
+  const payoff = m09s02Active(w) && info ? await payoffForAsset(tx, a.asset_id, at) : null;
+  if (payoff && payoff.totalEur.gt(0)) {
+    await releasePayoff();
+    const sellerFree = await lockOwnCash(tx, a.seller_company_id);
+    const short = payoff.totalEur.minus(bidRow.amount_eur);
+    if (short.gt(sellerFree)) blockers.push(`Copertura insufficiente per l’estinzione del finanziamento: servono ${money(short)} € dal venditore, disponibili ${money(sellerFree)} €`);
+  }
+  if (blockers.length) { // gravami non risolti o copertura insufficiente: nessun trasferimento, liquidità rilasciata
+    await releasePayoff();
     await releaseCashReservation(tx, best.bidder_company_id, BID_RES, best.id);
     await tx.query(`UPDATE mkt_auction_bids SET status = 'released' WHERE id = $1`, [best.id]);
     return finish('void', { outcome: 'void', reasons: blockers, bidderCompanyId: best.bidder_company_id });
   }
   const bid = await one<{ amount_eur: string; fee_eur: string }>(tx, 'SELECT amount_eur::text, fee_eur::text FROM mkt_auction_bids WHERE id = $1', [best.id]);
   const r = await transferAsset(tx, w, a, best.bidder_company_id, D(bid.amount_eur), D(bid.fee_eur), at);
+  const extinguished = [];
+  if (payoff) for (const it of payoff.items) extinguished.push(await earlyRepay(tx, a.seller_company_id, it.loanId, at)); // rimborso integrale e liberazione della garanzia nella stessa transazione
+  if (payoff) await releasePayoff();
   await tx.query(`UPDATE mkt_auction_bids SET status = 'won' WHERE id = $1`, [best.id]);
   if (r.zeroBasis) await writeOutbox(tx, { worldId: a.world_id, companyId: best.bidder_company_id, type: 'AUCTION_ZERO_BASIS', aggregateType: 'mkt_auction', aggregateId: a.id, payload: { message: 'Valori di libro del venditore nulli: costo attribuito interamente al fabbricato, da verificare' }, actor: 'engine:3.5.22' });
   return finish('sold', { outcome: 'sold', buyerCompanyId: best.bidder_company_id, priceEur: bid.amount_eur, feeEur: bid.fee_eur, sellerBookEur: money(r.bookEur), sellerResultEur: money(r.resultEur),
+    ...(payoff && payoff.items.length ? { payoffEur: money(payoff.totalEur), loansExtinguished: payoff.items.map((x) => x.loanId) } : {}),
     ...(r.zeroBasis ? { warning: 'Base nulla: ripartizione terreno/fabbricato non determinabile, costo attribuito al fabbricato' } : {}) });
 }
 

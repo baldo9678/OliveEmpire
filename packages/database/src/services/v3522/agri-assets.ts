@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { coverWithRevolving } from './revolving';
 import { D, toMoneyString } from '@olive/simulation';
 import {
   ACCOUNT, agriMachines, districtById, eventSpec, machineById, machineNullFields, materialQuote, seasonPosition, FERTILIZER_SKUS, PHYTO_SKUS,
@@ -138,6 +139,7 @@ export async function orderMaterial(pool: pg.Pool, i: { worldId: string; company
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [i.worldId, i.companyId, i.districtId, i.sku, i.qtyKg, i.supplierTier, q.totalEur, JSON.stringify(q), i.now, deliverAt, i.idempotencyKey]);
     const pay = await reserveSupplierCredit(tx, w, { companyId: i.companyId, sourceType: 'agri_material', sourceId: row.id, total: D(q.totalEur), useCredit: i.useSupplierCredit !== false, expectedCreditEur: i.expectedCreditEur, at: i.now });
+    if (pay.cashEur.gt(0)) await coverWithRevolving(tx, { companyId: i.companyId, use: 'fertilizer_phyto', amountEur: pay.cashEur, ref: `agri-material:${row.id}`, at: i.now });
     if (pay.cashEur.gt(0)) await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: MATERIAL_SOURCE, sourceId: row.id, amount: pay.cashEur });
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'AGRI_MATERIAL_DELIVERY', ...eventSpec('AGRI_MATERIAL_DELIVERY'), executeAt: deliverAt,
       payload: { orderId: row.id }, idempotencyKey: `agri-material:${row.id}` });

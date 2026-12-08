@@ -24,7 +24,8 @@ import { closeAggregation, collectReceivable } from './receivables';
 import { payInstallment } from './loans';
 import { payTax } from './taxes';
 import { refreshCreditStatus } from './credit';
-import { completeResearch, researchStepDue } from './research';
+import { completeCenterWork, completeResearch, researchStepDue } from './research';
+import { completeRetrofit } from './retrofit';
 
 export * from './context';
 export * from './world';
@@ -88,6 +89,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     TAX_PAYMENT: async ({ tx, event, logicalNow }) => { await payTax(tx, String(event.payload.companyId), Number(event.payload.seasonNo), logicalNow); },
     RD_STEP: async ({ tx, event, logicalNow }) => { await researchStepDue(tx, String(event.payload.projectId), Number(event.payload.n), logicalNow); },
     RD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeResearch(tx, String(event.payload.projectId), logicalNow); },
+    RD_CENTER_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCenterWork(tx, String(event.payload.workId), logicalNow); },
+    IND_RETROFIT_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRetrofit(tx, String(event.payload.retrofitId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
@@ -104,4 +107,8 @@ export * from './taxes';
 export * from './credit';
 export * from './financing-targets';
 export * from './research';
+export * from './retrofit';
+export * from './management';
+export * from './progression';
+export * from './revolving';
 export * from './commercial-s03';

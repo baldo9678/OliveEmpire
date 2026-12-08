@@ -211,3 +211,46 @@ export async function refreshCreditStatus(tx: Tx, worldId: string, companyId: st
     await scheduleEvent(tx, { worldId, companyId, type: 'CREDIT_STATUS_CHECK', ...eventSpec('CREDIT_STATUS_CHECK'), executeAt: next, payload: { companyId }, idempotencyKey: `credit-check:${companyId}:${next.toISOString()}` });
   }
 }
+
+// ------------------------------------------------------------------------------------------------ 3.5.22.11: startup e vita finanziabile
+/**
+ * MIG-DISC-34 — Flussi contrattuali netti documentati dell'annata successiva (procedura startup): crediti verso clienti
+ * aperti con scadenza entro l'orizzonte e ordini B2B accettati non ancora spediti (mai entrambi per lo stesso ordine),
+ * al netto delle commissioni di canale; meno debiti verso fornitori a scadenza (o già esigibili), imposte dovute e canoni
+ * di locazione dell'annata. Il servizio del debito resta al denominatore (non sottratto qui). Nessuna vendita ipotetica.
+ */
+export async function startupContractualFlows(q: Queryable, w: WorldV3522, companyId: string, at: Date) {
+  const horizon = new Date(at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000);
+  const rec = await many<{ amount: string; channel: string }>(q, `SELECT amount_eur::text AS amount, channel FROM com_receivables WHERE company_id = $1 AND status = 'open' AND due_at <= $2`, [companyId, horizon]);
+  const ord = await many<{ amount: string; channel: string }>(q, `SELECT (units * unit_price_eur)::text AS amount, channel FROM com_b2b_orders o WHERE company_id = $1 AND status IN ('accepted','covered') AND due_at <= $2
+    AND NOT EXISTS (SELECT 1 FROM com_receivables r WHERE r.order_id = o.id)`, [companyId, horizon]);
+  const net = (rows: Array<{ amount: string; channel: string }>) => rows.reduce((a, r) => a.plus(D(r.amount).times(1 - channelCommissionRate(w.reg, r.channel))), D(0));
+  const inflow = net(rec).plus(net(ord));
+  const payables = D((await one<{ v: string }>(q, `SELECT coalesce(sum(residual_eur),0)::text AS v FROM v3522_supplier_payables WHERE company_id = $1 AND residual_eur > 0 AND (due_at IS NULL OR due_at <= $2)`, [companyId, horizon])).v);
+  const taxes = D((await one<{ v: string }>(q, `SELECT coalesce((SELECT balance FROM accounts WHERE company_id = $1 AND code = '2200'),0)::text AS v`, [companyId])).v);
+  const rents = D((await one<{ v: string }>(q, `SELECT coalesce(sum(rent_eur_season),0)::text AS v FROM ind_leases WHERE company_id = $1 AND status = 'active'`, [companyId])).v);
+  const eur = inflow.minus(payables).minus(taxes).minus(rents).toDecimalPlaces(2);
+  return { eur, detail: `crediti ${rec.length} e ordini B2B ${ord.length} netti di commissioni ${toMoneyString(inflow.toDecimalPlaces(2))} € − debiti ${toMoneyString(payables)} € − imposte ${toMoneyString(taxes)} € − canoni ${toMoneyString(rents)} €` };
+}
+/** Ore di lavoro cumulate di ogni macchina dell'azienda alla chiusura (storico per MIG-DISC-35). Idempotente. */
+export async function snapshotMachineHours(tx: Tx, worldId: string, seasonNo: number): Promise<void> {
+  await tx.query(`INSERT INTO ind_machine_season_hours(company_id, asset_id, family, season_no, work_h_cum)
+    SELECT company_id, id, family, $2, work_h FROM ind_assets WHERE world_id = $1 AND kind = 'machine' AND status <> 'retired' ON CONFLICT DO NOTHING`, [worldId, seasonNo]);
+}
+/**
+ * MIG-DISC-35 — Vita finanziabile di una macchina a ore: ⌊ore residue / massimo utilizzo annuo della stessa famiglia
+ * nell'azienda (ultime `finance.rolling_annate` annate chiuse, una macchina per annata)⌋. Senza storico o con utilizzo
+ * nullo: null (vale la sola durata del prodotto). Le ore residue sono quelle effettive dell'asset (cessione e riacquisto
+ * non le azzerano).
+ */
+export async function machineFinanceableLife(q: Queryable, w: WorldV3522, companyId: string, family: string, usedH: Decimal | string) {
+  const life = w.reg.param<number>(`industry.machines.${family}.life_work_h`); const residual = Math.max(0, life - Number(usedH));
+  const n = w.reg.param<number>('finance.rolling_annate');
+  const rows = await many<{ use: string; season_no: number }>(q, `SELECT (h.work_h_cum - p.work_h_cum)::text AS use, h.season_no FROM ind_machine_season_hours h
+    JOIN ind_machine_season_hours p ON p.company_id = h.company_id AND p.asset_id = h.asset_id AND p.season_no = h.season_no - 1
+    WHERE h.company_id = $1 AND h.family = $2 AND h.season_no > (SELECT coalesce(max(season_no),0) FROM ind_machine_season_hours WHERE company_id = $1) - $3`, [companyId, family, n]);
+  const maxUse = rows.reduce((m, r) => Math.max(m, Number(r.use)), 0);
+  if (!rows.length || maxUse <= 0) return { annate: null as number | null, residualH: residual, maxUseH: maxUse, note: `ore residue ${residual.toFixed(0)} h; ${rows.length ? 'utilizzo storico nullo' : 'nessuno storico annuo della famiglia'}: vale la sola durata normativa del prodotto` };
+  const annate = Math.floor(residual / maxUse);
+  return { annate, residualH: residual, maxUseH: maxUse, note: `vita finanziabile ${annate} annate = ⌊${residual.toFixed(0)} h residue / ${maxUse.toFixed(0)} h (massimo utilizzo annuo ${family} nelle ultime ${n} annate chiuse)⌋` };
+}

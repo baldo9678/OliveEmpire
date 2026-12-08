@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5173"
 OUT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "docs/screenshots/m08"); OUT.mkdir(parents=True, exist_ok=True)
 DB = sys.argv[3] if len(sys.argv) > 3 else "postgres://postgres@localhost:55432/olive_s03_dev"
-PWD = "password-sicura-123"; WORLD = "Mediterraneo 3.5.22.10 (prova M08-S03)"
+PWD = "password-sicura-123"; WORLD = "Mediterraneo 3.5.22.11 (prova M08-S03)"
 results = []; api = None
 
 def check(name, ok, detail=""):
@@ -94,8 +94,8 @@ def main():
             try:
                 d = buy_dialog(page)
                 d.get_by_text("Finanzia con la banca").click(); d.get_by_label("Importo richiesto (€)").fill("100000"); d.get_by_label("Durata (annate)").fill("10")
-                d.get_by_text(re.compile("DSCR non dimostrabile")).first.wait_for(timeout=15000)
-                check(f"{tag} OE-030 startup: DSCR non dimostrabile, finanziamento non approvabile", d.get_by_text(re.compile("non approvabile")).count() == 1)
+                d.get_by_text(re.compile("flusso contrattuale")).first.wait_for(timeout=15000)
+                check(f"{tag} OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, finanziamento non approvabile", d.get_by_text(re.compile("non approvabile")).count() == 1)
                 shot(page, tag, "51-startup-rifiuto")
                 d.get_by_role("button", name="Chiudi").click()
             except Exception as e:

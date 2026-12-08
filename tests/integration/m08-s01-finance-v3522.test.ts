@@ -228,7 +228,7 @@ describe('OE-030 — simulazione di finanziamento e fido (credito solo dall’ac
     expect(await acct(A.companyId, '2100')).toBe(0);
     const rv = (await get(A, '/api/v1/finance/revolving')).json() as { revenueBasis: string; annateUsed: number; dscrTermEur: string | null; blocks: Array<{ code: string }> };
     expect(rv).toMatchObject({ revenueBasis: 'average', annateUsed: 3 });
-    expect(rv.blocks.map((b) => b.code)).toContain('MIG-DISC-31'); // concessione e utilizzo non normati
+    expect(rv.blocks.map((b) => b.code)).not.toContain('MIG-DISC-31'); // 3.5.22.11: usi ammessi approvati (concessione da /finance/revolving/grant)
   });
 });
 

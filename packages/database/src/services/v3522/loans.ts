@@ -26,7 +26,8 @@ import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, refreshCreditStatus } from './credit';
+import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, refreshCreditStatus, startupContractualFlows } from './credit';
+import { cfoDiscountPp, m09s02Active } from './management';
 import { consumeCashReservation, releaseCashReservation, reserveCashV3522 } from './reservations';
 
 const money = (d: Decimal) => toMoneyString(d);
@@ -36,40 +37,46 @@ type Line = { accountCode: string; debit?: string; credit?: string };
 
 /** Esposizione bancaria per il cap: capitale residuo + fido concesso (una volta) + impegni approvati + ristrutturazioni. */
 export async function bankExposure(q: Queryable, companyId: string) {
-  const r = await one<{ loans: string; restr: string; commitments: string; own: string }>(q, `SELECT
+  const r = await one<{ loans: string; restr: string; commitments: string; own: string; rg: string; ru: string }>(q, `SELECT
       (SELECT coalesce(sum(outstanding_eur),0) FROM fin_loans WHERE company_id = $1 AND status = 'active' AND product <> 'restructuring')::text AS loans,
       (SELECT coalesce(sum(outstanding_eur),0) FROM fin_loans WHERE company_id = $1 AND status = 'active' AND product = 'restructuring')::text AS restr,
       (SELECT coalesce(sum(principal_eur),0) FROM fin_loan_commitments WHERE company_id = $1 AND status = 'approved')::text AS commitments,
-      (SELECT coalesce(sum(own_share_eur),0) FROM fin_loan_commitments WHERE company_id = $1 AND status = 'approved')::text AS own`, [companyId]);
+      (SELECT coalesce(sum(own_share_eur),0) FROM fin_loan_commitments WHERE company_id = $1 AND status = 'approved')::text AS own,
+      (SELECT coalesce(sum(granted_eur),0) FROM fin_revolving WHERE company_id = $1 AND status = 'active')::text AS rg,
+      (SELECT coalesce(sum(used_eur),0) FROM fin_revolving WHERE company_id = $1 AND status = 'active')::text AS ru`, [companyId]);
   const loans = D(r.loans); const commitments = D(r.commitments); const restructured = D(r.restr);
-  return { loansOutstanding: loans, commitments, ownShareReserved: D(r.own), revolvingGranted: D(0), revolvingUsed: D(0), restructured,
-    committed: capCommitted({ loansOutstanding: loans, revolvingGranted: D(0), revolvingUsed: D(0), commitments, restructured }) };
+  const rg = D(r.rg); const ru = D(r.ru); const rgCap = ru.gt(rg) ? ru : rg; // fido concesso intero (l'utilizzo oltre il concesso alla revisione resta impegnato)
+  return { loansOutstanding: loans, commitments, ownShareReserved: D(r.own), revolvingGranted: rg, revolvingUsed: ru, restructured,
+    committed: capCommitted({ loansOutstanding: loans, revolvingGranted: rgCap, revolvingUsed: ru, commitments, restructured }) };
 }
 
 // ------------------------------------------------------------------------------------------------ verifica del credito
 export interface FinancingRequest { principalEur: string; annate: number }
 export interface FinancedPurchase {
-  purpose: string; assetAccount: '1500' | '1510' | '1520' | '1530'; sourceType: string; sourceRef: string; assetPriceEur: string; assetLifeAnnate: number | null;
+  purpose: string; assetAccount: '1500' | '1510' | '1520' | '1530'; sourceType: string; sourceRef: string; assetPriceEur: string; assetLifeAnnate: number | null; assetLifeNote?: string | null;
   collateral: Omit<CollateralInput, 'alreadyEncumbered' | 'priceEur'> & { assetRef: string; componentRef: string };
 }
 async function encumbered(q: Queryable, kind: CollateralKind, componentRef: string): Promise<boolean> {
   return !!(await maybeOne(q, `SELECT 1 FROM fin_collateral WHERE kind = $1 AND component_ref = $2 AND status <> 'released'`, [kind, componentRef]));
 }
 /** Contesto del credito per l'azienda: rating corrente, patrimonio prudenziale, impegnato, DSCR, garanzia, blocchi di stato. */
-export async function creditContext(q: Queryable, w: WorldV3522, companyId: string, at: Date, availableCash: Decimal, p: { collateral: CollateralInput | null; assetLifeAnnate: number | null }): Promise<CreditContext> {
+export async function creditContext(q: Queryable, w: WorldV3522, companyId: string, at: Date, availableCash: Decimal, p: { collateral: CollateralInput | null; assetLifeAnnate: number | null; assetLifeNote?: string | null }): Promise<CreditContext> {
   const active = creditRulesActive(w);
   const rating = await currentRating(q, w, companyId);
   const ocf = active ? await averageOperatingCashFlow(q, w, companyId) : { averageEur: null };
+  const s11 = m09s02Active(w);
+  const startup = active && s11 && ocf.averageEur === null ? await startupContractualFlows(q, w, companyId, at) : null;
   return { rating: rating.cls, ratingDynamic: active, prudentialEquityEur: await creditEquityBase(q, w, companyId), committedEur: (await bankExposure(q, companyId)).committed,
     availableCashEur: availableCash, averageOperatingCashFlow: ocf.averageEur, existingServiceEur: active ? await annualDebtService(q, w, companyId, at) : D(0),
-    collateral: p.collateral, assetLifeAnnate: p.assetLifeAnnate, stateBlocks: active ? await creditStateBlocks(q, w, companyId, at) : [] };
+    collateral: p.collateral, assetLifeAnnate: p.assetLifeAnnate, stateBlocks: active ? await creditStateBlocks(q, w, companyId, at) : [],
+    cfoDiscountPp: await cfoDiscountPp(q, w, companyId), startup: startup ? { contractualNetFlowsEur: startup.eur, detail: startup.detail } : null, assetLifeNote: p.assetLifeNote ?? null };
 }
 async function quoteFor(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal): Promise<LoanQuote> {
   const price = D(p.assetPriceEur);
   // escutibilità (M09-S01): il bene (o il terreno del rinnovo) non deve essere in vendita all'asta
   const onSale = !!(await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_id::text = $1 AND status = 'active'`, [p.collateral.assetRef]));
   const col: CollateralInput = { ...p.collateral, priceEur: price, alreadyEncumbered: await encumbered(q, p.collateral.kind, p.collateral.componentRef), onSale };
-  return loanQuote(w.reg, { purpose: p.purpose, assetPriceEur: price, requestedEur: D(f.principalEur), durationAnnate: f.annate }, await creditContext(q, w, companyId, at, availableCash, { collateral: col, assetLifeAnnate: p.assetLifeAnnate }));
+  return loanQuote(w.reg, { purpose: p.purpose, assetPriceEur: price, requestedEur: D(f.principalEur), durationAnnate: f.annate }, await creditContext(q, w, companyId, at, availableCash, { collateral: col, assetLifeAnnate: p.assetLifeAnnate, assetLifeNote: p.assetLifeNote ?? null }));
 }
 /** Preventivo del finanziamento di un acquisto (nessuna scrittura). */
 export async function financingQuote(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal) {
@@ -149,6 +156,17 @@ export async function settlePurchase(tx: Tx, i: { companyId: string; sourceType:
   await tx.query(`UPDATE fin_loan_commitments SET status = 'disbursed', disbursed_at = $2 WHERE id = $1`, [c.id, i.at]);
   await tx.query(`UPDATE fin_collateral SET status = 'active', loan_id = $2 WHERE id = $1`, [col.id, loan.id]);
   return { lines: [...(D(c.own_share_eur).gt(0) ? [{ accountCode: '1000', credit: c.own_share_eur }] : []), { accountCode: LOAN_ACCOUNT, credit: c.principal_eur }], loanId: loan.id };
+}
+/**
+ * MIG-DISC-36 (3.5.22.11): importo esatto di estinzione dei finanziamenti garantiti da un bene (capitale residuo
+ * comprese le quote delle rate scadute contate una sola volta, interessi scaduti, pro rata, penale da parametro).
+ */
+export async function payoffForAsset(q: Queryable, assetRef: string, at: Date) {
+  const loans = await many<{ loan_id: string }>(q, `SELECT DISTINCT c.loan_id FROM fin_collateral c JOIN fin_loans l ON l.id = c.loan_id WHERE c.asset_ref = $1 AND c.status = 'active' AND l.status = 'active' ORDER BY c.loan_id`, [assetRef]);
+  const pending = await maybeOne(q, `SELECT 1 FROM fin_collateral WHERE asset_ref = $1 AND status = 'reserved'`, [assetRef]);
+  let total = D(0); const items: Array<{ loanId: string; totalEur: string }> = [];
+  for (const l of loans) { const { quote } = await earlyQuoteRow(q, l.loan_id, at); total = total.plus(quote.totalEur); items.push({ loanId: l.loan_id, totalEur: quote.totalEur }); }
+  return { totalEur: total, items, pendingCommitment: !!pending };
 }
 /** Un bene gravato da garanzia non si cede: estinguere prima il finanziamento (Master §13: estinzione del gravame). */
 export async function encumbranceBlocker(q: Queryable, assetRef: string): Promise<string | null> {

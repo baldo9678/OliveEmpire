@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { coverWithRevolving, repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   ACCOUNT, calibreGroup, eventSpec, finishedPlaces, oilQuality, packFormat, p2pGoodsQuote, p2pSellableUnit, palletEquivalents, pkgPlaces, pkgPlacesDelta, seasonPosition, tableExpiry, tableQualityNow,
@@ -266,6 +267,7 @@ export async function acceptListing(pool: pg.Pool, i: { worldId: string; buyerId
     await reserveLot(tx, { worldId: i.worldId, companyId: p.m.company_id, lotId: p.l.id, sourceType: 'mkt_contract', sourceId: c.id, quantity: qty.toString() });
     await tx.query(`UPDATE mkt_listings SET remaining_qty = $2, status = CASE WHEN $2::numeric = 0 THEN 'sold_out' ELSE status END, updated_at = $3, version = version + 1 WHERE id = $1`, [p.m.id, left.toString(), i.now]);
     // liquidità e spazio dell'acquirente
+    await coverWithRevolving(tx, { companyId: i.buyerId, use: p.m.goods_kind === 'packaging' ? 'packaging' : 'olive_oil_purchase', amountEur: D(p.total), ref: `mkt:${c.id}`, at: i.now }); // fido: solo usi ammessi, per la sola parte scoperta
     await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.buyerId, sourceType: 'mkt_contract', sourceId: c.id, amount: p.total });
     if (p.places > 0) await reserveWarehousePlaces(tx, { worldId: i.worldId, companyId: i.buyerId, siteId: p.dest.id, refType: 'mkt_contract', refId: c.id, places: p.places, at: i.now });
     await scheduleEvent(tx, { worldId: i.worldId, type: 'MKT_CONTRACT_DEPART', ...eventSpec('MKT_CONTRACT_DEPART'), executeAt: i.now, payload: { contractId: c.id }, idempotencyKey: `mkt-depart:${c.id}` });
@@ -325,6 +327,7 @@ export async function departContract(tx: Tx, contractId: string, at: Date): Prom
   const goods = D(c.goods_eur); const fee = D(c.fee_eur);
   await postEntry(tx, { companyId: c.seller_company_id, eventId: ev, postingKey: 'sale', effectiveAt: at, description: `Vendita P2P (contratto ${c.id.slice(0, 8)})`,
     lines: [{ accountCode: ACCOUNT.CASH, debit: money(goods.minus(fee)) }, ...(fee.gt(0) ? [{ accountCode: FEE_EXPENSE, debit: money(fee) }] : []), { accountCode: REVENUE[kind], credit: money(goods) }] });
+  await repayFromCollection(tx, { companyId: c.seller_company_id, collectedEur: goods.minus(fee), ref: `p2p:${c.id}`, at }); // MIG-DISC-31: incasso della vendita P2P
   const cogsC = cogs.toDecimalPlaces(2);
   if (cogsC.gt(0)) await postEntry(tx, { companyId: c.seller_company_id, eventId: ev, postingKey: 'cogs', effectiveAt: at, description: 'Costo del venduto P2P', lines: [{ accountCode: COGS, debit: money(cogsC) }, { accountCode: INVENTORY_ACCOUNT, credit: money(cogsC) }] });
   // acquirente: pagamento di merce e trasporto, lotto in viaggio

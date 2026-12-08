@@ -5,6 +5,7 @@ import { formatDateTimeUtc } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
+import { CenterWorksCard, ContractActions, HireDialog, RetrofitCard, StartResearchDialog, type CenterWork } from './ResearchS02';
 
 /**
  * M09-S01 — Ricerca & Sviluppo (OE-008), Albero delle tecnologie (OE-033), Management (OE-032).
@@ -19,7 +20,7 @@ interface ResearchView {
   asOf: string;
   center: { id: string; level: number; capexEur: string; opexEur: string; maxResearchLevel: number; slots: number; slotsUsed: number } | null;
   centerCatalog: Array<{ level: number; capexEur: string; opexEur: string; maxResearchLevel: number; slots: number; areaM2: number | null }>;
-  centerConstruction: { blocked: boolean; code: string; reason: string };
+  centerConstruction: CenterWork;
   areas: Array<{ area: string; label: string; level: number; benefit: Benefit; next: { level: number; costEur: string; durationAnnate: number; tranchesEur: string[] } | null; admissible: boolean; blocks: Block[] }>;
   projects: Array<{ id: string; area: string; areaLabel: string; level: number; costEur: string; durationAnnate: number; status: 'active' | 'paused'; startedAt: string; pausedAt: string | null; completesAt: string | null; paidEur: string;
     steps: Array<{ n: number; amountEur: string; startsAt: string; status: string; paidAt: string | null }> }>;
@@ -48,7 +49,7 @@ export function ResearchPage() {
       <Card title="Centro di ricerca">
         {d.center ? <p>Centro di livello {d.center.level}: {d.center.slots} slot, ricerca fino al livello {d.center.maxResearchLevel}, gestione <Money value={d.center.opexEur} /> per annata.</p>
           : <EmptyState title="Nessun centro di ricerca" message="Senza un centro proprio non ci sono slot per avviare progetti di ricerca." kind="no_data" />}
-        <LockedAction label="Costruisci o potenzia il centro" kind="parameter" reason={d.centerConstruction.reason} />
+        <CenterWorksCard cw={d.centerConstruction} onDone={v.reload} />
         <DataTable caption="Livelli del centro (Balance)" rowId={(r) => String(r.level)} rows={d.centerCatalog} columns={[
           { key: 'l', header: 'Livello', render: (r) => r.level }, { key: 'c', header: 'Costruzione', align: 'right', render: (r) => <Money value={r.capexEur} /> },
           { key: 'o', header: 'Gestione per annata', align: 'right', render: (r) => <Money value={r.opexEur} /> }, { key: 'm', header: 'Ricerca fino al livello', align: 'right', render: (r) => r.maxResearchLevel },
@@ -63,8 +64,9 @@ export function ResearchPage() {
           { key: 'b', header: 'Beneficio corrente', render: (r) => (r.benefit ? <span>{String(r.benefit.Tecnologia ?? '')}<br /><span className="oe-meta">{benefitText(r.benefit)}</span></span> : '—') },
           { key: 'n', header: 'Prossimo livello', render: (r) => (r.next ? <span>L{r.next.level}: <Money value={r.next.costEur} /> in {r.next.durationAnnate} annat{r.next.durationAnnate === 1 ? 'a' : 'e'}</span> : 'Completata') },
           { key: 's', header: 'Stato', render: (r) => (r.admissible ? <StatusLabel state="ready" label="Ammissibile" /> : <StatusLabel state="locked" label={r.blocks.map((b) => b.reason).join('; ') || 'Bloccata'} />) }]} />
-        <p className="oe-meta">Avvio di un progetto dall’albero delle tecnologie (dialogo di avvio in M09-S02).</p>
+        <p className="oe-meta">Avvio di un progetto dall’albero delle tecnologie (selezione del livello, preventivo, conferma).</p>
       </Card>
+      <RetrofitCard />
     </div>
   );
 }
@@ -126,12 +128,12 @@ export function TechTreePage() {
           </div>
         ))}
       </div>
-      {sel && node ? <NodeDetail key={`${sel.area}-${sel.level}`} area={sel.area} label={d.rows.find((r) => r.area === sel.area)!.label} node={node} /> : <EmptyState title="Seleziona un livello" message="Il dettaglio mostra costo, durata, rata per annata, prerequisiti e motivi di blocco; i benefici solo per il livello completato corrente." />}
+      {sel && node ? <NodeDetail key={`${sel.area}-${sel.level}`} area={sel.area} label={d.rows.find((r) => r.area === sel.area)!.label} node={node} onDone={t.reload} /> : <EmptyState title="Seleziona un livello" message="Il dettaglio mostra costo, durata, rata per annata, prerequisiti e motivi di blocco; i benefici solo per il livello completato corrente." />}
     </div>
   );
 }
-function NodeDetail({ area, label, node }: { area: string; label: string; node: Tree['rows'][number]['nodes'][number] }) {
-  const isNext = node.state === 'available' || node.state === 'blocked';
+function NodeDetail({ area, label, node, onDone }: { area: string; label: string; node: Tree['rows'][number]['nodes'][number]; onDone: () => void }) {
+  const isNext = node.state === 'available' || node.state === 'blocked'; const [start, setStart] = useState(false); const btn = useRef<HTMLButtonElement>(null);
   const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState<string | null>(null);
   async function preview() { setErr(null); try { setQuote(await post<Quote>('/research/projects/preview', { area })); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
   return (
@@ -147,7 +149,8 @@ function NodeDetail({ area, label, node }: { area: string; label: string; node: 
         {quote.spec && quote.schedule ? <DataTable caption="Calendario delle rate (preventivo)" rowId={(r) => String(r.n)} rows={quote.schedule.steps} columns={[
           { key: 'n', header: 'Rata', render: (r) => r.n }, { key: 'a', header: 'Importo', align: 'right', render: (r) => <Money value={r.amountEur} /> }, { key: 's', header: 'Inizio annata', render: (r) => formatDateTimeUtc(r.startsAt) }]} /> : null}
         {quote.schedule ? <p className="oe-meta">Completamento previsto {formatDateTimeUtc(quote.schedule.completesAt)} se tutte le rate sono pagate alla scadenza.</p> : null}
-        {quote.ok ? <LockedAction label="Avvia ricerca" kind="not_implemented" reason="Il dialogo di avvio (OE-092) entra in M09-S02." /> : quote.blocks.map((b) => <LockedAction key={b.code} label="Avvia ricerca" kind={b.code === 'NO_CENTER' ? 'parameter' : 'resource'} reason={b.reason} />)}
+        {quote.ok ? <Button ref={btn} onClick={() => setStart(true)}>Avvia ricerca…</Button> : quote.blocks.map((b) => <LockedAction key={b.code} label="Avvia ricerca" kind={b.code === 'NO_CENTER' ? 'resource' : 'resource'} reason={b.reason} />)}
+        {start ? <StartResearchDialog area={area} label={label} returnFocusRef={btn} onClose={() => setStart(false)} onDone={onDone} /> : null}
       </div> : null}
     </Card>
   );
@@ -157,15 +160,17 @@ function NodeDetail({ area, label, node }: { area: string; label: string; node: 
 interface Mgmt {
   asOf: string; hq: { siteId: string; officeLevel: number; districtId: string; maxManagerLevel: number } | null;
   hqUnlock: Array<{ officeLevel: number; playerLevel: number }>; playerLevel: number;
-  roles: Array<{ role: string; hired: null; levels: Array<{ level: number; label: string; salaryEur: string; hiringBonusEur: string; contractAnnate: number; noticeAnnate: number; mitigation: number; benefits: Array<{ key: string; label: string; value: number }>; compatible: boolean }> }>;
+  roles: Array<{ role: string; hired: null | { contractId: string; level: number; salaryEur: string; hiredAt: string; endSeasonNo: number; status: string; remainingAnnate: number; noticeAnnate: number; earlyExitIndemnityEur: string }; levels: Array<{ level: number; label: string; salaryEur: string; hiringBonusEur: string; contractAnnate: number; noticeAnnate: number; mitigation: number; benefits: Array<{ key: string; label: string; value: number }>; compatible: boolean }> }>;
   admin: { fixedEur: string; variableEur: string; totalEur: string; averageRevenueEur: string; annateUsed: number; sites: number; countries: string[]; charged: boolean; note: string; byRole: Array<{ role: string; weight: number; variableEur: string }> };
   inefficiency: Array<{ role: string; metric: number | null; metricLabel: string; rate: number | null; note?: string }>;
-  hiring: { blocked: boolean; code: string; reason: string };
+  hiring: { blocked: boolean; code: string | null; reason: string | null };
+  annualEstimate: { adminEur: string; inefficiencyEur: string; mitigationEur: string; salariesEur: string };
+  history: Array<{ seasonNo: number; adminEur: string; inefficiencyEur: string; mitigationEur: string; salariesEur: string }>;
 }
 const ROLE_LABEL: Record<string, string> = { CEO: 'Amministratore delegato', CFO: 'Direttore finanziario', COO: 'Direttore operativo', CMO: 'Direttore marketing', CHRO: 'Direttore del personale' };
 export function ManagementPage() {
   const m = useApi<Mgmt>('/management');
-  const [role, setRole] = useState('CEO');
+  const [role, setRole] = useState('CEO'); const [hire, setHire] = useState<string | null>(null); const hireBtn = useRef<HTMLButtonElement>(null);
   if (m.error && !m.data) return <ErrorState message={m.error.message} onRetry={m.reload} />;
   if (!m.data) return <LoadingState label="Caricamento del management" />;
   const d = m.data; const r = d.roles.find((x) => x.role === role) ?? d.roles[0]!;
@@ -176,14 +181,17 @@ export function ManagementPage() {
         <KPI label="Sede HQ" value={d.hq ? av(`Ufficio livello ${d.hq.officeLevel}`) : { status: 'unavailable', reason: 'Nessuna sede HQ' }} scope={d.hq?.districtId} />
         <KPI label="Livello massimo dei manager" value={av(d.hq ? d.hq.maxManagerLevel : 0)} scope="Compatibile con l’ufficio HQ" />
         <KPI label="Sedi operative" value={av(d.admin.sites)} scope={d.admin.countries.join(', ') || '—'} />
-        <KPI label="Costo amministrativo di base" value={av(<Money value={d.admin.totalEur} />)} period="per annata" scope="Preventivo, non addebitato" />
+        <KPI label="Costo amministrativo di base" value={av(<Money value={d.admin.totalEur} />)} period="per annata" scope="Addebitato alla chiusura (5300)" />
       </div>
-      <LockedAction label="Assumi un manager" kind="not_implemented" reason={d.hiring.reason} />
+      {d.hiring.blocked ? <LockedAction label="Assumi un manager" kind="parameter" reason={d.hiring.reason ?? ''} /> : null}
       <Card title="Ruoli">
         <div className="oe-row" role="tablist" aria-label="Ruolo">
           {d.roles.map((x) => <Button key={x.role} role="tab" aria-selected={x.role === r.role} variant={x.role === r.role ? 'primary' : 'secondary'} onClick={() => setRole(x.role)}>{x.role}</Button>)}
         </div>
-        <p><strong>{r.role} · {ROLE_LABEL[r.role]}</strong> — {r.hired ? 'in carica' : 'posizione vacante'}</p>
+        <p><strong>{r.role} · {ROLE_LABEL[r.role]}</strong> — {r.hired ? `livello ${r.hired.level} in carica dal ${formatDateTimeUtc(r.hired.hiredAt)}, contratto fino all’annata ${r.hired.endSeasonNo}${r.hired.status === 'notice' ? ' (in preavviso)' : ''}` : 'posizione vacante'}</p>
+        {r.hired ? <ContractActions role={r.role} hired={r.hired} onDone={m.reload} />
+          : !d.hiring.blocked ? (d.hq ? <Button ref={hireBtn} onClick={() => setHire(r.role)}>Assumi {r.role}…</Button> : <LockedAction label={`Assumi ${r.role}`} kind="resource" reason="Serve la sede HQ: i manager lavorano solo nella HQ" />) : null}
+        {hire ? <HireDialog role={hire} maxLevel={d.hq?.maxManagerLevel ?? 0} returnFocusRef={hireBtn} onClose={() => setHire(null)} onDone={m.reload} /> : null}
         <DataTable caption={`Livelli ${r.role}`} rowId={(x) => String(x.level)} rows={r.levels} columns={[
           { key: 'l', header: 'Livello', render: (x) => `${x.level} · ${x.label}` }, { key: 's', header: 'Stipendio per annata', align: 'right', render: (x) => <Money value={x.salaryEur} /> },
           { key: 'b', header: 'Bonus d’assunzione', align: 'right', render: (x) => <Money value={x.hiringBonusEur} /> }, { key: 'c', header: 'Contratto / preavviso', render: (x) => `${x.contractAnnate} / ${x.noticeAnnate} annate` },
@@ -206,6 +214,13 @@ export function ManagementPage() {
           <Banner tone="warning">{d.admin.note}</Banner>
         </Card>
       </div>
+      <Card title="Addebiti delle annate chiuse (5300)">
+        {d.history.length === 0 ? <EmptyState title="Nessuna annata addebitata" message="Costo amministrativo, diseconomie nette e stipendi si addebitano a ogni chiusura." />
+          : <DataTable caption="Costo amministrativo, diseconomie, risparmio dei manager, stipendi" rowId={(x) => String(x.seasonNo)} rows={d.history} columns={[
+            { key: 's', header: 'Annata', render: (x) => x.seasonNo }, { key: 'a', header: 'Amministrativo', align: 'right', render: (x) => <Money value={x.adminEur} /> },
+            { key: 'i', header: 'Diseconomie', align: 'right', render: (x) => <Money value={x.inefficiencyEur} /> }, { key: 'm', header: 'Risparmio manager', align: 'right', render: (x) => <Money value={x.mitigationEur} /> },
+            { key: 'p', header: 'Stipendi', align: 'right', render: (x) => <Money value={x.salariesEur} /> }]} />}
+      </Card>
       <Card title="Sblocco degli uffici HQ">
         <DataTable caption="Livello del giocatore richiesto per l’ufficio HQ" rowId={(x) => String(x.officeLevel)} rows={d.hqUnlock} columns={[
           { key: 'o', header: 'Ufficio', render: (x) => `Livello ${x.officeLevel}` }, { key: 'p', header: 'Livello giocatore', align: 'right', render: (x) => x.playerLevel },

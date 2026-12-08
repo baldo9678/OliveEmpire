@@ -64,7 +64,7 @@ def run(tag, ctx_kwargs):
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not re.search("40[149]|422", m.text) else None)
             nav_h1(page, "/finanza/previsione", "Previsione liquidità e fido"); page.wait_for_selector("text=Flussi contrattuali")
             check(f"{tag} OE-089 nessun flusso contrattuale: stato vuoto con motivo", page.get_by_text("Nessun flusso nella finestra").count() == 1)
-            check(f"{tag} OE-089 fido concesso/utilizzato 0, richiesta bloccata con motivo DSCR", page.get_by_text(re.compile(r"Concesso € 0,00 · utilizzato € 0,00")).count() == 1 and page.get_by_text(re.compile("limite DSCR non calcolabile")).count() >= 1)
+            check(f"{tag} OE-089 fido concesso/utilizzato 0, fido non concesso (3.5.22.11)", page.get_by_text(re.compile(r"Concesso € 0,00 · utilizzato € 0,00")).count() == 1 and page.get_by_text(re.compile("Fido non concesso")).count() >= 1)
             check(f"{tag} OE-089 merci invendute escluse", page.get_by_text(re.compile("Merci invendute e ricavi ipotetici")).count() == 1)
             shot(page, tag, "41-previsione")
             nav_h1(page, "/finanza/fornitori", "Credito fornitori"); page.wait_for_selector("text=Riconciliazione del credito fornitori")

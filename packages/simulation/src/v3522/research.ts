@@ -12,7 +12,7 @@
  * costo amministrativo di base = fisso + per sede + per paese ulteriore + aliquote marginali per fascia sul fatturato
  * medio delle ultime `admin_rolling_annate` annate (mai l'aliquota dell'ultima fascia su tutto).
  */
-import { D, type Decimal } from '../money';
+import { D, type Decimal, type DecimalLike } from '../money';
 import type { BalanceRegistry } from '@olive/balance/v3522';
 
 export const RESEARCH_AREAS = ['AG', 'BI', 'IN', 'PR', 'LG', 'CM', 'EN'] as const;
@@ -39,13 +39,31 @@ export function researchBenefit(reg: BalanceRegistry, area: ResearchArea, level:
 }
 
 // ------------------------------------------------------------------------------------------------ centro
-/** Livello del centro (1…5): capex, opex per annata, livello massimo di ricerca, slot, area (null = P0-10). */
+/** Livello del centro (1…5): capex, opex per annata, livello massimo di ricerca, slot, superficie e terreno occupato (3.5.22.11, P0-10). */
 export function researchCenterSpec(reg: BalanceRegistry, level: number) {
   const capex = reg.param<number[]>('research.center_capex');
   if (!Number.isInteger(level) || level < 1 || level > capex.length) throw new Error(`Livello del centro ${level} inesistente`);
-  const area = reg.isPending('research.center_area_m2') ? null : reg.optional<number[]>('research.center_area_m2')?.[level - 1] ?? null;
+  const area = reg.param<number[]>('research.center_area_m2')[level - 1]!;
   return { level, capexEur: m2(D(capex[level - 1]!)), opexEur: m2(D(reg.param<number[]>('research.center_opex')[level - 1]!)),
-    maxResearchLevel: reg.param<number[]>('research.center_max_level')[level - 1]!, slots: reg.param<number[]>('research.center_slots')[level - 1]!, areaM2: area };
+    maxResearchLevel: reg.param<number[]>('research.center_max_level')[level - 1]!, slots: reg.param<number[]>('research.center_slots')[level - 1]!, areaM2: area,
+    landM2: D(area).times(reg.param<number>('research.center_land_to_cover')).toNumber() };
+}
+/**
+ * Costruzione (da 0) o ampliamento di un livello del centro (3.5.22.11): capex = differenza di `center_capex`
+ * (upgrade a differenza di capex), terreno aggiuntivo occupato = Δsuperficie × `center_land_to_cover` × `property.land_eur_m2`,
+ * durata `center_new_h` (costruzione) o `center_expand_h` (ampliamento) del livello d'arrivo. Nessun SAL.
+ */
+export function researchCenterWorkQuote(reg: BalanceRegistry, fromLevel: number, toLevel: number) {
+  const n = researchCenterLevels(reg);
+  if (!Number.isInteger(toLevel) || toLevel < 1 || toLevel > n || toLevel !== fromLevel + 1) throw new Error(`Lavori del centro ${fromLevel}→${toLevel} non ammessi: un livello per volta fino a ${n}`);
+  const capex = reg.param<number[]>('research.center_capex'); const area = reg.param<number[]>('research.center_area_m2');
+  const capexEur = D(capex[toLevel - 1]!).minus(fromLevel > 0 ? capex[fromLevel - 1]! : 0);
+  const areaDelta = D(area[toLevel - 1]!).minus(fromLevel > 0 ? area[fromLevel - 1]! : 0);
+  const landM2 = areaDelta.times(reg.param<number>('research.center_land_to_cover'));
+  const landEur = landM2.times(reg.param<number>('property.land_eur_m2')).toDecimalPlaces(2);
+  const durationH = reg.param<number[]>(fromLevel === 0 ? 'research.center_new_h' : 'research.center_expand_h')[toLevel - 1]!;
+  return { fromLevel, toLevel, kind: fromLevel === 0 ? 'build' as const : 'expand' as const, capexEur: m2(capexEur), landM2: landM2.toNumber(), landEur: m2(landEur),
+    totalEur: m2(capexEur.plus(landEur)), areaM2: area[toLevel - 1]!, durationH };
 }
 export function researchCenterLevels(reg: BalanceRegistry): number { return reg.param<number[]>('research.center_capex').length; }
 
@@ -61,7 +79,7 @@ export function researchAdmissibility(reg: BalanceRegistry, i: { area: ResearchA
   const blocks: ResearchBlock[] = [];
   if (i.currentLevel >= max) return { nextLevel: null, ok: false, blocks: [{ code: 'LEVEL_MAX', reason: `Livello massimo ${max} raggiunto` }] };
   if (i.projectActiveInArea) blocks.push({ code: 'PROJECT_ACTIVE', reason: 'Un solo progetto per area: progetto già in corso' });
-  if (!i.center) blocks.push({ code: 'NO_CENTER', reason: 'Nessun centro di ricerca proprio: nessuno slot disponibile (costruzione del centro bloccata da P0-10, superficie non definita)' });
+  if (!i.center) blocks.push({ code: 'NO_CENTER', reason: 'Nessun centro di ricerca proprio: costruisci il centro per avere slot di ricerca' });
   else {
     const c = researchCenterSpec(reg, i.center.level);
     if (next > c.maxResearchLevel) blocks.push({ code: 'CENTER_MAX_LEVEL', reason: `Il centro di livello ${c.level} consente ricerche fino al livello ${c.maxResearchLevel}` });
@@ -71,8 +89,8 @@ export function researchAdmissibility(reg: BalanceRegistry, i: { area: ResearchA
 }
 /**
  * Calendario degli step di ricerca: step k (0-based) inizia a start + k × annata; completamento a start + annate ×
- * annata. Riduzione CEO della durata (snapshot all'avvio, `management.ceo_rd_time`, tetto `rd_duration_reduction_cap`):
- * oggi sempre 0 perché l'assunzione dei manager non è attiva (M09-S02).
+ * annata. Riduzione CEO della durata (snapshot all'avvio, `management.ceo_rd_time`, tetto `rd_duration_reduction_cap`),
+ * mai retroattiva sui progetti già avviati.
  */
 export function researchSchedule(reg: BalanceRegistry, start: Date, durationAnnate: number, ceoReduction = 0) {
   const cap = reg.param<number>('management.rd_duration_reduction_cap');
@@ -142,4 +160,44 @@ export function inefficiencyRate(reg: BalanceRegistry, role: ManagerRole, metric
   if (metric <= th[0]!) return ineff[0]!;
   for (let k = 1; k < th.length; k++) if (metric <= th[k]!) return ineff[k - 1]! + ((ineff[k]! - ineff[k - 1]!) * (metric - th[k - 1]!)) / (th[k]! - th[k - 1]!);
   return ineff[ineff.length - 1]!;
+}
+
+// ------------------------------------------------------------------------------------------------ retrofit IN (3.5.22.11, P0-11)
+/** Frazione incrementale di retrofit del livello IN `L` sul costo tecnico della macchina (colonna del registro). */
+export function retrofitFraction(reg: BalanceRegistry, level: number): number {
+  const col = reg.param<string>('research.retrofit_prices.IN.incremental_fraction_column');
+  const row = reg.param<Array<Record<string, unknown>>>('research.benefits.IN').find((r) => r.L === level);
+  if (!row) throw new Error(`Livello IN ${level} inesistente`);
+  return Number(row[col]);
+}
+/**
+ * Preventivo del retrofit IN di una macchina dal livello installato `from` al livello di ricerca `to` (salto ammesso:
+ * si pagano tutti i livelli intermedi). Costo = Σ frazioni incrementali (from, to] × costo tecnico della macchina
+ * (cumulato L10 = 20%, mai 20% per livello). Durata = `industry.upgrade_duration_real_h` del livello della macchina.
+ * Nessun recupero di ore di lavoro, età o usura.
+ */
+export function retrofitQuote(reg: BalanceRegistry, i: { fromLevel: number; toLevel: number; machineTechnicalEur: DecimalLike; machineLevel: number }) {
+  if (!Number.isInteger(i.toLevel) || i.toLevel <= i.fromLevel || i.toLevel > researchLevels(reg)) throw new Error('Livello di retrofit non valido');
+  let f = D(0); for (let L = i.fromLevel + 1; L <= i.toLevel; L++) f = f.plus(retrofitFraction(reg, L));
+  const cost = D(i.machineTechnicalEur).times(f).toDecimalPlaces(2);
+  const durationH = reg.param<number[]>('industry.upgrade_duration_real_h')[i.machineLevel - 1]!;
+  return { fromLevel: i.fromLevel, toLevel: i.toLevel, fraction: f.toNumber(), costEur: m2(cost), durationH };
+}
+/**
+ * Benefici IN della macchina retrofittata al livello installato `L` (riga corrente, non sommata): +capacità,
+ * riduzione dei costi diretti di lavorazione, riduzione dell'usura sull'incremento. Macchina non retrofittata: nessuno.
+ */
+export function machineInBenefit(reg: BalanceRegistry, installedLevel: number) {
+  const b = installedLevel > 0 ? researchBenefit(reg, 'IN', installedLevel) : null;
+  return { level: installedLevel, capacity: b ? Number(b['+capacità']) : 0, directCost: b ? Number(b['Riduz. costi diretti']) : 0, wear: b ? Number(b['Riduz. usura']) : 0 };
+}
+
+/** Ultimo livello IN senza componente fisica (frazioni cumulate nulle): i suoi benefici non richiedono retrofit (decisione 4). */
+export function freeInLevel(reg: BalanceRegistry): number {
+  let L = 0; while (L < researchLevels(reg) && retrofitFraction(reg, L + 1) === 0) L++;
+  return L;
+}
+/** Livello IN efficace di una macchina: installato con retrofit, o i livelli senza componente fisica già raggiunti dall'azienda. */
+export function effectiveInLevel(reg: BalanceRegistry, installed: number, companyLevel: number): number {
+  return Math.max(installed, Math.min(companyLevel, freeInLevel(reg)));
 }

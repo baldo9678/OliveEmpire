@@ -79,7 +79,7 @@ def run(tag, ctx_kwargs):
             dlg.get_by_label("Prezzo dell’asset (€)").fill("200000"); dlg.get_by_label("Importo richiesto (€)").fill("150000"); dlg.get_by_label("Durata (annate)").fill("20")
             dlg.get_by_role("button", name="Richiedi preventivo").click(); dlg.get_by_text("Verifiche").first.wait_for()
             check(f"{tag} OE-030 tasso 3,5% BBB, massimo 160.000 € (LTV 80%), rata 10.554,16 €", dlg.get_by_text("3,50%").count() >= 1 and dlg.get_by_text(re.compile(r"160\.000,00")).count() >= 1 and dlg.get_by_text(re.compile(r"10\.554,16")).count() >= 1)
-            check(f"{tag} OE-030 startup: DSCR non dimostrabile, garanzia da verificare sul bene", dlg.get_by_text(re.compile("DSCR non dimostrabile")).count() >= 1 and dlg.get_by_text("Non valutabile").count() == 1)
+            check(f"{tag} OE-030 startup (3.5.22.11): procedura startup senza flussi contrattuali, garanzia da verificare sul bene", dlg.get_by_text(re.compile("flusso contrattuale")).count() >= 1 and dlg.get_by_text("Non valutabile").count() == 1)
             check(f"{tag} OE-030 simulazione: conferma dall'acquisto del bene", dlg.get_by_role("button", name="Conferma finanziamento").is_disabled())
             check(f"{tag} OE-030 fido: limite startup 50.000 €, DSCR non calcolabile", dlg.get_by_text(re.compile(r"limite startup")).count() >= 1 and dlg.get_by_text(re.compile("non concedibile")).count() == 1)
             shot(page, tag, "33-credito")

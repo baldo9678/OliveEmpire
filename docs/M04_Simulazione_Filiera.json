@@ -1,6 +1,6 @@
 {
  "climate": "SYNTHETIC_TEST (seed filiera) — non osservato",
- "balance": "3.5.22.10",
+ "balance": "3.5.22.11",
  "provisional": "DEC-036…DEC-045 provvisorie (utilizzo normale 50%)",
  "report": {
   "Nocellara T": {
@@ -20,7 +20,7 @@
    },
    "jobs": 21,
    "jobsCompleted": 21,
-   "processEur": 4176.909999999999,
+   "processEur": 4176.91,
    "maxWaitH": 2.8215266666666667,
    "machineBusyRealH": 2.83,
    "blocked": [],
@@ -35,7 +35,7 @@
     },
     "afterSorting": {
      "q": 86.88,
-     "avgH": 121.6
+     "avgH": 121.57
     },
     "waitingInSiloH": 70.44,
     "campaignStart": {
@@ -134,12 +134,12 @@
     "fixtureEscluse": 0,
     "sostenibilita": {
      "cassaIniziale": 250000,
-     "cassaMinima": 7008.5,
-     "cassaFinale": 7008.5,
+     "cassaMinima": 2996.72,
+     "cassaFinale": 2996.72,
      "debitiFornitori": 10350.75,
      "depositoRecuperabile": 2587.69,
      "costiFissiDiCassaPerAnnataSenzaProduzione": 11539.1,
-     "annateCoperteDallaCassaFinale": 0.61,
+     "annateCoperteDallaCassaFinale": 0.26,
      "capexImmobilizzato": 124000
     },
     "perNaturaOrizzonte": {
@@ -150,7 +150,7 @@
      "canoni": 31052.25,
      "manutenzione": 2348.58,
      "ammortamenti": 7403.85,
-     "altriCosti": 0
+     "altriCosti": 4011.78
     },
     "capexOpexScorteCassa": {
      "capex": {
@@ -158,7 +158,7 @@
       "fondoAmmortamento": 7403.85
      },
      "opex": {
-      "costiDiPeriodoTotali": 82664.32,
+      "costiDiPeriodoTotali": 86676.1,
       "diCuiAmmortamentiNonMonetari": 7403.85
      },
      "scorte": {
@@ -171,7 +171,7 @@
       "capitale": -250000,
       "debiti": 0,
       "deposito": 2587.69,
-      "opex": 33847.43,
+      "opex": 37859.21,
       "scorte": 61854.88
      }
     }
@@ -182,8 +182,8 @@
    "payablesEur": 10350.75,
    "stockBookValueEur": 51494.09,
    "inventoryAccountEur": 51494.09,
-   "cashEnd": 7008.5,
-   "cashMin": 7008.5,
+   "cashEnd": 2996.72,
+   "cashMin": 2996.72,
    "notes": []
   },
   "Coratina I": {
@@ -282,12 +282,12 @@
     },
     "sostenibilita": {
      "cassaIniziale": 250000,
-     "cassaMinima": 3825.37,
-     "cassaFinale": 3825.37,
-     "debitiFornitori": 10350.75,
+     "cassaMinima": 1809.11,
+     "cassaFinale": 1809.11,
+     "debitiFornitori": 12350.75,
      "depositoRecuperabile": 2587.69,
      "costiFissiDiCassaPerAnnataSenzaProduzione": 11007.63,
-     "annateCoperteDallaCassaFinale": 0.35,
+     "annateCoperteDallaCassaFinale": 0.16,
      "capexImmobilizzato": 163000
     },
     "perNaturaOrizzonte": {
@@ -298,7 +298,7 @@
      "canoni": 31052.25,
      "manutenzione": 1146.88,
      "ammortamenti": 5817.09,
-     "altriCosti": 0
+     "altriCosti": 4016.26
     },
     "capexOpexScorteCassa": {
      "capex": {
@@ -306,7 +306,7 @@
       "fondoAmmortamento": 5817.09
      },
      "opex": {
-      "costiDiPeriodoTotali": 74267.09,
+      "costiDiPeriodoTotali": 78283.35,
       "diCuiAmmortamentiNonMonetari": 5817.09
      },
      "scorte": {
@@ -319,7 +319,7 @@
       "capitale": -250000,
       "debiti": 0,
       "deposito": 2587.69,
-      "opex": 29453.89,
+      "opex": 31470.15,
       "scorte": 30431.55
      }
     }
@@ -327,11 +327,11 @@
    "industryDepreciationEur": 1150.43,
    "industryMaintenanceEur": 446.88,
    "rentTotalEur": 31052.25,
-   "payablesEur": 10350.75,
+   "payablesEur": 12350.75,
    "stockBookValueEur": 22487.69,
    "inventoryAccountEur": 22487.69,
-   "cashEnd": 3825.37,
-   "cashMin": 3825.37,
+   "cashEnd": 1809.11,
+   "cashMin": 1809.11,
    "notes": []
   }
  },
@@ -368,6 +368,10 @@
    "ind-season|maintenance|5100|D 1648.58|C 0.00",
    "irrigation-install|capex|1000|D 0.00|C 35000.00",
    "irrigation-install|capex|1510|D 35000.00|C 0.00",
+   "mgr-admin|admin|1000|D 0.00|C 4000.00",
+   "mgr-admin|admin|5300|D 4000.00|C 0.00",
+   "mgr-ineff|inefficiency|1000|D 0.00|C 11.78",
+   "mgr-ineff|inefficiency|5300|D 11.78|C 0.00",
    "starter|starter-cash|1000|D 250000.00|C 0.00",
    "starter|starter-cash|3000|D 0.00|C 250000.00",
    "supplier-credit|settle|1000|D 0.00|C 5180.39",
@@ -405,6 +409,11 @@
    "ind-season|maintenance|5100|D 446.88|C 0.00",
    "irrigation-install|capex|1000|D 0.00|C 35000.00",
    "irrigation-install|capex|1510|D 35000.00|C 0.00",
+   "mgr-admin|admin|1000|D 0.00|C 2000.00",
+   "mgr-admin|admin|2000|D 0.00|C 2000.00",
+   "mgr-admin|admin|5300|D 4000.00|C 0.00",
+   "mgr-ineff|inefficiency|1000|D 0.00|C 16.26",
+   "mgr-ineff|inefficiency|5300|D 16.26|C 0.00",
    "starter|starter-cash|1000|D 250000.00|C 0.00",
    "starter|starter-cash|3000|D 0.00|C 250000.00",
    "supplier-credit|settle|1000|D 0.00|C 3971.92",

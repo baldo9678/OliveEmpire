@@ -30,6 +30,7 @@ import { CampaignsPage, CatalogPage, CommercialPage } from './pages/commercial/C
 import { B2BPage, CrmPage, RetailPage } from './pages/commercial/CommercialS02Pages';
 import { AbstractCertsPage, BioDopPage } from './pages/commercial/CommercialS03Pages';
 import { ManagementPage, ResearchPage, TechTreePage } from './pages/research/ResearchPages';
+import { ProgressionPage } from './pages/research/ResearchS02';
 
 /** Risolve il percorso in schermata applicando le guardie di accesso; i dati restano sempre quelli del server. */
 export function Routes() {
@@ -97,6 +98,7 @@ export function Routes() {
           case 'OE-008': return <ResearchPage />;
           case 'OE-033': return <TechTreePage />;
           case 'OE-032': return <ManagementPage />;
+          case 'OE-037': return <ProgressionPage />;
           default: return screen ? <PlaceholderPage screen={screen} /> : <NotFoundPage />;
         }
       }}

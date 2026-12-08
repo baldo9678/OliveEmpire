@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { ACCOUNT, eventSpec, finishedPlaces, packFormat, retailBuildRealH, retailDemandMultiplier, retailLevels, retailLifeAnnate, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
@@ -8,6 +9,7 @@ import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
+import { awardXp, extCostOf } from './progression';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeDemand, privateDemandLeft } from './customers';
 import { consumeCashReservation, consumeReservedLot, releaseCashReservation, reserveCashV3522, reserveLot } from './reservations';
@@ -237,11 +239,12 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolve: Re
 /** Vendita al tick: consumo FIFO dei lotti del centro, ricavo 4200 su 1110 e costo del venduto (un'unica volta per istante). */
 async function postRetailSale(tx: Tx, w: WorldV3522, c: CenterRow, key: string, units: number, npu: number, price: Decimal, at: Date) {
   const ev = `retail-sale:${c.id}:${at.toISOString()}:${key}`;
-  let need = D(units).times(npu); let cogs = D(0);
+  let need = D(units).times(npu); let cogs = D(0); let ext = D(0);
   for (const l of await many<{ id: string; free: string }>(tx, `SELECT id, (quantity - reserved_quantity)::text AS free FROM inventory_lots WHERE location_id = $1 AND attributes->>'reference' = $2 AND status = 'available' AND quantity > reserved_quantity AND (expires_at IS NULL OR expires_at > $3) ORDER BY expires_at NULLS LAST, produced_at, created_at, id FOR UPDATE`, [c.location_id, key, at])) {
     if (need.lte(0)) break;
     const take = need.lt(l.free) ? need : D(l.free);
     await reserveLot(tx, { worldId: w.id, companyId: c.company_id, lotId: l.id, sourceType: 'retail_sale', sourceId: ev, quantity: take.toString() });
+    ext = ext.plus(await extCostOf(tx, l.id, take));
     cogs = cogs.plus((await consumeReservedLot(tx, { companyId: c.company_id, lotId: l.id, sourceType: 'retail_sale', sourceId: ev, quantity: take.toString(), eventId: ev, at })).value);
     need = need.minus(take);
   }
@@ -250,6 +253,7 @@ async function postRetailSale(tx: Tx, w: WorldV3522, c: CenterRow, key: string, 
   const cg = cogs.toDecimalPlaces(2);
   if (cg.gt(0)) await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'cogs', effectiveAt: at, description: 'Costo del venduto (vendita diretta)', lines: [{ accountCode: COGS, debit: money(cg) }, { accountCode: INVENTORY_ACCOUNT, credit: money(cg) }] });
   await tx.query('INSERT INTO com_retail_sales(center_id, company_id, tick_at, reference_key, units, revenue_eur, cogs_eur) VALUES ($1,$2,$3,$4,$5,$6,$7)', [c.id, c.company_id, at, key, units, money(revenue), cogs.toFixed(4)]);
+  await awardXp(tx, { worldId: w.id, companyId: c.company_id, eventId: ev, source: 'retail', revenueNetEur: revenue, extCostEur: ext, at }); // M09-S02: XP alla vendita diretta
 }
 
 async function uncollected(q: Queryable, centerId: string): Promise<Decimal> {
@@ -270,6 +274,7 @@ export async function collectRetail(pool: pg.Pool, i: { worldId: string; company
     await postEntry(tx, { companyId: c.company_id, eventId: `retail-collect:${c.id}:${i.idempotencyKey}`, postingKey: 'collect', effectiveAt: i.now, description: 'Riscossione incassi del centro vendita',
       lines: [{ accountCode: ACCOUNT.CASH, debit: money(amt) }, { accountCode: RECEIVABLE_RETAIL, credit: money(amt) }] });
     await tx.query('INSERT INTO com_retail_collections(center_id, company_id, amount_eur, at, idempotency_key) VALUES ($1,$2,$3,$4,$5)', [c.id, c.company_id, money(amt), i.now, i.idempotencyKey]);
+    await repayFromCollection(tx, { companyId: c.company_id, collectedEur: D(amt), ref: `retail-collect:${c.id}:${i.idempotencyKey}`, at: i.now }); // MIG-DISC-31
     return { created: true, amountEur: money(amt) };
   });
 }

@@ -16,7 +16,7 @@ import pg from 'pg';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
-  MANAGER_ROLES, RESEARCH_AREAS, RESEARCH_AREA_LABEL, adminBaseCost, eventSpec, inefficiencyRate, managerTerms, maxManagerLevel, researchAdmissibility,
+  MANAGER_ROLES, RESEARCH_AREAS, RESEARCH_AREA_LABEL, earlyExitIndemnity, researchCenterWorkQuote, type ManagerRole, eventSpec, inefficiencyRate, managerTerms, maxManagerLevel, researchAdmissibility,
   researchBenefit, researchCenterLevels, researchCenterSpec, researchLevelSpec, researchLevels, researchSchedule, seasonPosition, type ResearchArea,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -25,7 +25,11 @@ import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { closings } from './finance';
-import { playerLevel } from './industry';
+import { BUILDING_ACCOUNT, LAND_ACCOUNT, blockedError, playerLevel } from './industry';
+import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT } from './agri-assets';
+import { consumeCashReservation, reserveCashV3522 } from './reservations';
+import { writeOutbox } from '../outbox';
+import { ceoResearchReduction, chargeCashOrPayable, m09s02Active, managementCost } from './management';
 
 export const RD_ACCOUNT = '5700';
 const H = 3_600_000;
@@ -37,6 +41,23 @@ const PROJECT_COLS = 'id, world_id, company_id, area, level, cost_eur::text, dur
 
 async function activeCenter(q: Queryable, companyId: string) {
   return maybeOne<{ id: string; level: number; site_id: string }>(q, `SELECT id, level, site_id FROM rd_centers WHERE company_id = $1 AND status = 'active'`, [companyId]);
+}
+const CENTER_SRC = 'rd_center_work';
+/** Sedi ammesse per il centro: di proprietà e attive (componente dedicata con terreno proprio, nessuna area sottratta a macchine o magazzino). */
+async function centerWorkView(q: Queryable, w: WorldV3522, companyId: string, c: { id: string; level: number; site_id: string } | null) {
+  const running = await maybeOne<{ id: string; site_id: string; to_level: number; ready_at: Date; capex_eur: string; land_eur: string }>(q,
+    `SELECT id, site_id, to_level, ready_at, capex_eur::text, land_eur::text FROM rd_center_works WHERE company_id = $1 AND status = 'running'`, [companyId]);
+  const sites = await many<{ id: string; district_id: string; tenure: string; is_hq: boolean }>(q, `SELECT id, district_id, tenure, is_hq FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY is_hq DESC, acquired_at`, [companyId]);
+  const from = c?.level ?? 0; const max = researchCenterLevels(w.reg);
+  const quote = from < max ? researchCenterWorkQuote(w.reg, from, from + 1) : null;
+  const blocks: Array<{ code: string; reason: string }> = [];
+  if (!quote) blocks.push({ code: 'MAX_LEVEL', reason: `Centro al livello massimo ${max}` });
+  if (running) blocks.push({ code: 'RUNNING', reason: 'Lavori del centro già in corso' });
+  const eligible = c ? sites.filter((x) => x.id === c.site_id) : sites.filter((x) => x.tenure === 'owned');
+  if (!eligible.length) blocks.push({ code: 'NO_OWNED_SITE', reason: 'Serve una sede di proprietà attiva (il centro occupa terreno della sede)' });
+  return { blocked: blocks.length > 0, blocks, quote, sites: eligible.map((x) => ({ siteId: x.id, districtId: x.district_id, isHq: x.is_hq })),
+    running: running ? { id: running.id, siteId: running.site_id, toLevel: running.to_level, readyAt: running.ready_at.toISOString(), totalEur: money(D(running.capex_eur).plus(running.land_eur).toString()) } : null,
+    rules: 'Costruzione e ampliamento senza SAL: liquidità prenotata per intero all’avvio, pagamento, capitalizzazione e attivazione al completamento. Il centro occupa terreno proprio della sede; non sottrae superficie a macchine o magazzino. Non finanziabile con il credito.' };
 }
 async function levelsOf(q: Queryable, companyId: string): Promise<Record<ResearchArea, number>> {
   const rows = await many<{ area: ResearchArea; level: number }>(q, 'SELECT area, level FROM rd_levels WHERE company_id = $1', [companyId]);
@@ -81,7 +102,7 @@ export async function researchView(q: Queryable, worldId: string, companyId: str
     asOf: now.toISOString(),
     center: c && centerSpec ? { id: c.id, siteId: c.site_id, ...centerSpec, slotsUsed: open.length } : null,
     centerCatalog: Array.from({ length: researchCenterLevels(w.reg) }, (_, i) => researchCenterSpec(w.reg, i + 1)),
-    centerConstruction: { blocked: true, code: 'P0-10', reason: 'Superficie del centro di ricerca non definita (`research.center_area_m2`, P0-10): costruzione non attivabile' },
+    centerConstruction: await centerWorkView(q, w, companyId, c),
     areas, projects,
     rules: 'Livelli sequenziali per area, un progetto per area, progetti paralleli entro gli slot del centro. Una rata per annata di ricerca a inizio step; senza liquidità la ricerca va in pausa e riprende su richiesta. Benefici solo al completamento, livello corrente (non cumulati). La ricerca non si finanzia con il credito ed è un costo dell’annata di pagamento.',
   };
@@ -111,11 +132,11 @@ export async function researchQuote(q: Queryable, worldId: string, companyId: st
   const w = await loadWorldV3522(q, worldId);
   const { current, adm } = await admissibilityFor(q, w, companyId, area);
   if (!adm.nextLevel) return { area, currentLevel: current, nextLevel: null, ok: false, blocks: adm.blocks, spec: null, schedule: null };
-  const spec = researchLevelSpec(w.reg, adm.nextLevel); const sch = researchSchedule(w.reg, now, spec.durationAnnate, 0);
+  const spec = researchLevelSpec(w.reg, adm.nextLevel); const sch = researchSchedule(w.reg, now, spec.durationAnnate, await ceoResearchReduction(q, w, companyId));
   const cash = await freeCash(q, companyId);
   const blocks = [...adm.blocks, ...(cash.lt(spec.tranchesEur[0]!) ? [{ code: 'INSUFFICIENT_FUNDS', reason: `Liquidità disponibile ${money(cash.toString())} € inferiore alla prima rata ${spec.tranchesEur[0]} €` }] : [])];
   return { area, currentLevel: current, nextLevel: adm.nextLevel, ok: blocks.length === 0, blocks, spec,
-    schedule: { completesAt: sch.completesAt.toISOString(), steps: sch.steps.map((d, i) => ({ n: i + 1, startsAt: d.toISOString(), amountEur: spec.tranchesEur[i]! })), ceoReduction: 0 },
+    schedule: { completesAt: sch.completesAt.toISOString(), steps: sch.steps.map((d, i) => ({ n: i + 1, startsAt: d.toISOString(), amountEur: spec.tranchesEur[i]! })), ceoReduction: sch.reduction },
     benefitOnCompletion: researchBenefit(w.reg, area, adm.nextLevel) };
 }
 
@@ -142,7 +163,7 @@ export async function startResearch(pool: pg.Pool, i: { worldId: string; company
     if (!adm.ok || !adm.nextLevel) throw new DomainError('ACTION_BLOCKED', adm.blocks.map((b) => b.reason).join('; '), { reason: adm.blocks[0]?.code ?? 'BLOCKED', blocks: adm.blocks });
     const spec = researchLevelSpec(w.reg, adm.nextLevel);
     if (free.lt(spec.tranchesEur[0]!)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità disponibile insufficiente per la prima rata di ricerca', { required: spec.tranchesEur[0], available: money(free.toString()) });
-    const sch = researchSchedule(w.reg, i.now, spec.durationAnnate, 0);
+    const sch = researchSchedule(w.reg, i.now, spec.durationAnnate, await ceoResearchReduction(tx, w, i.companyId)); // snapshot all'avvio
     const c = await activeCenter(tx, i.companyId);
     const p = await one<ProjectRow>(tx, `INSERT INTO rd_projects(world_id, company_id, area, level, cost_eur, duration_annate, ceo_reduction, step_h, status, started_at, completes_at, center_id, idempotency_key)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$11,$12) RETURNING ${PROJECT_COLS}`,
@@ -198,45 +219,100 @@ export async function completeResearch(tx: Tx, projectId: string, at: Date): Pro
     [p.company_id, p.area, p.level, at, p.id]);
   return true;
 }
-/** Opex d'annata dei centri di ricerca attivi (5700), alla chiusura. Idempotente per (centro, annata). */
+/** Alla chiusura: opex d'annata (5700) e ammortamento del centro (vita degli edifici, 5600/1590). Idempotente per (centro, annata). */
 export async function chargeResearchCentersForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
-  const w = await loadWorldV3522(tx, worldId);
-  for (const c of await many<{ id: string; company_id: string; level: number }>(tx, `SELECT id, company_id, level FROM rd_centers WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId])) {
+  const w = await loadWorldV3522(tx, worldId); const life = w.reg.param<number>('property.life_building_annate');
+  for (const c of await many<{ id: string; company_id: string; level: number; capex_eur: string; depreciated_eur: string }>(tx,
+    `SELECT id, company_id, level, capex_eur::text, depreciated_eur::text FROM rd_centers WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId])) {
     const opex = researchCenterSpec(w.reg, c.level).opexEur;
-    await postEntry(tx, { companyId: c.company_id, eventId: `rd-center:${c.id}:season:${seasonNo}`, postingKey: 'opex', effectiveAt: at, description: `Gestione del centro di ricerca, annata ${seasonNo}`,
-      lines: [{ accountCode: RD_ACCOUNT, debit: opex }, { accountCode: '1000', credit: opex }] });
+    const residual = D(c.capex_eur).minus(c.depreciated_eur);
+    const dep = D(c.capex_eur).div(life).toDecimalPlaces(2); const depEur = dep.gt(residual) ? residual : dep;
+    const ins = await maybeOne(tx, `INSERT INTO rd_center_season_charges(center_id, season_no, depreciation_eur, opex_eur) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING center_id`, [c.id, seasonNo, money(depEur.toString()), opex]);
+    if (!ins) continue;
+    await chargeCashOrPayable(tx, { worldId, companyId: c.company_id, origin: 'research_center', sourceRef: `${c.id}:${seasonNo}`, eventId: `rd-center:${c.id}:season:${seasonNo}`, postingKey: 'opex', at,
+      description: `Gestione del centro di ricerca, annata ${seasonNo}`, debitAccount: RD_ACCOUNT, amount: D(opex) });
+    if (depEur.gt(0)) {
+      await postEntry(tx, { companyId: c.company_id, eventId: `rd-center-dep:${c.id}:season:${seasonNo}`, postingKey: 'depreciation', effectiveAt: at, description: `Ammortamento del centro di ricerca, annata ${seasonNo}`,
+        lines: [{ accountCode: DEPRECIATION_ACCOUNT, debit: money(depEur.toString()) }, { accountCode: ACCUMULATED_DEPRECIATION_ACCOUNT, credit: money(depEur.toString()) }] });
+      await tx.query('UPDATE rd_centers SET depreciated_eur = depreciated_eur + $2 WHERE id = $1', [c.id, money(depEur.toString())]);
+    }
   }
+}
+// ------------------------------------------------------------------------------------------------ centro: costruzione e ampliamento (P0-10, 3.5.22.11)
+/** Avvio dei lavori del centro (costruzione del livello 1 o ampliamento di un livello): prenotazione integrale, completamento a scadenza. Idempotente. */
+export async function startCenterWork(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; idempotencyKey: string; now: Date; expectedTotalEur?: string }) {
+  return withTx(pool, async (tx) => {
+    await lockOwnCash(tx, i.companyId);
+    const prev = await maybeOne<{ id: string; site_id: string }>(tx, 'SELECT id, site_id FROM rd_center_works WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
+    if (prev) { if (prev.site_id !== i.siteId) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro cantiere'); return { created: false, workId: prev.id }; }
+    const w = await loadWorldV3522(tx, i.worldId);
+    const c = await maybeOne<{ id: string; level: number; site_id: string }>(tx, `SELECT id, level, site_id FROM rd_centers WHERE company_id = $1 AND status = 'active' FOR UPDATE`, [i.companyId]);
+    const v = await centerWorkView(tx, w, i.companyId, c);
+    if (v.blocked || !v.quote) throw blockedError(v.blocks[0]?.code ?? 'BLOCKED', v.blocks.map((b) => b.reason).join('; '));
+    if (!v.sites.some((x) => x.siteId === i.siteId)) throw blockedError('SITE', c ? 'Il centro si amplia nella sede in cui si trova' : 'Sede non ammessa: serve una sede di proprietà attiva');
+    const q = v.quote;
+    if (i.expectedTotalEur && i.expectedTotalEur !== q.totalEur) throw new DomainError('QUOTE_EXPIRED', 'Preventivo cambiato: ricalcolato, conferma di nuovo');
+    const readyAt = new Date(i.now.getTime() + q.durationH * H);
+    const wk = await one<{ id: string }>(tx, `INSERT INTO rd_center_works(world_id, company_id, site_id, center_id, from_level, to_level, capex_eur, land_eur, land_m2, started_at, ready_at, idempotency_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, [i.worldId, i.companyId, i.siteId, c?.id ?? null, q.fromLevel, q.toLevel, q.capexEur, q.landEur, q.landM2, i.now, readyAt, i.idempotencyKey]);
+    await reserveCashV3522(tx, { worldId: i.worldId, companyId: i.companyId, sourceType: CENTER_SRC, sourceId: wk.id, amount: q.totalEur }); // INSUFFICIENT_FUNDS se manca
+    await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'RD_CENTER_WORK_STARTED', aggregateType: 'rd_center', aggregateId: wk.id, payload: { toLevel: q.toLevel, totalEur: q.totalEur }, actor: `user:${i.userId}` });
+    if (q.durationH === 0) await completeCenterWork(tx, wk.id, i.now);
+    else await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'RD_CENTER_COMPLETE', ...eventSpec('RD_CENTER_COMPLETE'), executeAt: readyAt, payload: { workId: wk.id }, idempotencyKey: `rd-center-work:${wk.id}` });
+    return { created: true, workId: wk.id, toLevel: q.toLevel, readyAt: readyAt.toISOString(), totalEur: q.totalEur };
+  });
+}
+/** Completamento: pagamento dalla prenotazione, terreno (1500) e centro (1520) capitalizzati, centro attivo al nuovo livello. Una sola volta. */
+export async function completeCenterWork(tx: Tx, workId: string, at: Date): Promise<boolean> {
+  const k = await maybeOne<{ world_id: string; company_id: string; site_id: string; center_id: string | null; to_level: number; capex_eur: string; land_eur: string; land_m2: string; status: string }>(tx,
+    'SELECT world_id, company_id, site_id, center_id, to_level, capex_eur::text, land_eur::text, land_m2::text, status FROM rd_center_works WHERE id = $1 FOR UPDATE', [workId]);
+  if (!k || k.status === 'completed') return false;
+  await lockOwnCash(tx, k.company_id);
+  const w = await loadWorldV3522(tx, k.world_id); const spec = researchCenterSpec(w.reg, k.to_level);
+  const total = money(D(k.capex_eur).plus(k.land_eur).toString());
+  await consumeCashReservation(tx, k.company_id, CENTER_SRC, workId, total);
+  await postEntry(tx, { companyId: k.company_id, eventId: `rd-center-work:${workId}`, postingKey: 'capex', effectiveAt: at, description: `Centro di ricerca: ${k.to_level === 1 ? 'costruzione' : 'ampliamento'} al livello ${k.to_level}`,
+    lines: [...(D(k.land_eur).gt(0) ? [{ accountCode: LAND_ACCOUNT, debit: k.land_eur }] : []), { accountCode: BUILDING_ACCOUNT, debit: k.capex_eur }, { accountCode: '1000', credit: total }] });
+  await tx.query('UPDATE ind_sites SET land_eur = land_eur + $2, version = version + 1 WHERE id = $1', [k.site_id, k.land_eur]);
+  let centerId = k.center_id;
+  if (centerId) await tx.query(`UPDATE rd_centers SET level = $2, area_m2 = $3, land_m2 = land_m2 + $4, capex_eur = capex_eur + $5 WHERE id = $1`, [centerId, k.to_level, spec.areaM2, k.land_m2, k.capex_eur]);
+  else centerId = (await one<{ id: string }>(tx, `INSERT INTO rd_centers(world_id, company_id, site_id, level, status, built_at, area_m2, land_m2, capex_eur) VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8) RETURNING id`,
+    [k.world_id, k.company_id, k.site_id, k.to_level, at, spec.areaM2, k.land_m2, k.capex_eur])).id;
+  await tx.query(`UPDATE rd_center_works SET status = 'completed', completed_at = $2, center_id = $3 WHERE id = $1`, [workId, at, centerId]);
+  return true;
 }
 
 // ------------------------------------------------------------------------------------------------ management (OE-032)
 export async function managementView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const hq = await maybeOne<{ id: string; office_level: number; district_id: string }>(q, `SELECT id, office_level, district_id FROM ind_sites WHERE company_id = $1 AND is_hq AND status = 'active'`, [companyId]);
-  const sites = await one<{ n: number }>(q, `SELECT count(*)::int AS n FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId]);
-  const countries = await many<{ c: string }>(q, `SELECT DISTINCT split_part(district_id, '-', 1) AS c FROM (SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active' UNION SELECT district_id FROM agri_plots WHERE company_id = $1) x ORDER BY 1`, [companyId]);
-  // fatturato esterno medio delle ultime annate chiuse (ricavi 4xxx dalle istantanee)
-  const cl = await closings(q, companyId);
-  const rev = (b: Record<string, string>) => Object.entries(b).filter(([k]) => k.startsWith('4')).reduce((a, [, v]) => a.plus(v), D(0)); // ricavi 4xxx (saldo positivo)
-  const perAnnata = cl.map((c, k) => ({ seasonNo: c.season_no, eur: rev(c.balances).minus(k > 0 ? rev(cl[k - 1]!.balances) : D(0)) }));
-  const last = perAnnata.slice(-w.reg.param<number>('management.admin_rolling_annate'));
-  const avg = last.length ? last.reduce((a, x) => a.plus(x.eur), D(0)).div(last.length) : D(0);
   const maxLevel = maxManagerLevel(w.reg, hq?.office_level ?? null);
   const pl = await playerLevel(q, companyId);
+  const contracts = await many<{ id: string; role: string; level: number; salary_eur: string; hired_at: Date; hired_season_no: number; end_season_no: number; status: string; notice_annate: number }>(q,
+    `SELECT id, role, level, salary_eur::text, hired_at, hired_season_no, end_season_no, status, notice_annate FROM mgr_contracts WHERE company_id = $1 AND status IN ('active','notice') ORDER BY role`, [companyId]);
+  const levels = Object.fromEntries(contracts.map((c) => [c.role, c.level])) as Partial<Record<ManagerRole, number>>;
+  const cost = await managementCost(q, w, companyId, levels);
+  const season = seasonPosition(w.clock, w.epoch, now).season;
+  const history = await many<{ season_no: number; admin_eur: string; inefficiency_eur: string; mitigation_eur: string; salaries_eur: string }>(q,
+    'SELECT season_no, admin_eur::text, inefficiency_eur::text, mitigation_eur::text, salaries_eur::text FROM mgr_season_charges WHERE company_id = $1 ORDER BY season_no DESC LIMIT 8', [companyId]);
   return {
-    asOf: now.toISOString(),
+    asOf: now.toISOString(), active: m09s02Active(w),
     hq: hq ? { siteId: hq.id, officeLevel: hq.office_level, districtId: hq.district_id, maxManagerLevel: maxLevel } : null,
-    hqUnlock: w.reg.param<number[]>('progression.hq_unlock').map((pl, k) => ({ officeLevel: k + 1, playerLevel: pl })),
+    hqUnlock: w.reg.param<number[]>('progression.hq_unlock').map((x, k) => ({ officeLevel: k + 1, playerLevel: x })),
     playerLevel: pl,
-    roles: MANAGER_ROLES.map((r) => ({ role: r, hired: null, levels: Array.from({ length: 6 }, (_, k) => ({ ...managerTerms(w.reg, r, k + 1), compatible: k + 1 <= maxLevel })) })),
-    admin: { ...adminBaseCost(w.reg, { averageRevenueEur: avg, sites: sites.n, extraCountries: Math.max(0, countries.length - 1) }), averageRevenueEur: money(avg.toString()), annateUsed: last.length, sites: sites.n,
-      countries: countries.map((c) => c.c), charged: false,
-      note: 'Preventivo indicativo del costo amministrativo di base (fisso + sedi + paesi + aliquote marginali per fascia sul fatturato medio): non ancora addebitato; l’addebito, la base idonea delle diseconomie e le mitigazioni dei manager entrano con l’assunzione (M09-S02).' },
-    inefficiency: [
-      { role: 'CEO', metric: sites.n, metricLabel: 'sedi operative', rate: inefficiencyRate(w.reg, 'CEO', sites.n) },
-      ...(['CFO', 'COO', 'CMO', 'CHRO'] as const).map((r) => ({ role: r, metric: null, metricLabel: { CFO: 'flussi economici', COO: 'capex produttivo', CMO: 'clienti ponderati', CHRO: 'costo del lavoro' }[r], rate: null,
-        note: 'Metrica e base idonea da definire con la classificazione dei conti (decisione M09-S02)' })),
-    ],
-    hiring: { blocked: true, code: 'M09-S02', reason: 'Assunzione e uscita dei manager in M09-S02 (OE-091), dopo l’approvazione delle decisioni sul management' },
-    season: seasonPosition(w.clock, w.epoch, now).season,
+    roles: MANAGER_ROLES.map((r) => {
+      const c = contracts.find((x) => x.role === r);
+      return { role: r, hired: c ? { contractId: c.id, level: c.level, salaryEur: c.salary_eur, hiredAt: c.hired_at.toISOString(), endSeasonNo: c.end_season_no, status: c.status,
+        remainingAnnate: Math.max(0, c.end_season_no - season), noticeAnnate: c.notice_annate, earlyExitIndemnityEur: earlyExitIndemnity(w.reg, c.level, Math.max(0, c.end_season_no - season)) } : null,
+        levels: Array.from({ length: 6 }, (_, k) => ({ ...managerTerms(w.reg, r, k + 1), compatible: k + 1 <= maxLevel })) };
+    }),
+    admin: { ...cost.admin, averageRevenueEur: money(cost.metrics.avgRevenue.toString()), annateUsed: cost.metrics.annateUsed, sites: cost.metrics.sites, countries: cost.metrics.countries, charged: m09s02Active(w),
+      note: 'Addebitato a ogni chiusura d’annata (5300) insieme alle diseconomie nette e agli stipendi; fasce marginali, mai l’aliquota dell’ultima fascia su tutto.' },
+    inefficiency: cost.roles.map((x) => ({ role: x.role, metric: x.metric, metricLabel: { CEO: 'sedi operative', CFO: 'flussi economici dell’ultima annata', COO: 'capex produttivo', CMO: 'clienti ponderati', CHRO: 'costo del lavoro' }[x.role],
+      rate: x.metric === null ? null : x.rate, eligibleEur: x.eligibleEur, extraEur: x.extraEur, savingEur: x.savingEur, netEur: x.netEur, managerLevel: x.managerLevel, note: x.note })),
+    annualEstimate: { adminEur: cost.adminEur, inefficiencyEur: cost.inefficiencyEur, mitigationEur: cost.mitigationEur, salariesEur: money(contracts.reduce((a, c) => a.plus(c.salary_eur), D(0)).toString()) },
+    history: history.map((h) => ({ seasonNo: h.season_no, adminEur: h.admin_eur, inefficiencyEur: h.inefficiency_eur, mitigationEur: h.mitigation_eur, salariesEur: h.salaries_eur })),
+    hiring: m09s02Active(w) ? { blocked: false, code: null, reason: null } : { blocked: true, code: 'SNAPSHOT', reason: 'Mondo su snapshot anteriore alla 3.5.22.11: assunzioni non attive' },
+    season,
   };
 }

@@ -282,6 +282,16 @@ describe('Centro vendita: costruzione 12 h senza SAL, affitto (variante A), ammo
     expect(again.sold).toBe(0);
     const sales = await one<{ u: string; r: string; c: string }>(pool, 'SELECT sum(units)::text AS u, sum(revenue_eur)::text AS r, sum(cogs_eur)::text AS c FROM com_retail_sales WHERE center_id = $1', [c.centerId]);
     expect(Number(sales.u)).toBe(t1.sold);
+    // M09-S02 (3.5.22.11): XP alla vendita diretta, una sola volta per tick, VA = ricavo − costo esterno della merce
+    const xp = await many<{ source: string; revenue_net_eur: string; ext_cost_eur: string; va_eur: string; xp: string }>(pool, `SELECT source, revenue_net_eur::text, ext_cost_eur::text, va_eur::text, xp::text FROM prog_xp_events WHERE company_id = $1 AND source = 'retail'`, [A.companyId]);
+    expect(xp).toHaveLength(1);
+    const b2b = await many<{ event_id: string }>(pool, `SELECT event_id FROM prog_xp_events WHERE company_id = $1 AND source = 'b2b'`, [A.companyId]);
+    expect(b2b.length).toBeGreaterThan(0); expect(b2b.every((e) => e.event_id.startsWith('b2b-dispatch:'))).toBe(true); // consegne B2B confermate, una per ordine
+    expect(new Set(b2b.map((e) => e.event_id)).size).toBe(b2b.length);
+    expect(xp[0]!.source).toBe('retail');
+    expect(Number(xp[0]!.revenue_net_eur)).toBeCloseTo(Number(sales.r), 2);
+    expect(Number(xp[0]!.va_eur)).toBeCloseTo(Number(sales.r) - Number(xp[0]!.ext_cost_eur), 1);
+    expect(Number(xp[0]!.xp)).toBeCloseTo(Number(xp[0]!.va_eur) * reg.param<number>('progression.xp_per_eur_VA'), 4);
     expect(await acct(A.companyId, '1110')).toBeCloseTo(Number(sales.r), 2);
     const used = await one<{ q: string }>(pool, `SELECT sum(quantity)::text AS q FROM com_demand_consumptions WHERE source_type = 'retail_sale' AND company_id = $1`, [A.companyId]);
     expect(Number(used.q)).toBeCloseTo(t1.sold * 1, 3); // 1 L per confezione: domanda consumata = venduto

@@ -284,7 +284,7 @@ describe('P0-13 — distinzione tra debiti da credito commerciale e altri debiti
     type Pay = { id: string; origin: string; initialEur: string; residualEur: string; paidEur: string; dueAt: string | null; status: string };
     const sub = (await view(M)) as unknown as { payables: Pay[]; reconciliation: { diffEur: string }; state: { tradePayablesEur: string; otherPayablesEur: string } };
     expect(sub.payables.length).toBeGreaterThanOrEqual(1);
-    for (const p of sub.payables) expect(p).toMatchObject({ origin: 'agri_maintenance', dueAt: null, status: 'open', paidEur: '0.00' });
+    for (const p of sub.payables) expect(p).toMatchObject({ origin: expect.stringMatching(/^(agri_maintenance|management)$/), dueAt: null, status: 'open', paidEur: '0.00' }); // 3.5.22.11: anche costi amministrativi non pagati
     expect(sub.payables.reduce((t, p) => t + Number(p.residualEur), 0)).toBeCloseTo(debt, 2);
     expect(sub.reconciliation.diffEur).toBe('0.00');
     expect(sub.state).toMatchObject({ tradePayablesEur: '0.00' });

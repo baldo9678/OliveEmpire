@@ -1,0 +1,175 @@
+/**
+ * M09-S02 — Fido revolving operativo (Master §13; Balance 3.5.22.11 MIG-DISC-31: usi ammessi ed esclusi).
+ *
+ * Concessione su richiesta entro `revolvingTerms` (quota del patrimonio prudenziale, quota del fatturato medio o limite
+ * startup, margine del cap complessivo, limite DSCR; senza annate chiuse il DSCR usa i soli flussi contrattuali netti).
+ * Il fido concesso conta per intero nell'impegnato del cap. Utilizzo automatico solo per gli usi ammessi e solo per la
+ * parte che la liquidità libera non copre (Dr 1000 / Cr 2150); usi esclusi e non classificati mai. Ogni incasso rientra
+ * automaticamente nella stessa transazione del minore tra utilizzato, incasso e liquidità libera (le prenotazioni non si
+ * toccano; scrittura separata, l'incasso non è duplicato nel rendiconto). Interessi semplici solo sull'utilizzato
+ * (`utilizzato × tasso × ore / annata`), maturati a ogni movimento e alla chiusura (5750 / 2150), pagati alla chiusura
+ * dalla liquidità libera; non pagati restano dovuti e bloccano nuovi utilizzi (nessuna capitalizzazione che crei
+ * disponibilità). Revisione annua senza azzeramento: concesso ricalcolato, utilizzo eccedente → aumenti bloccati.
+ * Saturazione: soglia intermedia pending (`finance.revolving_saturation_threshold`), componente non attiva.
+ */
+import pg from 'pg';
+import { DomainError } from '@olive/shared';
+import { D, toMoneyString, type Decimal } from '@olive/simulation';
+import { revolvingTerms } from '@olive/simulation/v3522';
+import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { lockOwnCash } from '../context';
+import { postEntry } from '../ledger';
+import { loadWorldV3522, type WorldV3522 } from './context';
+import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, startupContractualFlows } from './credit';
+import { closings } from './finance';
+import { bankExposure } from './loans';
+import { m09s02Active } from './management';
+
+export const REVOLVING_ACCOUNT = '2150';
+export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport';
+const money = (d: Decimal | string) => toMoneyString(D(d));
+interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean }
+const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked';
+export async function activeRevolving(q: Queryable, companyId: string, lock = false): Promise<Rev | null> {
+  return maybeOne<Rev>(q, `SELECT ${RCOLS} FROM fin_revolving WHERE company_id = $1 AND status = 'active' ${lock ? 'FOR UPDATE' : ''}`, [companyId]);
+}
+async function closedRevenue(q: Queryable, companyId: string): Promise<Decimal[]> {
+  const cl = await closings(q, companyId); const rev = (b: Record<string, string>) => ['4000', '4100', '4200'].reduce((a, k) => a.plus(b[k] ?? 0), D(0));
+  return cl.map((c, k) => rev(c.balances).minus(k > 0 ? rev(cl[k - 1]!.balances) : D(0)));
+}
+/** Termini correnti del fido (massimo concedibile e blocchi), con il fido già concesso escluso dall'impegnato. */
+export async function revolvingTermsFor(q: Queryable, w: WorldV3522, companyId: string, at: Date) {
+  const dyn = creditRulesActive(w); const s11 = m09s02Active(w);
+  const cur = await activeRevolving(q, companyId);
+  const ocf = dyn ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null;
+  const flows = dyn && s11 && ocf === null ? (await startupContractualFlows(q, w, companyId, at)).eur : null;
+  const t = revolvingTerms(w.reg, { equityEur: await creditEquityBase(q, w, companyId), closedAnnateRevenue: await closedRevenue(q, companyId), committedEur: (await bankExposure(q, companyId)).committed,
+    rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: ocf, existingServiceEur: dyn ? await annualDebtService(q, w, companyId, at) : D(0),
+    usesApproved: s11, startupContractFlowsEur: flows, grantedEur: cur ? D(cur.granted_eur) : D(0) });
+  const states = dyn ? await creditStateBlocks(q, w, companyId, at) : [];
+  return { ...t, blocks: [...t.blocks, ...states], current: cur };
+}
+/** Interessi maturati sull'utilizzato dal `accrued_to` a `at` (5750 / 2150 come interesse dovuto). */
+async function accrue(tx: Tx, w: WorldV3522, r: Rev, at: Date): Promise<Rev> {
+  const h = (at.getTime() - r.accrued_to.getTime()) / 3_600_000;
+  if (h <= 0) return r;
+  const eur = D(r.used_eur).times(r.rate).times(h).div(w.reg.param<number>('clock.season_real_h')).toDecimalPlaces(2);
+  if (eur.gt(0)) {
+    const ev = `fido-interest:${r.id}:${at.toISOString()}`;
+    await postEntry(tx, { companyId: r.company_id, eventId: ev, postingKey: 'interest_accrual', effectiveAt: at, description: 'Interessi del fido sull’utilizzato',
+      lines: [{ accountCode: '5750', debit: money(eur) }, { accountCode: REVOLVING_ACCOUNT, credit: money(eur) }] });
+    await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'interest',$2,$3,$4)`, [r.id, money(eur), ev, at]);
+  }
+  await tx.query('UPDATE fin_revolving SET interest_due_eur = interest_due_eur + $2, accrued_to = $3 WHERE id = $1', [r.id, money(eur), at]);
+  return { ...r, interest_due_eur: money(D(r.interest_due_eur).plus(eur)), accrued_to: at };
+}
+
+// ------------------------------------------------------------------------------------------------ comandi
+/** Concessione (o aumento) del fido entro il massimo concedibile. Idempotente. */
+export async function grantRevolving(pool: pg.Pool, i: { worldId: string; companyId: string; amountEur: string; idempotencyKey: string; now: Date }) {
+  return withTx(pool, async (tx) => {
+    await lockOwnCash(tx, i.companyId);
+    const prev = await maybeOne<{ id: string }>(tx, 'SELECT id FROM fin_revolving WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
+    if (prev) return { created: false, revolvingId: prev.id };
+    const w = await loadWorldV3522(tx, i.worldId);
+    const amount = D(i.amountEur);
+    if (!amount.gt(0) || amount.decimalPlaces() > 2) throw new DomainError('VALIDATION_ERROR', 'Importo del fido non valido');
+    const t = await revolvingTermsFor(tx, w, i.companyId, i.now);
+    if (t.blocks.length) throw new DomainError('ACTION_BLOCKED', t.blocks.map((b) => b.reason).join('; '), { reason: t.blocks[0]!.code });
+    if (amount.gt(t.upperBoundEur)) throw new DomainError('ACTION_BLOCKED', `Importo oltre il massimo concedibile ${t.upperBoundEur} €`, { reason: 'OVER_LIMIT' });
+    const cur = t.current;
+    if (cur?.increase_blocked) throw new DomainError('ACTION_BLOCKED', 'Aumento bloccato: utilizzo oltre il concesso alla revisione', { reason: 'INCREASE_BLOCKED' });
+    if (cur && amount.eq(cur.granted_eur)) return { created: false, revolvingId: cur.id };
+    if (cur && amount.lt(cur.granted_eur)) throw new DomainError('ACTION_BLOCKED', 'Riduzione del fido non prevista: si chiede solo un aumento', { reason: 'NOT_INCREASE' });
+    const review = new Date(i.now.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000);
+    if (cur) {
+      const r = await accrue(tx, w, (await activeRevolving(tx, i.companyId, true))!, i.now);
+      await tx.query('UPDATE fin_revolving SET granted_eur = $2, rate = $3, rating = $4 WHERE id = $1', [r.id, money(amount), t.rate, t.rating]);
+      return { created: true, revolvingId: r.id, grantedEur: money(amount) };
+    }
+    const r = await one<{ id: string }>(tx, `INSERT INTO fin_revolving(world_id, company_id, granted_eur, rate, rating, accrued_to, granted_at, review_at, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8) RETURNING id`,
+      [i.worldId, i.companyId, money(amount), t.rate, t.rating, i.now, review, i.idempotencyKey]);
+    return { created: true, revolvingId: r.id, grantedEur: money(amount) };
+  });
+}
+/**
+ * Copertura di un pagamento per uso ammesso: se la liquidità libera non basta, utilizzo automatico del fido per la sola
+ * differenza (entro il disponibile). Usi esclusi o non classificati: mai. Restituisce l'importo utilizzato (0 se nessuno).
+ */
+export async function coverWithRevolving(tx: Tx, i: { companyId: string; use: RevolvingUse; amountEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
+  const r0 = await activeRevolving(tx, i.companyId, true);
+  if (!r0) return D(0);
+  const w = await loadWorldV3522(tx, r0.world_id);
+  if (!m09s02Active(w) || !w.reg.param<string[]>('finance.revolving_eligible_uses').includes(i.use)) return D(0);
+  const free = await lockOwnCash(tx, i.companyId);
+  const short = i.amountEur.minus(free); if (short.lte(0)) return D(0);
+  if (D(r0.interest_due_eur).gt(0) || r0.increase_blocked) return D(0); // interessi non pagati o utilizzo oltre il concesso: nessun nuovo utilizzo
+  if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
+  const r = await accrue(tx, w, r0, i.at);
+  const avail = D(r.granted_eur).minus(r.used_eur); if (avail.lte(0)) return D(0);
+  const draw = (short.lt(avail) ? short : avail).toDecimalPlaces(2, 0);
+  const ev = `fido-draw:${r.id}:${i.ref}`;
+  if (await maybeOne(tx, 'SELECT 1 FROM fin_revolving_moves WHERE event_id = $1', [ev])) return D(0);
+  await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'draw', effectiveAt: i.at, description: `Utilizzo del fido per ${i.use}`,
+    lines: [{ accountCode: '1000', debit: money(draw) }, { accountCode: REVOLVING_ACCOUNT, credit: money(draw) }] });
+  await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, use_code, amount_eur, event_id, at) VALUES ($1,'draw',$2,$3,$4,$5)`, [r.id, i.use, money(draw), ev, i.at]);
+  await tx.query('UPDATE fin_revolving SET used_eur = used_eur + $2 WHERE id = $1', [r.id, money(draw)]);
+  return draw;
+}
+/** Rientro automatico da un incasso: min(utilizzato, incasso, liquidità libera), nella stessa transazione dell'incasso. */
+export async function repayFromCollection(tx: Tx, i: { companyId: string; collectedEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
+  const r0 = await activeRevolving(tx, i.companyId, true);
+  if (!r0 || D(r0.used_eur).lte(0)) return D(0);
+  const w = await loadWorldV3522(tx, r0.world_id);
+  const r = await accrue(tx, w, r0, i.at);
+  const free = await lockOwnCash(tx, i.companyId);
+  const amt = [D(r.used_eur), i.collectedEur, free].reduce((a, b) => (b.lt(a) ? b : a)).toDecimalPlaces(2, 1);
+  if (amt.lte(0)) return D(0);
+  const ev = `fido-repay:${r.id}:${i.ref}`;
+  if (await maybeOne(tx, 'SELECT 1 FROM fin_revolving_moves WHERE event_id = $1', [ev])) return D(0);
+  await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'repay', effectiveAt: i.at, description: 'Rientro automatico del fido dall’incasso',
+    lines: [{ accountCode: REVOLVING_ACCOUNT, debit: money(amt) }, { accountCode: '1000', credit: money(amt) }] });
+  await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'repay',$2,$3,$4)`, [r.id, money(amt), ev, i.at]);
+  await tx.query('UPDATE fin_revolving SET used_eur = used_eur - $2 WHERE id = $1', [r.id, money(amt)]);
+  return amt;
+}
+/** Chiusura d'annata: interessi maturati e pagati dalla liquidità libera; revisione annua senza azzeramento forzato. */
+export async function reviewRevolvingForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
+  const w = await loadWorldV3522(tx, worldId);
+  for (const x of await many<{ id: string; company_id: string }>(tx, `SELECT id, company_id FROM fin_revolving WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId])) {
+    const r = await accrue(tx, w, (await activeRevolving(tx, x.company_id, true))!, at);
+    const due = D(r.interest_due_eur); const free = await lockOwnCash(tx, x.company_id);
+    const pay = (due.lt(free) ? due : free).toDecimalPlaces(2, 1);
+    if (pay.gt(0)) {
+      const ev = `fido-interest-paid:${r.id}:${seasonNo}`;
+      if (!(await maybeOne(tx, 'SELECT 1 FROM fin_revolving_moves WHERE event_id = $1', [ev]))) {
+        await postEntry(tx, { companyId: x.company_id, eventId: ev, postingKey: 'interest_payment', effectiveAt: at, description: `Pagamento interessi del fido, annata ${seasonNo}`,
+          lines: [{ accountCode: REVOLVING_ACCOUNT, debit: money(pay) }, { accountCode: '1000', credit: money(pay) }] });
+        await tx.query(`INSERT INTO fin_revolving_moves(revolving_id, kind, amount_eur, event_id, at) VALUES ($1,'interest_paid',$2,$3,$4)`, [r.id, money(pay), ev, at]);
+        await tx.query('UPDATE fin_revolving SET interest_due_eur = interest_due_eur - $2 WHERE id = $1', [r.id, money(pay)]);
+      }
+    }
+    if (at.getTime() >= r.review_at.getTime()) {
+      const t = await revolvingTermsFor(tx, w, x.company_id, at);
+      const maxNow = t.blocks.length ? D(0) : D(t.upperBoundEur);
+      const granted = D(r.granted_eur); const used = D(r.used_eur);
+      const newGranted = granted.lt(maxNow) ? granted : (maxNow.gt(used) ? maxNow : used); // nessun azzeramento forzato
+      await tx.query('UPDATE fin_revolving SET granted_eur = $2, increase_blocked = $3, review_at = $4 WHERE id = $1',
+        [r.id, money(newGranted), used.gt(maxNow), new Date(r.review_at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000)]);
+    }
+  }
+}
+/** Vista OE-030/OE-089: termini, stato, movimenti recenti, usi ammessi ed esclusi. */
+export async function revolvingStatus(q: Queryable, worldId: string, companyId: string, now: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const t = await revolvingTermsFor(q, w, companyId, now);
+  const r = t.current;
+  const moves = r ? await many<{ kind: string; use_code: string | null; amount_eur: string; at: Date }>(q, 'SELECT kind, use_code, amount_eur::text, at FROM fin_revolving_moves WHERE revolving_id = $1 ORDER BY id DESC LIMIT 20', [r.id]) : [];
+  return { terms: { ...t, current: undefined }, active: m09s02Active(w),
+    revolving: r ? { id: r.id, grantedEur: money(r.granted_eur), usedEur: money(r.used_eur), availableEur: money(D(r.granted_eur).minus(r.used_eur).lt(0) ? '0' : D(r.granted_eur).minus(r.used_eur)), rate: Number(r.rate),
+      interestDueEur: money(r.interest_due_eur), reviewAt: r.review_at.toISOString(), increaseBlocked: r.increase_blocked } : null,
+    moves: moves.map((m) => ({ kind: m.kind, use: m.use_code, amountEur: m.amount_eur, at: m.at.toISOString() })),
+    eligibleUses: w.reg.param<string[]>('finance.revolving_eligible_uses'), excludedUses: w.reg.param<string[]>('finance.revolving_excluded_uses'),
+    unclassified: ['lavoro e salari', 'affitti', 'servizi agricoli di terzi', 'commissioni', 'marketing'],
+    saturation: { active: false, reason: 'Soglia intermedia di saturazione non definita (finance.revolving_saturation_threshold, pending)' } };
+}

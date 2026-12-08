@@ -1,6 +1,6 @@
 {
  "climate": "SYNTHETIC_TEST (seed sim5) — non osservato",
- "balance": "3.5.22.10",
+ "balance": "3.5.22.11",
  "rows": [
   {
    "starter": "Nocellara T",
@@ -24,7 +24,7 @@
    "reserves": 62.7,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 145386,
+   "cashEur": 144886,
    "freshStockKg": 52014,
    "freshStockEur": 36000,
    "materialsStockEur": 0
@@ -51,7 +51,7 @@
    "reserves": 62,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 181474,
+   "cashEur": 180974,
    "freshStockKg": 47208,
    "freshStockEur": 7500,
    "materialsStockEur": 0
@@ -78,7 +78,7 @@
    "reserves": 58.2,
    "summerCoverage": 0.466,
    "note": "—",
-   "cashEur": 181401,
+   "cashEur": 180901,
    "freshStockKg": 67093,
    "freshStockEur": 8174,
    "materialsStockEur": 0
@@ -105,7 +105,7 @@
    "reserves": 62,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 182628,
+   "cashEur": 182128,
    "freshStockKg": 100099,
    "freshStockEur": 8500,
    "materialsStockEur": 0
@@ -132,7 +132,7 @@
    "reserves": 49.9,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 74805,
+   "cashEur": 73804,
    "freshStockKg": 122869,
    "freshStockEur": 79200,
    "materialsStockEur": 0
@@ -159,7 +159,7 @@
    "reserves": 48.7,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 151878,
+   "cashEur": 150878,
    "freshStockKg": 119944,
    "freshStockEur": 15000,
    "materialsStockEur": 0
@@ -186,7 +186,7 @@
    "reserves": 48.2,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 144697,
+   "cashEur": 143697,
    "freshStockKg": 185402,
    "freshStockEur": 16674,
    "materialsStockEur": 0
@@ -213,7 +213,7 @@
    "reserves": 48.7,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 150777,
+   "cashEur": 149777,
    "freshStockKg": 236040,
    "freshStockEur": 17000,
    "materialsStockEur": 0
@@ -240,7 +240,7 @@
    "reserves": 51.6,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 4533,
+   "cashEur": 3033,
    "freshStockKg": 171152,
    "freshStockEur": 115200,
    "materialsStockEur": 0
@@ -267,7 +267,7 @@
    "reserves": 50.5,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 119094,
+   "cashEur": 117594,
    "freshStockKg": 175183,
    "freshStockEur": 22500,
    "materialsStockEur": 0
@@ -294,7 +294,7 @@
    "reserves": 50.3,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 106170,
+   "cashEur": 104670,
    "freshStockKg": 270351,
    "freshStockEur": 25174,
    "materialsStockEur": 0
@@ -321,7 +321,7 @@
    "reserves": 50.5,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 114640,
+   "cashEur": 113140,
    "freshStockKg": 328329,
    "freshStockEur": 25500,
    "materialsStockEur": 0
@@ -329,29 +329,29 @@
   {
    "starter": "Nocellara T",
    "season": 4,
-   "cropKg": 8167,
+   "cropKg": 8219,
    "potentialKg": 70000,
    "harvestedKg": 0,
-   "lostKg": 8167,
+   "lostKg": 8219,
    "tableKg": 0,
    "oilKg": 0,
    "rejectKg": 0,
    "workEur": 0,
    "materialsEur": 0,
    "harvestEur": 0,
-   "waterEur": 26,
-   "waterM3": 92,
+   "waterEur": 148,
+   "waterM3": 529,
    "depreciationEur": 2333,
    "maintenanceEur": 350,
    "health": 0.987,
    "fertility": 0.72,
    "reserves": 46.1,
    "summerCoverage": 0.099,
-   "note": "ordine CO04 rifiutato: liquidità insufficiente; trattamenti rifiutata: materiali insufficienti; raccolta rifiutata: liquidità insufficiente",
+   "note": "ordine CO04 rifiutato: liquidità insufficiente; ordine FT01 rifiutato: liquidità insufficiente; trattamenti rifiutata: materiali insufficienti; raccolta rifiutata: liquidità insufficiente",
    "cashEur": 0,
    "freshStockKg": 171152,
    "freshStockEur": 115200,
-   "materialsStockEur": 6275
+   "materialsStockEur": 5769
   },
   {
    "starter": "Coratina I",
@@ -375,7 +375,7 @@
    "reserves": 44.2,
    "summerCoverage": 0.889,
    "note": "—",
-   "cashEur": 90366,
+   "cashEur": 88366,
    "freshStockKg": 254276,
    "freshStockEur": 29732,
    "materialsStockEur": 0
@@ -402,7 +402,7 @@
    "reserves": 44.1,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 71634,
+   "cashEur": 69633,
    "freshStockKg": 389448,
    "freshStockEur": 33674,
    "materialsStockEur": 0
@@ -429,7 +429,7 @@
    "reserves": 44.2,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 81303,
+   "cashEur": 79303,
    "freshStockKg": 457483,
    "freshStockEur": 34000,
    "materialsStockEur": 0
@@ -437,10 +437,10 @@
   {
    "starter": "Nocellara T",
    "season": 5,
-   "cropKg": 6343,
+   "cropKg": 6342,
    "potentialKg": 70000,
    "harvestedKg": 0,
-   "lostKg": 6343,
+   "lostKg": 6342,
    "tableKg": 0,
    "oilKg": 0,
    "rejectKg": 0,
@@ -459,7 +459,7 @@
    "cashEur": 0,
    "freshStockKg": 171152,
    "freshStockEur": 115200,
-   "materialsStockEur": 6275
+   "materialsStockEur": 5769
   },
   {
    "starter": "Coratina I",
@@ -483,7 +483,7 @@
    "reserves": 48.7,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 56434,
+   "cashEur": 53934,
    "freshStockKg": 319706,
    "freshStockEur": 37232,
    "materialsStockEur": 0
@@ -510,7 +510,7 @@
    "reserves": 48.6,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 35484,
+   "cashEur": 32984,
    "freshStockKg": 472644,
    "freshStockEur": 42174,
    "materialsStockEur": 0
@@ -537,7 +537,7 @@
    "reserves": 48.7,
    "summerCoverage": 1,
    "note": "—",
-   "cashEur": 45395,
+   "cashEur": 42895,
    "freshStockKg": 547652,
    "freshStockEur": 42500,
    "materialsStockEur": 0

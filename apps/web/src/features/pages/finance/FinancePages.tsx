@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { RevolvingCard } from '../research/ResearchS02';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDateTimeUtc, formatDecimal } from '../../../ui/format';
@@ -91,6 +92,7 @@ export function FinancePage() {
             { key: 's', header: 'Stato', render: (r) => <StatusLabel state={r.overdueInstallments ? 'failed' : r.status === 'active' ? 'committed' : 'completed'} label={r.overdueInstallments ? `${r.overdueInstallments} rate scadute` : r.status === 'active' ? 'In corso' : 'Estinto'} /> }]} />}
       </Card>
       <CreditStatusCard />
+      <RevolvingCard />
       <Card title="Crediti verso clienti">
         <p>Crediti commerciali aperti (lordo, conto 1100): <Money value={d.receivables.commercialGrossEur} /> · incasso netto atteso <Money value={d.receivables.commercialNetExpectedEur} /> · incassi retail da riscuotere (1110): <Money value={d.receivables.retailToCollectEur} /></p>
       </Card>
