@@ -1,0 +1,89 @@
+{
+ "generatedBy": "tests/integration/m12-b06.test.ts",
+ "balance": "3.5.22.14",
+ "scenario": "b07_v1",
+ "n6": {
+  "standard": {
+   "cultivar": "Nocellara",
+   "liters": 1000,
+   "band": "standard",
+   "bandRange": [
+    70,
+    84.999
+   ],
+   "quality": 83.59,
+   "cls": "EVO",
+   "maxLiters": 78000,
+   "districtLeftL": 1145921,
+   "pBaseEurL": "8.8611",
+   "goodsEur": "8988.68",
+   "avgEurL": "8.9887",
+   "reserveO0L": 78214.28571428571,
+   "reserveRemainingL": 78214.28571428571,
+   "capacityL": 78214,
+   "blocked": null,
+   "rules": [
+    "IBC interi da 1.000 L travasati al ritiro negli inox della sede; trasporto locale a carico del compratore non dovuto (ritiro nel distretto, IBC restituito subito).",
+    "Prezzo ≥ Pbase (DEC-242) alla qualità consegnata, nodo di qualità una sola volta; limite dalla capacità IM attiva, tetto condiviso consumato solo all’acquisto.",
+    "Merce NPC non rivendibile agli NPC senza trasformazione; nessun blend NPC acquistabile."
+   ],
+   "reserveCreatedOnCommit": false
+  },
+  "selezione": {
+   "cultivar": "Nocellara",
+   "liters": 1000,
+   "band": "selezione",
+   "bandRange": [
+    85,
+    94.999
+   ],
+   "quality": 92.67,
+   "cls": "EVO",
+   "maxLiters": 78000,
+   "districtLeftL": 1289161,
+   "pBaseEurL": "10.1276",
+   "goodsEur": "10273.48",
+   "avgEurL": "10.2735",
+   "reserveO0L": 78214.28571428571,
+   "reserveRemainingL": 78214.28571428571,
+   "capacityL": 78214,
+   "blocked": null,
+   "rules": [
+    "IBC interi da 1.000 L travasati al ritiro negli inox della sede; trasporto locale a carico del compratore non dovuto (ritiro nel distretto, IBC restituito subito).",
+    "Prezzo ≥ Pbase (DEC-242) alla qualità consegnata, nodo di qualità una sola volta; limite dalla capacità IM attiva, tetto condiviso consumato solo all’acquisto.",
+    "Merce NPC non rivendibile agli NPC senza trasformazione; nessun blend NPC acquistabile."
+   ],
+   "reserveCreatedOnCommit": false
+  },
+  "premium": {
+   "cultivar": "Nocellara",
+   "liters": 1000,
+   "band": "premium",
+   "bandRange": [
+    95,
+    100
+   ],
+   "quality": 96.21,
+   "cls": "EVO",
+   "maxLiters": 78000,
+   "districtLeftL": 429720,
+   "pBaseEurL": "10.8071",
+   "goodsEur": "10962.76",
+   "avgEurL": "10.9628",
+   "reserveO0L": 78214.28571428571,
+   "reserveRemainingL": 78214.28571428571,
+   "capacityL": 78214,
+   "blocked": null,
+   "rules": [
+    "IBC interi da 1.000 L travasati al ritiro negli inox della sede; trasporto locale a carico del compratore non dovuto (ritiro nel distretto, IBC restituito subito).",
+    "Prezzo ≥ Pbase (DEC-242) alla qualità consegnata, nodo di qualità una sola volta; limite dalla capacità IM attiva, tetto condiviso consumato solo all’acquisto.",
+    "Merce NPC non rivendibile agli NPC senza trasformazione; nessun blend NPC acquistabile."
+   ],
+   "reserveCreatedOnCommit": false
+  },
+  "curveAfterSwitch": {
+   "remainingBefore": 78214.28571428571,
+   "remainingAfter": 77214.28571428571
+  }
+ }
+}

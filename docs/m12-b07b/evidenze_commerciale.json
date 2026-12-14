@@ -1,0 +1,164 @@
+{
+ "generatedBy": "tests/integration/m12-b07b-commerciale.test.ts",
+ "balance": "3.5.22.14",
+ "scenario": "b07_v1",
+ "onTime": {
+  "orders": 25,
+  "units": 658,
+  "satisfaction": [
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100
+  ]
+ },
+ "failed": {
+  "orders": 25,
+  "penaltyEur": 3727.849999999999
+ },
+ "late": {
+  "orders": 23,
+  "penaltyEur": 899.7899999999995,
+  "rates": [
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02,
+   0.02
+  ]
+ },
+ "season": {
+  "retention": 73,
+  "kept": 50,
+  "reputations": [
+   {
+    "company": "B",
+    "season": 1,
+    "reputation": 97.5,
+    "indicators": {
+     "quality": 90,
+     "punctuality": 100,
+     "reliability": 100,
+     "completeness": 100,
+     "satisfaction": 100
+    }
+   },
+   {
+    "company": "C",
+    "season": 2,
+    "reputation": 9.75,
+    "indicators": {
+     "quality": 15,
+     "punctuality": 0,
+     "reliability": 0,
+     "completeness": 0,
+     "satisfaction": 15
+    }
+   },
+   {
+    "company": "D",
+    "season": 3,
+    "reputation": 91.1,
+    "indicators": {
+     "quality": 90,
+     "punctuality": 80,
+     "reliability": 100,
+     "completeness": 100,
+     "satisfaction": 94
+    }
+   }
+  ]
+ },
+ "gdoLead": {
+  "contacts": 5,
+  "tenders": 0
+ },
+ "bidPreviewB": {
+  "eligible": true,
+  "reasons": [],
+  "units": 960,
+  "pallets": 6,
+  "annualUnits": 3840,
+  "gdoRefEur": 56.6301,
+  "quality": 90,
+  "reputation": 97.5,
+  "solidity": 100,
+  "capacityUnits42h": 58400,
+  "unitPriceEur": "53.7986",
+  "deliveries": 4,
+  "intervalH": 42,
+  "contractValueAnnataEur": "206586.62"
+ },
+ "tenders": {
+  "awarded": "78326d4c-a882-44f9-9a13-2034be84c3f9",
+  "voidSingleIneligible": "3f468d08-acd2-4bf2-be6e-d076799ba181",
+  "reasonsE": [
+   "Reputazione 50.0 sotto la minima della fascia 60.00"
+  ]
+ },
+ "gdoPaymentRealH": 27.616438333333335,
+ "contract": {
+  "id": "1156e375-895d-4d90-b3c2-111ef48dd111",
+  "unitsPerDelivery": 960,
+  "failures": 2,
+  "failPenalties": [
+   "5164.67",
+   "5164.67"
+  ]
+ },
+ "withdraw": {
+  "scheduledDeliveries": 4,
+  "residualValueEur": "195713.66",
+  "penaltyEur": "19571.37"
+ },
+ "ecommerce": {
+  "hours": 40,
+  "orders": 46,
+  "units": 184,
+  "aovEur": 65,
+  "needL": 1049.7375,
+  "ecomUsedL": 184,
+  "physicalUsedL": 416,
+  "physicalB": 524,
+  "delivered": 46
+ }
+}

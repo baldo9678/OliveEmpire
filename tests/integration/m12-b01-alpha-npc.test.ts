@@ -86,13 +86,15 @@ describe('Acquisto NPC', () => {
     expect(Number(cap.allocated_kg)).toBeLessThanOrEqual(Number(cap.cap_kg));
     const pool1 = await one<{ o0_kg: string; remaining_kg: string }>(pool, `SELECT o0_kg::text, remaining_kg::text FROM alpha_npc_offer_pools WHERE company_id = $1`, [I.companyId]);
     expect(Number(pool1.o0_kg) - Number(pool1.remaining_kg)).toBeCloseTo(2000, 3);
-    // concorrenza: FIXTURE riserva residua portata a 1.500 kg; due acquisti simultanei da 1.000 → uno solo
-    await pool.query(`UPDATE alpha_npc_offer_pools SET remaining_kg = 1500 WHERE company_id = $1`, [I.companyId]);
+    // concorrenza (M12-B07-B N3: niente riserve, disponibilità = min(limite individuale, tetto del distretto) consumata solo all'acquisto):
+    // FIXTURE residuo del tetto del distretto portato a 1.500 kg; due acquisti simultanei da 1.000 → uno solo
+    await pool.query(`UPDATE alpha_npc_district_caps SET cap_kg = allocated_kg + 1500 WHERE world_id = $1 AND district_id = $2`, [worldId, D1]);
     const rs = await Promise.allSettled([buy(I, siteI, 1000), buy(I, siteI, 1000)]);
     expect(rs.map((r) => (r.status === 'fulfilled' ? 'ok' : code(r.reason))).sort()).toEqual(['NPC_OFFER_EXHAUSTED', 'ok']);
     await buy(I, siteI, 500); // esattamente il residuo
     await expect(buy(I, siteI, 1)).rejects.toMatchObject({ details: { reason: 'NPC_OFFER_EXHAUSTED' } });
-    expect(Number((await one<{ r: string }>(pool, `SELECT remaining_kg::text AS r FROM alpha_npc_offer_pools WHERE company_id = $1`, [I.companyId])).r)).toBe(0);
+    const capLeft = await one<{ c: string; a: string }>(pool, `SELECT cap_kg::text AS c, allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2`, [worldId, D1]);
+    expect(Number(capLeft.a)).toBeCloseTo(Number(capLeft.c), 3); // tetto esaurito esattamente, mai superato
     // senza linea compatibile nessuna offerta
     await expect(v3522.npcBuy(pool, { worldId, companyId: A.companyId, siteId: siteI, product: 'fresh_oil', kg: 10, idempotencyKey: key(), now: clock.now(), commit: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await recon(I)).toEqual([]);
@@ -159,7 +161,9 @@ describe('Rinnovo annuale senza riporto', () => {
     expect(b.quote.poolRemainingKg).toBeCloseTo(b.quote.poolO0Kg, 3); // nuova riserva intera
     const rows = await many<{ season_no: number; remaining_kg: string }>(pool, `SELECT season_no, remaining_kg::text FROM alpha_npc_offer_pools WHERE company_id = $1 ORDER BY season_no`, [I.companyId]);
     expect(rows.map((r) => r.season_no)).toEqual([1, 2]);
-    expect(Number(rows[0]!.remaining_kg)).toBe(0); // nessun riporto: la riserva dell'annata 1 resta esaurita
+    // nessun riporto: il tetto dell'annata 1 resta esaurito (stato informativo, N3), l'annata 2 riparte dal limite pieno
+    const c1 = await one<{ c: string; a: string }>(pool, `SELECT cap_kg::text AS c, allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2 AND season_no = 1`, [worldId, D1]);
+    expect(Number(c1.a)).toBeCloseTo(Number(c1.c), 3);
     expect(await recon(I)).toEqual([]);
   });
 });

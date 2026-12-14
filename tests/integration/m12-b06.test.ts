@@ -74,14 +74,14 @@ describe('M12-B06 — regole già approvate', () => {
     const before = await caps();
     for (let k = 0; k < 5; k++) { // preventivi ripetuti: nessun accumulo
       const q = await v3522.npcBuyBulk(pool, { worldId, companyId: PK.companyId, siteId: PK.siteId, liters: 1000, idempotencyKey: 'quote', now: clock.now(), commit: false }) as { quote: { reserveO0L: number; reserveCreatedOnCommit: boolean } };
-      expect(q.quote.reserveO0L).toBeGreaterThan(0); expect(q.quote.reserveCreatedOnCommit).toBe(true);
+      expect(q.quote.reserveO0L).toBeGreaterThan(0); expect(q.quote.reserveCreatedOnCommit).toBe(false); // M12-B07-B N3: nessuna riserva, nemmeno al commit
     }
     expect(await caps()).toEqual(before); expect(await pools(PK.companyId)).toBe(0);
     const q = await v3522.npcBuyBulk(pool, { worldId, companyId: PK.companyId, siteId: PK.siteId, liters: 1000, idempotencyKey: 'quote', now: clock.now(), commit: false }) as { quote: { goodsEur: string; reserveO0L: number } };
     await v3522.npcBuyBulk(pool, { worldId, companyId: PK.companyId, siteId: PK.siteId, liters: 1000, idempotencyKey: randomUUID(), now: clock.now(), commit: true, expectedTotalEur: q.quote.goodsEur });
-    expect(await pools(PK.companyId)).toBe(1); // la riserva nasce solo con il primo acquisto confermato, identica al preventivo
+    expect(await pools(PK.companyId)).toBe(1); // riga di stato informativa creata solo dal primo acquisto confermato (N3, M12-B07-B)
     const o0 = Number((await one<{ o: string }>(pool, `SELECT o0_kg::text AS o FROM alpha_npc_offer_pools WHERE company_id = $1 AND product = 'bulk_oil'`, [PK.companyId])).o);
-    expect(o0).toBe(q.quote.reserveO0L);
+    expect(o0).toBeCloseTo(q.quote.reserveO0L, 2); // limite individuale L_i = k × capacità attiva
     evidence.n3 = { quotesRepeated: 5, capsUnchangedByQuotes: true, reserveOnCommitL: o0 };
     expect(await recon(PK)).toEqual([]);
   });
@@ -107,7 +107,7 @@ describe('M12-B06 — regole già approvate', () => {
     expect(cash0 - await acct(T.companyId, '1000')).toBeCloseTo(Number(q.quote.totalEur), 2);
     const yieldRef = tableSemiPrice(reg, 'Nocellara', 'GR', 'intere')!.row.seed_yield;
     const allocated = Number((await one<{ a: string }>(pool, `SELECT allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2`, [worldId, D_])).a);
-    expect(allocated).toBeCloseTo(q.quote.reserveO0Kg / yieldRef, 2); // kg di semilavorato → kg di olive equivalenti
+    expect(allocated).toBeCloseTo(q.quote.kg / yieldRef, 2); // M12-B07-B N3: solo i kg acquistati, in kg di olive equivalenti
     const lot = await one<{ loc_type: string; origin: string; method: string; q: string; qty: string }>(pool, `SELECT s.type::text AS loc_type, l.attributes->>'origin' AS origin, l.category_code AS method, l.quality_score::text AS q, l.quantity::text AS qty FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.id = $1`, [r.lotId]);
     expect(lot).toMatchObject({ loc_type: 'mensa_silo', origin: 'npc_purchase', method: 'GR' }); expect(Number(lot.qty)).toBeCloseTo(1500, 6);
     const tank = await one<{ status: string; cultivar: string }>(pool, `SELECT t.status, t.cultivar FROM ind_silo_tanks t JOIN inventory_lots l ON l.location_id = t.location_id WHERE l.id = $1`, [r.lotId]);

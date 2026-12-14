@@ -77,7 +77,7 @@ with sync_playwright() as pw:
     P.goto(f"{BASE}/magazzino"); P.wait_for_selector("text=Lotti (ordine FIFO)", timeout=20000)
     P.locator("tr", has_text="Olio · ").filter(has=P.get_by_role("button", name="Confeziona")).first.get_by_role("button", name="Confeziona").click(); P.wait_for_selector("text=Lotto, formato e distinta reale")
     dialog(P).get_by_label("Formato").select_option("PK06"); dialog(P).get_by_label("Confezioni").fill("1800")
-    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso: contenuto/", timeout=15000)
+    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso( convenzionale)?: contenuto/", timeout=15000)
     dialog(P).get_by_role("button", name="Autorizza produzione").click(); P.wait_for_selector("text=Confezionamento avviato", timeout=15000); dialog(P).get_by_role("button", name="Chiudi").click()
     REF = "Nocellara|IM|olio GDO|IM|PK06"
     qbot = f"SELECT coalesce(sum(quantity - reserved_quantity),0) FROM inventory_lots WHERE company_id = '{cid}' AND attributes->>'reference' = '{REF}' AND status = 'available'"

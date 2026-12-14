@@ -81,7 +81,7 @@ with sync_playwright() as pw:
     check("packaging consegnato in magazzino", P.get_by_text("Packaging · PK06").count() >= 1)
     P.locator("tr", has_text="Olio · ").filter(has=P.get_by_role("button", name="Confeziona")).first.get_by_role("button", name="Confeziona").click(); P.wait_for_selector("text=Lotto, formato e distinta reale")
     dialog(P).get_by_label("Formato").select_option("PK06"); dialog(P).get_by_label("Confezioni").fill("500")
-    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso: contenuto/", timeout=15000)
+    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso( convenzionale)?: contenuto/", timeout=15000)
     shot(P, "desktop-confezionamento")
     dialog(P).get_by_role("button", name="Autorizza produzione").click(); P.wait_for_selector("text=Confezionamento avviato", timeout=15000); dialog(P).get_by_role("button", name="Chiudi").click()
     for _ in range(12):

@@ -26,7 +26,7 @@ describe('M12-B05-B — funzioni pure delle deliberazioni', () => {
     expect(b.reachFraction).toBeCloseTo(ab.reachFraction, 6); // due campagne da 1.000 = una da 2.000
   });
   it('DEC-259: formati di riferimento delle ancore', () => {
-    expect(gdoReferenceFormat('IM', 'olio GDO')).toBe('PK06'); expect(gdoReferenceFormat('CF', 'intere GDO')).toBe('PK02'); expect(gdoReferenceFormat('CF', 'patè GDO')).toBe('PK09');
+    expect(gdoReferenceFormat('IM', 'olio GDO')).toBe('PK06'); expect(gdoReferenceFormat('CF', 'intere GDO')).toBe('PK02'); expect(gdoReferenceFormat('CF', 'patè GDO')).toBe('PK10'); // M12-B07-B (N4)
   });
   it('parametri sandbox b05_v1 versionati (non bilanciamento multiplayer)', () => {
     expect(ALPHA_NPC_SCENARIOS.b05_v1).toMatchObject({ k: 1, f: 0.1, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02 });

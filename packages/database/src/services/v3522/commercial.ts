@@ -1,3 +1,4 @@
+import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
 import { campaignPreview, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
@@ -12,7 +13,7 @@ import { loadWorldV3522, type WorldV3522 } from './context';
  *   (Q, classe, reputazione, brand) e WTP/probabilità d'acquisto dal registro; nessuna vendita garantita.
  * - Campagne: preventivo con CPC a saturazione e conversione; l'autorizzazione resta bloccata finché non esiste la
  *   pipeline di acquisizione dei prospect (`commercial.acquisition`): nessuna spesa senza effetti.
- * Reputazione: non ancora tracciata per azienda → `commercial.rep_initial`. Brand/awareness: nessun investimento → 0.
+ * Reputazione: dal M12-B07-B per azienda (N1-bis, mondi alpha con soddisfazione), altrimenti `commercial.rep_initial`. Brand/awareness: nessun investimento → 0.
  */
 const CHANNELS_LABEL: Record<string, string> = { diretta: 'Vendita diretta', ecommerce: 'E-commerce', HoReCa: 'HoReCa', GDO: 'GDO', distributore: 'Distributore', private_label: 'Private label' };
 export const COMMERCIAL_BLOCKS = {
@@ -26,7 +27,7 @@ export const COMMERCIAL_BLOCKS = {
 
 async function companyState(q: Queryable, w: WorldV3522, companyId: string) {
   const districts = (await many<{ d: string }>(q, `SELECT DISTINCT d FROM (SELECT district_id AS d FROM agri_plots WHERE company_id = $1 UNION SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active') x ORDER BY d`, [companyId])).map((r) => r.d);
-  return { districts, rep: w.reg.param<number>('commercial.rep_initial'), brand: 0, awareness: 0 };
+  return { districts, rep: await companyReputation(q, w, companyId), brand: 0, awareness: 0 }; // M12-B07-B N1-bis
 }
 
 // ------------------------------------------------------------------------------------------------ referenze

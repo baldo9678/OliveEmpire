@@ -1,4 +1,5 @@
 import type { BalanceRegistry } from '@olive/balance/v3522';
+import { D } from '../money';
 import { bulkOilPrice, tableSemiPrice } from './alpha-npc';
 
 /**
@@ -24,7 +25,7 @@ export interface CrefBreakdown {
   key: string; cultivar: string; method: string; product: string; line: string; formatId: string; family: 'olio' | 'mensa' | 'pate'; netto: number;
   contentEur: number; bomEur: number; processEur: number; prep: Record<'diretta' | 'ecommerce', number> & { b2b: number };
   cref: Record<'diretta' | 'ecommerce', number> & { b2bExPrep: number };
-  gdo: { anchorEur: number | null; anchorNetOnlyEur: number | null; referenceFormat: string; floorExPrepEur: number; referenceEur: number | null; partial: string };
+  gdo: { anchorEur: number | null; deltaContentEur: number; anchorNetOnlyEur: number | null; referenceFormat: string; floorExPrepEur: number; referenceEur: number | null; partial: string };
   distributore: { priceEur: number; special: boolean } | null; privateLabel: { priceEur: number; special: boolean } | null;
   consumer: { diretta: number | null; ecommerce: number | null; basis: string };
   open: string[];
@@ -32,7 +33,7 @@ export interface CrefBreakdown {
 type Fmt = { id: string; famiglia: 'olio' | 'mensa' | 'pate'; netto: number; prezzo_imballo: number; unita_pallet: number; unita_cartone: number };
 const r4 = (x: number) => Math.round(x * 10000) / 10000;
 
-export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFamilies?: boolean } = {}): CrefBreakdown | { blocked: string } {
+export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFamilies?: boolean; unitContentNow?: number } = {}): CrefBreakdown | { blocked: string } {
   const [cultivar, method, productGdo, line, formatId] = key.split('|') as [string, string, string, string, string];
   if (!reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference')[key]) return { blocked: `Referenza ${key} non prevista dal registro` };
   const f = reg.param<Fmt[]>('packaging.formats').find((x) => x.id === formatId); if (!f) return { blocked: `Formato ${formatId} inesistente` };
@@ -43,9 +44,16 @@ export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFa
     const b = bulkOilPrice(reg, cultivar, reg.param<number>('oil.quality_ref')); if (!b) return { blocked: `Ancora dello sfuso assente per ${cultivar}` };
     unitContent = b.pBaseEurL.toNumber();
   } else {
-    const t = tableSemiPrice(reg, cultivar, method, product); if (!t) return { blocked: `Prezzo di riferimento del semilavorato assente per ${cultivar} ${method} ${product}` };
+    // M12-B07-B (N4): il CA intero si vende solo sterilizzato; il suo contenuto è il WIP ossidato già nel registro
+    // (`mensa.reference_prices` CA «WIP ossidato», seed_input dal fresco, resa 0,85), che non ne autorizza la vendita sfusa
+    const t = method === 'CA' && product === 'intere' ? caWip(reg, cultivar) : tableSemiPrice(reg, cultivar, method, product);
+    if (!t) return { blocked: `Prezzo di riferimento del semilavorato assente per ${cultivar} ${method} ${product}` };
     unitContent = t.pRefEurKg.toNumber();
   }
+  // M12-B07-B (N4, Master §9 «ancora adeguata alle variazioni input/processo»): Δcontenuto = (contenuto unitario corrente −
+  // contenuto seed) × netto; senza quotazioni correnti vale 0
+  const unitSeed = unitContent; if (opts.unitContentNow !== undefined) unitContent = opts.unitContentNow;
+  const deltaContentEur = (unitContent - unitSeed) * f.netto;
   const contentEur = unitContent * f.netto;
   const bomEur = f.prezzo_imballo + (f.unita_cartone > 0 ? reg.param<number>('packaging.carton_eur') / f.unita_cartone : 0) + (f.unita_pallet > 0 ? reg.param<number>('packaging.pallet_eur') / f.unita_pallet : 0);
   const procUnit = reg.optional<number>(`industry.machines.${line}.reference_process_eur`);
@@ -58,11 +66,11 @@ export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFa
   const floor = base / (1 - com.GDO! - target);
   // DEC-259 (approvata, M12-B05-B): ancora per unità netta al formato di riferimento + delta di BOM e lavorazione per formato
   // (Master §9 «Formati diversi ricalcolano il delta BOM e lavorazione»). Formato di riferimento: olio PK06 (1 L), olive
-  // PK02 (1 kg sgocciolato), patè PK09 (180 g). La provenienza storica delle 62 ancore non è documentata nel repository.
+  // PK02 (1 kg sgocciolato), patè PK10 (1 kg; M12-B07-B: corretto l'uso improprio di PK09). La provenienza storica delle 62 ancore non è documentata nel repository.
   const refId = gdoReferenceFormat(line, product);
   const fr = reg.param<Fmt[]>('packaging.formats').find((x) => x.id === refId)!;
   const bomOf = (x: Fmt) => x.prezzo_imballo + (x.unita_cartone > 0 ? reg.param<number>('packaging.carton_eur') / x.unita_cartone : 0) + (x.unita_pallet > 0 ? reg.param<number>('packaging.pallet_eur') / x.unita_pallet : 0);
-  const anchorFmt = anchorNet === undefined ? null : anchorNet * f.netto + (bomEur - bomOf(fr) * f.netto / fr.netto) + (processEur - procUnit * fr.netto * f.netto / fr.netto);
+  const anchorFmt = anchorNet === undefined ? null : anchorNet * f.netto + (bomEur - bomOf(fr) * f.netto / fr.netto) + (processEur - procUnit * fr.netto * f.netto / fr.netto) + deltaContentEur;
   const gdoRef = anchorFmt === null ? null : Math.max(anchorFmt, floor);
   if (anchorNet === undefined) open.push(`Ancora GDO storica assente per ${cultivar}|${method}|${productGdo}|${line}`);
   const cap = reg.param<number>('packaging.b2b_price_cap_gdo'); const special = reg.param<number>('packaging.b2b_special_margin_floor');
@@ -80,7 +88,7 @@ export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFa
     key, cultivar, method, product, line, formatId, family: f.famiglia, netto: f.netto,
     contentEur: r4(contentEur), bomEur: r4(bomEur), processEur: r4(processEur), prep: { diretta: 0, ecommerce: r4(prepEcom), b2b: 0 /* DEC-252: compreso nel BOM secondario */ },
     cref: { diretta: r4(base), ecommerce: r4(base + prepEcom), b2bExPrep: r4(base) },
-    gdo: { anchorEur: anchorFmt === null ? null : r4(anchorFmt), anchorNetOnlyEur: anchorNet === undefined ? null : r4(anchorNet * f.netto), referenceFormat: refId, floorExPrepEur: r4(floor), referenceEur: gdoRef === null ? null : r4(gdoRef), partial: 'prep_ref B2B = 0 (DEC-252)' },
+    gdo: { anchorEur: anchorFmt === null ? null : r4(anchorFmt), deltaContentEur: r4(deltaContentEur), anchorNetOnlyEur: anchorNet === undefined ? null : r4(anchorNet * f.netto), referenceFormat: refId, floorExPrepEur: r4(floor), referenceEur: gdoRef === null ? null : r4(gdoRef), partial: 'prep_ref B2B = 0 (DEC-252)' },
     distributore: b2b('distributore'), privateLabel: b2b('private_label'), consumer, open,
   };
 }
@@ -89,4 +97,9 @@ export function crefTable(reg: BalanceRegistry, opts: { consumerAllFamilies?: bo
 }
 
 /** DEC-259: formato di riferimento delle ancore GDO per unità netta. */
-export function gdoReferenceFormat(line: string, product: string): string { return line === 'IM' ? 'PK06' : product.startsWith('pat') ? 'PK09' : 'PK02'; }
+export function gdoReferenceFormat(line: string, product: string): string { return line === 'IM' ? 'PK06' : product.startsWith('pat') ? 'PK10' : 'PK02'; }
+/** Riga seed del WIP ossidato CA (contenuto del CA sterilizzato nel C_ref). */
+function caWip(reg: BalanceRegistry, cultivar: string) {
+  const row = reg.param<Array<{ cultivar: string; method: string; product: string; seed_output_eur_kg: number; seed_input_eur_kg: number; seed_yield: number; line: string }>>('mensa.reference_prices').find((r) => r.cultivar === cultivar && r.method === 'CA' && r.product === 'WIP ossidato');
+  return row ? { row, pRefEurKg: D(row.seed_output_eur_kg) } : null;
+}

@@ -43,7 +43,7 @@ export function PalletBomPanel({ siteId, formatId, netQty }: { siteId: string; f
         <p className="oe-meta">Posti pallet: {b.bom.finishedPlaces} per i finiti; packaging vuoto {b.bom.emptyPackPlaces.total} (confezioni {b.bom.emptyPackPlaces.pack}, cartoni {b.bom.emptyPackPlaces.cartons}, pallet {b.bom.emptyPackPlaces.pallets}).</p>
         {b.historicalCost ? (b.historicalCost.complete ? <p>Costo storico effettivo dalle scorte (FIFO): <Money value={b.historicalCost.totalEur} /></p>
           : <LockedAction label="Costo storico effettivo" kind="resource" reason={`Scorte di packaging insufficienti: mancano ${Object.entries(b.historicalCost.bySku).filter(([, v]) => v.shortUnits > 0).map(([k, v]) => `${k === 'carton' ? 'cartoni' : k === 'pallet' ? 'pallet' : k} ${v.shortUnits}`).join(', ')} (OE-068)`} />) : null}
-        {b.weight ? <p className="oe-meta">Peso: contenuto {fmt(b.weight.contentKg, 1)} kg · tare {fmt(b.weight.tareKg, 1)} kg · lordo {fmt(b.weight.grossKg, 1)} kg (tare approvate, P0-18).</p> : null}
+        {b.weight ? <p className="oe-meta" title="N5: per le olive il netto è il peso sgocciolato; il liquido di governo non è modellato">Peso convenzionale (senza liquido di governo): contenuto {fmt(b.weight.contentKg, 1)} kg · tare {fmt(b.weight.tareKg, 1)} kg · lordo {fmt(b.weight.grossKg, 1)} kg (tare approvate, P0-18).</p> : null}
         {b.notes?.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </> : null}
     </section>

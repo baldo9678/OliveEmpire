@@ -1,0 +1,21 @@
+PASS sede: machines IM
+PASS sede: tanks inox
+PASS sede: tanks inox
+PASS nessun frantoio in sede (confezionatore puro)
+PASS 2.000 L di sfuso NPC in inox, origine tracciata
+PASS criterio 4: 1.800 bottiglie confezionate da sfuso NPC
+PASS centro vendita costruito
+PASS 600 bottiglie trasferite al centro
+PASS criterio 8: centro senza clienti acquisiti, nessun ricavo
+PASS criterio 9: vendite ai clienti acquisiti, consumo del bacino condiviso entro il loro fabbisogno
+PASS criterio 6: ufficio L1, campagne ripetibili (lead non convertiti liberano capienza), clienti ≤ 25
+PASS offerte accettate dall'interfaccia
+PASS criterio 7: partenza e arrivo in prima fascia (consegnato dopo la partenza)
+PASS criterio 7: incasso automatico, crediti a zero
+PASS riconciliazione contabile e fisica
+PASS mobile: /mercato senza overflow
+PASS mobile: /commerciale/campagne senza overflow
+PASS nessun errore JavaScript
+
+18/18 verifiche superate
+exit 0

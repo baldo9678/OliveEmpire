@@ -1,3 +1,4 @@
+import { applyDispatchPenalty, companyReputation, evaluateOrder, satisfactionActive } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
@@ -60,7 +61,7 @@ export async function leadCampaignPreview(q: Queryable, worldId: string, company
   const cap = await crmCapacity(q, w, companyId, season);
   const pooled = await maybeOne(q, 'SELECT 1 FROM com_district_pools WHERE world_id = $1 AND district_id = $2', [w.id, r.district]);
   const audience = pooled ? (await audienceIds(q, w, companyId, r.district)).length : Object.entries(w.reg.param<Record<string, number>>('commercial.pool_per_district')).filter(([t]) => (HORECA_LEAD_TYPES as readonly string[]).includes(t)).reduce((a, [, n]) => a + n, 0);
-  const plan = leadCampaignPlan(w.reg, { budgetEur: r.budgetEur, audience, crmFree: cap.freeProspects, rep: w.reg.param<number>('commercial.rep_initial') });
+  const plan = leadCampaignPlan(w.reg, { budgetEur: r.budgetEur, audience, crmFree: cap.freeProspects, rep: await companyReputation(q, w, companyId) });
   if (!cap.districts.includes(r.district)) plan.blocked.push('Serve una sede attiva con ufficio nel distretto (capienza CRM)');
   return { plan, crm: cap, audience, types: [...HORECA_LEAD_TYPES], leadDurationAnnate: w.reg.param<number>('commercial.lead_duration_annate'),
     ordersExperimental: await b2bAlphaActive(q, worldId),
@@ -80,7 +81,7 @@ export async function authorizeLeadCampaign(pool: pg.Pool, i: { worldId: string;
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
     const cap = await crmCapacity(tx, w, i.companyId, season);
     const ids = await audienceIds(tx, w, i.companyId, i.district);
-    const plan = leadCampaignPlan(w.reg, { budgetEur: i.budgetEur, audience: ids.length, crmFree: cap.freeProspects, rep: w.reg.param<number>('commercial.rep_initial') });
+    const plan = leadCampaignPlan(w.reg, { budgetEur: i.budgetEur, audience: ids.length, crmFree: cap.freeProspects, rep: await companyReputation(tx, w, i.companyId) });
     if (!cap.districts.includes(i.district)) plan.blocked.push('Serve una sede attiva con ufficio nel distretto (capienza CRM)');
     if (plan.blocked.length) throw new DomainError('ACTION_BLOCKED', plan.blocked.join('; '), { reason: 'CAMPAIGN_BLOCKED' });
     if (money(plan.spendEur) !== D(i.expectedSpendEur).toFixed(2)) throw new DomainError('QUOTE_EXPIRED', `Preventivo cambiato: spesa ${money(plan.spendEur)} €`, { spendEur: money(plan.spendEur) });
@@ -127,7 +128,8 @@ export async function b2bOrderWindow(tx: Tx, w: WorldV3522, companyId: string, a
   const nWin = windowsLeft(pos.endsAt.getTime(), at.getTime(), windowH);
   const seed = (await one<{ seed: string }>(tx, 'SELECT seed FROM worlds WHERE id = $1', [w.id])).seed;
   const clients = await many<{ customer_id: string; customer_type: string }>(tx, `SELECT e.customer_id, c.customer_type FROM com_crm_entries e JOIN com_customers c ON c.id = e.customer_id
-     WHERE e.company_id = $1 AND e.stage = 'client' AND c.customer_type = ANY($2::text[]) ORDER BY e.customer_id`, [companyId, [...HORECA_LEAD_TYPES]]);
+     WHERE e.company_id = $1 AND e.stage = 'client' AND c.customer_type = ANY($2::text[])
+       AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM ind_sites s WHERE s.company_id = e.company_id AND s.district_id = c.district_id AND s.status = 'active')) ORDER BY e.customer_id`, [companyId, [...HORECA_LEAD_TYPES], await satisfactionActive(tx, w.id)]); // N10: nessun nuovo ordine non eseguibile (P0-09)
   const items = await many<{ reference_key: string; unit_price_eur: string }>(tx, `SELECT reference_key, unit_price_eur::text FROM com_catalog_items WHERE company_id = $1 AND status = 'active' AND 'HoReCa' = ANY(channels) ORDER BY reference_key`, [companyId]);
   let orders = 0; let draws = 0;
   for (const cl of clients) {
@@ -192,6 +194,7 @@ export async function b2bLocalDispatch(tx: Tx, w: WorldV3522, companyId: string,
       await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Spedizione fuori distretto senza matrice delle distanze (P0-09)' WHERE id = $1`, [o.id]); continue;
     }
     await invoiceB2BOrder(tx, o.id, at);
+    await applyDispatchPenalty(tx, w, o.id, at); // M12-B07-B N10: ritardo rispetto alla scadenza di spedizione
     if (intraDistrictActive(w)) {
       // P0-09 diagonale (sperimentale): trasporto a carico del cliente, arrivo dopo il tempo della prima fascia
       const ord = await one<{ units: number; reference_key: string }>(tx, 'SELECT units, reference_key FROM com_b2b_orders WHERE id = $1', [o.id]);
@@ -223,6 +226,6 @@ export async function b2bPipelineView(q: Queryable, worldId: string, companyId: 
  *  finché non sono definiti i cinque fattori di `commercial.satisfaction_weights` (decisione nuova, isolata). */
 export async function b2bArrival(tx: Tx, orderId: string, at: Date): Promise<boolean> {
   const r = await confirmB2BDelivery(tx, orderId, at);
-  if (r.confirmed) await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Consegnato' WHERE id = $1`, [orderId]);
+  if (r.confirmed) { await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Consegnato' WHERE id = $1`, [orderId]); const o = await one<{ world_id: string }>(tx, 'SELECT world_id FROM com_b2b_orders WHERE id = $1', [orderId]); await evaluateOrder(tx, await loadWorldV3522(tx, o.world_id), orderId, at); await tx.query(`UPDATE com_gdo_deliveries SET status = 'delivered' WHERE order_id = $1`, [orderId]); }
   return r.confirmed;
 }

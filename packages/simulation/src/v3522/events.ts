@@ -51,7 +51,12 @@ export const EVENT_ORDER_V3522 = {
   AGRICULTURE_UPDATE: 180,
   AGRI_SLOT_UPDATE: 181,
   MARKET_PRICE_UPDATE: 185,
-  B2B_ARRIVAL: 184, // M12-B05-B: arrivo della consegna B2B nel distretto (diagonale P0-09), evento di terzi
+  B2B_ARRIVAL: 184,
+  B2B_SHIP_CHECK: 185, // M12-B07-B (N10): verifica del fallimento 48 h dopo la scadenza di spedizione
+  GDO_DELIVERY_DUE: 186, // M12-B07-B (N9): apertura del periodo di consegna contrattuale
+  GDO_DELIVERY_CHECK: 187, // M12-B07-B (N9): verifica della consegna contrattuale
+  ECOM_ARRIVAL: 188,
+  GDO_TENDER_CLOSE: 189, // M12-B07-B (N9): chiusura della gara e aggiudicazione // M12-B07-B (N8): consegna dell'ordine e-commerce // M12-B05-B: arrivo della consegna B2B nel distretto (diagonale P0-09), evento di terzi
   B2B_AGGREGATION_CLOSE: 186,
   RETAIL_TICK: 187,
   B2B_ORDER_WINDOW: 189, // M12-B04: occasioni d'ordine dei clienti acquisiti (DEC-253, sperimentale alpha)

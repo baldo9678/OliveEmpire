@@ -38,6 +38,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '5300', name: 'Costi amministrativi e management', type: 'expense' },
   { code: '5400', name: 'Marketing e acquisizione clienti', type: 'expense' },
   { code: '5450', name: 'Commissioni commerciali di canale', type: 'expense' },
+  { code: '5460', name: 'Penali commerciali (ritardi e fallimenti)', type: 'expense' },
   { code: '5600', name: 'Ammortamenti', type: 'expense' },
   { code: '5700', name: 'Ricerca e sviluppo', type: 'expense' },
   { code: '5750', name: 'Oneri finanziari', type: 'expense' },

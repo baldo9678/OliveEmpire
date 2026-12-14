@@ -5,6 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
 import { useApi, useSession } from '../../session';
+import { EcommerceCard, GdoPanel, SatisfactionPanel } from './CommercialB07Pages';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), Commesse B2B e priorità (OE-028), Centro vendita diretta (OE-029).
@@ -142,6 +143,8 @@ export function B2BPage() {
           { key: 'i', header: 'Emesso', render: (x) => when(x.issuedAt) }, { key: 'd', header: 'Scadenza', render: (x) => when(x.dueAt) }, { key: 's', header: 'Stato', render: (x) => (x.status === 'open' ? 'aperto' : 'incassato') }]} />
           : <EmptyState title="Nessun credito" kind="no_data" message="I crediti nascono alla partenza degli ordini (bloccata da P0-09)." />}
       </Card>
+      <SatisfactionPanel />
+      <GdoPanel />
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );
@@ -202,6 +205,7 @@ export function RetailPage() {
                   return <div className="oe-row" style={{ gap: 6 }}><input aria-label={`Prezzo ${refLabel(l.referenceKey)}`} inputMode="decimal" style={{ width: 90 }} value={price[id] ?? cur?.unitPriceEur ?? ''} onChange={(e) => setPrice({ ...price, [id]: e.target.value })} />
                     <Button variant="secondary" onClick={() => void act(id, () => request('PUT', `/commercial/retail/centers/${c.id}/prices`, { referenceKey: l.referenceKey, unitPriceEur: (price[id] ?? cur?.unitPriceEur ?? '').replace(',', '.'), active: true, ...(cur ? { expectedVersion: cur.version } : {}) }), 'Prezzo salvato.')} {...dis}>Salva</Button></div>;
                 } }]} />
+              <EcommerceCard centerId={c.id} stockRefs={[...new Set(c.stock.map((l) => l.referenceKey))]} />
             </>}
           </Card>
         );

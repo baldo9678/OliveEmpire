@@ -1,3 +1,4 @@
+import { ecomTick } from './ecommerce';
 import { DomainError } from '@olive/shared';
 import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
@@ -201,13 +202,19 @@ export async function alphaCrefActive(q: Queryable, worldId: string): Promise<bo
   const r = await maybeOne<{ cref: string | null }>(q, `SELECT a.params->>'cref' AS cref FROM alpha_market_worlds a JOIN worlds w ON w.id = a.world_id WHERE a.world_id = $1 AND w.clock_mode = 'virtual'`, [worldId]);
   return !!r && r.cref !== '0';
 }
-export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null }> {
+/** Tick del centro: vendita fisica, poi e-commerce (M12-B07-B N8) sulla capacità residua del tick. */
+export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null; ecomOrders?: number }> {
+  const r = await retailTickPhysical(tx, centerId, at, resolveArg);
+  const e = await ecomTick(tx, centerId, at);
+  return { ...r, ...(e ? { ecomOrders: e.orders } : {}) };
+}
+async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null }> {
   const c = await maybeOne<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id = $1 FOR UPDATE`, [centerId]);
   if (!c || c.status !== 'active') return { sold: 0, blocked: 'Centro non attivo' };
   const w = await loadWorldV3522(tx, c.world_id);
   const resolve = resolveArg ?? (await alphaCrefActive(tx, w.id) ? alphaCrefRetailReference : registryRetailReference);
   await scheduleTick(tx, w, c.id, at);
-  if (await maybeOne(tx, 'SELECT 1 FROM com_retail_sales WHERE center_id = $1 AND tick_at = $2', [c.id, at])) return { sold: 0, blocked: null };
+  if (await maybeOne(tx, `SELECT 1 FROM com_retail_sales WHERE center_id = $1 AND tick_at = $2 AND channel = 'diretta'`, [c.id, at])) return { sold: 0, blocked: null };
   const district = (await one<{ d: string }>(tx, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
   const tickH = w.reg.param<number>('clock.market_update_h'); const seasonH = w.reg.param<number>('clock.season_real_h');
   const pos = seasonPosition(w.clock, w.epoch, at);
@@ -221,7 +228,7 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?
   const items: Array<{ key: string; price: number; npu: number; perPallet: number; product: 'oil' | 'table'; demandUnits: number; stockUnits: number; carry: number }> = [];
   // M12-B05-B DEC-258 (sandbox): con l'acquisizione attiva il centro vende solo ai privati acquisiti dall'azienda
   const acq = privateAcquisitionActive(w);
-  const leftOf = (p: 'oil' | 'table') => (acq ? acquiredPrivateLeft(tx, w, c.company_id, district, p, at) : privateDemandLeft(tx, w, district, p, at));
+  const leftOf = (p: 'oil' | 'table') => (acq ? acquiredPrivateLeft(tx, w, c.company_id, district, p, at, 'diretta') : privateDemandLeft(tx, w, district, p, at));
   const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await leftOf('oil'), table: await leftOf('table') };
   if (acq && left.oil.every((x) => Number(x.left) <= 0) && left.table.every((x) => Number(x.left) <= 0)) return { sold: 0, blocked: 'Nessun cliente privato acquisito con fabbisogno residuo: serve una campagna Social/Search (DEC-258)' };
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };

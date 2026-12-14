@@ -46,12 +46,14 @@ describe('M12-B03 — C_ref monocultivar', () => {
     expect(r.consumer.diretta).toBeNull();
     expect(r.gdo.referenceEur).not.toBeNull();
   });
-  it('registro: 172 referenze, 166 calcolabili; bloccate solo le Californiane «intere» (manca il P_ref del semilavorato)', () => {
+  it('registro: 172 referenze tutte calcolabili (M12-B07-B: Californiane intere dal WIP ossidato CA del registro)', () => {
     const t = crefTable(reg);
     expect(t).toHaveLength(172);
-    const blocked = t.filter((x) => 'blocked' in x);
-    expect(blocked).toHaveLength(6);
-    for (const x of blocked) expect(x.key).toMatch(/\|CA\|intere GDO\|ST\|/);
+    expect(t.filter((x) => 'blocked' in x)).toHaveLength(0);
+    const ca = t.filter((x) => !('blocked' in x) && /\|CA\|intere GDO\|ST\|/.test(x.key)) as Array<{ contentEur: number; netto: number; key: string }>;
+    expect(ca).toHaveLength(6);
+    const wip = (c: string) => reg.param<Array<{ cultivar: string; method: string; product: string; seed_output_eur_kg: number }>>('mensa.reference_prices').find((r) => r.cultivar === c && r.method === 'CA' && r.product === 'WIP ossidato')!.seed_output_eur_kg;
+    for (const x of ca) expect(x.contentEur).toBeCloseTo(wip(x.key.split('|')[0]!) * x.netto, 4);
   });
   it('evento di verifica dei lavori fermi: priorità definita, sospeso in vacanza', () => {
     expect(eventSpec('IND_QUEUE_RECHECK')).toMatchObject({ isBarrier: false, suspendable: true });

@@ -111,7 +111,7 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     const capBefore = await one<{ a: string }>(pool, `SELECT allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = 'IT-CORATINA-04'`, [worldId]); // M12-B06 (N3): riserva creata solo al commit
     expect(r.replay).toBe(false);
     const rp = reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through');
-    expect(Number(capBefore.a)).toBeCloseTo(q.quote.reserveO0L * rp.baseline_oil_density / rp.baseline_cultivar.Coratina!.oil_mass_fraction, 0); // riserva in kg equivalenti dal tetto condiviso
+    expect(Number(capBefore.a)).toBeCloseTo(2000 * rp.baseline_oil_density / rp.baseline_cultivar.Coratina!.oil_mass_fraction, 0); // M12-B07-B N3: il tetto condiviso consuma solo i litri acquistati, in kg equivalenti
     const lots = await many<{ id: string; q: string; origin: string }>(pool, `SELECT id, quantity::text AS q, attributes->>'origin' AS origin FROM inventory_lots WHERE company_id = $1 AND product_code = 'OIL'`, [PK.companyId]);
     expect(lots.reduce((a, l) => a + Number(l.q), 0)).toBeCloseTo(2000, 6); expect(lots.every((l) => l.origin === 'npc_purchase')).toBe(true);
     await expect(v3522.npcSell(pool, { worldId, companyId: PK.companyId, lotId: lots[0]!.id, quantity: 100, idempotencyKey: 'quote', now: clock.now(), commit: false })).rejects.toThrow(/NPC/);
@@ -167,7 +167,8 @@ describe('M12-B05-B — sandbox b05_v1', () => {
       // M12-B06: estrazioni dipendenti dall'id casuale dell'azienda; si verificano i gruppi effettivamente chiusi a «pallet pronto»
       const agg = await many<{ status: string; aggregation_status: string | null }>(pool, `SELECT status, aggregation_status FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
       expect(agg.filter((x) => x.aggregation_status === 'pallet_ready').every((x) => x.status === 'delivered')).toBe(true); // arrivo dopo 2 minuti reali (prima fascia)
-      expect(agg.filter((x) => x.aggregation_status !== 'pallet_ready').every((x) => ['accepted', 'covered'].includes(x.status))).toBe(true); // nessuna partenza sotto pallet
+      // nessuna partenza sotto pallet (M12-B07-B: esclusi gli ordini da pallet intero, senza aggregazione, estratti a seconda dell'id casuale)
+      expect(agg.filter((x) => x.aggregation_status !== null && x.aggregation_status !== 'pallet_ready').every((x) => ['accepted', 'covered'].includes(x.status))).toBe(true);
       const xp = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_b2b_orders WHERE id = ANY($1::uuid[]) AND delivered_at IS NOT NULL AND delivered_at > dispatched_at`, [offers.map((o) => o.id)]);
       expect(Number(xp.n)).toBe(agg.filter((x) => x.status === 'delivered').length); expect(Number(xp.n)).toBeGreaterThan(0);
       const due = (await one<{ d: Date }>(pool, 'SELECT max(due_at) AS d FROM com_receivables WHERE company_id = $1', [C.companyId])).d;

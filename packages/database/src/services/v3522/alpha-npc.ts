@@ -30,6 +30,7 @@ import { blockedError, type SiteRow } from './industry';
 import { enqueueFreshLot, siteFamilyRatePerRealH, siteProcessEstimate } from './industry-pipeline';
 import { currentAnalysis } from './industry-oil';
 import { decayedQuality } from './agri-planning';
+import { consumeSupply, supplyPrice, supplyState } from './alpha-npc-supply';
 import { inventoryOutflowCents } from './agri-ops';
 import { consumeReservedLot, reserveLot } from './reservations';
 import { repayFromCollection } from './revolving';
@@ -67,6 +68,14 @@ export async function enableAlphaMarket(q: Queryable, worldId: string, scenario 
 
 const districtOf = (w: WorldV3522, districtId: string) => { const d = w.reg.param<Array<{ district_id: string; cultivar: string; ha_totali: number }>>('land.districts').find((x) => x.district_id === districtId); if (!d) throw new DomainError('NOT_FOUND', 'Distretto inesistente'); return d; };
 const seasonOf = (w: WorldV3522, at: Date) => seasonPosition(w.clock, w.epoch, at);
+/** kg di olive equivalenti per unità di un acquisto registrato (fresco 1; sfuso densità/resa massica; semilavorato 1/resa seed). */
+export const kgEqOfTrade = (w: WorldV3522) => (t: { product: string; cultivar: string | null; detail: Record<string, unknown> | null }): number => {
+  if (t.product === 'bulk_oil') { const rp = w.reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through'); return rp.baseline_oil_density / rp.baseline_cultivar[t.cultivar ?? '']!.oil_mass_fraction; }
+  if (t.product === 'table_semi') { const r = tableSemiPrice(w.reg, t.cultivar ?? '', String(t.detail?.method ?? ''), 'intere'); return r ? 1 / r.row.seed_yield : 1; }
+  return 1;
+};
+/** N3: se prezzo o disponibilità sono cambiati, nessuna conferma silenziosa: errore con il nuovo preventivo da confermare. */
+export const quoteChanged = (quote: unknown, total: string) => new DomainError('ACTION_BLOCKED', `Il preventivo è cambiato (nuovo totale ${total} €): confermare il nuovo preventivo`, { reason: 'QUOTE_CHANGED', quote });
 const productOfCategory = (cat: string): AlphaNpcProduct | null => (cat === 'oil' ? 'fresh_oil' : cat.startsWith('table_') ? 'fresh_table' : null);
 const familyOf = (p: AlphaNpcProduct) => (p === 'fresh_oil' ? 'FR' : 'CR');
 const accepts = (policy: string, p: AlphaNpcProduct) => (p === 'fresh_oil' ? policy !== 'table' : policy !== 'oil');
@@ -81,36 +90,16 @@ async function playersPotentialKg(q: Queryable, w: WorldV3522, districtId: strin
   return { kg, ha };
 }
 /** Potenziale produttivo NPC del distretto all'annata: f × (ettari totali − ettari dei giocatori) × resa T (tetto approvato per l'alpha). */
-async function npcPotentialKg(q: Queryable, w: WorldV3522, params: AlphaNpcParams, districtId: string, season: number): Promise<Decimal> {
+export async function npcPotentialKg(q: Queryable, w: WorldV3522, params: AlphaNpcParams, districtId: string, season: number): Promise<Decimal> {
   const d = districtOf(w, districtId); const players = await playersPotentialKg(q, w, districtId, season);
   const npcHa = D(d.ha_totali).minus(players.ha); const yieldT = D(w.reg.param<number>(`cultivars.${d.cultivar}.yield_T_kg_ha`)).times(w.reg.param<number>('agriculture.tech.T.yield_factor'));
   return D(params.f).times(npcHa.gt(0) ? npcHa : 0).times(yieldT).toDecimalPlaces(3);
 }
-async function compatibleCapacityKg(q: Queryable, w: WorldV3522, companyId: string, districtId: string, p: AlphaNpcProduct): Promise<Decimal> {
+export async function compatibleCapacityKg(q: Queryable, w: WorldV3522, companyId: string, districtId: string, p: AlphaNpcProduct): Promise<Decimal> {
   const sites = await many<{ id: string; intake_policy: string }>(q, `SELECT id, intake_policy FROM ind_sites WHERE company_id = $1 AND district_id = $2 AND status = 'active'`, [companyId, districtId]);
   let rate = D(0);
   for (const s of sites) if (accepts(s.intake_policy, p)) rate = rate.plus(await siteFamilyRatePerRealH(q, w, s.id, familyOf(p)));
   return rate.times(w.reg.param<number>('clock.industrial_campaign_h'));
-}
-/** Riserva d'offerta dell'annata (creata al primo uso, mai rigenerata nell'annata). Con `lock` nella transazione del commit. */
-async function offerPool(tx: Tx, w: WorldV3522, params: AlphaNpcParams, companyId: string, districtId: string, p: AlphaNpcProduct, season: number, at: Date) {
-  const cur = await maybeOne<{ o0_kg: string; remaining_kg: string; capacity_kg: string }>(tx, `SELECT o0_kg::text, remaining_kg::text, capacity_kg::text FROM alpha_npc_offer_pools WHERE company_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4 FOR UPDATE`, [companyId, districtId, p, season]);
-  if (cur) return { o0: Number(cur.o0_kg), remaining: Number(cur.remaining_kg), capacity: Number(cur.capacity_kg) };
-  const d = districtOf(w, districtId);
-  await tx.query(`INSERT INTO alpha_npc_district_caps(world_id, district_id, season_no, cap_kg) VALUES ($1,$2,$3,0) ON CONFLICT DO NOTHING`, [w.id, districtId, season]);
-  const capRow = await one<{ cap_kg: string; allocated_kg: string }>(tx, `SELECT cap_kg::text, allocated_kg::text FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2 AND season_no = $3 FOR UPDATE`, [w.id, districtId, season]);
-  let cap = D(capRow.cap_kg);
-  if (cap.eq(0) && D(capRow.allocated_kg).eq(0)) {
-    cap = await npcPotentialKg(tx, w, params, districtId, season);
-    await tx.query(`UPDATE alpha_npc_district_caps SET cap_kg = $4 WHERE world_id = $1 AND district_id = $2 AND season_no = $3`, [w.id, districtId, season, cap.toFixed(3)]);
-  }
-  const capacity = await compatibleCapacityKg(tx, w, companyId, districtId, p);
-  const free = cap.minus(capRow.allocated_kg);
-  const o0 = D(Math.max(0, Math.min(capacity.times(params.k).toNumber(), free.toNumber()))).toDecimalPlaces(3);
-  await tx.query(`UPDATE alpha_npc_district_caps SET allocated_kg = allocated_kg + $4 WHERE world_id = $1 AND district_id = $2 AND season_no = $3`, [w.id, districtId, season, o0.toFixed(3)]);
-  await tx.query(`INSERT INTO alpha_npc_offer_pools(world_id, company_id, district_id, product, season_no, cultivar, capacity_kg, o0_kg, remaining_kg, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9)`,
-    [w.id, companyId, districtId, p, season, d.cultivar, capacity.toFixed(3), o0.toFixed(3), at]);
-  return { o0: o0.toNumber(), remaining: o0.toNumber(), capacity: capacity.toNumber() };
 }
 /** Domanda condivisa dell'annata (creata al primo uso, mai rigenerata nell'annata). */
 async function demandPool(tx: Tx, w: WorldV3522, params: AlphaNpcParams, districtId: string, p: AlphaNpcProduct, season: number, at: Date) {
@@ -157,12 +146,18 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (!inWindow(w, d.cultivar, i.product, i.now)) throw blockedError('OUT_OF_CAMPAIGN', 'Olive fresche acquistabili solo nella finestra di raccolta della cultivar (Master §9)');
     const q = w.reg.param<number>('market.fresh_reference_Q'); const pBase = alphaPbase(w.reg, i.product, d.cultivar, q);
     if (!pBase) throw blockedError('NO_REFERENCE_PRICE', `Nessun prezzo di riferimento per ${i.product} ${d.cultivar}`);
-    // M12-B06 (N3, correzione tecnica): il preventivo è informativo e non sottrae il tetto condiviso; la riserva calcolata
-    // è quella che nascerebbe confermando ora, annullata a fine preventivo (SAVEPOINT) e ricalcolata al commit.
+    // M12-B07-B (N3, alternativa B approvata): nessuna riserva; limite individuale dalla capacità attiva, curva sul cumulato,
+    // tetto consumato solo all'acquisto (lock della riga del tetto al commit). Il preventivo non lascia effetti (SAVEPOINT).
     if (!i.commit) await tx.query('SAVEPOINT npc_quote');
-    const pool0 = await offerPool(tx, w, params, i.companyId, site.district_id, i.product, season, i.now);
-    if (i.kg > pool0.remaining + 1e-9) throw blockedError('NPC_OFFER_EXHAUSTED', `Riserva NPC residua ${n(pool0.remaining)} kg`);
-    const goods = npcSupplyTotal(w.reg, i.product, pBase, pool0.o0, pool0.remaining, i.kg); const freight = localFreshFreight(w.reg, i.kg).eur; const total = goods.plus(freight);
+    const capUnits = (await compatibleCapacityKg(tx, w, i.companyId, site.district_id, i.product)).toNumber();
+    const skey = { companyId: i.companyId, districtId: site.district_id, product: i.product, season };
+    const sup = await supplyState(tx, w, skey, { k: Number(params.k), capacityUnits: capUnits, kgEq: 1, capKg: () => npcPotentialKg(tx, w, params, site.district_id, season), kgEqOf: kgEqOfTrade(w), lock: i.commit });
+    const pool0 = { o0: sup.limit, remaining: sup.individualLeft, capacity: capUnits };
+    if (i.kg > sup.maxQty + 1e-9) {
+      if (!i.commit) await tx.query('ROLLBACK TO SAVEPOINT npc_quote');
+      throw blockedError('NPC_OFFER_EXHAUSTED', `Disponibile per l'azienda ${n(sup.maxQty)} kg (limite individuale residuo ${n(sup.individualLeft)} kg, tetto del distretto residuo ${n(sup.districtLeft)} kg)`);
+    }
+    const goods = supplyPrice(w.reg, i.product, pBase, sup, i.kg); const freight = localFreshFreight(w.reg, i.kg).eur; const total = goods.plus(freight);
     // M12-B02: preventivo informativo (nessun vincolo aggiunto): capacità, coda, costi di lavorazione, liquidità, deterioramento
     const est = await siteProcessEstimate(tx, w, site.id, familyOf(i.product));
     const win = cultivarHarvestWindows(w.reg, d.cultivar); const winEnd = (i.product === 'fresh_oil' ? win.oil : win.table)![1];
@@ -178,9 +173,9 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (ownCash.lt(total.plus(processEur))) risks.push(`Liquidità propria ${toMoneyString(ownCash)} € inferiore ad acquisto + lavorazione stimata ${toMoneyString(total.plus(processEur))} €: la lavorazione resterebbe bloccata`);
     const processing = { family: familyOf(i.product), ratePerRealH: n(est.ratePerRealH), queueKg: n(est.queueKg), waitRealH: waitH === null ? null : Math.round(waitH * 10) / 10, windowLeftH: Math.round(hLeft * 10) / 10,
       processEurPerKg: est.eurPerKg.toFixed(4), processEur: toMoneyString(processEur), cashNeededEur: toMoneyString(total.plus(processEur)), ownCashEur: toMoneyString(ownCash), qualityLossPoints: waitH === null ? null : Math.round(q * (1 - Math.exp(-decay * waitH)) * 100) / 100, risks, note: 'Stima informativa: non riserva capacità né liquidità' };
-    const quote = { product: i.product, cultivar: d.cultivar, kg: i.kg, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), freightEur: toMoneyString(freight), totalEur: toMoneyString(total), avgEurKg: goods.div(i.kg).toFixed(4), poolO0Kg: pool0.o0, poolRemainingKg: n(pool0.remaining), capacityKg: n(pool0.capacity), season, processing };
-    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: true } }; }
-    if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.totalEur} €`);
+    const quote = { product: i.product, cultivar: d.cultivar, kg: i.kg, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), freightEur: toMoneyString(freight), totalEur: toMoneyString(total), avgEurKg: goods.div(i.kg).toFixed(4), poolO0Kg: pool0.o0, poolRemainingKg: n(pool0.remaining), capacityKg: n(pool0.capacity), districtLeftKg: n(sup.districtLeft), maxKg: n(sup.maxQty), season, processing };
+    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: false } }; }
+    if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw quoteChanged(quote, quote.totalEur);
     const available = await lockOwnCash(tx, i.companyId);
     if (available.lt(total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(available) });
     const qLoc = await one<{ id: string }>(tx, `SELECT id FROM storage_locations WHERE company_id = $1 AND type = 'intake_queue' AND name = $2`, [i.companyId, `Coda ${site.id}`]);
@@ -194,7 +189,7 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'purchase', effectiveAt: i.now, description: `ALPHA — acquisto NPC sperimentale ${i.kg} kg ${d.cultivar} (merce e trasporto locale capitalizzati)`,
       lines: [{ accountCode: INVENTORY_ACCOUNT, debit: toMoneyString(total) }, { accountCode: '1000', credit: toMoneyString(total) }] });
     await enqueueFreshLot(tx, w, site as SiteRow & { intake_policy: 'table' | 'oil' | 'both'; oil_filter: boolean }, lot.id, i.now);
-    await tx.query(`UPDATE alpha_npc_offer_pools SET remaining_kg = remaining_kg - $5 WHERE company_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [i.companyId, site.district_id, i.product, season, String(i.kg)]);
+    await consumeSupply(tx, w, skey, sup, i.kg, d.cultivar, i.now);
     await tx.query(`INSERT INTO alpha_npc_trades(world_id, company_id, side, product, district_id, season_no, cultivar, lot_id, quantity, unit, pbase_eur, goods_eur, freight_eur, idempotency_key, created_at) VALUES ($1,$2,'buy',$3,$4,$5,$6,$7,$8,'kg',$9,$10,$11,$12,$13)`,
       [i.worldId, i.companyId, i.product, site.district_id, season, d.cultivar, lot.id, String(i.kg), pBase.toFixed(6), quote.goodsEur, quote.freightEur, i.idempotencyKey, i.now]);
     return { replay: false, lotId: lot.id, goodsEur: quote.goodsEur, freightEur: quote.freightEur, quote };

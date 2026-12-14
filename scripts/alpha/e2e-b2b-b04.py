@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     P.goto(f"{BASE}/magazzino"); P.wait_for_selector("text=Lotti (ordine FIFO)", timeout=20000)
     P.locator("tr", has_text="Olio · ").filter(has=P.get_by_role("button", name="Confeziona")).first.get_by_role("button", name="Confeziona").click(); P.wait_for_selector("text=Lotto, formato e distinta reale")
     dialog(P).get_by_label("Formato").select_option("PK07"); dialog(P).get_by_label("Confezioni").fill("150")
-    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso: contenuto/", timeout=15000)
+    dialog(P).get_by_role("button", name="Calcola preventivo").click(); P.wait_for_selector("text=/Peso( convenzionale)?: contenuto/", timeout=15000)
     dialog(P).get_by_role("button", name="Autorizza produzione").click(); P.wait_for_selector("text=Confezionamento avviato", timeout=15000); dialog(P).get_by_role("button", name="Chiudi").click()
     REF = "Nocellara|IM|olio GDO|IM|PK07"
     for _ in range(12):

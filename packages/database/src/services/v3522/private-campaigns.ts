@@ -1,3 +1,4 @@
+import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
 import { ACCOUNT, campaignPreview, seasonPosition } from '@olive/simulation/v3522';
@@ -35,7 +36,7 @@ export async function privateCampaignPreview(q: Queryable, worldId: string, comp
   const season = seasonPosition(w.clock, w.epoch, r.now).season;
   const pool = Object.entries(w.reg.param<Record<string, number>>('commercial.pool_per_district')).find(([t]) => t === 'Privato')![1];
   const reach = Number((await maybeOne<{ r: string }>(q, 'SELECT reach::text AS r FROM com_private_reach WHERE company_id = $1 AND district_id = $2 AND kind = $3 AND season_no = $4', [companyId, r.district, r.kind, season]))?.r ?? 0);
-  const p = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: 1, awareness: 0, rep: w.reg.param<number>('commercial.rep_initial'), reachFrom: reach });
+  const p = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: 1, awareness: 0, rep: await companyReputation(q, w, companyId), reachFrom: reach });
   const acquired = await one<{ p: string }>(q, `SELECT coalesce(sum(persons),0)::text AS p FROM com_private_customers pc JOIN com_customers c ON c.id = pc.customer_id WHERE pc.company_id = $1 AND c.district_id = $2 AND pc.season_no = $3`, [companyId, r.district, season]);
   const min = w.reg.param<Record<string, { min_budget: number }>>('commercial.campaign_types')[r.kind]!.min_budget;
   const blocked = [...(r.budgetEur < min ? [`Budget minimo ${min} €`] : []), ...(p.clicks <= 0 ? [p.saturated ? 'Pubblico già raggiunto in questa annata (saturazione)' : 'Budget insufficiente per un clic'] : [])];
@@ -78,15 +79,23 @@ export async function authorizePrivateCampaign(pool: pg.Pool, i: { worldId: stri
 }
 
 /** Residuo di domanda dei privati acquisiti dall'azienda (per coorte), limitato dal residuo condiviso della coorte. */
-export async function acquiredPrivateLeft(tx: Tx, w: WorldV3522, companyId: string, district: string, product: 'oil' | 'table', at: Date): Promise<Array<{ customerId: string; left: string }>> {
+/**
+ * M12-B07-B N8: con `ecommerceShare` (e = 0,30) il fabbisogno annuo acquisito è ripartito UNA volta in quote fisse:
+ * (1 − e) vendita fisica (`retail_sale`) ed e e-commerce (`ecom_order`); ciascun canale consuma solo la propria quota e il
+ * residuo comune della coorte resta il limite (bacino unico, nessuna duplicazione). Senza `channel` → comportamento B05-B.
+ */
+export async function acquiredPrivateLeft(tx: Tx, w: WorldV3522, companyId: string, district: string, product: 'oil' | 'table', at: Date, channel?: 'diretta' | 'ecommerce'): Promise<Array<{ customerId: string; left: string }>> {
+  const e = channel ? Number((w.alpha as Record<string, unknown> | null | undefined)?.ecommerceShare ?? NaN) : NaN;
+  const split = Number.isFinite(e) && e > 0 && e < 1;
   await ensureDistrictPool(tx, w, district, at);
   const season = seasonPosition(w.clock, w.epoch, at).season;
   const out: Array<{ customerId: string; left: string }> = [];
   for (const k of await cohorts(tx, w, district)) {
     const acq = await maybeOne<{ p: string }>(tx, 'SELECT persons::text AS p FROM com_private_customers WHERE company_id = $1 AND customer_id = $2 AND season_no = $3', [companyId, k.id, season]);
     const per = Number(product === 'oil' ? k.oil ?? 0 : k.tab ?? 0);
-    const own = (acq ? Number(acq.p) : 0) * per;
-    const sold = Number((await one<{ q: string }>(tx, `SELECT coalesce(sum(quantity),0)::text AS q FROM com_demand_consumptions WHERE company_id = $1 AND customer_id = $2 AND season_no = $3 AND product = $4`, [companyId, k.id, season, product])).q);
+    const own = (acq ? Number(acq.p) : 0) * per * (split ? (channel === 'ecommerce' ? e : 1 - e) : 1);
+    const sold = Number((await one<{ q: string }>(tx, `SELECT coalesce(sum(quantity),0)::text AS q FROM com_demand_consumptions WHERE company_id = $1 AND customer_id = $2 AND season_no = $3 AND product = $4
+      AND (NOT $5::boolean OR source_type = $6)`, [companyId, k.id, season, product, split, channel === 'ecommerce' ? 'ecom_order' : 'retail_sale'])).q);
     const r = await seasonRow(tx, k.id, season);
     const left = Math.max(0, Math.min(Number(product === 'oil' ? r.oil : r.tab), own - sold));
     out.push({ customerId: k.id, left: left.toFixed(3) });

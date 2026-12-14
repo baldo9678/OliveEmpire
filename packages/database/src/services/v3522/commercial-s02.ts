@@ -1,3 +1,4 @@
+import { setShipDeadline } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { agentPlan, agentTypes, allocateB2B, b2bPenaltyFraction, officeCrmCapacity, packFormat, retailLevels, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
@@ -168,6 +169,7 @@ async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; or
       await tx.query(`UPDATE com_b2b_orders SET status = 'accepted', priority = $2, decided_at = $3, decision_key = $4, version = version + 1 WHERE id = $1`, [o.id, next.p, i.now, i.idempotencyKey]);
       await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
       await joinAggregation(tx, w, o.id, i.now); // P0-16: finestra di 24 h per gli ordini HoReCa sotto pallet
+      await setShipDeadline(tx, w, o.id, i.now); // M12-B07-B N10: scadenza di spedizione HoReCa (accettazione + 72 h)
       await reallocateB2B(tx, w, i.companyId);
       await b2bLocalDispatch(tx, w, i.companyId, i.now); // M12-B04 sperimentale (alpha): partenza nel distretto
     } else {

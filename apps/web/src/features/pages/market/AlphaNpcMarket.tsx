@@ -111,29 +111,31 @@ export function AlphaNpcMarket() {
 }
 
 // ------------------------------------------------------------------------------------------------ M12-B05-B DEC-256
-interface BulkQuote { quote: { cultivar: string; liters: number; quality: number; cls: string; pBaseEurL: string; goodsEur: string; avgEurL: string; reserveO0L: number; reserveRemainingL: number; capacityL: number; blocked: string | null; rules: string[] } }
+interface BulkQuote { quote: { cultivar: string; liters: number; band: string | null; bandRange: [number, number] | null; quality: number; cls: string; maxLiters: number; districtLeftL: number; pBaseEurL: string; goodsEur: string; avgEurL: string; reserveO0L: number; reserveRemainingL: number; capacityL: number; blocked: string | null; rules: string[] } }
+const BANDS: Array<[string, string]> = [['', 'Senza fascia (mondi senza N6)'], ['standard', 'Standard Q70–84 (40%)'], ['selezione', 'Selezione Q85–94 (45%)'], ['premium', 'Premium Q95–100 (15%)']];
 /** Acquisto NPC di olio sfuso in IBC interi per il confezionatore (sperimentale, sandbox). */
 export function NpcBulkOfferCard() {
   const [sites, setSites] = useState<Array<{ id: string; districtId: string }>>([]);
-  const [site, setSite] = useState(''); const [liters, setLiters] = useState('1000');
+  const [site, setSite] = useState(''); const [liters, setLiters] = useState('1000'); const [band, setBand] = useState('selezione');
   const [q, setQ] = useState<BulkQuote['quote'] | null>(null); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { get<{ sites: Array<{ id: string; districtId: string; status?: string }> }>('/industry/sites').then((r) => { const s = r.sites.filter((x) => (x.status ?? 'active') === 'active'); setSites(s); if (s[0]) setSite(s[0].id); }).catch(() => setSites([])); }, []);
-  const quote = async () => { setErr(null); setDone(null); setQ(null); try { setQ((await post<BulkQuote>('/alpha/npc-market/buy-bulk/quote', { siteId: site, liters: Number(liters) })).quote); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } };
+  const quote = async () => { setErr(null); setDone(null); setQ(null); try { setQ((await post<BulkQuote>('/alpha/npc-market/buy-bulk/quote', { siteId: site, liters: Number(liters), ...(band ? { band } : {}) })).quote); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } };
   const buy = async () => {
     if (!q) return; setBusy(true); setErr(null);
-    try { const r = await post<{ goodsEur: string }>('/alpha/npc-market/buy-bulk', { siteId: site, liters: Number(liters), expectedTotalEur: q.goodsEur }, { 'Idempotency-Key': crypto.randomUUID() }); setDone(`Acquisto registrato: ${liters} L, ${r.goodsEur} €, travasati negli inox della sede.`); setQ(null); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
+    try { const r = await post<{ goodsEur: string }>('/alpha/npc-market/buy-bulk', { siteId: site, liters: Number(liters), ...(band ? { band } : {}), expectedTotalEur: q.goodsEur }, { 'Idempotency-Key': crypto.randomUUID() }); setDone(`Acquisto registrato: ${liters} L, ${r.goodsEur} €, travasati negli inox della sede.`); setQ(null); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
+    catch (e) { if (e instanceof ApiError && (e.details as { reason?: string; quote?: BulkQuote['quote'] } | undefined)?.reason === 'QUOTE_CHANGED') { setQ((e.details as { quote: BulkQuote['quote'] }).quote); setErr('Prezzo o disponibilità cambiati: nuovo preventivo da confermare.'); } else setErr(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
   };
   return (
     <Card title="Olio sfuso dagli NPC (IBC interi, sperimentale)">
-      <p className="oe-meta">Per il confezionatore senza terreni (DEC-256): riserva proporzionale alla linea di confezionamento, tetto del distretto condiviso con le olive fresche, prezzo almeno pari al riferimento. Merce non rivendibile agli NPC senza trasformazione.</p>
+      <p className="oe-meta">Per il confezionatore senza terreni (DEC-256, N3): limite individuale proporzionale alla capacità di confezionamento attiva, tetto del distretto condiviso consumato solo all’acquisto, curva di prezzo sugli acquisti cumulati dell’annata. Fasce N6 con qualità del lotto nota prima dell’acquisto. Merce non rivendibile agli NPC senza trasformazione.</p>
       <label className="oe-field">Sede<select aria-label="Sede sfuso" value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
+      <label className="oe-field">Fascia<select aria-label="Fascia sfuso" value={band} onChange={(e) => { setBand(e.target.value); setQ(null); }}>{BANDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <label className="oe-field">Litri (multipli di 1.000)<input aria-label="Litri sfuso" type="number" min={1000} step={1000} value={liters} onChange={(e) => { setLiters(e.target.value); setQ(null); }} /></label>
       <div><Button variant="secondary" onClick={() => void quote()} {...(!site ? { disabledReason: 'Nessuna sede attiva' } : {})}>Calcola preventivo sfuso</Button></div>
       {err ? <Banner tone="warning">{err}</Banner> : null}
       {done ? <Banner tone="info">{done}</Banner> : null}
       {q ? <div className="oe-stack">
-        <p>{q.cultivar}, {q.cls} Q{formatDecimal(q.quality.toFixed(1))}: Pbase {formatDecimal(q.pBaseEurL)} €/L, media {formatDecimal(q.avgEurL)} €/L, totale <Money value={q.goodsEur} />. Riserva {formatDecimal(String(Math.round(q.reserveRemainingL)))} / {formatDecimal(String(Math.round(q.reserveO0L)))} L.</p>
+        <p>{q.cultivar}, {q.cls} Q{formatDecimal(q.quality.toFixed(1))}: Pbase {formatDecimal(q.pBaseEurL)} €/L, media {formatDecimal(q.avgEurL)} €/L, totale <Money value={q.goodsEur} />. {q.band ? <> Fascia {q.band} (Q{q.bandRange?.[0]}–{q.bandRange?.[1]}).</> : null} Limite individuale residuo {formatDecimal(String(Math.round(q.reserveRemainingL)))} / {formatDecimal(String(Math.round(q.reserveO0L)))} L; residuo del distretto {formatDecimal(String(q.districtLeftL))} L; acquistabile ora {formatDecimal(String(q.maxLiters))} L.</p>
         {q.blocked ? <Banner tone="warning">{q.blocked}</Banner> : null}
         <ul className="oe-meta">{q.rules.map((r) => <li key={r}>{r}</li>)}</ul>
         <Button onClick={() => void buy()} {...(q.blocked ? { disabledReason: q.blocked } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Acquista sfuso</Button>
@@ -158,7 +160,7 @@ export function NpcSemiOfferCard() {
   };
   return (
     <Card title="Semilavorati da mensa dagli NPC (fusti interi, sperimentale)">
-      <p className="oe-meta">Per il trasformatore senza terreni (DEC-256): riserva proporzionale alla linea CF, tetto del distretto condiviso con fresco e sfuso, qualità e prezzo noti prima dell’acquisto. Merce non rivendibile agli NPC senza trasformazione.</p>
+      <p className="oe-meta">Per il trasformatore senza terreni (DEC-256, N3): limite individuale proporzionale alla capacità CF attiva, tetto del distretto condiviso con fresco e sfuso consumato solo all’acquisto, qualità e prezzo noti prima dell’acquisto. Merce non rivendibile agli NPC senza trasformazione.</p>
       <label className="oe-field">Sede<select aria-label="Sede semilavorati" value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
       <label className="oe-field">Metodo<select aria-label="Metodo semilavorati" value={method} onChange={(e) => { setMethod(e.target.value); setQ(null); }}>{['DO', 'SV', 'GR', 'SS'].map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
       <label className="oe-field">Fusti da 150 kg<input aria-label="Fusti semilavorati" type="number" min={1} step={1} value={drums} onChange={(e) => { setDrums(e.target.value); setQ(null); }} /></label>
@@ -166,7 +168,7 @@ export function NpcSemiOfferCard() {
       {err ? <Banner tone="warning">{err}</Banner> : null}
       {done ? <Banner tone="info">{done}</Banner> : null}
       {q ? <div className="oe-stack">
-        <p>{q.cultivar} {q.method} intere, {q.drums} fusti = {formatDecimal(String(q.kg))} kg, Q{formatDecimal(q.quality.toFixed(1))} (fattore {formatDecimal(q.qualityFactor.toFixed(3))}): P_ref {formatDecimal(q.pRefEurKg)} €/kg, media {q.avgEurKg ? formatDecimal(q.avgEurKg) : '—'} €/kg, merce <Money value={q.goodsEur} />, travaso <Money value={q.transferEur} />, totale <Money value={q.totalEur} />. Riserva {formatDecimal(String(Math.round(q.reserveRemainingKg)))} / {formatDecimal(String(Math.round(q.reserveO0Kg)))} kg.</p>
+        <p>{q.cultivar} {q.method} intere, {q.drums} fusti = {formatDecimal(String(q.kg))} kg, Q{formatDecimal(q.quality.toFixed(1))} (fattore {formatDecimal(q.qualityFactor.toFixed(3))}): P_ref {formatDecimal(q.pRefEurKg)} €/kg, media {q.avgEurKg ? formatDecimal(q.avgEurKg) : '—'} €/kg, merce <Money value={q.goodsEur} />, travaso <Money value={q.transferEur} />, totale <Money value={q.totalEur} />. Limite individuale residuo {formatDecimal(String(Math.round(q.reserveRemainingKg)))} / {formatDecimal(String(Math.round(q.reserveO0Kg)))} kg.</p>
         {q.blocked ? <Banner tone="warning">{q.blocked}</Banner> : null}
         <ul className="oe-meta">{q.rules.map((r) => <li key={r}>{r}</li>)}</ul>
         <Button onClick={() => void buy()} {...(q.blocked ? { disabledReason: q.blocked } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Acquista semilavorati</Button>

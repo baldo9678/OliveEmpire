@@ -9,7 +9,8 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 import { INVENTORY_ACCOUNT } from './agri-assets';
 import { blockedError } from './industry';
 import { freeCapacity } from './industry-pipeline';
-import { alphaMarketParams } from './alpha-npc';
+import { alphaMarketParams, kgEqOfTrade, npcPotentialKg, quoteChanged } from './alpha-npc';
+import { consumeSupply, supplyPrice, supplyState } from './alpha-npc-supply';
 
 /**
  * M12-B06 — DEC-256 parte B (approvata in M12-B05-B, sperimentale, sandbox alpha): acquisto NPC di semilavorati da mensa
@@ -55,30 +56,16 @@ export async function npcBuySemi(pool: pg.Pool, i: NpcBuySemiInput) {
     const yieldRef = tp.row.seed_yield;
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
     const capKgSemi = await cfCapacityKg(tx, w, site.id);
-    if (!(capKgSemi > 0)) throw blockedError('NO_CF_LINE', 'Serve una linea di confezionamento olive CF attiva nella sede: la riserva è proporzionale alla capacità');
-    if (!i.commit) await tx.query('SAVEPOINT npc_quote'); // N3: preventivo senza effetti sul tetto condiviso
-    let cur = await maybeOne<{ o0: string; rem: string }>(tx, `SELECT o0_kg::text AS o0, remaining_kg::text AS rem FROM alpha_npc_offer_pools WHERE company_id = $1 AND district_id = $2 AND product = 'table_semi' AND season_no = $3 FOR UPDATE`, [i.companyId, site.district_id, season]);
-    if (!cur) {
-      await tx.query(`INSERT INTO alpha_npc_district_caps(world_id, district_id, season_no, cap_kg) VALUES ($1,$2,$3,0) ON CONFLICT DO NOTHING`, [w.id, site.district_id, season]);
-      const cap = await one<{ cap: string; alloc: string }>(tx, `SELECT cap_kg::text AS cap, allocated_kg::text AS alloc FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2 AND season_no = $3 FOR UPDATE`, [w.id, site.district_id, season]);
-      let capKg = Number(cap.cap);
-      if (capKg === 0 && Number(cap.alloc) === 0) { // tetto non ancora fissato: stesso calcolo del fresco (f × ha NPC × resa T)
-        const pl = await one<{ ha: string }>(tx, `SELECT coalesce(sum(ha),0)::text AS ha FROM agri_plots WHERE world_id = $1 AND district_id = $2`, [w.id, site.district_id]);
-        capKg = Number(params.f) * Math.max(0, d.ha_totali - Number(pl.ha)) * w.reg.param<number>(`cultivars.${d.cultivar}.yield_T_kg_ha`) * w.reg.param<number>('agriculture.tech.T.yield_factor');
-        await tx.query(`UPDATE alpha_npc_district_caps SET cap_kg = $4 WHERE world_id = $1 AND district_id = $2 AND season_no = $3`, [w.id, site.district_id, season, capKg.toFixed(3)]);
-      }
-      const freeSemi = Math.max(0, capKg - Number(cap.alloc)) * yieldRef;
-      const o0 = Math.floor(Math.max(0, Math.min(Number(params.k) * capKgSemi, freeSemi)) / f.netto) * f.netto;
-      await tx.query(`UPDATE alpha_npc_district_caps SET allocated_kg = allocated_kg + $4 WHERE world_id = $1 AND district_id = $2 AND season_no = $3`, [w.id, site.district_id, season, (o0 / yieldRef).toFixed(3)]);
-      await tx.query(`INSERT INTO alpha_npc_offer_pools(world_id, company_id, district_id, product, season_no, cultivar, capacity_kg, o0_kg, remaining_kg, created_at) VALUES ($1,$2,$3,'table_semi',$4,$5,$6,$7,$7,$8)`,
-        [w.id, i.companyId, site.district_id, season, d.cultivar, capKgSemi.toFixed(3), o0.toFixed(3), i.now]);
-      cur = { o0: String(o0), rem: String(o0) };
-    }
-    const o0 = Number(cur.o0); const rem = Number(cur.rem);
-    const exhausted = kg.gt(rem + 1e-9) ? `Riserva NPC di semilavorati residua ${rem.toFixed(0)} kg (${Math.floor(rem / f.netto)} fusti)` : null;
+    if (!(capKgSemi > 0)) throw blockedError('NO_CF_LINE', 'Serve una linea di confezionamento olive CF attiva nella sede: il limite individuale è proporzionale alla capacità attiva');
+    // M12-B07-B (N3): nessuna riserva; limite dalla capacità CF attiva, curva sul cumulato, tetto consumato all'acquisto
+    if (!i.commit) await tx.query('SAVEPOINT npc_quote');
+    const skey = { companyId: i.companyId, districtId: site.district_id, product: 'table_semi' as const, season };
+    const sup = await supplyState(tx, w, skey, { k: Number(params.k), capacityUnits: capKgSemi, kgEq: 1 / yieldRef, capKg: () => npcPotentialKg(tx, w, params, site.district_id, season), kgEqOf: kgEqOfTrade(w), lock: i.commit });
+    const o0 = sup.limit; const rem = sup.individualLeft; const maxKg = Math.floor(sup.maxQty / f.netto + 1e-9) * f.netto;
+    const exhausted = kg.gt(maxKg + 1e-9) ? `Disponibile ${maxKg.toFixed(0)} kg (${Math.floor(maxKg / f.netto)} fusti): limite individuale residuo ${rem.toFixed(0)} kg, tetto del distretto ${sup.districtLeft.toFixed(0)} kg` : null;
     const q = w.reg.param<number>('market.fresh_reference_Q'); const qf = tableSemiQualityFactor(w.reg, q);
     const pBase = tp.pRefEurKg.times(qf);
-    const goods = exhausted ? D(0) : npcSupplyTotal(w.reg, 'table_semi', pBase, o0, rem, kg.toNumber());
+    const goods = exhausted ? D(0) : supplyPrice(w.reg, 'table_semi', pBase, sup, kg.toNumber());
     const transfer = transferProcessCost(w.reg, 'olives', kg.toNumber());
     const maturity = w.reg.param<Record<string, string[]>>('mensa.method_maturity')[i.method]![0]!;
     // vasche compatibili: vuote, oppure mature con soli semilavorati dello stesso metodo, cultivar e annata (stessa regola del travaso)
@@ -92,10 +79,10 @@ export async function npcBuySemi(pool: pg.Pool, i: NpcBuySemiInput) {
     const quote = { cultivar: d.cultivar, method: i.method, product: 'intere', drums: i.drums, drumNetKg: f.netto, kg: kg.toNumber(), quality: q, qualityFactor: qf, pRefEurKg: tp.pRefEurKg.toFixed(4), pBaseEurKg: pBase.toFixed(4),
       goodsEur: toMoneyString(goods), avgEurKg: kg.gt(0) && goods.gt(0) ? goods.div(kg).toFixed(4) : null, transferEur: toMoneyString(transfer), totalEur: toMoneyString(total),
       reserveO0Kg: o0, reserveRemainingKg: rem, capacityKg: Math.round(capKgSemi), oliveEqPerKg: Math.round(1e4 / yieldRef) / 1e4, blocked, tanks: plan.map((p) => ({ locationId: p.loc, kg: p.kg.toNumber() })), methods: semiMethods(w, d.cultivar),
-      rules: ['Fusti PK04 interi da 150 kg travasati al ritiro in vasche compatibili della sede (0,01 €/kg una volta); il fusto NPC torna subito al fornitore.', 'Qualità consegnata = Q di riferimento del fresco NPC (Q85, fattore 1); prezzo ≥ P_ref DEC-244.', 'Riserva dal tetto distrettuale condiviso con fresco e sfuso (1/resa kg di olive per kg); il preventivo non la sottrae.', 'Merce NPC non rivendibile agli NPC senza trasformazione.'] };
-    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: true } }; }
+      rules: ['Fusti PK04 interi da 150 kg travasati al ritiro in vasche compatibili della sede (0,01 €/kg una volta); il fusto NPC torna subito al fornitore.', 'Qualità consegnata = Q di riferimento del fresco NPC (Q85, fattore 1); prezzo ≥ P_ref DEC-244.', 'Limite individuale dalla capacità CF attiva; il tetto distrettuale condiviso con fresco e sfuso (1/resa kg di olive per kg) si consuma solo all’acquisto.', 'Merce NPC non rivendibile agli NPC senza trasformazione.'] };
+    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: false } }; }
     if (blocked) throw blockedError(exhausted ? 'NPC_OFFER_EXHAUSTED' : 'NO_TANK_SPACE', blocked);
-    if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.totalEur} €`);
+    if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw quoteChanged(quote, quote.totalEur);
     const avail = await lockOwnCash(tx, i.companyId);
     if (avail.lt(total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(avail) });
     const ev = `alpha-npc-buy-semi:${i.companyId}:${i.idempotencyKey}`; let firstLot = '';
@@ -111,7 +98,7 @@ export async function npcBuySemi(pool: pg.Pool, i: NpcBuySemiInput) {
     }
     await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'purchase', effectiveAt: i.now, description: `ALPHA — acquisto NPC sperimentale di semilavorato ${kg.toFixed(0)} kg ${d.cultivar} ${i.method} (DEC-256, travaso capitalizzato)`,
       lines: [{ accountCode: INVENTORY_ACCOUNT, debit: quote.totalEur }, { accountCode: '1000', credit: quote.totalEur }] });
-    await tx.query(`UPDATE alpha_npc_offer_pools SET remaining_kg = remaining_kg - $4 WHERE company_id = $1 AND district_id = $2 AND product = 'table_semi' AND season_no = $3`, [i.companyId, site.district_id, season, kg.toFixed(3)]);
+    await consumeSupply(tx, w, skey, sup, kg.toNumber(), d.cultivar, i.now);
     await tx.query(`INSERT INTO alpha_npc_trades(world_id, company_id, side, product, district_id, season_no, cultivar, lot_id, quantity, unit, pbase_eur, goods_eur, idempotency_key, created_at, detail) VALUES ($1,$2,'buy','table_semi',$3,$4,$5,$6,$7,'kg',$8,$9,$10,$11,$12)`,
       [w.id, i.companyId, site.district_id, season, d.cultivar, firstLot, kg.toFixed(3), pBase.toFixed(6), quote.goodsEur, i.idempotencyKey, i.now, JSON.stringify({ method: i.method, quality: q, drums: i.drums, transferEur: quote.transferEur, dec: 'DEC-256 B' })]);
     return { replay: false, lotId: firstLot, goodsEur: quote.goodsEur, totalEur: quote.totalEur, quote };

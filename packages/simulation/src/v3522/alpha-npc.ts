@@ -40,6 +40,14 @@ export interface AlphaNpcParams {
   leadLostFrees?: number; mixedPallet?: number;
   /** DEC-253 e DEC-260 (ordini HoReCa, partenza e arrivo nel distretto) e DEC-251 (riferimento al consumo). */
   b2b?: number; cref?: number;
+  /** M12-B07-B N6: fasce qualitative dello sfuso NPC (1 = attive) e quote del tetto unico (Standard/Selezione/Premium). */
+  bulkBands?: number; bandStandard?: number; bandSelezione?: number; bandPremium?: number;
+  /** M12-B07-B N8: quota e-commerce del fabbisogno annuo acquisito (0,30). */
+  ecommerceShare?: number;
+  /** M12-B07-B N1/N1-bis/N10: soddisfazione, reputazione, retention e penali (1 = attive); scadenza di spedizione HoReCa (72 h). */
+  satisfaction?: number; b2bShipDeadlineH?: number; b2bFailureAfterH?: number;
+  /** M12-B07-B N9: gare e contratti GDO/PL (1 = attivi), consegne per annata (4) e intervallo (42 h). */
+  gdoContracts?: number; gdoDeliveries?: number; gdoDeliveryIntervalH?: number;
 }
 /** Valori approvati per l'alpha privata (2026-12-08) e scenari alternativi documentati (A01/A02). */
 export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
@@ -50,6 +58,9 @@ export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
   domanda_alta: { k: 1.0, f: 0.10, m: 1.2, lambda: 2, lambdaSemi: 2, scenario: 'domanda_alta' },
   /** M12-B05-B, parametri sperimentali della sandbox approvati dal proprietario (versione 1; non bilanciamento multiplayer). */
   b05_v1: { k: 1.0, f: 0.10, m: 1.0, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02, bulkOffer: 1, intraDistrictBand: 1, privateAcquisition: 1, leadLostFrees: 1, mixedPallet: 1, b2b: 1, cref: 1, scenario: 'b05_v1' },
+  /** M12-B07-B: b05_v1 + deliberazioni B07-A approvate (N1, N1-bis, N6, N8, N9, N10); sperimentali, solo sandbox. */
+  b07_v1: { k: 1.0, f: 0.10, m: 1.0, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02, bulkOffer: 1, intraDistrictBand: 1, privateAcquisition: 1, leadLostFrees: 1, mixedPallet: 1, b2b: 1, cref: 1,
+    bulkBands: 1, bandStandard: 0.40, bandSelezione: 0.45, bandPremium: 0.15, ecommerceShare: 0.30, satisfaction: 1, b2bShipDeadlineH: 72, b2bFailureAfterH: 48, gdoContracts: 1, gdoDeliveries: 4, gdoDeliveryIntervalH: 42, scenario: 'b07_v1' },
 };
 export type AlphaNpcProduct = 'fresh_oil' | 'fresh_table' | 'bulk_oil' | 'table_semi' | 'lampante_nf';
 /**

@@ -60,7 +60,7 @@ export function PackagingDialog({ siteId, lotId, onClose, onDone, returnFocusRef
           { label: 'Contenuto (costo storico)', amount: pv!.cost.contentEur }, { label: pv!.bom.complete ? 'Packaging dalle scorte (FIFO)' : 'Packaging dalle scorte (FIFO, incompleto)', amount: pv!.cost.packagingEur },
           { label: `Processo ${pv!.family}${pv!.st ? ' + sterilizzazione ST' : ''}`, amount: pv!.cost.processEur }, { label: 'Costo storico del confezionato', amount: pv!.cost.totalEur },
           ...(pv!.cost.perUnitEur ? [{ label: 'Per confezione', quantity: formatDecimal(pv!.cost.perUnitEur), unit: '€' }] : []),
-          ...(pv!.weight ? [{ label: 'Peso: contenuto · tare · lordo', quantity: `${fmt(pv!.weight.contentKg, 1)} · ${fmt(pv!.weight.tareKg, 1)} · ${fmt(pv!.weight.grossKg, 1)}`, unit: 'kg' }] : []),
+          ...(pv!.weight ? [{ label: 'Peso convenzionale: contenuto · tare · lordo (olive: netto sgocciolato, liquido di governo escluso)', quantity: `${fmt(pv!.weight.contentKg, 1)} · ${fmt(pv!.weight.tareKg, 1)} · ${fmt(pv!.weight.grossKg, 1)}`, unit: 'kg' }] : []),
           { label: 'Durata', quantity: fmt(q.durationRealH, 2), unit: 'h reali' }, { label: 'Cassa prenotata ora, pagata alla fine', amount: pv!.cost.cashEur },
         ]} warnings={[...(pv!.expiryNote ? [`${pv!.expiryNote}${pv!.expiresAt ? `: scade ${utc(pv!.expiresAt)}` : ''}`] : []), ...(pv!.queue ? [`Linea occupata: il lavoro entra in coda (fine attuale ${utc(pv!.queue.endAt)})`] : []), ...pv!.notes]} /> : null}
         {pv && !pv.bom.complete ? <p className="oe-meta">Mancano: {Object.entries(pv.bom.shortages).map(([s, n]) => `${s === 'carton' ? 'cartoni' : s === 'pallet' ? 'pallet' : s} ${n}`).join(', ')}. Acquistali dal magazzino.</p> : null}
@@ -81,7 +81,7 @@ export function PackJobsCard({ siteId, version = 0 }: { siteId: string; version?
       <DataTable caption="Lavori di confezionamento" rows={j.data.jobs} rowId={(x) => x.id} columns={[
         { key: 'f', header: 'Formato', render: (x) => `${x.formatId} ${x.label}` }, { key: 'u', header: 'Confezioni', align: 'right', render: (x) => String(x.units) },
         { key: 'l', header: 'Linea', render: (x) => x.family }, { key: 's', header: 'Stato', render: st }, { key: 'e', header: 'Fine', render: (x) => utc(x.endAt) },
-        { key: 'g', header: 'Peso lordo', align: 'right', render: (x) => `${fmt(x.grossKg, 1)} kg` }, { key: 'v', header: 'Costo storico', align: 'right', render: (x) => (x.valueEur ? <Money value={Number(x.valueEur).toFixed(2)} /> : <Money value={x.processEur} />) },
+        { key: 'g', header: 'Peso lordo convenzionale', align: 'right', render: (x) => `${fmt(x.grossKg, 1)} kg` }, { key: 'v', header: 'Costo storico', align: 'right', render: (x) => (x.valueEur ? <Money value={Number(x.valueEur).toFixed(2)} /> : <Money value={x.processEur} />) },
       ]} />
     </Card>
   );
