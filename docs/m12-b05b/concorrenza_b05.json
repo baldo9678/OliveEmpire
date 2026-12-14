@@ -1,0 +1,384 @@
+{
+ "generatedBy": "tests/integration/m12-b03-concorrenza.test.ts",
+ "override": {},
+ "results": [
+  {
+   "N": 1,
+   "params": {
+    "k": 1,
+    "f": 0.1,
+    "m": 1,
+    "lambda": 0.25,
+    "lambdaSemi": 0.25,
+    "freshBasis": "npc",
+    "bulkBidDiscount": 0.05,
+    "lambdaNF": 0.02,
+    "bulkOffer": 1,
+    "intraDistrictBand": 1,
+    "privateAcquisition": 1,
+    "leadLostFrees": 1,
+    "mixedPallet": 1,
+    "b2b": 1,
+    "cref": 1,
+    "scenario": "b05_v1"
+   },
+   "rawMaterials": {
+    "districtCapKg": 48672000,
+    "allocatedKg": 782142.857,
+    "perCompanyO0Kg": [
+     782143
+    ],
+    "boughtKg": 100000,
+    "farmerFreshSold": 11198.884,
+    "farmerAvgEurKg": 0.2862,
+    "freshSeedEurKg": 0.795
+   },
+   "bulk": {
+    "millsSoldL": 24017.466,
+    "avgEurL": 5.7482,
+    "seedQ90EurL": 5.2077
+   },
+   "semi": {
+    "bought": [
+     18000
+    ],
+    "soldKg": 16200,
+    "avgEurKg": 2.5976,
+    "seedEurKg": 3.8239
+   },
+   "finished": {
+    "centers": 1,
+    "unitsByCenter": [],
+    "revenueTotal": 0,
+    "referenceEur": 19.9796,
+    "privateOilNeedL": "50.000",
+    "privateOilLeftL": "50.000"
+   },
+   "demandPools": [
+    {
+     "district": "IT-CORATINA-04",
+     "product": "bulk_oil",
+     "season": 1,
+     "d0": 2922445,
+     "consumed": 24017
+    },
+    {
+     "district": "IT-CORATINA-04",
+     "product": "fresh_all",
+     "season": 1,
+     "d0": 12168000,
+     "consumed": 11199
+    },
+    {
+     "district": "IT-NOCELLARA-03",
+     "product": "table_semi",
+     "season": 2,
+     "d0": 8205750,
+     "consumed": 16200
+    }
+   ]
+  },
+  {
+   "N": 5,
+   "params": {
+    "k": 1,
+    "f": 0.1,
+    "m": 1,
+    "lambda": 0.25,
+    "lambdaSemi": 0.25,
+    "freshBasis": "npc",
+    "bulkBidDiscount": 0.05,
+    "lambdaNF": 0.02,
+    "bulkOffer": 1,
+    "intraDistrictBand": 1,
+    "privateAcquisition": 1,
+    "leadLostFrees": 1,
+    "mixedPallet": 1,
+    "b2b": 1,
+    "cref": 1,
+    "scenario": "b05_v1"
+   },
+   "rawMaterials": {
+    "districtCapKg": 48620000,
+    "allocatedKg": 3910714.285,
+    "perCompanyO0Kg": [
+     782143,
+     782143,
+     782143,
+     782143,
+     782143
+    ],
+    "boughtKg": 500000,
+    "farmerFreshSold": 55994.42,
+    "farmerAvgEurKg": 0.2858,
+    "freshSeedEurKg": 0.795
+   },
+   "bulk": {
+    "millsSoldL": 120087.33,
+    "avgEurL": 5.528,
+    "seedQ90EurL": 5.2077
+   },
+   "semi": {
+    "bought": [
+     18000,
+     18000,
+     18000,
+     18000,
+     18000
+    ],
+    "soldKg": 81000,
+    "avgEurKg": 2.5847,
+    "seedEurKg": 3.8239
+   },
+   "finished": {
+    "centers": 5,
+    "unitsByCenter": [],
+    "revenueTotal": 0,
+    "referenceEur": 19.9796,
+    "privateOilNeedL": "50.000",
+    "privateOilLeftL": "50.000"
+   },
+   "demandPools": [
+    {
+     "district": "IT-CORATINA-04",
+     "product": "bulk_oil",
+     "season": 1,
+     "d0": 2919323,
+     "consumed": 120087
+    },
+    {
+     "district": "IT-CORATINA-04",
+     "product": "fresh_all",
+     "season": 1,
+     "d0": 12155000,
+     "consumed": 55994
+    },
+    {
+     "district": "IT-NOCELLARA-03",
+     "product": "table_semi",
+     "season": 2,
+     "d0": 8198750,
+     "consumed": 81000
+    }
+   ]
+  },
+  {
+   "N": 10,
+   "params": {
+    "k": 1,
+    "f": 0.1,
+    "m": 1,
+    "lambda": 0.25,
+    "lambdaSemi": 0.25,
+    "freshBasis": "npc",
+    "bulkBidDiscount": 0.05,
+    "lambdaNF": 0.02,
+    "bulkOffer": 1,
+    "intraDistrictBand": 1,
+    "privateAcquisition": 1,
+    "leadLostFrees": 1,
+    "mixedPallet": 1,
+    "b2b": 1,
+    "cref": 1,
+    "scenario": "b05_v1"
+   },
+   "rawMaterials": {
+    "districtCapKg": 48555000,
+    "allocatedKg": 7821428.57,
+    "perCompanyO0Kg": [
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143
+    ],
+    "boughtKg": 1000000,
+    "farmerFreshSold": 111988.84000000003,
+    "farmerAvgEurKg": 0.2853,
+    "freshSeedEurKg": 0.795
+   },
+   "bulk": {
+    "millsSoldL": 240174.66000000003,
+    "avgEurL": 5.2782,
+    "seedQ90EurL": 5.2077
+   },
+   "semi": {
+    "bought": [
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000
+    ],
+    "soldKg": 162000,
+    "avgEurKg": 2.5687,
+    "seedEurKg": 3.8239
+   },
+   "finished": {
+    "centers": 10,
+    "unitsByCenter": [],
+    "revenueTotal": 0,
+    "referenceEur": 19.9796,
+    "privateOilNeedL": "50.000",
+    "privateOilLeftL": "50.000"
+   },
+   "demandPools": [
+    {
+     "district": "IT-CORATINA-04",
+     "product": "bulk_oil",
+     "season": 1,
+     "d0": 2915420,
+     "consumed": 240175
+    },
+    {
+     "district": "IT-CORATINA-04",
+     "product": "fresh_all",
+     "season": 1,
+     "d0": 12138750,
+     "consumed": 111989
+    },
+    {
+     "district": "IT-NOCELLARA-03",
+     "product": "table_semi",
+     "season": 2,
+     "d0": 8190000,
+     "consumed": 162000
+    }
+   ]
+  },
+  {
+   "N": 25,
+   "params": {
+    "k": 1,
+    "f": 0.1,
+    "m": 1,
+    "lambda": 0.25,
+    "lambdaSemi": 0.25,
+    "freshBasis": "npc",
+    "bulkBidDiscount": 0.05,
+    "lambdaNF": 0.02,
+    "bulkOffer": 1,
+    "intraDistrictBand": 1,
+    "privateAcquisition": 1,
+    "leadLostFrees": 1,
+    "mixedPallet": 1,
+    "b2b": 1,
+    "cref": 1,
+    "scenario": "b05_v1"
+   },
+   "rawMaterials": {
+    "districtCapKg": 48360000,
+    "allocatedKg": 19553571.425,
+    "perCompanyO0Kg": [
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143,
+     782143
+    ],
+    "boughtKg": 2500000,
+    "farmerFreshSold": 279972.1,
+    "farmerAvgEurKg": 0.2839,
+    "freshSeedEurKg": 0.795
+   },
+   "bulk": {
+    "millsSoldL": 600436.6500000003,
+    "avgEurL": 4.564,
+    "seedQ90EurL": 5.2077
+   },
+   "semi": {
+    "bought": [
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000,
+     18000
+    ],
+    "soldKg": 405000,
+    "avgEurKg": 2.5205,
+    "seedEurKg": 3.8239
+   },
+   "finished": {
+    "centers": 25,
+    "unitsByCenter": [],
+    "revenueTotal": 0,
+    "referenceEur": 19.9796,
+    "privateOilNeedL": "50.000",
+    "privateOilLeftL": "50.000"
+   },
+   "demandPools": [
+    {
+     "district": "IT-CORATINA-04",
+     "product": "bulk_oil",
+     "season": 1,
+     "d0": 2903712,
+     "consumed": 600437
+    },
+    {
+     "district": "IT-CORATINA-04",
+     "product": "fresh_all",
+     "season": 1,
+     "d0": 12090000,
+     "consumed": 279972
+    },
+    {
+     "district": "IT-NOCELLARA-03",
+     "product": "table_semi",
+     "season": 2,
+     "d0": 8163750,
+     "consumed": 405000
+    }
+   ]
+  }
+ ]
+}

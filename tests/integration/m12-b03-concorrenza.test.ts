@@ -33,7 +33,7 @@ async function scenario(N: number) {
   const at = (h: number) => new Date(epoch.getTime() + h * H);
   const name = `conc-${N}-${randomUUID().slice(0, 6)}`;
   const worldId = await v3522.createWorldV3522(pool, { name, epochAt: epoch, seed: 'conc', clockMode: 'virtual', climateMode: 'synthetic_test' });
-  const params = await v3522.enableAlphaMarket(pool, worldId, 'base', OVERRIDE);
+  const params = await v3522.enableAlphaMarket(pool, worldId, process.env.SIM_SCENARIO ?? 'base', OVERRIDE);
   const { configFromEnv, buildApp } = await import('@olive/api');
   if (app) await app.close();
   ({ app } = await buildApp({ pool, clock, config: { ...configFromEnv({ NODE_ENV: 'test', API_ENGINE: '3.5.22' }), defaultWorldName: name, sessionTtlHours: 24 * 30 }, disableOutboxPolling: true }));

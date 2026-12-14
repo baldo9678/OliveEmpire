@@ -225,8 +225,8 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
       quality = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, i.now);
       if (product && l.cultivar_code) pBase = alphaPbase(w.reg, product, l.cultivar_code, quality);
     } else if (l.product_code === 'OIL' && !l.attributes.pack && ['inox_tank', 'container'].includes(l.loc_type)) {
-      // M12-B05-B: anche attraverso la discendenza (es. blend o travasi con lotti NPC) — nessuna rivendita senza trasformazione
-      if (l.attributes.origin === 'npc_purchase' || l.attributes.blend || await npcOrigin(tx, l.id)) throw blockedError('NPC_RESALE_FORBIDDEN', l.attributes.blend ? 'Blend: nessun acquirente NPC (nessuna cultivar di riferimento)' : 'Merce NPC non trasformata');
+      // M12-B05-B: lotti NPC non trasformati e blend (nessuna cultivar di riferimento) non sono rivendibili agli NPC; l'olio molito da olive NPC è trasformato e resta vendibile
+      if (l.attributes.origin === 'npc_purchase' || l.attributes.blend) throw blockedError('NPC_RESALE_FORBIDDEN', l.attributes.blend ? 'Blend: nessun acquirente NPC (nessuna cultivar di riferimento)' : 'Merce NPC non trasformata');
       const a = currentAnalysis(w, { ...l, attributes: l.attributes } as never, i.now); const oq = oilQuality(w.reg, a, l.attributes.cls === 'vergine' ? 'vergine' : undefined);
       if (oq.cls === 'lampante') {
         if (!(Number(params.lambdaNF ?? 0) > 0)) throw blockedError('NON_FOOD', 'Olio lampante: non vendibile per consumo alimentare; acquirente non alimentare non attivo (DEC-247-NF)');

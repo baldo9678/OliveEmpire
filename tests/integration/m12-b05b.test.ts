@@ -173,4 +173,19 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     } else expect(st.every((x) => x.status === 'accepted' || x.status === 'covered')).toBe(true);
     expect(await recon(C)).toEqual([]);
   });
+  it('DEC-257 e P0-09 diagonale: il distributore compra confezionati P2P nello stesso distretto (prima fascia) e li rivende ai propri privati', async () => {
+    const D_ = 'IT-NOCELLARA-01'; const REF = 'Nocellara|IM|olio GDO|IM|PK06';
+    const S = await player(D_, 'Nocellara'); const DI = await player(D_, 'Nocellara', [], 40000);
+    const lot = await fixtureLot(S, { product: 'OIL', category: 'EVO', qty: 600, value: 6000, q: 90, cultivar: 'Nocellara', attrs: { reference: REF, formatId: 'PK06', netPerUnit: 1, units: 600, cls: 'EVO', pack: true } });
+    const lst = await post(S, '/api/v1/market/p2p/listings', { lotId: lot, quantity: 600, unitPriceEur: '12.00' });
+    expect(lst.statusCode).toBe(201); const listingId = (lst.json() as { listingId?: string; id?: string }).listingId ?? (lst.json() as { id: string }).id;
+    const q = (await post(DI, `/api/v1/market/p2p/listings/${listingId}/quote`, { quantity: 600, destSiteId: DI.siteId })).json() as { freight?: { ok: boolean; eur: number; basis: string }; totalEur?: string; blocked?: string[] };
+    console.log('[b05b] P2P', JSON.stringify(q).slice(0, 400));
+    const b = await post(DI, `/api/v1/market/p2p/listings/${listingId}/buy`, { quantity: 600, destSiteId: DI.siteId });
+    expect(b.statusCode).toBe(201);
+    await goTo(nowH + 1);
+    const got = await one<{ q: string }>(pool, `SELECT coalesce(sum(quantity),0)::text AS q FROM inventory_lots WHERE company_id = $1 AND attributes->>'reference' = $2 AND status = 'available'`, [DI.companyId, REF]);
+    expect(Number(got.q)).toBeCloseTo(600, 6);
+    expect(await recon(S)).toEqual([]); expect(await recon(DI)).toEqual([]);
+  });
 });

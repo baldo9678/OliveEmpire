@@ -1,0 +1,21 @@
+PASS sede: machines FR
+PASS sede: machines IM
+PASS sede: tanks inox
+PASS sede: tanks inox
+PASS olio prodotto in inox dalla molitura automatica
+PASS 150 latte da 5 L in magazzino
+PASS catalogo: latta 5 L attiva sul canale HoReCa
+PASS preventivo lead: limitato dalla capienza prospect dell'ufficio L1 (50)
+PASS 50 lead nel CRM, spesa reale 1.000 € su 5400
+PASS clienti acquisiti con estrazione unica (≥ 0, non garantiti)
+PASS una estrazione per cliente nella finestra (DEC-253)
+esiti delle estrazioni: declined_price=1, no_reference=3, order=3
+PASS accettazione dall'interfaccia: obbligo e fabbisogno del cliente impegnato
+PASS nessuna partenza senza pallet pieno e copertura di stock; con entrambi partenza nel distretto
+PASS riconciliazione contabile
+PASS mobile: campagne senza overflow
+PASS mobile: commesse senza overflow
+PASS nessun errore JavaScript
+
+17/17 verifiche superate
+exit 0

@@ -1,0 +1,6 @@
+scenario,modello,annate,patrimonio_finale,patrimonio_generato,capitale_investito_medio,investimenti,utile_netto_medio,margine_operativo_medio,ROIC,ROE,OCF_medio,liquidita_minima,capitale_circolante_finale,payback_annate,utilizzo_impianti,acquistato,venduto,prezzo_su_seed,domanda_npc_consumata,scarti_kg,perdite_scorte_eur,rischio_insolvenza,crescita_sostenibile
+sim_b05_3,PO,3,286480,36480,30333,42000,12160,18547,0.401,0.044,15993,187204,258480,3,,0,"{""fresh_oil"": 174288}","{""fresh_oil"": 1.047}","{""fresh_all"": ""0.34%""}",1990,0,basso,0.044
+sim_b05_3,PM,3,342895,92895,30333,42000,30965,43620,1.021,0.099,36284,178962,314895,1,,0,"{""fresh_oil"": 8894, ""fresh_table"": 161773}","{""fresh_oil"": 1.04, ""fresh_table"": 1.046}","{""fresh_all"": ""0.69%""}",1977,0,basso,0.099
+sim_b05_3,FR,3,427629,177629,124132,5803,59210,80880,0.477,0.161,71406,18636,302844,2,0.1,880500,"{""bulk_oil"": 218746}","{""bulk_oil"": 1.085}","{""bulk_oil"": ""2.49%""}",0,0,basso,0.161
+sim_b05_3,ST,3,214774,-35226,175300,4172,-11742,-10352,-0.067,-0.052,-43262,24596,147358,,0.02,162000,"{""table_semi"": 97200}","{""table_semi"": 0.678}","{""table_semi"": ""0.59%""}",0,0,basso,-0.052
+sim_b05_3,IN,3,484740,234740,181604,48159,78247,108715,0.431,0.192,91499,16174,332311,2,0.113,812500,"{""bulk_oil"": 237895}","{""bulk_oil"": 1.082}","{""bulk_oil"": ""2.22%""}",1990,0,basso,0.192

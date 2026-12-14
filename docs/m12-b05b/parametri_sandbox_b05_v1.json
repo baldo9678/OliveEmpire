@@ -1,0 +1,26 @@
+{
+  "version": "b05_v1",
+  "stato": "SPERIMENTALE — solo sandbox alpha (mondi virtuali registrati in alpha_market_worlds); NON bilanciamento definitivo multiplayer; Balance 3.5.22.14 invariato",
+  "approvazione": "Proprietario e progettista, M12-B05-B, 2026-12-14",
+  "codice": "packages/simulation/src/v3522/alpha-npc.ts → ALPHA_NPC_SCENARIOS.b05_v1",
+  "attivazione": "Sandbox: SANDBOX_NPC_SCENARIO (default b05_v1); SANDBOX_NPC_SCENARIO=base ripristina lo scenario M12-B01",
+  "parametri": {
+    "k": 1.0, "f": 0.10, "lambda": 0.25, "lambdaSemi": 0.25,
+    "freshBasis": "npc  (DEC-254: d0_fresco = lambda × f × (ha_distretto − ha_giocatori) × resa_T; m non usato)",
+    "m": "1.0 (presente per compatibilità, ignorato con freshBasis = npc)",
+    "bulkBidDiscount": 0.05,
+    "lambdaNF": 0.02,
+    "bulkOffer": "1 (DEC-256 sfuso; semilavorati NPC non implementati)",
+    "intraDistrictBand": "1 (P0-09 diagonale: prima fascia 15 €/pallet, 2 minuti, sconti approvati)",
+    "privateAcquisition": "1 (DEC-258)",
+    "leadLostFrees": "1 (DEC-261 a)", "mixedPallet": "1 (DEC-261 c)",
+    "b2b": "1 (DEC-253 HoReCa, DEC-260)", "cref": "1 (DEC-251 a)"
+  },
+  "chiavi_proposte_per_il_Balance_quando_definitive": {
+    "market.npc_alpha.bulk_bid_discount": 0.05,
+    "market.npc_alpha.lambda": 0.25, "market.npc_alpha.lambda_semi": 0.25, "market.npc_alpha.lambda_nf": 0.02,
+    "logistics.intra_district_band": 1,
+    "commercial.b2b_offer_due_windows": 2,
+    "packaging.gdo_legacy_anchor_reference_format": { "olio": "PK06", "olive": "PK02", "pate": "PK09" }
+  }
+}

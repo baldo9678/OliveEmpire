@@ -199,7 +199,9 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - M12-B02: correzione del mercato NPC, sbocchi industriali e collaudo economico — completata 2026-12-14 (`docs/M12_B02_Report.md`).
 - M12-B03: calibrazione P0-12, commercializzazione dei prodotti finiti e collaudo economico — completata 2026-12-14 (`docs/M12_B03_Report.md`); decisioni aperte in `docs/M12_B03_Decisioni.md`.
 - M12-B04: ciclo commerciale, logistica e calibrazione economica avanzata — completata 2026-12-14 (`docs/M12_B04_Report.md`).
-- M12-B05 (proposta): decisioni P0-09/DEC-253/254/255/261, consegna e fidelizzazione, GDO ed e-commerce, offerta NPC di sfuso, collaudo multiplayer.
+- M12-B05-A: documento deliberativo — completata 2026-12-14 (`docs/M12_B05A_Deliberazioni.md`).
+- M12-B05-B: attuazione delle deliberazioni approvate — completata 2026-12-14 (`docs/M12_B05B_Report.md`).
+- M12-B06 (proposta): decisioni N1–N12, soddisfazione/retention, penalità, e-commerce, contratti GDO/PL, matrice P0-09 interdistrettuale, collaudo multiplayer.
 - M12-B03 (proposta): calibrazione P0-12 dello squilibrio, C_ref e acquisizione M07 per i confezionati, decisioni aperte.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.

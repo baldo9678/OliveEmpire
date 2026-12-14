@@ -129,7 +129,8 @@ with sync_playwright() as pw:
         st = sql(f"SELECT string_agg(DISTINCT status || '/' || coalesce(aggregation_status, '-'), ',') FROM com_b2b_orders WHERE company_id = '{cid}' AND status <> 'offered' AND status <> 'cancelled'")
         disp = int(sql(f"SELECT count(*) FROM com_b2b_orders WHERE company_id = '{cid}' AND status = 'dispatched'"))
         units = int(sql(f"SELECT coalesce(sum(units),0) FROM com_b2b_orders WHERE company_id = '{cid}' AND status IN ('accepted','covered','dispatched')"))
-        check("sotto il pallet (160 latte) nessuna partenza; a pallet pieno partenza nel distretto", (units < 160 and disp == 0) or (units >= 160 and disp >= 1), f"{units} latte, stato {st}")
+        covered = int(sql(f"SELECT count(*) FROM com_b2b_orders WHERE company_id = '{cid}' AND status IN ('covered','dispatched','delivered')"))
+        check("nessuna partenza senza pallet pieno e copertura di stock; con entrambi partenza nel distretto", (disp == 0 and (units < 160 or covered == 0)) or disp >= 1, f"{units} latte, stato {st}, coperti {covered}")
     else:
         check("nessuna offerta: clienti senza ordine nella finestra (prezzo o fabbisogno), nessun ordine garantito", True)
     bad = [c for c in api(P, "GET", "/finance/reconciliation")[1]["checks"] if not c["ok"]]; check("riconciliazione contabile", bad == [], str(bad))

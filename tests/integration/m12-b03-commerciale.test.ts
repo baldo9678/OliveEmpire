@@ -62,15 +62,16 @@ describe('M12-B03 — vendita diretta con riferimento sperimentale (alpha)', () 
     const view = (await app.inject({ method: 'GET', url: '/api/v1/commercial/retail', headers: auth(A.token) })).json() as { sales: { experimental: boolean; references: Array<{ key: string; consumerEur: number | null; crefEur: number; blocked: string | null }> } };
     expect(view.sales.experimental).toBe(true);
     expect(view.sales.references.find((x) => x.key === REF)).toMatchObject({ consumerEur: ref.consumer.diretta, blocked: null });
-    expect(view.sales.references.find((x) => x.key === TREF)!.blocked).toMatch(/DEC-251/);
+    // M12-B05-B: DEC-251 (a) approvata — nella sandbox anche mensa e patè hanno il riferimento al consumo
+    expect(view.sales.references.find((x) => x.key === TREF)!.blocked).toBeNull();
     // la referenza mensa senza riferimento non blocca la vendita dell'olio (M12-B03)
     const t = await withTx(pool, (tx) => v3522.retailTick(tx, c.centerId, at(14)));
     expect(t.blocked).toBeNull(); expect(t.sold).toBeGreaterThan(0);
-    const s = await one<{ u: string; rev: string; cogs: string }>(pool, 'SELECT sum(units)::text u, sum(revenue_eur)::text rev, sum(cogs_eur)::text cogs FROM com_retail_sales WHERE center_id = $1', [c.centerId]);
+    const s = await one<{ u: string; rev: string; cogs: string }>(pool, 'SELECT sum(units)::text u, sum(revenue_eur)::text rev, sum(cogs_eur)::text cogs FROM com_retail_sales WHERE center_id = $1 AND reference_key = $2', [c.centerId, REF]);
     expect(Number(s.rev)).toBeCloseTo(Number(s.u) * ref.consumer.diretta, 1);
     expect(Number(s.cogs)).toBeCloseTo(Number(s.u) * 4, 3);
-    expect((await one<{ n: string }>(pool, `SELECT count(*)::text n FROM com_retail_sales WHERE center_id = $1 AND reference_key = $2`, [c.centerId, TREF])).n).toBe('0');
-    expect(await acct(A.companyId, '1110')).toBeCloseTo(Number(s.rev), 2);
+    const all = await one<{ rev: string }>(pool, 'SELECT coalesce(sum(revenue_eur),0)::text rev FROM com_retail_sales WHERE center_id = $1', [c.centerId]);
+    expect(await acct(A.companyId, '1110')).toBeCloseTo(Number(all.rev), 2);
     const used = await one<{ q: string }>(pool, `SELECT coalesce(sum(x.quantity),0)::text AS q FROM com_demand_consumptions x JOIN com_customers y ON y.id = x.customer_id WHERE y.world_id = $1 AND y.district_id = 'IT-NOCELLARA-01' AND x.product = 'oil'`, [worldId]);
     expect(Number(used.q)).toBeCloseTo(Number(s.u), 3); // domanda consumata dal bacino condiviso dei privati, una sola volta
     const rec = ((await app.inject({ method: 'GET', url: '/api/v1/finance/reconciliation', headers: auth(A.token) })).json() as { checks: Array<{ ok: boolean }> }).checks.filter((x) => !x.ok);

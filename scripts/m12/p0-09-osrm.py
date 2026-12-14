@@ -13,7 +13,7 @@ Passi:
      alternativa terrestre: traghetti ammessi e `exclude=ferry` (richiede il profilo car con classi escludibili);
   3. regola di scelta (da approvare, --regola): `tempo` = variante più veloce (consigliata), `terra` = senza traghetti
      quando esiste un percorso;
-  4. scrittura: from_district,to_district,km,modalita,km_marittimi,fonte,data_verifica,verificato_da,note — la
+  4. scrittura (entrambe le direzioni, asimmetrie > 5% annotate): from_district,to_district,km,modalita,km_marittimi,fonte,data_verifica,verificato_da,note — la
      diagonale resta vuota (decisione del proprietario) salvo --diagonale-fascia1, che la marca come «fascia 1»
      senza un numero di km inventato;
   5. tracciabilità: risposte JSON grezze salvate in --raw (una per coppia) con hash SHA-256 nel campo note.
@@ -73,8 +73,9 @@ def route(p, q, exclude_ferry):
 ids = [d["district_id"] for d in districts]
 today = datetime.date.today().isoformat()
 rows = []
+# M12-B05-B: entrambe le direzioni (2.256 coppie ordinate + 48 diagonali); nessuna simmetria assunta
 for i, p in enumerate(ids):
-    for q in ids[i:]:
+    for q in ids:
         if p == q:
             rows.append([p, q, "", "", "", "", "", "", "diagonale: fascia 1 (≤ 50 km) se approvata" if a.diagonale_fascia1 else "diagonale: decisione del proprietario"]); continue
         best, body, err = route(p, q, False)
@@ -89,6 +90,13 @@ for i, p in enumerate(ids):
         mod = "strada+traghetto" if best["km_mare"] > 0 else "strada"
         rows.append([p, q, f'{best["km"] - best["km_mare"]:.1f}', mod, f'{best["km_mare"]:.1f}', a.fonte, today, a.verificato_da,
                      f'{variant}; durata OSRM {best["ore"]:.2f} h; sha256 {h}; regola {a.regola}'])
+# asimmetrie: |km(p→q) − km(q→p)| / min > 5% segnalate nelle note (diagnostica, nessuna correzione automatica)
+km = {(r[0], r[1]): float(r[2]) + float(r[4] or 0) for r in rows if r[2] not in ("", None)}
+for r in rows:
+    k1, k2 = (r[0], r[1]), (r[1], r[0])
+    if k1 in km and k2 in km and min(km[k1], km[k2]) > 0:
+        d = abs(km[k1] - km[k2]) / min(km[k1], km[k2])
+        if d > 0.05: r[8] = f"{r[8]}; ASIMMETRIA {d*100:.1f}% rispetto alla direzione inversa"
 with open(a.out, "w", newline="", encoding="utf-8") as f:
     w = csv.writer(f); w.writerow(["from_district", "to_district", "km", "modalita", "km_marittimi", "fonte", "data_verifica", "verificato_da", "note"]); w.writerows(rows)
 print(f"{len(rows)} righe in {a.out}. Validare con: python3 scripts/m12/validate-distance-matrix.py {a.out} --tolleranza <valore approvato>")

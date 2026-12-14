@@ -52,7 +52,7 @@ const decisions: Array<Record<string, unknown>> = [];
 beforeAll(async () => {
   ({ pool } = await freshDatabase('2026-11-23T00:00:00.000Z', { recurring: false }));
   worldId = await v3522.createWorldV3522(pool, { name: 'Mondo alpha 5 modelli', epochAt: epoch, seed: 'alpha-sim5', clockMode: 'virtual', climateMode: 'synthetic_test' });
-  await v3522.enableAlphaMarket(pool, worldId, 'base', OVERRIDE);
+  await v3522.enableAlphaMarket(pool, worldId, process.env.SIM_SCENARIO ?? 'base', OVERRIDE);
   const { configFromEnv, buildApp } = await import('@olive/api');
   ({ app } = await buildApp({ pool, clock, config: { ...configFromEnv({ NODE_ENV: 'test', API_ENGINE: '3.5.22' }), defaultWorldName: 'Mondo alpha 5 modelli', sessionTtlHours: 24 * 90 }, disableOutboxPolling: true }));
   const defs: Array<Omit<Co, 'token' | 'companyId' | 'plotId' | 'siteId' | 'ha' | 'notes'>> = [
