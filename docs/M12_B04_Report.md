@@ -1,6 +1,6 @@
 # M12-B04 — Ciclo commerciale, logistica e calibrazione economica avanzata
 
-Data 2026-12-14 · branch `migration-v3.5.22` · base 0e49e49 / e9aa70a · Balance 3.5.22.14 e Master **invariati** · nuova migrazione **0063** (additiva) · solo database isolato locale (PostgreSQL 16, porta 55432); nessun accesso a Neon o alla VPS.
+Data 2026-12-14 · branch `migration-v3.5.22` · base 0e49e49 / e9aa70a · commit `fd7a76b` · Balance 3.5.22.14 e Master **invariati** · nuova migrazione **0063** (additiva) · solo database isolato locale (PostgreSQL 16, porta 55432); nessun accesso a Neon o alla VPS.
 
 Documenti collegati:
 - `docs/M12_B04_Decisioni.md`: decisioni, formule ed esempi;
