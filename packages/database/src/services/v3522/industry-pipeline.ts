@@ -2,7 +2,7 @@ import { DomainError } from '@olive/shared';
 import { D, Decimal, toMoneyString } from '@olive/simulation';
 import {
   machineEffectiveInLevel, machineInBenefit,
-  ACCOUNT, TABLE_METHODS, ageOil, calibreGroup, campaignBlock, campaignQuote, conditionLoss, constructionQuote, crCost, eventSpec, frCost, generateOilLot,
+  ACCOUNT, TABLE_METHODS, levelCostPerInput, ageOil, calibreGroup, campaignBlock, campaignQuote, conditionLoss, constructionQuote, crCost, eventSpec, frCost, generateOilLot,
   machineRatePerRealH, machineSpec, methodCfg, oilQuality, oilYield, recipePath, secondaryChain, seasonPosition, stabilityIndex, stQuote, structuralCapacityFactor,
   tableQualityNow, transferProcessCost, unlockedLevels, workHForRealH, jobFitsResidualLife, residualWorkH, type Levels, type OilAnalysis, type TableMaturity,
 } from '@olive/simulation/v3522';
@@ -52,6 +52,17 @@ const inDirect = (w: WorldV3522, m: Mach, eur: Decimal) => eur.times(1 - machine
 const familyRate = (w: WorldV3522, ms: Mach[]) => ms.reduce((s, m) => s.plus(machRate(w, m)), D(0));
 /** Capacità effettiva (kg d'input per ora reale) delle macchine attive di una famiglia nella sede. */
 export async function siteFamilyRatePerRealH(q: Queryable, w: WorldV3522, siteId: string, family: 'FR' | 'CR'): Promise<Decimal> { return familyRate(w, await machines(q, siteId, family)); }
+/**
+ * M12-B02: stima informativa per il preventivo d'acquisto (nessun effetto): capacità, coda in attesa, costo di processo
+ * per kg d'input con le macchine attive (ripartizione per capacità, riduzione IN; senza filtro né sottoprodotti).
+ */
+export async function siteProcessEstimate(q: Queryable, w: WorldV3522, siteId: string, family: 'FR' | 'CR') {
+  const ms = await machines(q, siteId, family); const rate = familyRate(w, ms);
+  const eurPerKg = rate.gt(0) ? ms.reduce((s, m) => s.plus(inDirect(w, m, D(levelCostPerInput(w.reg, family, m.level)).times(machRate(w, m).div(rate)))), D(0)).plus(family === 'CR' ? w.reg.param<number>('mensa.wash_selection_eur_kg') : 0) : D(0);
+  const queue = await one<{ kg: string; blocked: string; reasons: string[] | null }>(q, `SELECT coalesce(sum(quantity),0)::text AS kg, count(*) FILTER (WHERE blocked_reason IS NOT NULL)::text AS blocked, array_agg(DISTINCT blocked_reason) FILTER (WHERE blocked_reason IS NOT NULL) AS reasons
+    FROM ind_jobs WHERE site_id = $1 AND family = $2 AND status IN ('queued','running','blocked')`, [siteId, family]);
+  return { ratePerRealH: rate, eurPerKg, queueKg: D(queue.kg), blockedJobs: Number(queue.blocked), blockedReasons: queue.reasons ?? [] };
+}
 /** Ore operative, usura strutturale e perdita di condizione (DEC-037 provvisoria) per ogni macchina che ha lavorato `realH`. */
 export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
   let total = D(0);
@@ -84,7 +95,19 @@ async function siloTanks(q: Queryable, siteId: string, lock = false): Promise<Ta
  * Assegnazione automatica (Master §6): blocchi e vasche in ordine; prima le vasche parzialmente piene compatibili
  * (cultivar, gruppo di calibro, maturazione, nessuna campagna nell'annata), poi le vuote; nessuna quota minima per calibro.
  */
+/**
+ * M12-B02: una vasca matura svuotata (prodotto venduto, travasato o confezionato) torna vuota e riutilizzabile; prima
+ * restava «matura» per sempre e la filiera mensa si fermava dopo la prima campagna. La regola di una campagna per vasca e
+ * per annata resta (`campaign_season`).
+ */
+export async function releaseEmptiedSiloTanks(tx: Tx, siteId: string) {
+  await tx.query(`UPDATE ind_silo_tanks t SET status = 'empty', cultivar = NULL, calibre = NULL, maturity = NULL, campaign_id = NULL
+    WHERE t.site_id = $1 AND t.status = 'mature'
+      AND NOT EXISTS (SELECT 1 FROM inventory_lots l WHERE l.location_id = t.location_id AND l.status = 'available' AND l.quantity > 0)
+      AND NOT EXISTS (SELECT 1 FROM ind_space_reservations r WHERE r.location_id = t.location_id AND r.state = 'active')`, [siteId]);
+}
 async function assignTanks(tx: Tx, siteId: string, jobId: string, need: Decimal, key: { cultivar: string; calibre: string; maturity: string }, seasonNo: number) {
+  await releaseEmptiedSiloTanks(tx, siteId);
   const tanks = await siloTanks(tx, siteId, true);
   const ok = (t: Tank) => t.asset_status === 'active' && t.status === 'filling' && t.cultivar === key.cultivar && t.calibre === key.calibre && t.maturity === key.maturity && (t.campaign_season ?? 0) < seasonNo;
   const plan: Array<{ loc: string; kg: Decimal }> = []; let rest = need;
@@ -336,7 +359,11 @@ async function tankLots(q: Queryable, loc: string) {
 export async function siloMatrix(q: Queryable, worldId: string, companyId: string, siteId: string, now: Date) {
   const s = await site(q, worldId, companyId, siteId); const w = await loadWorldV3522(q, worldId);
   const season = seasonPosition(w.clock, w.epoch, now).season;
-  const tanks = await siloTanks(q, s.id);
+  const tanks = (await siloTanks(q, s.id)).map((t) => ({ ...t }));
+  for (const t of tanks) if (t.status === 'mature') { // vasca matura svuotata: mostrata vuota (rilasciata al prossimo riempimento)
+    const has = await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0`, [t.location_id]);
+    if (Number(has.n) === 0) { t.status = 'empty'; t.cultivar = null as never; t.calibre = null as never; t.maturity = null as never; }
+  }
   const out = [];
   for (const t of tanks) {
     const lots = await tankLots(q, t.location_id);

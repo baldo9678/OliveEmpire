@@ -56,7 +56,7 @@ describe('Guardie: solo alpha sandbox, mai produzione', () => {
     const prev = process.env.NODE_ENV; process.env.NODE_ENV = 'production';
     try { await expect(v3522.enableAlphaMarket(pool, worldId)).rejects.toThrow(/produzione/); } finally { process.env.NODE_ENV = prev; }
     const p = await v3522.enableAlphaMarket(pool, worldId);
-    expect(p).toEqual({ k: 1, f: 0.1, m: 1, scenario: 'base' });
+    expect(p).toEqual({ k: 1, f: 0.1, m: 1, lambda: 1, lambdaSemi: 1, scenario: 'base' });
     process.env.NODE_ENV = 'production';
     try { await expect(v3522.alphaMarketParams(pool, worldId)).rejects.toMatchObject({ details: { reason: 'ALPHA_DISABLED' } }); } finally { process.env.NODE_ENV = prev; }
     expect((await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM worlds w JOIN alpha_market_worlds a ON a.world_id = w.id WHERE w.clock_mode <> 'virtual'`, [])).n).toBe(0);
@@ -132,10 +132,12 @@ describe('Vendita NPC', () => {
     await goTo(win[0] + 30); // molitura completata elaborando gli eventi intermedi
     const oil = await many<{ id: string; quantity: string; book_value: string }>(pool, `SELECT l.id, l.quantity::text, l.book_value::text FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.company_id = $1 AND l.product_code = 'OIL' AND s.type = 'inox_tank' AND l.quantity > 0`, [I.companyId]);
     expect(oil.length).toBeGreaterThan(0);
-    const pbOil = alphaPbase(reg, 'bulk_oil', CV)!;
     const L = Math.floor(Number(oil[0]!.quantity) / 2);
-    const s = await sell(I, oil[0]!.id, L) as { goodsEur: string; quote: { avgEur: string } };
-    expect(Number(s.quote.avgEur)).toBeLessThanOrEqual(pbOil.toNumber() + 1e-6);
+    const s = await sell(I, oil[0]!.id, L) as unknown as { goodsEur: string; quote: { avgEur: string; quality: number; pBaseEur: string; priceDetail: { anchorEurL: number; qualityFactor: number } } };
+    // M12-B02 (DEC-242): Pbase = ancora seed_bulk_Q90 × fattore di qualità del lotto (una sola volta)
+    expect(s.quote.priceDetail.anchorEurL).toBe(reg.param<number>(`oil.profile.${CV}.seed_bulk_Q90_eur_L`));
+    expect(Number(s.quote.pBaseEur)).toBeCloseTo(alphaPbase(reg, 'bulk_oil', CV, s.quote.quality)!.toNumber(), 3);
+    expect(Number(s.quote.avgEur)).toBeLessThanOrEqual(Number(s.quote.pBaseEur) + 1e-6);
     // arbitraggio: per gli stessi beni il prezzo d'acquisto NPC (≥ Pbase) non è mai inferiore a quello di vendita (≤ Pbase)
     const t = await many<{ side: string; product: string; goods_eur: string; quantity: string; pbase_eur: string }>(pool, `SELECT side, product, goods_eur::text, quantity::text, pbase_eur::text FROM alpha_npc_trades WHERE world_id = $1`, [worldId]);
     for (const x of t) {

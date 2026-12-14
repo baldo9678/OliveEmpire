@@ -1,0 +1,86 @@
+[
+ {
+  "check": "ordine CO01",
+  "ok": true
+ },
+ {
+  "check": "ordine CO02",
+  "ok": true
+ },
+ {
+  "check": "ordine CO03",
+  "ok": true
+ },
+ {
+  "check": "ordine CO04",
+  "ok": true
+ },
+ {
+  "check": "trattamenti autorizzati",
+  "ok": true
+ },
+ {
+  "check": "irrigazione installata",
+  "ok": true
+ },
+ {
+  "check": "destinazione Mensa predefinita nella finestra",
+  "ok": true
+ },
+ {
+  "check": "anteprima: prevalenza dei calibri da mensa (frutti concimati e irrigati)",
+  "ok": true
+ },
+ {
+  "check": "raccolta conclusa: peso medio ≥ 6 g, quota mensa > 70%",
+  "ok": true
+ },
+ {
+  "check": "gruppo di lotti omogenei con numero di lotti",
+  "ok": true
+ },
+ {
+  "check": "preventivo con esito per lotto",
+  "ok": true
+ },
+ {
+  "check": "vendita registrata per la quantità scelta, ripartita sui lotti",
+  "ok": true
+ },
+ {
+  "check": "sede: machines",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks",
+  "ok": true
+ },
+ {
+  "check": "preventivo d'acquisto informativo (capacità, costo di lavorazione, liquidità)",
+  "ok": true
+ },
+ {
+  "check": "campagna GR avviata",
+  "ok": true
+ },
+ {
+  "check": "semilavorato maturo in vasca",
+  "ok": true
+ },
+ {
+  "check": "semilavorato venduto per intero (nessun residuo), incasso registrato",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile",
+  "ok": true
+ },
+ {
+  "check": "mobile: mercato senza overflow",
+  "ok": true
+ },
+ {
+  "check": "nessun errore JavaScript",
+  "ok": true
+ }
+]

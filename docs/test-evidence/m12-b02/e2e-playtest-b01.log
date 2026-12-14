@@ -1,0 +1,24 @@
+PASS clima sintetico dichiarato nel pannello
+PASS finestre di raccolta visibili (mensa aperta)
+PASS destinazione Mensa selezionabile e predefinita nella sua finestra
+PASS anteprima classificazione per calibro nel preventivo
+PASS preventivo raccolta mensa senza impianti propri
+PASS raccolta da mensa autorizzata
+PASS raccolta conclusa con lotti da mensa per calibro
+PASS massa: raccolto = lotti in campo + scarto di cernita
+PASS conferimento: lotti raggruppati e motivo esplicito senza sede
+PASS preventivo vendita NPC del fresco da mensa (≤ Pbase)
+PASS vendita NPC registrata
+PASS sede: machines CR
+PASS sede: tanks silo_block
+PASS sede: tanks silo_block
+PASS sede: tanks silo_block
+PASS conferimento massivo abilitato con sede compatibile
+PASS massa conservata nel conferimento (trasferiti + rimasti = in campo prima)
+PASS nessun lotto duplicato (ogni origine trasferita una volta)
+PASS crivellatura: olive nei silos dopo l'avanzamento
+PASS riconciliazione contabile
+PASS mobile: conferimento senza overflow
+PASS nessun errore JavaScript
+
+22/22 verifiche superate

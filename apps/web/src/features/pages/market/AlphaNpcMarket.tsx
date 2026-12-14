@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog, DataTable, FormField, Money } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -6,67 +6,106 @@ import { ApiError, get, post } from '../../api';
 import { WORLD_ADVANCED } from '../../session';
 
 /**
- * M12-B01 — Mercato NPC SPERIMENTALE dell'alpha (P0-12 approvato solo per la sandbox). Compare solo se il server è il
+ * M12-B01/B02 — Mercato NPC SPERIMENTALE dell'alpha (P0-12 approvato solo per la sandbox). Compare solo se il server è il
  * sandbox con il mercato attivo (`GET /alpha/npc-market`); nell'API ordinaria la rotta non esiste. Preventivo dal
  * server, conferma esplicita, commit idempotente.
+ * M12-B02: vendite per gruppo di lotti omogenei (le tranche restano lotti distinti), quantità a scelta, allocazione
+ * automatica dal server e esito per lotto; preventivo d'acquisto con capacità, coda, costi di lavorazione e rischi.
  */
 interface Offer { siteId: string; districtId: string; cultivar: string; product: 'fresh_oil' | 'fresh_table'; pBaseEurKg: string; capacityKg: number; o0Kg: number | null; remainingKg: number | null; window: { from: string; to: string } | null; open: boolean }
-interface Sellable { lotId: string; product: string | null; category: string; freeQty: number; unit: string; cultivar: string | null; districtId: string | null; npcOrigin: boolean }
-interface View { params: { k: number; f: number; m: number; scenario: string }; season: number; offers: Offer[]; sellable: Sellable[]; demand: Array<{ districtId: string; product: string; d0: number; remaining: number; unit: string }>;
+interface Sellable { lotId: string; product: string | null; category: string; freeQty: number; unit: string; cultivar: string | null; districtId: string | null; npcOrigin: boolean; quality: number; season: number | null; method: string | null; semiProduct: string | null; producedAt: string; blocked: string | null; groupKey: string }
+interface View { params: { k: number; f: number; m: number; lambda?: number; lambdaSemi?: number; scenario: string }; season: number; offers: Offer[]; sellable: Sellable[]; demand: Array<{ districtId: string; product: string; d0: number; remaining: number; unit: string; basis: string | null }>;
   trades: Array<{ side: string; product: string; quantity: number; unit: string; goodsEur: string; freightEur: string; at: string; season: number }>; rules: string[] }
-const LABEL: Record<string, string> = { fresh_oil: 'Olive da olio', fresh_table: 'Olive da mensa', bulk_oil: 'Olio sfuso EVO' };
+interface Processing { family: string; ratePerRealH: number; queueKg: number; waitRealH: number | null; windowLeftH: number; processEurPerKg: string; processEur: string; cashNeededEur: string; ownCashEur: string; qualityLossPoints: number | null; risks: string[]; note: string }
+interface BuyQuote { goodsEur: string; freightEur: string; totalEur: string; avgEurKg: string; pBaseEur: string; processing: Processing }
+interface BatchLine { lotId: string; quantity: number; quality: number; ok: boolean; goodsEur?: string; avgEur?: string; error?: string }
+interface BatchResult { product: string; unit: string; requested: number; sold: number; totalEur: string; lines: BatchLine[] }
+interface Group { key: string; lots: Sellable[]; qty: number; qMin: number; qMax: number; head: Sellable; blocked: string | null }
+const LABEL: Record<string, string> = { fresh_oil: 'Olive da olio', fresh_table: 'Olive da mensa', bulk_oil: 'Olio sfuso', table_semi: 'Semilavorato da mensa' };
 const CAL: Record<string, string> = { table_large: 'calibro grande', table_medium: 'calibro medio', table_small: 'calibro piccolo' };
 const utc = (iso: string) => new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC';
-type Pending = { kind: 'buy'; offer: Offer; qty: string; category: string } | { kind: 'sell'; lot: Sellable; qty: string };
+const u = (unit: string) => (unit === 'l' ? 'L' : 'kg');
+const fq = (x: number) => formatDecimal(x.toFixed(x < 10 ? 2 : 0));
+const describe = (l: Sellable) => `${l.product ? LABEL[l.product] : l.category} ${l.cultivar ?? ''}${CAL[l.category] ? ` · ${CAL[l.category]}` : ''}${l.product === 'bulk_oil' ? ` · ${l.category}` : ''}${l.product === 'table_semi' && l.method ? ` · ${l.method} ${l.semiProduct ?? ''}` : ''}`;
+type Pending = { kind: 'buy'; offer: Offer; qty: string; category: string } | { kind: 'sell'; group: Group; qty: string };
 
 export function AlphaNpcMarket() {
   const [v, setV] = useState<View | null>(null); const [err, setErr] = useState<string | null>(null);
-  const [p, setP] = useState<Pending | null>(null); const [quote, setQuote] = useState<Record<string, string | number | null> | null>(null); const [busy, setBusy] = useState(false); const [done, setDone] = useState<string | null>(null);
+  const [p, setP] = useState<Pending | null>(null); const [buyQ, setBuyQ] = useState<BuyQuote | null>(null); const [sellQ, setSellQ] = useState<BatchResult | null>(null);
+  const [busy, setBusy] = useState(false); const [done, setDone] = useState<{ text: string; lines?: BatchLine[]; unit?: string } | null>(null);
   const load = () => get<View>('/alpha/npc-market').then(setV).catch(() => setV(null));
   useEffect(() => { void load(); const f = () => void load(); window.addEventListener(WORLD_ADVANCED, f); return () => window.removeEventListener(WORLD_ADVANCED, f); }, []);
+  const groups = useMemo<Group[]>(() => {
+    const m = new Map<string, Sellable[]>();
+    for (const l of v?.sellable ?? []) m.set(l.groupKey, [...(m.get(l.groupKey) ?? []), l]);
+    return [...m.entries()].map(([key, lots]) => ({ key, lots, qty: lots.reduce((s, l) => s + l.freeQty, 0), qMin: Math.min(...lots.map((l) => l.quality)), qMax: Math.max(...lots.map((l) => l.quality)), head: lots[0]!, blocked: lots.every((l) => l.blocked) ? lots[0]!.blocked : null }))
+      .sort((a, b) => b.qty - a.qty);
+  }, [v]);
   if (!v) return null;
-  const body = (x: Pending) => x.kind === 'buy' ? { siteId: x.offer.siteId, product: x.offer.product, ...(x.offer.product === 'fresh_table' ? { category: x.category } : {}), kg: Number(x.qty) } : { lotId: x.lot.lotId, quantity: Number(x.qty) };
+  const reset = () => { setBuyQ(null); setSellQ(null); setErr(null); };
   const doQuote = async (x: Pending) => {
-    setErr(null); setQuote(null);
-    try { const r = await post<{ quote: Record<string, string | number | null> }>(`/alpha/npc-market/${x.kind}/quote`, body(x)); setQuote(r.quote); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non riuscito'); }
+    reset();
+    try {
+      if (x.kind === 'buy') setBuyQ((await post<{ quote: BuyQuote }>('/alpha/npc-market/buy/quote', { siteId: x.offer.siteId, product: x.offer.product, ...(x.offer.product === 'fresh_table' ? { category: x.category } : {}), kg: Number(x.qty) })).quote);
+      else setSellQ((await post<{ quote: BatchResult }>('/alpha/npc-market/sell-batch/quote', { groupKey: x.group.key, quantity: Number(x.qty) })).quote);
+    } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non riuscito'); }
   };
   const commit = async () => {
-    if (!p || !quote) return; setBusy(true); setErr(null);
+    if (!p) return; setBusy(true); setErr(null);
     try {
-      await post(`/alpha/npc-market/${p.kind}`, { ...body(p), expectedTotalEur: p.kind === 'buy' ? quote.totalEur : quote.goodsEur }, { 'idempotency-key': crypto.randomUUID() });
-      setDone(p.kind === 'buy' ? 'Acquisto registrato: olive in coda nella sede.' : 'Vendita registrata: incasso immediato, ritiro presso il venditore.'); setP(null); setQuote(null); void load(); window.dispatchEvent(new Event(WORLD_ADVANCED));
+      const k = { 'idempotency-key': crypto.randomUUID() };
+      if (p.kind === 'buy' && buyQ) {
+        await post('/alpha/npc-market/buy', { siteId: p.offer.siteId, product: p.offer.product, ...(p.offer.product === 'fresh_table' ? { category: p.category } : {}), kg: Number(p.qty), expectedTotalEur: buyQ.totalEur }, k);
+        setDone({ text: 'Acquisto registrato: olive in coda nella sede.' });
+      } else if (p.kind === 'sell' && sellQ) {
+        const r = await post<BatchResult>('/alpha/npc-market/sell-batch', { groupKey: p.group.key, quantity: Number(p.qty), expectedTotalEur: sellQ.totalEur }, k);
+        setDone({ text: `Vendita registrata: ${fq(r.sold)} ${u(r.unit)} su ${r.lines.filter((x) => x.ok).length} lotti, incasso ${r.totalEur} €, ritiro presso il venditore.`, lines: r.lines, unit: r.unit });
+      }
+      setP(null); reset(); void load(); window.dispatchEvent(new Event(WORLD_ADVANCED));
     } catch (e) { setErr(e instanceof ApiError ? e.message : 'Operazione non riuscita'); } finally { setBusy(false); }
   };
   const qty = p?.qty ?? ''; const qOk = /^\d+(\.\d+)?$/.test(qty) && Number(qty) > 0;
+  const quoted = p?.kind === 'buy' ? !!buyQ : !!sellQ;
   return (
     <Card title="Mercato NPC sperimentale (solo alpha)">
-      <Banner tone="warning" title="Regole sperimentali, fuori dal Balance ufficiale">P0-12 approvato solo per l’alpha privata: k = {v.params.k}, f = {v.params.f}, m = {v.params.m} (scenario {v.params.scenario}) · annata {v.season}.</Banner>
+      <Banner tone="warning" title="Regole sperimentali, fuori dal Balance ufficiale">P0-12 approvato solo per l’alpha privata: k = {v.params.k}, f = {v.params.f}, m = {v.params.m}; λ sfuso = {v.params.lambda ?? 1}, λ semilavorati = {v.params.lambdaSemi ?? 1} (sperimentali, non definitivi) · scenario {v.params.scenario} · annata {v.season}.</Banner>
       <ul className="oe-meta">{v.rules.map((r) => <li key={r}>{r}</li>)}</ul>
       <DataTable caption="Acquisti dagli NPC (riserva annuale dell’azienda)" rows={v.offers} rowId={(o) => `${o.siteId}-${o.product}`} emptyMessage="Nessuna sede con linee compatibili: la riserva è proporzionale alla capacità di trasformazione" columns={[
         { key: 'p', header: 'Prodotto', render: (o) => `${LABEL[o.product]} ${o.cultivar}` }, { key: 'b', header: 'Pbase €/kg', align: 'right', render: (o) => formatDecimal(o.pBaseEurKg) },
         { key: 'r', header: 'Riserva (kg)', align: 'right', render: (o) => (o.o0Kg === null ? `${formatDecimal(o.capacityKg.toFixed(0))} (stimata)` : `${formatDecimal(String(Math.round(o.remainingKg ?? 0)))} / ${formatDecimal(String(Math.round(o.o0Kg)))}`) },
         { key: 'w', header: 'Finestra di raccolta', render: (o) => (o.window ? `${utc(o.window.from)} – ${utc(o.window.to)}` : '—') },
-        { key: 'a', header: '', render: (o) => <Button variant="secondary" {...(!o.open ? { disabledReason: 'Fuori dalla finestra di raccolta' } : o.capacityKg <= 0 ? { disabledReason: 'Nessuna capacità compatibile' } : {})} onClick={() => { setDone(null); setQuote(null); setErr(null); setP({ kind: 'buy', offer: o, qty: '', category: 'table_medium' }); }}>Acquista</Button> }]} />
-      <DataTable caption="Vendite agli NPC (domanda condivisa del distretto)" rows={[...v.sellable].sort((a, b) => b.freeQty - a.freeQty)} rowId={(l) => l.lotId} emptyMessage="Nessun lotto di olive fresche o olio sfuso disponibile" columns={[
-        { key: 'p', header: 'Merce', render: (l) => `${l.product ? LABEL[l.product] : l.category} ${l.cultivar ?? ''}${CAL[l.category] ? ` · ${CAL[l.category]}` : ''}` }, { key: 'q', header: 'Disponibile', align: 'right', render: (l) => `${formatDecimal(l.freeQty.toFixed(l.freeQty < 10 ? 2 : 0))} ${l.unit === 'l' ? 'L' : 'kg'}` },
-        { key: 'd', header: 'Distretto', render: (l) => l.districtId ?? '—' },
-        { key: 'a', header: '', render: (l) => <Button variant="secondary" {...(l.npcOrigin ? { disabledReason: 'Merce NPC non trasformata: non rivendibile agli NPC' } : {})} onClick={() => { setDone(null); setQuote(null); setErr(null); setP({ kind: 'sell', lot: l, qty: '' }); }}>Vendi</Button> }]} />
-      {v.demand.length ? <p className="oe-meta">Domanda NPC dell’annata: {v.demand.map((d) => `${d.districtId} ${LABEL[d.product] ?? d.product} ${formatDecimal(String(Math.round(d.remaining)))}/${formatDecimal(String(Math.round(d.d0)))} ${d.unit === 'l' ? 'L' : 'kg'}`).join(' · ')}</p> : null}
-      {v.trades.length ? <DataTable caption="Ultimi scambi con gli NPC" rows={v.trades} rowId={(t) => `${t.at}-${t.side}-${t.quantity}`} columns={[
+        { key: 'a', header: '', render: (o) => <Button variant="secondary" {...(!o.open ? { disabledReason: 'Fuori dalla finestra di raccolta' } : o.capacityKg <= 0 ? { disabledReason: 'Nessuna capacità compatibile' } : {})} onClick={() => { setDone(null); reset(); setP({ kind: 'buy', offer: o, qty: '', category: 'table_large' }); }}>Compra</Button> }]} />
+      <DataTable caption="Vendite agli NPC per gruppo di lotti omogenei (domanda condivisa del distretto)" rows={groups} rowId={(g) => g.key} emptyMessage="Nessun lotto di olive fresche, olio sfuso o semilavorato da mensa disponibile" columns={[
+        { key: 'p', header: 'Merce', render: (g) => <details><summary>{describe(g.head)}{g.head.season ? ` · annata ${g.head.season}` : ''}</summary><ul className="oe-meta">{g.lots.map((l) => <li key={l.lotId}>{l.lotId.slice(0, 8)} · {fq(l.freeQty)} {u(l.unit)} · Q {formatDecimal(l.quality.toFixed(1))} · {utc(l.producedAt)}{l.blocked ? ` · ${l.blocked}` : ''}</li>)}</ul></details> },
+        { key: 'n', header: 'Lotti', align: 'right', render: (g) => String(g.lots.length) },
+        { key: 'q', header: 'Disponibile', align: 'right', render: (g) => `${fq(g.qty)} ${u(g.head.unit)}` },
+        { key: 'Q', header: 'Qualità', align: 'right', render: (g) => (g.qMin === g.qMax ? formatDecimal(g.qMin.toFixed(1)) : `${formatDecimal(g.qMin.toFixed(1))}–${formatDecimal(g.qMax.toFixed(1))}`) },
+        { key: 'd', header: 'Distretto', render: (g) => g.head.districtId ?? '—' },
+        { key: 'a', header: '', render: (g) => <Button variant="secondary" {...(g.blocked ? { disabledReason: g.blocked } : {})} onClick={() => { setDone(null); reset(); setP({ kind: 'sell', group: g, qty: String(Math.floor(g.qty * 1000) / 1000) }); }}>Vendi</Button> }]} />
+      {v.demand.length ? <p className="oe-meta">Domanda NPC dell’annata: {v.demand.map((d) => `${d.districtId} ${LABEL[d.product] ?? d.product} ${formatDecimal(String(Math.round(d.remaining)))}/${formatDecimal(String(Math.round(d.d0)))} ${u(d.unit)}${d.basis === 'npc_potential' ? ' (potenziale NPC)' : ''}`).join(' · ')}</p> : null}
+      {v.trades.length ? <DataTable caption="Ultimi scambi con gli NPC" rows={v.trades} rowId={(t) => `${t.at}-${t.side}-${t.quantity}-${t.goodsEur}`} columns={[
         { key: 'a', header: 'Data', render: (t) => utc(t.at) }, { key: 's', header: 'Tipo', render: (t) => (t.side === 'buy' ? 'Acquisto' : 'Vendita') }, { key: 'p', header: 'Merce', render: (t) => LABEL[t.product] ?? t.product },
-        { key: 'q', header: 'Quantità', align: 'right', render: (t) => `${formatDecimal(t.quantity.toFixed(0))} ${t.unit === 'l' ? 'L' : 'kg'}` }, { key: 'v', header: 'Importo', align: 'right', render: (t) => <Money value={t.goodsEur} /> }]} /> : null}
-      {done ? <Banner tone="success">{done}</Banner> : null}
-      <ConfirmDialog open={!!p} title={p?.kind === 'buy' ? 'Acquisto dagli NPC (alpha)' : 'Vendita agli NPC (alpha)'} submitting={busy} confirmLabel="Conferma" confirmDisabledReason={!quote ? 'Calcola prima il preventivo' : undefined}
+        { key: 'q', header: 'Quantità', align: 'right', render: (t) => `${fq(t.quantity)} ${u(t.unit)}` }, { key: 'v', header: 'Importo', align: 'right', render: (t) => <Money value={t.goodsEur} /> }]} /> : null}
+      {done ? <Banner tone="success" title={done.text}>{done.lines ? <ul className="oe-meta">{done.lines.map((x) => <li key={x.lotId}>{x.lotId.slice(0, 8)}: {x.ok ? `${fq(x.quantity)} ${u(done.unit ?? 'kg')} → ${x.goodsEur} €` : `non venduto — ${x.error}`}</li>)}</ul> : null}</Banner> : null}
+      <ConfirmDialog open={!!p} title={p?.kind === 'buy' ? 'Acquisto dagli NPC (alpha)' : 'Vendita agli NPC (alpha)'} submitting={busy} confirmLabel="Conferma" confirmDisabledReason={!quoted ? 'Calcola prima il preventivo' : undefined}
         summary={<div className="oe-stack">
-          <FormField label={p?.kind === 'sell' && p.lot.unit === 'l' ? 'Quantità (L)' : 'Quantità (kg)'} value={qty} inputMode="decimal" onChange={(x) => { if (p) setP({ ...p, qty: x } as Pending); setQuote(null); }} />
-          {p?.kind === 'buy' && p.offer.product === 'fresh_table' ? <label>Calibro <select value={p.category} onChange={(e) => { setP({ ...p, category: e.target.value }); setQuote(null); }}><option value="table_large">grande</option><option value="table_medium">medio</option><option value="table_small">piccolo</option></select></label> : null}
+          {p?.kind === 'sell' ? <p className="oe-meta">{describe(p.group.head)} · {p.group.lots.length} lotti · disponibili {fq(p.group.qty)} {u(p.group.head.unit)}. Il server ripartisce la quantità fra i lotti ({p.group.head.product?.startsWith('fresh') ? 'prima la qualità corrente più bassa' : 'prima i più vecchi'}); ogni lotto resta tracciato.</p> : null}
+          <FormField label={p?.kind === 'sell' && p.group.head.unit === 'l' ? 'Quantità (L)' : 'Quantità (kg)'} value={qty} inputMode="decimal" onChange={(x) => { if (p) setP({ ...p, qty: x } as Pending); reset(); }} />
+          {p?.kind === 'sell' ? <div><Button variant="secondary" onClick={() => { setP({ ...p, qty: String(Math.floor(p.group.qty * 1000) / 1000) }); reset(); }}>Tutto il gruppo</Button></div> : null}
+          {p?.kind === 'buy' && p.offer.product === 'fresh_table' ? <label>Calibro <select value={p.category} onChange={(e) => { setP({ ...p, category: e.target.value }); reset(); }}><option value="table_large">grande</option><option value="table_medium">medio</option><option value="table_small">piccolo</option></select></label> : null}
           <div><Button variant="secondary" {...(qOk ? {} : { disabledReason: 'Indica la quantità' })} onClick={() => { if (p) void doQuote(p); }}>Calcola preventivo</Button></div>
-          {quote ? <p>{p?.kind === 'buy' ? <>Merce <Money value={String(quote.goodsEur)} /> + trasporto locale <Money value={String(quote.freightEur)} /> = <strong><Money value={String(quote.totalEur)} /></strong> (media {formatDecimal(String(quote.avgEurKg))} €/kg, Pbase {formatDecimal(String(quote.pBaseEurKg))})</>
-            : <>Incasso <strong><Money value={String(quote.goodsEur)} /></strong> (media {formatDecimal(String(quote.avgEur))} €, Pbase {formatDecimal(String(quote.pBaseEur))}), ritiro presso il venditore</>}</p> : null}
+          {buyQ ? <>
+            <p>Merce <Money value={buyQ.goodsEur} /> + trasporto locale <Money value={buyQ.freightEur} /> = <strong><Money value={buyQ.totalEur} /></strong> (media {formatDecimal(buyQ.avgEurKg)} €/kg, Pbase {formatDecimal(buyQ.pBaseEur)})</p>
+            <p className="oe-meta">Lavorazione ({buyQ.processing.family}): capacità {formatDecimal(String(Math.round(buyQ.processing.ratePerRealH)))} kg/h, coda {formatDecimal(String(Math.round(buyQ.processing.queueKg)))} kg, attesa stimata {buyQ.processing.waitRealH === null ? '—' : `${formatDecimal(buyQ.processing.waitRealH.toFixed(1))} h`} (finestra residua {formatDecimal(buyQ.processing.windowLeftH.toFixed(1))} h); costo di lavorazione stimato <Money value={buyQ.processing.processEur} /> ({formatDecimal(buyQ.processing.processEurPerKg)} €/kg); liquidità necessaria <Money value={buyQ.processing.cashNeededEur} />, disponibile <Money value={buyQ.processing.ownCashEur} />; perdita di qualità in attesa {buyQ.processing.qualityLossPoints === null ? '—' : `${formatDecimal(buyQ.processing.qualityLossPoints.toFixed(2))} punti`}. {buyQ.processing.note}.</p>
+            {buyQ.processing.risks.length ? <Banner tone="warning" title="Rischi">{buyQ.processing.risks.map((r) => <div key={r}>{r}</div>)}</Banner> : null}
+          </> : null}
+          {sellQ ? <>
+            <p>Incasso <strong><Money value={sellQ.totalEur} /></strong> per {fq(sellQ.sold)} {u(sellQ.unit)}, ritiro presso il venditore</p>
+            <ul className="oe-meta">{sellQ.lines.map((x) => <li key={x.lotId}>{x.lotId.slice(0, 8)} · Q {formatDecimal(x.quality.toFixed(1))}: {x.ok ? `${fq(x.quantity)} ${u(sellQ.unit)} a ${formatDecimal(String(x.avgEur))} € → ${x.goodsEur} €` : `escluso — ${x.error}`}</li>)}</ul>
+          </> : null}
           {err ? <Banner tone="danger" role="alert">{err}</Banner> : null}
         </div>}
-        onCancel={() => { setP(null); setQuote(null); setErr(null); }} onConfirm={() => void commit()} />
+        onCancel={() => { setP(null); reset(); }} onConfirm={() => void commit()} />
     </Card>
   );
 }

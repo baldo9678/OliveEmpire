@@ -7,14 +7,14 @@ import { ALPHA_NPC_SCENARIOS, alphaPbase, freshQualityMultiplier, npcDemandTotal
 const reg = loadBalance(); const pb = D(1);
 describe('Mercato NPC sperimentale (alpha)', () => {
   it('scenari: base approvato e alternativi documentati', () => {
-    expect(ALPHA_NPC_SCENARIOS.base).toEqual({ k: 1, f: 0.1, m: 1, scenario: 'base' });
+    expect(ALPHA_NPC_SCENARIOS.base).toEqual({ k: 1, f: 0.1, m: 1, lambda: 1, lambdaSemi: 1, scenario: 'base' });
     expect(Object.keys(ALPHA_NPC_SCENARIOS)).toEqual(['base', 'offerta_bassa', 'offerta_alta', 'domanda_bassa', 'domanda_alta']);
   });
-  it('Pbase dal registro: fresco con nodi di qualità (1 a Q85), sfuso = (materia prima + molitura) × densità / quota olio', () => {
+  it('Pbase dal registro: fresco con nodi di qualità (1 a Q85), sfuso = ancora seed_bulk_Q90 della cultivar (DEC-242, M12-B02)', () => {
     expect(freshQualityMultiplier(reg, 85)).toBeCloseTo(1, 9);
     expect(alphaPbase(reg, 'fresh_oil', 'Coratina', 85)!.toNumber()).toBeCloseTo(0.795, 9);
     expect(alphaPbase(reg, 'fresh_table', 'Coratina', 85)).toBeNull(); // cultivar senza prezzo da mensa
-    expect(alphaPbase(reg, 'bulk_oil', 'Coratina')!.toNumber()).toBeCloseTo((0.795 + 0.095) * 0.916 / 0.22, 9);
+    expect(alphaPbase(reg, 'bulk_oil', 'Coratina')!.toNumber()).toBeCloseTo(5.2077, 9); // M12-B02: ancora seed_bulk_Q90 (DEC-242)
   });
   it('offerta: ≥ Pbase, crescente col consumo, alla guardia superiore a riserva quasi esaurita', () => {
     const t1 = npcSupplyTotal(reg, 'fresh_oil', pb, 10000, 10000, 1000).toNumber();

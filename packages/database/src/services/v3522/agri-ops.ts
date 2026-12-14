@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
-import { D, toMoneyString } from '@olive/simulation';
+import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
   ACCOUNT, ATTACHMENT_OF, METHOD_INDEX, plotAge, carrierLitres, classifyHarvest, cropModel, ctEquivalentAttachment, ctTariffEurHa,
   cultivarHarvestWindows, cultivarOperationWindows, edfPlanWithExclusions, electricTeam, eventSpec, harvestCompatible, isTractor,
@@ -536,6 +536,16 @@ const workedMidpointH = (segs: Array<{ from: string; to: string }>, seasonStart:
   return w > 0 ? m / w : 0;
 };
 
+/**
+ * M12-B02 (integrità): differenza al centesimo fra i conti di magazzino (1200–1230) e il valore dei lotti non esauriti
+ * (4 decimali). Chiamata dopo un'uscita di magazzino, restituisce l'importo da registrare perché lotti e conti restino
+ * allineati anche quando l'uscita esaurisce un lotto; richiede il blocco della cassa dell'azienda (serializzazione).
+ */
+export async function inventoryOutflowCents(tx: Tx, companyId: string): Promise<Decimal> {
+  const m = await one<{ lots: string; acc: string }>(tx, `SELECT (SELECT coalesce(sum(book_value),0) FROM inventory_lots WHERE company_id = $1 AND status <> 'depleted')::text AS lots,
+    (SELECT coalesce(sum(balance),0) FROM accounts WHERE company_id = $1 AND code IN ('1200','1210','1220','1230'))::text AS acc`, [companyId]);
+  return D(m.acc).minus(m.lots).toDecimalPlaces(2);
+}
 export async function completePass(tx: Tx, passId: string, at: Date): Promise<void> {
   const p = await lockPass(tx, passId);
   if (!p || p.status !== 'running') return;
@@ -549,8 +559,11 @@ export async function completePass(tx: Tx, passId: string, at: Date): Promise<vo
     matValue = matValue.plus(r.value);
   }
   if (matValue.gt(0)) {
-    await postEntry(tx, { companyId: p.company_id, eventId: ev, postingKey: 'materials', effectiveAt: at, description: `Materiali ${p.detail.sku} passaggio ${p.pass_id}`,
-      lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: toMoneyString(matValue.toDecimalPlaces(2)) }, { accountCode: INVENTORY_ACCOUNT, credit: toMoneyString(matValue.toDecimalPlaces(2)) }] });
+    // M12-B02: importo al centesimo pari alla riduzione dei lotti (valori a 4 decimali) rispetto ai conti di magazzino
+    await lockOwnCash(tx, p.company_id);
+    const amount = await inventoryOutflowCents(tx, p.company_id);
+    if (amount.gt(0)) await postEntry(tx, { companyId: p.company_id, eventId: ev, postingKey: 'materials', effectiveAt: at, description: `Materiali ${p.detail.sku} passaggio ${p.pass_id}`,
+      lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: toMoneyString(amount) }, { accountCode: INVENTORY_ACCOUNT, credit: toMoneyString(amount) }] });
   }
   // costo di lavorazione (mezzi propri a ore effettive o tariffa CT); la raccolta capitalizza per tranche nei lotti
   const capitalized = D((p.detail.capitalizedEur as string | undefined) ?? 0);
@@ -614,9 +627,12 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
     const conformKg = split.tableLarge + split.tableMedium + split.tableSmall + split.oil;
     const classes: Array<[string, number, number | null]> = [['table_large', split.tableLarge, split.qTable], ['table_medium', split.tableMedium, split.qTable], ['table_small', split.tableSmall, split.qTable], ['oil', split.oil, split.qOil]];
     const ev = `agri-harvest:${p.id}:${at.toISOString()}`;
-    for (const [cat, kg, q] of classes) {
-      if (kg <= 1e-6) continue;
-      const value = conformKg > 0 ? trancheCost.times(kg).div(conformKg).toDecimalPlaces(4) : D(0);
+    // M12-B02: l'ultima classe prende il resto, così la somma dei valori dei lotti è esattamente il costo registrato in 1200
+    const live = classes.filter(([, kg]) => kg > 1e-6); let allocated = D(0);
+    for (const [cat, kg, q] of live) {
+      const last = cat === live[live.length - 1]![0];
+      const value = conformKg > 0 ? (last ? trancheCost.minus(allocated) : trancheCost.times(kg).div(conformKg).toDecimalPlaces(4)) : D(0);
+      allocated = allocated.plus(value);
       const lot = await one<{ id: string }>(tx,
         `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, attributes)
          VALUES ($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$8,$10,$11,$12) RETURNING id`,
@@ -632,6 +648,20 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
       await postEntry(tx, { companyId: p.company_id, eventId: ev, postingKey: 'harvest', effectiveAt: at, description: `Raccolta ${take.toFixed(1)} kg (${p.detail.method})`,
         lines: [{ accountCode: INVENTORY_ACCOUNT, debit: toMoneyString(trancheCost) }, { accountCode: ACCOUNT.CASH, credit: toMoneyString(trancheCost) }] });
       capitalized = capitalized.plus(trancheCost);
+    }
+    // M12-B02 (DEC-249): scarto di cernita nel registro quantitativo a valore zero (il costo di raccolta resta sui kg conformi);
+    // solo se l'intera tranche è non conforme il costo capitalizzato è una perdita (DEC-248: merce non recuperabile, 5800).
+    const rejectKg = take - conformKg;
+    if (rejectKg > 1e-6) {
+      const lossEur = conformKg > 0 ? D(0) : trancheCost;
+      const rl = await one<{ id: string }>(tx,
+        `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, status, attributes)
+         VALUES ($1,$2,$3,'FRESH_OLIVES','reject','kg',0,0,0,$4,0,$4,$5,$6,'scrapped',$7) RETURNING id`,
+        [p.world_id, p.company_id, loc, at, plot.cultivar, p.season_no, JSON.stringify({ plotId: p.plot_id, passId: p.id, reason: 'scarto di cernita', rejectKg })]);
+      await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'harvest',$5,$6,0,$7),($1,$2,$3,$4,'scrap',$8,$9,0,$7)`,
+        [p.world_id, p.company_id, ev, rl.id, rejectKg.toFixed(6), lossEur.toFixed(4), at, (-rejectKg).toFixed(6), lossEur.negated().toFixed(4)]);
+      if (lossEur.gt(0)) await postEntry(tx, { companyId: p.company_id, eventId: `${ev}:scarto`, postingKey: 'write_off', effectiveAt: at, description: `Tranche interamente non conforme: ${rejectKg.toFixed(1)} kg scartati`,
+        lines: [{ accountCode: '5800', debit: toMoneyString(lossEur) }, { accountCode: INVENTORY_ACCOUNT, credit: toMoneyString(lossEur) }] });
     }
     await tx.query(`INSERT INTO agri_harvest_tranches(pass_ref, plot_id, season_no, at, kg, table_large, table_medium, table_small, oil, reject, q_table, q_oil, weight_g, cost_eur)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, [p.id, p.plot_id, p.season_no, at, take.toFixed(6), split.tableLarge.toFixed(6), split.tableMedium.toFixed(6), split.tableSmall.toFixed(6),

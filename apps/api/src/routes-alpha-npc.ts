@@ -32,4 +32,11 @@ export function registerAlphaNpcRoutes(app: FastifyInstance, d: { pool: pg.Pool;
     const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Sell.parse(req.body);
     const r = await v3522.npcSell(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
   });
+  // M12-B02: vendita massiva da un gruppo di lotti omogenei, quantità a scelta, allocazione automatica, esito per lotto
+  const Batch = z.object({ groupKey: z.string().optional(), lotIds: z.array(z.string().uuid()).optional(), quantity: z.number().positive(), expectedTotalEur: z.string().optional() }).refine((x) => !!x.groupKey || !!x.lotIds?.length, 'groupKey o lotIds');
+  app.post('/api/v1/alpha/npc-market/sell-batch/quote', async (req) => { const b = Batch.parse(req.body); return v3522.npcSellBatch(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
+  app.post('/api/v1/alpha/npc-market/sell-batch', async (req, reply) => {
+    const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Batch.parse(req.body);
+    const r = await v3522.npcSellBatch(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(201).send(r);
+  });
 }

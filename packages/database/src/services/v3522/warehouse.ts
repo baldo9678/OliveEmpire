@@ -285,7 +285,9 @@ export async function lotExpiry(q: Queryable, worldId: string, companyId: string
   }
   if (l.product_code === 'OIL') {
     return { ...base, kind: 'oil', q: Number(l.quality_score), qSnapshot: Number(l.quality_score), class: (l.attributes.cls as string | undefined) ?? null, expiry: { state: l.expires_at ? (now >= l.expires_at ? 'expired' : 'ok') : 'no_expiry', discount: 0 },
-      scrap: { allowed: false, reason: 'Olio sfuso: declassamento automatico per analisi (OE-066); scadenza di confezione dal registro con il confezionamento' }, notes: ['Classe e Q dall’analisi del server con la conservazione reale (OE-066).'] };
+      scrap: l.category_code === 'lampante' && !l.attributes.pack
+        ? { allowed: true, reason: 'Lampante: non vendibile per consumo alimentare e senza sbocco industriale approvato (DEC-247); lo scarto registra la perdita al costo storico (DEC-248)' }
+        : { allowed: false, reason: 'Olio sfuso: declassamento automatico per analisi (OE-066); scadenza di confezione dal registro con il confezionamento' }, notes: ['Classe e Q dall’analisi del server con la conservazione reale (OE-066).'] };
   }
   return { ...base, kind: 'other', q: Number(l.quality_score), qSnapshot: null, class: null, expiry: { state: l.expires_at ? (now >= l.expires_at ? 'expired' : 'ok') : 'no_expiry', discount: 0 }, scrap: { allowed: false, reason: 'Nessuna scadenza per questo lotto' }, notes: [] };
 }
@@ -293,10 +295,20 @@ export async function lotExpiry(q: Queryable, worldId: string, companyId: string
 export async function scrapExpiredLot(pool: pg.Pool, i: { worldId: string; companyId: string; lotId: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
-    const l = await maybeOne<{ id: string; product_code: string; quantity: string; reserved_quantity: string; book_value: string; status: string; produced_at: Date; expires_at: Date | null; attributes: Record<string, unknown> }>(tx,
-      `SELECT id, product_code, quantity::text, reserved_quantity::text, book_value::text, status::text AS status, produced_at, expires_at, attributes FROM inventory_lots WHERE id = $1 AND company_id = $2 FOR UPDATE`, [i.lotId, i.companyId]);
+    const l = await maybeOne<{ id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; book_value: string; status: string; produced_at: Date; expires_at: Date | null; attributes: Record<string, unknown> }>(tx,
+      `SELECT id, product_code, category_code, quantity::text, reserved_quantity::text, book_value::text, status::text AS status, produced_at, expires_at, attributes FROM inventory_lots WHERE id = $1 AND company_id = $2 FOR UPDATE`, [i.lotId, i.companyId]);
     if (!l) throw new DomainError('NOT_FOUND', 'Lotto inesistente');
     if (l.status !== 'available') return { scrapped: false };
+    // M12-B02 (DEC-248): merce non recuperabile = mensa scaduta oppure olio sfuso lampante (non alimentare, nessuno sbocco approvato)
+    const lampante = l.product_code === 'OIL' && l.category_code === 'lampante' && !l.attributes.pack;
+    if (lampante) {
+      if (D(l.reserved_quantity).gt(0)) throw blockedError('RESERVED', 'Lotto impegnato: rilascia prima le riserve');
+      const ev = `oil-writeoff:${l.id}`;
+      await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'scrap',$5,$6,0,$7)`, [i.worldId, i.companyId, ev, l.id, D(l.quantity).neg().toString(), D(l.book_value).neg().toString(), i.now]);
+      await tx.query(`UPDATE inventory_lots SET quantity = 0, book_value = 0, status = 'scrapped' WHERE id = $1`, [l.id]);
+      if (D(l.book_value).gt(0)) await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'write_off', effectiveAt: i.now, description: 'Perdita: olio lampante non recuperabile (costo storico)', lines: [{ accountCode: '5800', debit: money(D(l.book_value)) }, { accountCode: INVENTORY_ACCOUNT, credit: money(D(l.book_value)) }] });
+      return { scrapped: true, writeOffEur: money(D(l.book_value)) };
+    }
     if (l.product_code !== 'TABLE_OLIVES' || !l.attributes.method || tableExpiry(w.reg, w.clock, String(l.attributes.method), l.produced_at, l.expires_at, i.now).state !== 'expired') throw blockedError('NOT_EXPIRED', 'Scarto solo per lotti mensa scaduti');
     if (D(l.reserved_quantity).gt(0)) throw blockedError('RESERVED', 'Lotto impegnato: rilascia prima le riserve');
     const ev = `pkg-scrap:${l.id}`;

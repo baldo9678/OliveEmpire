@@ -1,0 +1,62 @@
+{
+ "generatedBy": "tests/integration/m12-b02-playtest-ab.test.ts",
+ "climate": "SINTETICO DI TEST",
+ "ownerReference": {
+  "avgWeightG": 6.86,
+  "harvestedKg": 31796,
+  "oilKg": 31350,
+  "qOil": 95
+ },
+ "windows": {
+  "table": [
+   96,
+   134
+  ],
+  "oil": [
+   120,
+   168
+  ]
+ },
+ "A_preview": {
+  "weightG": 2.54,
+  "kgTarget": 6570,
+  "tableShare": 0.019,
+  "oilShare": 0.967,
+  "rejectShare": 0.014,
+  "minTableWeightG": 3.85
+ },
+ "B_preview": {
+  "weightG": 7.32,
+  "kgTarget": 60549,
+  "tableShare": 0.931,
+  "oilShare": 0.055,
+  "rejectShare": 0.014,
+  "minTableWeightG": 3.85
+ },
+ "A_harvest": {
+  "tranches": 2,
+  "harvestedKg": 6570,
+  "avgWeightG": 2.54,
+  "weightRangeG": [
+   2.54,
+   2.54
+  ],
+  "tableKg": 123,
+  "oilKg": 6355,
+  "rejectKg": 92,
+  "tableShare": 0.019
+ },
+ "B_harvest": {
+  "tranches": 8,
+  "harvestedKg": 60549,
+  "avgWeightG": 7.32,
+  "weightRangeG": [
+   7.32,
+   7.32
+  ],
+  "tableKg": 56395,
+  "oilKg": 3306,
+  "rejectKg": 848,
+  "tableShare": 0.931
+ }
+}

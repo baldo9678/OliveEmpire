@@ -1,4 +1,6 @@
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
 import { drainDue, many, one, v3522, V3522_ENGINE_VERSION, type Pool } from '@olive/database';
@@ -127,7 +129,7 @@ describe('Simulazione alpha di 3 annate', () => {
       }
     }
     const notes = Object.fromEntries(cos.map((c) => [c.name, c.notes]));
-    writeFileSync('docs/M12_B01_Simulazione_Alpha.json', JSON.stringify({ generatedBy: 'tests/integration/m12-b01-sim-alpha.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', npcMarket: { k: 1, f: 0.1, m: 1 }, report, notes }, null, 1));
+    writeFileSync(join(tmpdir(), 'M12_B01_Simulazione_Alpha.rerun.json') /* M12-B02: il documento B01 resta come registrato; il collaudo corrente è m12-b02-sim-5-modelli */, JSON.stringify({ generatedBy: 'tests/integration/m12-b01-sim-alpha.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', npcMarket: { k: 1, f: 0.1, m: 1 }, report, notes }, null, 1));
     for (const c of cos) for (const x of report[c.name]!.seasons) expect(x.reconciliation).toBe(true);
   }, 3_600_000);
 });
