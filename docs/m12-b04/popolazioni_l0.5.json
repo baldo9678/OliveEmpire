@@ -1,0 +1,1984 @@
+{
+ "generatedBy": "scripts/m12/b04-population.ts",
+ "params": {
+  "k": 1,
+  "f": 0.1,
+  "m": 1.2,
+  "lambda": 0.5,
+  "lambdaSemi": 0.5
+ },
+ "measuredFrom": "docs/m12-b03/final10/A_m1.2_l0.25.json (annata 3)",
+ "measures": {
+  "farmHa": 10,
+  "poHarvestKg": 60449,
+  "pmHarvestKg": 58939,
+  "pmTableShare": 0.9399039685098153,
+  "frReserveKg": 782143,
+  "frYieldLkg": 0.2486,
+  "frProcessEurKg": 0.14,
+  "frQualityFactor": 1.1748498005112524,
+  "frFixedEur": 28890.68,
+  "stReserveKg": 782143,
+  "stMaxKg": 54000,
+  "stYield": 0.9,
+  "stProcessEurKg": 0.315,
+  "stFixedEur": 26574,
+  "poCostEur": 33849.509999999995,
+  "pmCostEur": 68723.94
+ },
+ "runs": [
+  {
+   "mix": "equilibrata",
+   "N": 1,
+   "population": {
+    "PO": 0,
+    "PM": 0,
+    "FR": 1,
+    "ST": 0,
+    "IN": 0,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48685000,
+    "allocatedKg": 782143,
+    "capAllocatedPct": 0.01606537948033275,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5846452,
+     "soldL": 85021,
+     "consumedPct": 0.014542358426620109,
+     "avgEurL": 6.019990543535024,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "boughtKg": 342000,
+     "avgEurKg": 0.9639754678362573,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": null,
+    "marginPerCompany": {
+     "PO": null,
+     "FR": 105376.53000000003,
+     "IN": null
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32830000,
+    "capAllocatedPct": 0,
+    "semi": {
+     "d0Kg": 16415000,
+     "soldKg": 0,
+     "consumedPct": 0,
+     "avgEurKg": null,
+     "pRefEurKg": 3.8239,
+     "hhi": 0
+    },
+    "freshBuy": {
+     "avgEurKg": null,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null
+    },
+    "marginPerCompany": {
+     "PM": null,
+     "ST": null
+    },
+    "lossMaking": {
+     "PM": 0,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 0,
+    "privateNeedL": 210000,
+    "soldL": 0,
+    "saturationPct": 0,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 5,
+   "population": {
+    "PO": 2,
+    "PM": 1,
+    "FR": 1,
+    "ST": 0,
+    "IN": 1,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48665500,
+    "allocatedKg": 1564286,
+    "capAllocatedPct": 0.03214363358025706,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5844110,
+     "soldL": 178731,
+     "consumedPct": 0.030583050864370034,
+     "avgEurL": 5.912945529016368,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.5011815261657897
+    },
+    "freshBuy": {
+     "boughtKg": 658500,
+     "avgEurKg": 0.9558148974943053,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 217616,
+     "soldKg": 120898,
+     "avgEurKg": 0.626868930834257,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.3289459666600483,
+    "marginPerCompany": {
+     "PO": 4044.0900000000056,
+     "FR": 105373.20000000001,
+     "IN": 129763.98000000003
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 1
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32823000,
+    "capAllocatedPct": 0,
+    "semi": {
+     "d0Kg": 16411500,
+     "soldKg": 0,
+     "consumedPct": 0,
+     "avgEurKg": null,
+     "pRefEurKg": 3.8239,
+     "hhi": 0
+    },
+    "freshBuy": {
+     "avgEurKg": null,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 70727,
+     "soldKg": 55397,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": null
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 1,
+    "privateNeedL": 210000,
+    "soldL": 15000,
+    "saturationPct": 0.07142857142857142,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 10,
+   "population": {
+    "PO": 3,
+    "PM": 1,
+    "FR": 2,
+    "ST": 1,
+    "IN": 2,
+    "PK": 1,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48652500,
+    "allocatedKg": 3128572,
+    "capAllocatedPct": 0.06430444478700992,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5842549,
+     "soldL": 333099,
+     "consumedPct": 0.057012553181850875,
+     "avgEurL": 5.739663403996314,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.25333840953101844
+    },
+    "freshBuy": {
+     "boughtKg": 1219000,
+     "avgEurKg": 0.9412979491386382,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 362694,
+     "soldKg": 181347,
+     "avgEurKg": 0.6448412160112933,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2964567331273449,
+    "marginPerCompany": {
+     "PO": 5130.496666666672,
+     "FR": 75440.745,
+     "IN": 121351.47
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 1
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32823000,
+    "capAllocatedPct": 0.023829113731225055,
+    "semi": {
+     "d0Kg": 16411500,
+     "soldKg": 48600,
+     "consumedPct": 0.002961338086098163,
+     "avgEurKg": 3.816824279835391,
+     "pRefEurKg": 3.8239,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 70727,
+     "soldKg": 55397,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": 37692.22
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 3,
+    "privateNeedL": 210000,
+    "soldL": 45000,
+    "saturationPct": 0.21428571428571427,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 1,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 25,
+   "population": {
+    "PO": 8,
+    "PM": 3,
+    "FR": 5,
+    "ST": 2,
+    "IN": 4,
+    "PK": 2,
+    "DI": 1
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48607000,
+    "allocatedKg": 7039287,
+    "capAllocatedPct": 0.14482043738556175,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5837085,
+     "soldL": 620082,
+     "consumedPct": 0.1062314441821137,
+     "avgEurL": 5.427163743103586,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.11595232257015348
+    },
+    "freshBuy": {
+     "boughtKg": 2252500,
+     "avgEurKg": 0.9171276847946724,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 870466,
+     "soldKg": 483592,
+     "avgEurKg": 0.6268689101556684,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.29025877463900407,
+    "marginPerCompany": {
+     "PO": 4044.0887500000044,
+     "FR": 56375.58800000001,
+     "IN": 68240.705
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 2
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32809000,
+    "capAllocatedPct": 0.04767856380871102,
+    "semi": {
+     "d0Kg": 16404500,
+     "soldKg": 97200,
+     "consumedPct": 0.005925203450272791,
+     "avgEurKg": 3.8097461934156374,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.5
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 212180,
+     "soldKg": 166191,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000002,
+     "ST": 37348.22499999999
+    },
+    "lossMaking": {
+     "PM": 2,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 6,
+    "privateNeedL": 210000,
+    "soldL": 90000,
+    "saturationPct": 0.42857142857142855,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 2,
+     "distributors": 1,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 50,
+   "population": {
+    "PO": 15,
+    "PM": 5,
+    "FR": 10,
+    "ST": 5,
+    "IN": 8,
+    "PK": 5,
+    "DI": 2
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48535500,
+    "allocatedKg": 14078574,
+    "capAllocatedPct": 0.29006755879716906,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5828499,
+     "soldL": 867015,
+     "consumedPct": 0.14875448804936592,
+     "avgEurL": 5.167787848788257,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.0715899337319171
+    },
+    "freshBuy": {
+     "boughtKg": 3004000,
+     "avgEurKg": 0.8940643109187748,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 1668392,
+     "soldKg": 906735,
+     "avgEurKg": 0.6308044136379427,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2632598972808321,
+    "marginPerCompany": {
+     "PO": 4281.986000000004,
+     "FR": 7540.889999999999,
+     "IN": 55035.27625
+    },
+    "lossMaking": {
+     "FR": 6,
+     "IN": 0,
+     "PO": 4
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32795000,
+    "capAllocatedPct": 0.1192472937947858,
+    "semi": {
+     "d0Kg": 16397500,
+     "soldKg": 243000,
+     "consumedPct": 0.01481933221527672,
+     "avgEurKg": 3.7885265843621396,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.20000000000000004
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 353634,
+     "soldKg": 276985,
+     "avgEurKg": 1.1286631045002435
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000001,
+     "ST": 36316.952
+    },
+    "lossMaking": {
+     "PM": 3,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 13,
+    "privateNeedL": 210000,
+    "soldL": 195000,
+    "saturationPct": 0.9285714285714286,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 5,
+     "distributors": 2,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 100,
+   "population": {
+    "PO": 30,
+    "PM": 10,
+    "FR": 20,
+    "ST": 10,
+    "IN": 15,
+    "PK": 10,
+    "DI": 5
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48392500,
+    "allocatedKg": 27375005,
+    "capAllocatedPct": 0.5656869349589296,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5811326,
+     "soldL": 1015838,
+     "consumedPct": 0.17480312543472637,
+     "avgEurL": 5.013723334539379,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.05175424579735386
+    },
+    "freshBuy": {
+     "boughtKg": 3179500,
+     "avgEurKg": 0.895109281333543,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 3264246,
+     "soldKg": 1813470,
+     "avgEurKg": 0.6268689253199665,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.26824035601357643,
+    "marginPerCompany": {
+     "PO": 4044.0896666666736,
+     "FR": 3077.9250000000025,
+     "IN": 6305.532000000006
+    },
+    "lossMaking": {
+     "FR": 13,
+     "IN": 10,
+     "PO": 9
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32760000,
+    "capAllocatedPct": 0.2387493894993895,
+    "semi": {
+     "d0Kg": 16380000,
+     "soldKg": 486000,
+     "consumedPct": 0.02967032967032967,
+     "avgEurKg": 3.7531660905349793,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.10000000000000003
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666666,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 707268,
+     "soldKg": 553970,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000003,
+     "ST": 34598.43199999999
+    },
+    "lossMaking": {
+     "PM": 7,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 25,
+    "privateNeedL": 210000,
+    "soldL": 210000,
+    "saturationPct": 1,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 10,
+     "distributors": 5,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "equilibrata",
+   "N": 250,
+   "population": {
+    "PO": 75,
+    "PM": 25,
+    "FR": 50,
+    "ST": 25,
+    "IN": 38,
+    "PK": 25,
+    "DI": 12
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 47950500,
+    "allocatedKg": 47950500,
+    "capAllocatedPct": 1,
+    "reserveZeroShare": 0.29545454545454547,
+    "bulk": {
+     "d0L": 5758248,
+     "soldL": 1328658,
+     "consumedPct": 0.23074000208381573,
+     "avgEurL": 4.695170185635982,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.0341759313631074
+    },
+    "freshBuy": {
+     "boughtKg": 3047500,
+     "avgEurKg": 0.8923279606234616,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 8196884,
+     "soldKg": 4533675,
+     "avgEurKg": 0.6276712666876209,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2646566939358408,
+    "marginPerCompany": {
+     "PO": 4092.590400000006,
+     "FR": -21102.485400000016,
+     "IN": -75.50342105263056
+    },
+    "lossMaking": {
+     "FR": 46,
+     "IN": 30,
+     "PO": 22
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32655000,
+    "capAllocatedPct": 0.5987926810595621,
+    "semi": {
+     "d0Kg": 16327500,
+     "soldKg": 1215000,
+     "consumedPct": 0.07441433164905834,
+     "avgEurKg": 3.647173069958848,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.039999999999999994
+    },
+    "freshBuy": {
+     "avgEurKg": 1.930026666666666,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 1768170,
+     "soldKg": 1384925,
+     "avgEurKg": 1.1286631189414589
+    },
+    "marginPerCompany": {
+     "PM": -6199.389199999998,
+     "ST": 29447.171199999993
+    },
+    "lossMaking": {
+     "PM": 16,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 63,
+    "privateNeedL": 210000,
+    "soldL": 210000,
+    "saturationPct": 1,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 25,
+     "distributors": 12,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 1,
+   "population": {
+    "PO": 0,
+    "PM": 0,
+    "FR": 1,
+    "ST": 0,
+    "IN": 0,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48685000,
+    "allocatedKg": 782143,
+    "capAllocatedPct": 0.01606537948033275,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5846452,
+     "soldL": 85021,
+     "consumedPct": 0.014542358426620109,
+     "avgEurL": 6.019990543535024,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "boughtKg": 342000,
+     "avgEurKg": 0.9639754678362573,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": null,
+    "marginPerCompany": {
+     "PO": null,
+     "FR": 105376.53000000003,
+     "IN": null
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32830000,
+    "capAllocatedPct": 0,
+    "semi": {
+     "d0Kg": 16415000,
+     "soldKg": 0,
+     "consumedPct": 0,
+     "avgEurKg": null,
+     "pRefEurKg": 3.8239,
+     "hhi": 0
+    },
+    "freshBuy": {
+     "avgEurKg": null,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null
+    },
+    "marginPerCompany": {
+     "PM": null,
+     "ST": null
+    },
+    "lossMaking": {
+     "PM": 0,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 0,
+    "privateNeedL": 210000,
+    "soldL": 0,
+    "saturationPct": 0,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 5,
+   "population": {
+    "PO": 1,
+    "PM": 0,
+    "FR": 2,
+    "ST": 1,
+    "IN": 1,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48672000,
+    "allocatedKg": 2346429,
+    "capAllocatedPct": 0.04820901134122288,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5844891,
+     "soldL": 251073,
+     "consumedPct": 0.04295603266436555,
+     "avgEurL": 5.8313452892410735,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.3391763519915542
+    },
+    "freshBuy": {
+     "boughtKg": 949500,
+     "avgEurKg": 0.9478574618220115,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 145078,
+     "soldKg": 60449,
+     "avgEurKg": 0.6712163972935863,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2766410645284252,
+    "marginPerCompany": {
+     "PO": 6724.850000000006,
+     "FR": 75452.67000000001,
+     "IN": 151284.81999999995
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32830000,
+    "capAllocatedPct": 0.023824032896740784,
+    "semi": {
+     "d0Kg": 16415000,
+     "soldKg": 48600,
+     "consumedPct": 0.0029607066707279927,
+     "avgEurKg": 3.816825925925926,
+     "pRefEurKg": 3.8239,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null
+    },
+    "marginPerCompany": {
+     "PM": null,
+     "ST": 37692.29999999999
+    },
+    "lossMaking": {
+     "PM": 0,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 1,
+    "privateNeedL": 210000,
+    "soldL": 15000,
+    "saturationPct": 0.07142857142857142,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 10,
+   "population": {
+    "PO": 2,
+    "PM": 1,
+    "FR": 4,
+    "ST": 1,
+    "IN": 2,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48659000,
+    "allocatedKg": 4692858,
+    "capAllocatedPct": 0.09644378223966789,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5843330,
+     "soldL": 457150,
+     "consumedPct": 0.07823451126574736,
+     "avgEurL": 5.603298458227772,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.16748044521248054
+    },
+    "freshBuy": {
+     "boughtKg": 1718000,
+     "avgEurKg": 0.9324108090803259,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 290155,
+     "soldKg": 120898,
+     "avgEurKg": 0.671216314579232,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2611944945010939,
+    "marginPerCompany": {
+     "PO": 6724.845000000005,
+     "FR": 79380.66000000002,
+     "IN": 71827.45000000001
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32823000,
+    "capAllocatedPct": 0.023829113731225055,
+    "semi": {
+     "d0Kg": 16411500,
+     "soldKg": 48600,
+     "consumedPct": 0.002961338086098163,
+     "avgEurKg": 3.816824279835391,
+     "pRefEurKg": 3.8239,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 70727,
+     "soldKg": 55397,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": 37692.22
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 2,
+    "privateNeedL": 210000,
+    "soldL": 30000,
+    "saturationPct": 0.14285714285714285,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 25,
+   "population": {
+    "PO": 4,
+    "PM": 1,
+    "FR": 9,
+    "ST": 4,
+    "IN": 5,
+    "PK": 1,
+    "DI": 1
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48626500,
+    "allocatedKg": 10950002,
+    "capAllocatedPct": 0.22518589657902585,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5839427,
+     "soldL": 782654,
+     "consumedPct": 0.13402919949410305,
+     "avgEurL": 5.256498925648096,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.08158564014607847
+    },
+    "freshBuy": {
+     "boughtKg": 2846000,
+     "avgEurKg": 0.9023221995783556,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 652849,
+     "soldKg": 241796,
+     "avgEurKg": 0.6855958328508329,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.21672636672752266,
+    "marginPerCompany": {
+     "PO": 7594.072500000004,
+     "FR": 29553.796666666665,
+     "IN": 53110.76999999998
+    },
+    "lossMaking": {
+     "FR": 4,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32823000,
+    "capAllocatedPct": 0.09531645492490022,
+    "semi": {
+     "d0Kg": 16411500,
+     "soldKg": 194400,
+     "consumedPct": 0.011845352344392652,
+     "avgEurKg": 3.795618312757201,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.25
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 70727,
+     "soldKg": 55397,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": 36661.61
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 6,
+    "privateNeedL": 210000,
+    "soldL": 90000,
+    "saturationPct": 0.42857142857142855,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 1,
+     "distributors": 1,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 50,
+   "population": {
+    "PO": 8,
+    "PM": 3,
+    "FR": 18,
+    "ST": 7,
+    "IN": 10,
+    "PK": 2,
+    "DI": 2
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48568000,
+    "allocatedKg": 21900004,
+    "capAllocatedPct": 0.4509142645363202,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5832402,
+     "soldL": 939208,
+     "consumedPct": 0.16103285658046448,
+     "avgEurL": 5.094712545315058,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.061256796793747
+    },
+    "freshBuy": {
+     "boughtKg": 3173500,
+     "avgEurKg": 0.8916290909090909,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 1305698,
+     "soldKg": 483592,
+     "avgEurKg": 0.68559587420801,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.20603321670108088,
+    "marginPerCompany": {
+     "PO": 7594.075000000005,
+     "FR": -2005.421111111112,
+     "IN": 31515.629999999994
+    },
+    "lossMaking": {
+     "FR": 12,
+     "IN": 1,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32809000,
+    "capAllocatedPct": 0.1668749733304886,
+    "semi": {
+     "d0Kg": 16404500,
+     "soldKg": 340200,
+     "consumedPct": 0.02073821207595477,
+     "avgEurKg": 3.774422957084068,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.14285714285714285
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 212180,
+     "soldKg": 166191,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000002,
+     "ST": 35631.515714285706
+    },
+    "lossMaking": {
+     "PM": 2,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 12,
+    "privateNeedL": 210000,
+    "soldL": 180000,
+    "saturationPct": 0.8571428571428571,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 2,
+     "distributors": 2,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 100,
+   "population": {
+    "PO": 15,
+    "PM": 5,
+    "FR": 35,
+    "ST": 15,
+    "IN": 20,
+    "PK": 5,
+    "DI": 5
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48457500,
+    "allocatedKg": 43017865,
+    "capAllocatedPct": 0.8877442088428004,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5819132,
+     "soldL": 1086253,
+     "consumedPct": 0.18666919912913374,
+     "avgEurL": 4.944750196291337,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.04687268359356875
+    },
+    "freshBuy": {
+     "boughtKg": 3160500,
+     "avgEurKg": 0.8941501439645628,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 2538858,
+     "soldKg": 906735,
+     "avgEurKg": 0.689670995384539,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.2044791485800238,
+    "marginPerCompany": {
+     "PO": 7840.412000000005,
+     "FR": -12345.440857142858,
+     "IN": 4983.6245000000035
+    },
+    "lossMaking": {
+     "FR": 28,
+     "IN": 13,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32795000,
+    "capAllocatedPct": 0.35774188138435736,
+    "semi": {
+     "d0Kg": 16397500,
+     "soldKg": 729000,
+     "consumedPct": 0.04445799664583016,
+     "avgEurKg": 3.7180451303154998,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.06666666666666667
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666661,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 353634,
+     "soldKg": 276985,
+     "avgEurKg": 1.1286631045002435
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000001,
+     "ST": 32891.55333333333
+    },
+    "lossMaking": {
+     "PM": 3,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 25,
+    "privateNeedL": 210000,
+    "soldL": 210000,
+    "saturationPct": 1,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 5,
+     "distributors": 5,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "industriale",
+   "N": 250,
+   "population": {
+    "PO": 38,
+    "PM": 13,
+    "FR": 88,
+    "ST": 37,
+    "IN": 50,
+    "PK": 12,
+    "DI": 12
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48113000,
+    "allocatedKg": 48113000,
+    "capAllocatedPct": 1,
+    "reserveZeroShare": 0.5507246376811594,
+    "bulk": {
+     "d0L": 5777762,
+     "soldL": 1572383,
+     "consumedPct": 0.2721438798661487,
+     "avgEurL": 4.470088828318667,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.02499799568735084
+    },
+    "freshBuy": {
+     "boughtKg": 3302500,
+     "avgEurKg": 0.8885239545798637,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 6383414,
+     "soldKg": 2297062,
+     "avgEurKg": 0.6888386121053763,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.19968534247448733,
+    "marginPerCompany": {
+     "PO": 7790.095263157901,
+     "FR": -23225.282613636347,
+     "IN": -8534.361399999996
+    },
+    "lossMaking": {
+     "FR": 82,
+     "IN": 45,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32739000,
+    "capAllocatedPct": 0.883939368948349,
+    "semi": {
+     "d0Kg": 16369500,
+     "soldKg": 1798200,
+     "consumedPct": 0.10985063685512692,
+     "avgEurKg": 3.5638186631075524,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.027027027027027018
+    },
+    "freshBuy": {
+     "avgEurKg": 1.930026666666666,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 919448,
+     "soldKg": 720161,
+     "avgEurKg": 1.1286631183860278
+    },
+    "marginPerCompany": {
+     "PM": -6199.389230769231,
+     "ST": 25396.147027027026
+    },
+    "lossMaking": {
+     "PM": 8,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 62,
+    "privateNeedL": 210000,
+    "soldL": 210000,
+    "saturationPct": 1,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 12,
+     "distributors": 12,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 1,
+   "population": {
+    "PO": 0,
+    "PM": 0,
+    "FR": 1,
+    "ST": 0,
+    "IN": 0,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48685000,
+    "allocatedKg": 782143,
+    "capAllocatedPct": 0.01606537948033275,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5846452,
+     "soldL": 85021,
+     "consumedPct": 0.014542358426620109,
+     "avgEurL": 6.019990543535024,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "boughtKg": 342000,
+     "avgEurKg": 0.9639754678362573,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": null,
+    "marginPerCompany": {
+     "PO": null,
+     "FR": 105376.53000000003,
+     "IN": null
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 0
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32830000,
+    "capAllocatedPct": 0,
+    "semi": {
+     "d0Kg": 16415000,
+     "soldKg": 0,
+     "consumedPct": 0,
+     "avgEurKg": null,
+     "pRefEurKg": 3.8239,
+     "hhi": 0
+    },
+    "freshBuy": {
+     "avgEurKg": null,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 0,
+     "soldKg": 0,
+     "avgEurKg": null
+    },
+    "marginPerCompany": {
+     "PM": null,
+     "ST": null
+    },
+    "lossMaking": {
+     "PM": 0,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 0,
+    "privateNeedL": 210000,
+    "soldL": 0,
+    "saturationPct": 0,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 5,
+   "population": {
+    "PO": 3,
+    "PM": 1,
+    "FR": 1,
+    "ST": 0,
+    "IN": 0,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48665500,
+    "allocatedKg": 782143,
+    "capAllocatedPct": 0.01607181679012853,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5844110,
+     "soldL": 85021,
+     "consumedPct": 0.01454818547019963,
+     "avgEurL": 6.019951376833072,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "boughtKg": 342000,
+     "avgEurKg": 0.9639754678362573,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 217616,
+     "soldKg": 181347,
+     "avgEurKg": 0.5434353477035738,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.4205401201326835,
+    "marginPerCompany": {
+     "PO": -999.3866666666618,
+     "FR": 105373.20000000001,
+     "IN": null
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 2
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32823000,
+    "capAllocatedPct": 0,
+    "semi": {
+     "d0Kg": 16411500,
+     "soldKg": 0,
+     "consumedPct": 0,
+     "avgEurKg": null,
+     "pRefEurKg": 3.8239,
+     "hhi": 0
+    },
+    "freshBuy": {
+     "avgEurKg": null,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 70727,
+     "soldKg": 55397,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": null
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 0,
+    "privateNeedL": 210000,
+    "soldL": 0,
+    "saturationPct": 0,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 10,
+   "population": {
+    "PO": 5,
+    "PM": 2,
+    "FR": 1,
+    "ST": 1,
+    "IN": 1,
+    "PK": 0,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48646000,
+    "allocatedKg": 1564286,
+    "capAllocatedPct": 0.032156518521563954,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5841769,
+     "soldL": 177736,
+     "consumedPct": 0.030425087814825474,
+     "avgEurL": 5.9139927152785114,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.5065691199947869
+    },
+    "freshBuy": {
+     "boughtKg": 654500,
+     "avgEurKg": 0.9543540106951871,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 435233,
+     "soldKg": 302245,
+     "avgEurKg": 0.5805724495028868,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.3737815611923003,
+    "marginPerCompany": {
+     "PO": 1245.5140000000058,
+     "FR": 83504.08000000002,
+     "IN": 151278.80000000005
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 2
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32816000,
+    "capAllocatedPct": 0.023834196733300828,
+    "semi": {
+     "d0Kg": 16408000,
+     "soldKg": 48600,
+     "consumedPct": 0.002961969770843491,
+     "avgEurKg": 3.8168228395061727,
+     "pRefEurKg": 3.8239,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 141454,
+     "soldKg": 110794,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.389999999999,
+     "ST": 37692.149999999994
+    },
+    "lossMaking": {
+     "PM": 1,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 1,
+    "privateNeedL": 210000,
+    "soldL": 15000,
+    "saturationPct": 0.07142857142857142,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 0,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 25,
+   "population": {
+    "PO": 13,
+    "PM": 5,
+    "FR": 3,
+    "ST": 1,
+    "IN": 2,
+    "PK": 1,
+    "DI": 0
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48587500,
+    "allocatedKg": 3910715,
+    "capAllocatedPct": 0.08048808850012863,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5834743,
+     "soldL": 395994,
+     "consumedPct": 0.06786835551695394,
+     "avgEurL": 5.669599714897818,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.20355474207656718
+    },
+    "freshBuy": {
+     "boughtKg": 1472000,
+     "avgEurKg": 0.9357974592391304,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 1088082,
+     "soldKg": 785837,
+     "avgEurKg": 0.5720023236370901,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.36379513560204024,
+    "marginPerCompany": {
+     "PO": 727.4584615384665,
+     "FR": 68032.14333333333,
+     "IN": 114190.775
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 6
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32795000,
+    "capAllocatedPct": 0.023849458758957158,
+    "semi": {
+     "d0Kg": 16397500,
+     "soldKg": 48600,
+     "consumedPct": 0.0029638664430553436,
+     "avgEurKg": 3.8168183127572015,
+     "pRefEurKg": 3.8239,
+     "hhi": 1
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 353634,
+     "soldKg": 276985,
+     "avgEurKg": 1.1286631045002435
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000001,
+     "ST": 37691.92999999999
+    },
+    "lossMaking": {
+     "PM": 3,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 3,
+    "privateNeedL": 210000,
+    "soldL": 45000,
+    "saturationPct": 0.21428571428571427,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 1,
+     "distributors": 0,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 50,
+   "population": {
+    "PO": 25,
+    "PM": 10,
+    "FR": 5,
+    "ST": 3,
+    "IN": 5,
+    "PK": 1,
+    "DI": 1
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48490000,
+    "allocatedKg": 7821430,
+    "capAllocatedPct": 0.16129985564033822,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5823035,
+     "soldL": 667552,
+     "consumedPct": 0.11463985954217362,
+     "avgEurL": 5.3750978349014,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.10616704527313403
+    },
+    "freshBuy": {
+     "boughtKg": 2383000,
+     "avgEurKg": 0.9121680444817456,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 2176164,
+     "soldKg": 1511225,
+     "avgEurKg": 0.5805724230342934,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.33159562144745225,
+    "marginPerCompany": {
+     "PO": 1245.5124000000046,
+     "FR": 43859.694,
+     "IN": 72214.64799999999
+    },
+    "lossMaking": {
+     "FR": 0,
+     "IN": 0,
+     "PO": 11
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32760000,
+    "capAllocatedPct": 0.07162481684981685,
+    "semi": {
+     "d0Kg": 16380000,
+     "soldKg": 145800,
+     "consumedPct": 0.008901098901098902,
+     "avgEurKg": 3.8026427297668044,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.3333333333333333
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 707268,
+     "soldKg": 553970,
+     "avgEurKg": 1.1286631045002438
+    },
+    "marginPerCompany": {
+     "PM": -6199.390000000003,
+     "ST": 37002.996666666666
+    },
+    "lossMaking": {
+     "PM": 7,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 6,
+    "privateNeedL": 210000,
+    "soldL": 90000,
+    "saturationPct": 0.42857142857142855,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 1,
+     "distributors": 1,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 100,
+   "population": {
+    "PO": 50,
+    "PM": 20,
+    "FR": 10,
+    "ST": 5,
+    "IN": 10,
+    "PK": 3,
+    "DI": 2
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 48295000,
+    "allocatedKg": 15642860,
+    "capAllocatedPct": 0.32390226731545707,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5799618,
+     "soldL": 909252,
+     "consumedPct": 0.1567779169355006,
+     "avgEurL": 5.1199440840611645,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.06511079566995723
+    },
+    "freshBuy": {
+     "boughtKg": 3053000,
+     "avgEurKg": 0.89424062561415,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 4352328,
+     "soldKg": 3022450,
+     "avgEurKg": 0.5805724428857385,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.31366818272841146,
+    "marginPerCompany": {
+     "PO": 1245.5136000000055,
+     "FR": 17764.727,
+     "IN": 31919.827
+    },
+    "lossMaking": {
+     "FR": 5,
+     "IN": 2,
+     "PO": 22
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32690000,
+    "capAllocatedPct": 0.11963031508106454,
+    "semi": {
+     "d0Kg": 16345000,
+     "soldKg": 243000,
+     "consumedPct": 0.014866931783420006,
+     "avgEurKg": 3.788413045267489,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.20000000000000004
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666668,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 1414536,
+     "soldKg": 1107940,
+     "avgEurKg": 1.1286631315775222
+    },
+    "marginPerCompany": {
+     "PM": -6199.388500000003,
+     "ST": 36311.433999999994
+    },
+    "lossMaking": {
+     "PM": 13,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 13,
+    "privateNeedL": 210000,
+    "soldL": 195000,
+    "saturationPct": 0.9285714285714286,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 3,
+     "distributors": 2,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  },
+  {
+   "mix": "agricola",
+   "N": 250,
+   "population": {
+    "PO": 125,
+    "PM": 50,
+    "FR": 25,
+    "ST": 13,
+    "IN": 25,
+    "PK": 7,
+    "DI": 5
+   },
+   "oil": {
+    "district": "IT-CORATINA-04",
+    "capKg": 47710000,
+    "allocatedKg": 39107150,
+    "capAllocatedPct": 0.819684552504716,
+    "reserveZeroShare": 0,
+    "bulk": {
+     "d0L": 5729367,
+     "soldL": 1140881,
+     "consumedPct": 0.19912869473904837,
+     "avgEurL": 4.873139255977049,
+     "pBaseEurL": 6.118265306122449,
+     "hhi": 0.043260132107392775
+    },
+    "freshBuy": {
+     "boughtKg": 3078000,
+     "avgEurKg": 0.8931428882391166,
+     "seedEurKg": 0.795
+    },
+    "freshSell": {
+     "d0Kg": 10880820,
+     "soldKg": 7556125,
+     "avgEurKg": 0.5805724270045826,
+     "seedEurKg": 0.795
+    },
+    "p2pSpreadEurKg": 0.312570461234534,
+    "marginPerCompany": {
+     "PO": 1245.5126400000058,
+     "FR": -9629.205999999996,
+     "IN": 4721.868400000008
+    },
+    "lossMaking": {
+     "FR": 19,
+     "IN": 18,
+     "PO": 55
+    }
+   },
+   "table": {
+    "district": "IT-NOCELLARA-03",
+    "capKg": 32480000,
+    "capAllocatedPct": 0.3130498460591133,
+    "semi": {
+     "d0Kg": 16240000,
+     "soldKg": 631800,
+     "consumedPct": 0.03890394088669951,
+     "avgEurKg": 3.731225641025641,
+     "pRefEurKg": 3.8239,
+     "hhi": 0.07692307692307694
+    },
+    "freshBuy": {
+     "avgEurKg": 1.9300266666666663,
+     "seedEurKg": 1.846
+    },
+    "freshSell": {
+     "d0Kg": 3536340,
+     "soldKg": 2769850,
+     "avgEurKg": 1.128663118941459
+    },
+    "marginPerCompany": {
+     "PM": -6199.389200000001,
+     "ST": 33532.126153846155
+    },
+    "lossMaking": {
+     "PM": 33,
+     "ST": 0
+    }
+   },
+   "finished": {
+    "centers": 32,
+    "privateNeedL": 210000,
+    "soldL": 210000,
+    "saturationPct": 1,
+    "centersToSaturate": 14,
+    "horecaNeedL": 311625,
+    "packersDistributors": {
+     "packers": 7,
+     "distributors": 5,
+     "npcAccess": "nessuna offerta NPC di sfuso o confezionati (bloccato, decisione §5)"
+    }
+   }
+  }
+ ]
+}

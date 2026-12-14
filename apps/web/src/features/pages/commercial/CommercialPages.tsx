@@ -164,6 +164,43 @@ export function CampaignsPage() {
           {plan ? <LockedAction label="Autorizza campagna" kind="parameter" reason={plan.authorize.message} /> : null}
         </div>
       </Card>
+      {dist ? <LeadCampaignCard district={dist} /> : null}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ M12-B04 lead B2B
+interface LeadPreview { plan: { budgetEur: number; cplEur: number; leads: number; spendEur: number; conversion: number; expectedClients: number; limitedBy: string | null; blocked: string[] };
+  crm: { freeProspects: number; freeClients: number }; audience: number; types: string[]; leadDurationAnnate: number; ordersExperimental: boolean; rules: string[] }
+function LeadCampaignCard({ district }: { district: string }) {
+  const [budget, setBudget] = useState('750'); const [pv, setPv] = useState<LeadPreview | null>(null); const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false); const key = useRef<string | null>(null);
+  async function preview() { setErr(null); setDone(null); try { setPv(await post<LeadPreview>('/commercial/campaigns/leads/preview', { district, budgetEur: Number(budget) })); key.current = null; } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
+  async function authorize() {
+    if (!pv) return; setBusy(true); setErr(null);
+    key.current = key.current ?? `lead-${crypto.randomUUID()}`;
+    try {
+      const r = await post<{ leads: number; clients: number; spendEur: string }>('/commercial/campaigns/leads', { district, budgetEur: Number(budget), expectedSpendEur: pv.plan.spendEur.toFixed(2) }, { 'Idempotency-Key': key.current });
+      setDone(`Campagna autorizzata: ${r.leads} lead, ${r.clients} clienti acquisiti, spesa ${formatDecimal(r.spendEur)} €.`); setPv(null); key.current = null;
+    } catch (e) { setErr(msgOf(e, 'Autorizzazione non riuscita')); } finally { setBusy(false); }
+  }
+  return (
+    <Card title="Campagna lead B2B HoReCa">
+      <div className="oe-stack">
+        <p className="oe-meta">Prospect dal bacino HoReCa del distretto {district} (ristoranti, bar, hotel), condiviso con le altre aziende. Lead a costo fisso, conversione con estrazione unica: nessun cliente né ordine garantito.</p>
+        <label className="oe-field">Budget (€)<input aria-label="Budget lead" type="number" min={0} step={50} value={budget} onChange={(e) => { setBudget(e.target.value); setPv(null); }} /></label>
+        <div><Button variant="secondary" onClick={() => void preview()}>Calcola preventivo lead</Button></div>
+        {err ? <Banner tone="warning">{err}</Banner> : null}
+        {done ? <Banner tone="info">{done}</Banner> : null}
+        {pv ? <QuoteSummary state="ready" lines={[
+          { label: 'Pubblico HoReCa disponibile', quantity: String(pv.audience), unit: 'clienti' },
+          { label: 'Capienza prospect libera del CRM', quantity: String(pv.crm.freeProspects), unit: '' },
+          { label: 'Lead generati', quantity: String(pv.plan.leads), unit: `a ${formatDecimal(pv.plan.cplEur.toFixed(2))} €` },
+          { label: 'Spesa effettiva', amount: pv.plan.spendEur.toFixed(2) },
+          { label: 'Clienti attesi (stima)', quantity: pv.plan.expectedClients.toFixed(1), unit: `al ${pct(pv.plan.conversion, 1)}` },
+        ]} warnings={[...pv.plan.blocked, ...(pv.ordersExperimental ? ['Ordini dei clienti acquisiti: regola sperimentale DEC-253 attiva in questa alpha'] : ['Ordini dei clienti acquisiti: regola non approvata (DEC-253), nessun ordine generato']), ...pv.rules]} /> : null}
+        {pv ? <div><Button onClick={() => void authorize()} {...(pv.plan.blocked.length ? { disabledReason: pv.plan.blocked.join('; ') } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Autorizza campagna lead</Button></div> : null}
+      </div>
+    </Card>
   );
 }

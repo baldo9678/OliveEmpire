@@ -62,8 +62,8 @@ const npcEnabled = env.SANDBOX_NPC_MARKET !== 'false';
 // M12-B03: parametri sperimentali di sensibilità (k, f, m, lambda, lambdaSemi) da SANDBOX_NPC_PARAMS (JSON); riferimento al
 // consumo sperimentale della vendita diretta (DEC-251) attivo salvo SANDBOX_CREF=false
 const npcOverride = env.SANDBOX_NPC_PARAMS ? JSON.parse(env.SANDBOX_NPC_PARAMS) as Record<string, number> : {};
-if (npcEnabled) { const p = await v3522.enableAlphaMarket(pool, world.id, env.SANDBOX_NPC_SCENARIO ?? 'base', npcOverride); await pool.query(`UPDATE alpha_market_worlds SET params = params || $2::jsonb WHERE world_id = $1`, [world.id, JSON.stringify({ cref: env.SANDBOX_CREF === 'false' ? 0 : 1 })]);
-  console.log(`[sandbox] mercato NPC sperimentale: k=${p.k} f=${p.f} m=${p.m} λ=${p.lambda ?? 1} λ_semi=${p.lambdaSemi ?? 1} (${p.scenario}); riferimento al consumo sperimentale ${env.SANDBOX_CREF === 'false' ? 'disattivato' : 'attivo'}`); registerAlphaNpcRoutes(app, { pool, clock, worldId: world.id }); }
+if (npcEnabled) { const p = await v3522.enableAlphaMarket(pool, world.id, env.SANDBOX_NPC_SCENARIO ?? 'base', npcOverride); await pool.query(`UPDATE alpha_market_worlds SET params = params || $2::jsonb WHERE world_id = $1`, [world.id, JSON.stringify({ cref: env.SANDBOX_CREF === 'false' ? 0 : 1, b2b: env.SANDBOX_B2B === 'true' ? 1 : 0 })]);
+  console.log(`[sandbox] mercato NPC sperimentale: k=${p.k} f=${p.f} m=${p.m} λ=${p.lambda ?? 1} λ_semi=${p.lambdaSemi ?? 1} (${p.scenario}); riferimento al consumo sperimentale ${env.SANDBOX_CREF === 'false' ? 'disattivato' : 'attivo'}; ordini B2B DEC-253 e partenza nel distretto ${env.SANDBOX_B2B === 'true' ? 'attivi' : 'disattivati (SANDBOX_B2B=true per attivarli)'}`); registerAlphaNpcRoutes(app, { pool, clock, worldId: world.id }); }
 
 let busy = false; let speed: number | null = null;
 let run: { from: string; target: string; current: string; events: number } | null = null;

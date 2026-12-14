@@ -36,6 +36,7 @@ export const CHART_OF_ACCOUNTS_V3522: ReadonlyArray<{ code: string; name: string
   { code: '5100', name: 'Costi operativi diretti non capitalizzati', type: 'expense' },
   { code: '5200', name: 'Canoni di locazione', type: 'expense' },
   { code: '5300', name: 'Costi amministrativi e management', type: 'expense' },
+  { code: '5400', name: 'Marketing e acquisizione clienti', type: 'expense' },
   { code: '5450', name: 'Commissioni commerciali di canale', type: 'expense' },
   { code: '5600', name: 'Ammortamenti', type: 'expense' },
   { code: '5700', name: 'Ricerca e sviluppo', type: 'expense' },

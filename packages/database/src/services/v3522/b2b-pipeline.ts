@@ -1,0 +1,205 @@
+import { DomainError } from '@olive/shared';
+import { D, toMoneyString } from '@olive/simulation';
+import {
+  ACCOUNT, DEC253, HORECA_LEAD_TYPES, acceptanceProbability, channelWtpFactor, crefFor, eventSpec, leadCampaignPlan, leadDraw, leadOrder, officeCrmCapacity,
+  orderDraw, orderUnits, packFormat, seasonPosition, windowsLeft,
+} from '@olive/simulation/v3522';
+import type pg from 'pg';
+import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
+import { lockOwnCash } from '../context';
+import { postEntry } from '../ledger';
+import { writeOutbox } from '../outbox';
+import { scheduleEvent } from '../scheduler';
+import { loadWorldV3522, type WorldV3522 } from './context';
+import { ensureDistrictPool, seasonRow } from './customers';
+import { invoiceB2BOrder } from './receivables';
+
+/**
+ * M12-B04 — Pipeline B2B HoReCa (Master §10).
+ *
+ * Normato, attivo in ogni mondo 3.5.22:
+ *   campagna «lead_b2b» → prospect estratti dal bacino HoReCa del distretto (unico e condiviso, P0-15) → conversione
+ *   con estrazione unica → cliente del CRM. Spesa reale (lead × CPL) su 5400; capienza prospect e clienti degli uffici.
+ *
+ * Sperimentale, solo mondi alpha con `params.b2b = 1` (DEC-253 e partenza intradistrettuale, da approvare):
+ *   - occasioni d'ordine dei clienti acquisiti a ogni finestra di aggregazione (vedi simulation/v3522/b2b-pipeline.ts);
+ *   - partenza automatica dell'ordine coperto verso un cliente dello stesso distretto della merce: trasporto a carico
+ *     del cliente (Master §9), quindi nessuna tariffa per il venditore; ricavo, costo del venduto e credito alla
+ *     partenza (receivables.ts); incasso alla scadenza del canale. L'**arrivo** non è calcolabile senza il tempo di
+ *     transito intradistrettuale (P0-09): la consegna non viene confermata (XP di consegna non maturata).
+ * Nessun ordine garantito, nessuna domanda infinita, nessuna nuova ancora di prezzo.
+ */
+const money = (n: number) => toMoneyString(D(n));
+const H = 3_600_000;
+export const MARKETING_ACCOUNT = '5400';
+export const ARRIVAL_PENDING = 'Arrivo non calcolabile: tempo di transito intradistrettuale non definito (P0-09). Ricavo e credito registrati alla partenza.';
+
+export async function b2bAlphaActive(q: Queryable, worldId: string): Promise<boolean> {
+  if (process.env.NODE_ENV === 'production') return false;
+  const r = await maybeOne<{ b2b: string | null }>(q, `SELECT a.params->>'b2b' AS b2b FROM alpha_market_worlds a JOIN worlds w ON w.id = a.world_id WHERE a.world_id = $1 AND w.clock_mode = 'virtual'`, [worldId]);
+  return !!r && r.b2b === '1';
+}
+
+async function crmCapacity(q: Queryable, w: WorldV3522, companyId: string, season: number) {
+  const sites = await many<{ office_level: number; district_id: string }>(q, `SELECT office_level, district_id FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId]);
+  const cap = sites.reduce((a, s) => { const c = officeCrmCapacity(w.reg, s.office_level); return { clients: a.clients + c.clients, prospects: a.prospects + c.prospects }; }, { clients: 0, prospects: 0 });
+  const used = await one<{ clients: string; prospects: string }>(q, `SELECT count(*) FILTER (WHERE stage = 'client')::text AS clients,
+      count(*) FILTER (WHERE stage IN ('prospect','lead') AND (lead_expires_season_no IS NULL OR lead_expires_season_no >= $2))::text AS prospects FROM com_crm_entries WHERE company_id = $1`, [companyId, season]);
+  return { ...cap, usedClients: Number(used.clients), usedProspects: Number(used.prospects), freeClients: Math.max(0, cap.clients - Number(used.clients)), freeProspects: Math.max(0, cap.prospects - Number(used.prospects)), districts: [...new Set(sites.map((s) => s.district_id))] };
+}
+
+async function audienceIds(q: Queryable, w: WorldV3522, companyId: string, district: string): Promise<string[]> {
+  return (await many<{ id: string }>(q, `SELECT c.id FROM com_customers c WHERE c.world_id = $1 AND c.district_id = $2 AND c.customer_type = ANY($3::text[]) AND c.origin = 'world_seed'
+      AND NOT EXISTS (SELECT 1 FROM com_crm_entries e WHERE e.company_id = $4 AND e.customer_id = c.id) ORDER BY c.id`, [w.id, district, [...HORECA_LEAD_TYPES], companyId])).map((r) => r.id);
+}
+
+export async function leadCampaignPreview(q: Queryable, worldId: string, companyId: string, r: { district: string; budgetEur: number; now: Date }) {
+  const w = await loadWorldV3522(q, worldId);
+  const season = seasonPosition(w.clock, w.epoch, r.now).season;
+  const cap = await crmCapacity(q, w, companyId, season);
+  const pooled = await maybeOne(q, 'SELECT 1 FROM com_district_pools WHERE world_id = $1 AND district_id = $2', [w.id, r.district]);
+  const audience = pooled ? (await audienceIds(q, w, companyId, r.district)).length : Object.entries(w.reg.param<Record<string, number>>('commercial.pool_per_district')).filter(([t]) => (HORECA_LEAD_TYPES as readonly string[]).includes(t)).reduce((a, [, n]) => a + n, 0);
+  const plan = leadCampaignPlan(w.reg, { budgetEur: r.budgetEur, audience, crmFree: cap.freeProspects, rep: w.reg.param<number>('commercial.rep_initial') });
+  if (!cap.districts.includes(r.district)) plan.blocked.push('Serve una sede attiva con ufficio nel distretto (capienza CRM)');
+  return { plan, crm: cap, audience, types: [...HORECA_LEAD_TYPES], leadDurationAnnate: w.reg.param<number>('commercial.lead_duration_annate'),
+    ordersExperimental: await b2bAlphaActive(q, worldId),
+    rules: ['Lead = budget / CPL, limitati dal pubblico HoReCa del distretto non ancora nel CRM e dalla capienza prospect degli uffici; si paga solo il lead generato.',
+      'Conversione con estrazione unica per lead (seed del mondo): nessuna ripetizione, nessun cliente garantito. I lead non convertiti restano per la durata del registro.',
+      'Un cliente acquisito ha un fabbisogno annuo finito e condiviso con le altre aziende: nessun ordine garantito.'] };
+}
+
+export async function authorizeLeadCampaign(pool: pg.Pool, i: { worldId: string; companyId: string; district: string; budgetEur: number; expectedSpendEur: string; idempotencyKey: string; now: Date }) {
+  return withTx(pool, async (tx) => {
+    const prev = await maybeOne<{ id: string; leads: number; clients: number; spend_eur: string }>(tx, 'SELECT id, leads, clients, spend_eur::text FROM com_lead_campaigns WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
+    if (prev) return { created: false, campaignId: prev.id, leads: prev.leads, clients: prev.clients, spendEur: prev.spend_eur };
+    const w = await loadWorldV3522(tx, i.worldId);
+    const avail = await lockOwnCash(tx, i.companyId);
+    await ensureDistrictPool(tx, w, i.district, i.now);
+    await tx.query('SELECT id FROM com_crm_entries WHERE company_id = $1 FOR UPDATE', [i.companyId]);
+    const season = seasonPosition(w.clock, w.epoch, i.now).season;
+    const cap = await crmCapacity(tx, w, i.companyId, season);
+    const ids = await audienceIds(tx, w, i.companyId, i.district);
+    const plan = leadCampaignPlan(w.reg, { budgetEur: i.budgetEur, audience: ids.length, crmFree: cap.freeProspects, rep: w.reg.param<number>('commercial.rep_initial') });
+    if (!cap.districts.includes(i.district)) plan.blocked.push('Serve una sede attiva con ufficio nel distretto (capienza CRM)');
+    if (plan.blocked.length) throw new DomainError('ACTION_BLOCKED', plan.blocked.join('; '), { reason: 'CAMPAIGN_BLOCKED' });
+    if (money(plan.spendEur) !== D(i.expectedSpendEur).toFixed(2)) throw new DomainError('QUOTE_EXPIRED', `Preventivo cambiato: spesa ${money(plan.spendEur)} €`, { spendEur: money(plan.spendEur) });
+    if (avail.lt(plan.spendEur)) throw new DomainError('INSUFFICIENT_FUNDS', `Liquidità propria insufficiente: servono ${money(plan.spendEur)} €, disponibili ${avail.toFixed(2)} €`);
+    const seed = (await one<{ seed: string }>(tx, 'SELECT seed FROM worlds WHERE id = $1', [w.id])).seed;
+    const chosen = leadOrder(seed, i.companyId, i.idempotencyKey, ids).slice(0, plan.leads);
+    const c = await one<{ id: string }>(tx, `INSERT INTO com_lead_campaigns(world_id, company_id, kind, district_id, customer_types, budget_eur, cpl_eur, leads, spend_eur, conversion, clients, season_no, balance_version, idempotency_key, authorized_at)
+      VALUES ($1,$2,'lead_b2b',$3,$4,$5,$6,$7,$8,$9,0,$10,$11,$12,$13) RETURNING id`,
+      [w.id, i.companyId, i.district, [...HORECA_LEAD_TYPES], money(i.budgetEur), money(plan.cplEur), plan.leads, money(plan.spendEur), plan.conversion.toFixed(6), season, w.balanceVersionId, i.idempotencyKey, i.now]);
+    await postEntry(tx, { companyId: i.companyId, eventId: `lead-campaign:${c.id}`, postingKey: 'spend', effectiveAt: i.now, description: `Campagna lead B2B HoReCa ${i.district}: ${plan.leads} lead × ${money(plan.cplEur)} €`,
+      lines: [{ accountCode: MARKETING_ACCOUNT, debit: money(plan.spendEur) }, { accountCode: ACCOUNT.CASH, credit: money(plan.spendEur) }] });
+    let clients = 0; const expires = season + w.reg.param<number>('commercial.lead_duration_annate') - 1;
+    for (const cid of chosen) {
+      const u = leadDraw(seed, i.companyId, cid);
+      const convert = u < plan.conversion && clients < cap.freeClients;
+      if (convert) clients++;
+      await tx.query(`INSERT INTO com_crm_entries(world_id, company_id, customer_id, stage, first_channel, first_season_no, campaign_id, lead_expires_season_no, conversion_draw, created_at)
+        VALUES ($1,$2,$3,$4,'lead_b2b',$5,$6,$7,$8,$9)`, [w.id, i.companyId, cid, convert ? 'client' : 'lead', season, c.id, convert ? null : expires, u.toFixed(16), i.now]);
+    }
+    await tx.query('UPDATE com_lead_campaigns SET clients = $2 WHERE id = $1', [c.id, clients]);
+    if (clients > 0 && await b2bAlphaActive(tx, w.id)) await scheduleOrderWindow(tx, w, i.companyId, new Date(i.now.getTime() + w.reg.param<number>('commercial.b2b_aggregation_min_window_h') * H));
+    await writeOutbox(tx, { worldId: w.id, companyId: i.companyId, type: 'LEAD_CAMPAIGN_AUTHORIZED', aggregateType: 'com_lead_campaign', aggregateId: c.id, payload: { leads: plan.leads, clients, spendEur: money(plan.spendEur) }, actor: 'engine:3.5.22' });
+    return { created: true, campaignId: c.id, leads: plan.leads, clients, spendEur: money(plan.spendEur) };
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ DEC-253 (sperimentale)
+async function scheduleOrderWindow(tx: Tx, w: WorldV3522, companyId: string, at: Date) {
+  await scheduleEvent(tx, { worldId: w.id, type: 'B2B_ORDER_WINDOW', ...eventSpec('B2B_ORDER_WINDOW'), executeAt: at, payload: { companyId }, idempotencyKey: `b2b-window:${companyId}:${at.toISOString()}` });
+}
+
+/** Finestra d'ordine dell'azienda (evento, idempotente per (azienda, cliente, istante)). */
+export async function b2bOrderWindow(tx: Tx, w: WorldV3522, companyId: string, at: Date): Promise<{ orders: number; draws: number }> {
+  if (!(await b2bAlphaActive(tx, w.id))) return { orders: 0, draws: 0 };
+  const windowH = w.reg.param<number>('commercial.b2b_aggregation_min_window_h');
+  await scheduleOrderWindow(tx, w, companyId, new Date(at.getTime() + windowH * H));
+  // offerte non decise oltre la scadenza: decadono senza penalità (nessun obbligo assunto)
+  await tx.query(`UPDATE com_b2b_orders SET status = 'cancelled', decided_at = $2, blocked_reason = 'Offerta del cliente scaduta senza decisione', version = version + 1 WHERE company_id = $1 AND status = 'offered' AND due_at <= $2`, [companyId, at]);
+  const pos = seasonPosition(w.clock, w.epoch, at);
+  const nWin = windowsLeft(pos.endsAt.getTime(), at.getTime(), windowH);
+  const seed = (await one<{ seed: string }>(tx, 'SELECT seed FROM worlds WHERE id = $1', [w.id])).seed;
+  const clients = await many<{ customer_id: string; customer_type: string }>(tx, `SELECT e.customer_id, c.customer_type FROM com_crm_entries e JOIN com_customers c ON c.id = e.customer_id
+     WHERE e.company_id = $1 AND e.stage = 'client' AND c.customer_type = ANY($2::text[]) ORDER BY e.customer_id`, [companyId, [...HORECA_LEAD_TYPES]]);
+  const items = await many<{ reference_key: string; unit_price_eur: string }>(tx, `SELECT reference_key, unit_price_eur::text FROM com_catalog_items WHERE company_id = $1 AND status = 'active' AND 'HoReCa' = ANY(channels) ORDER BY reference_key`, [companyId]);
+  let orders = 0; let draws = 0;
+  for (const cl of clients) {
+    if (await maybeOne(tx, 'SELECT 1 FROM com_b2b_order_draws WHERE company_id = $1 AND customer_id = $2 AND window_at = $3', [companyId, cl.customer_id, at])) continue;
+    const rec = async (o: { outcome: string; ref?: string; units?: number; price?: number; wtp?: number; p?: number; u?: number; orderId?: string }) => {
+      draws++;
+      await tx.query(`INSERT INTO com_b2b_order_draws(company_id, customer_id, window_at, reference_key, units, unit_price_eur, wtp_median_eur, probability, draw, outcome, order_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [companyId, cl.customer_id, at, o.ref ?? null, o.units ?? 0, o.price?.toFixed(4) ?? null, o.wtp?.toFixed(4) ?? null, o.p?.toFixed(6) ?? null, o.u?.toFixed(16) ?? null, o.outcome, o.orderId ?? null]);
+    };
+    if (!items.length) { await rec({ outcome: 'no_catalog' }); continue; }
+    const factor = channelWtpFactor(w.reg, cl.customer_type);
+    const row = await seasonRow(tx, cl.customer_id, pos.season);
+    // la stessa azienda non riceve un secondo ordine per un fabbisogno già impegnato in offerte aperte
+    // fabbisogno già richiesto in offerte non ancora decise di questa azienda: non si richiede due volte
+    const openOffers = await many<{ reference_key: string; units: number }>(tx, `SELECT reference_key, units FROM com_b2b_orders WHERE company_id = $1 AND customer_id = $2 AND status = 'offered'`, [companyId, cl.customer_id]);
+    const pendingOf = (product: 'oil' | 'table') => openOffers.filter((x) => (x.reference_key.split('|')[3] === 'IM') === (product === 'oil')).reduce((a, x) => a + x.units * (packFormat(w.reg, x.reference_key.split('|')[4]!)?.netto ?? 0), 0);
+    let best: { ref: string; units: number; price: number; wtp: number; p: number } | null = null;
+    for (const it of items) {
+      const [, , , line, fmt] = it.reference_key.split('|');
+      const product = line === 'IM' ? 'oil' : 'table';
+      const remaining = Number(product === 'oil' ? row.oil : row.tab) - pendingOf(product);
+      const f = packFormat(w.reg, fmt!); if (!f || !(f.netto > 0)) continue;
+      const cr = crefFor(w.reg, it.reference_key);
+      if ('blocked' in cr || cr.consumer.diretta === null || factor === null) continue;
+      const units = orderUnits(remaining, nWin, f.netto);
+      if (units === 0) continue;
+      const wtp = cr.consumer.diretta * factor; const price = Number(it.unit_price_eur);
+      const p = acceptanceProbability(w.reg, price, wtp);
+      if (!best || p > best.p) best = { ref: it.reference_key, units, price, wtp, p };
+    }
+    if (!best) { const anyNeed = Number(row.oil) > 0 || Number(row.tab) > 0; await rec({ outcome: anyNeed ? 'no_reference' : 'no_need' }); continue; }
+    const u = orderDraw(seed, companyId, cl.customer_id, at.toISOString());
+    if (u >= best.p) { await rec({ outcome: 'declined_price', ref: best.ref, units: best.units, price: best.price, wtp: best.wtp, p: best.p, u }); continue; }
+    const o = await one<{ id: string }>(tx, `INSERT INTO com_b2b_orders(world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur, q_min, offered_at, due_at, origin)
+      VALUES ($1,$2,$3,'HoReCa',$4,$5,$6,NULL,$7,$8,'crm') RETURNING id`, [w.id, companyId, cl.customer_id, best.ref, best.units, best.price.toFixed(4), at, new Date(at.getTime() + DEC253.dueWindows * windowH * H)]);
+    await rec({ outcome: 'order', ref: best.ref, units: best.units, price: best.price, wtp: best.wtp, p: best.p, u, orderId: o.id });
+    orders++;
+    await writeOutbox(tx, { worldId: w.id, companyId, type: 'B2B_OFFER_RECEIVED', aggregateType: 'com_b2b_order', aggregateId: o.id, payload: { units: best.units, referenceKey: best.ref }, actor: 'engine:3.5.22' });
+  }
+  if (orders) for (const m of await many<{ user_id: string }>(tx, 'SELECT user_id FROM company_members WHERE company_id = $1', [companyId]))
+    await tx.query(`INSERT INTO notifications(world_id, company_id, user_id, type, message, payload, created_at) VALUES ($1,$2,$3,'B2B_OFFER_RECEIVED',$4,$5,$6)`,
+      [w.id, companyId, m.user_id, `${orders} nuove richieste d'ordine HoReCa da decidere`, JSON.stringify({ orders }), at]);
+  await b2bLocalDispatch(tx, w, companyId, at);
+  return { orders, draws };
+}
+
+/**
+ * Partenza automatica (sperimentale) degli ordini integralmente coperti verso clienti dello stesso distretto della
+ * merce riservata; HoReCa sotto pallet solo a gruppo «pallet pronto». Ricavo e credito alla partenza; arrivo in attesa.
+ */
+export async function b2bLocalDispatch(tx: Tx, w: WorldV3522, companyId: string, at: Date): Promise<string[]> {
+  if (!(await b2bAlphaActive(tx, w.id))) return [];
+  const rows = await many<{ id: string; customer_district: string; sub_pallet: boolean; aggregation_status: string | null }>(tx,
+    `SELECT o.id, c.district_id AS customer_district, o.sub_pallet, o.aggregation_status FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id
+      WHERE o.company_id = $1 AND o.status = 'covered' ORDER BY o.priority`, [companyId]);
+  const out: string[] = [];
+  for (const o of rows) {
+    if (o.sub_pallet && o.aggregation_status !== 'pallet_ready') continue;
+    const sites = await many<{ d: string }>(tx, `SELECT DISTINCT s.district_id AS d FROM inventory_reservations r JOIN inventory_lots l ON l.id = r.lot_id JOIN storage_locations sl ON sl.id = l.location_id JOIN ind_sites s ON s.id = sl.site_ref
+       WHERE r.company_id = $1 AND r.source_type = 'b2b_order' AND r.state = 'active' AND split_part(r.source_id, '#', 1) = $2`, [companyId, o.id]);
+    if (!sites.length || sites.some((s) => s.d !== o.customer_district)) {
+      await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Spedizione fuori distretto senza matrice delle distanze (P0-09)' WHERE id = $1`, [o.id]); continue;
+    }
+    await invoiceB2BOrder(tx, o.id, at);
+    await tx.query('UPDATE com_b2b_orders SET blocked_reason = $2 WHERE id = $1', [o.id, ARRIVAL_PENDING]);
+    out.push(o.id);
+  }
+  return out;
+}
+
+export async function b2bPipelineView(q: Queryable, worldId: string, companyId: string, now: Date) {
+  const w = await loadWorldV3522(q, worldId);
+  const season = seasonPosition(w.clock, w.epoch, now).season;
+  const campaigns = await many<{ id: string; district_id: string; leads: number; clients: number; spend_eur: string; conversion: string; authorized_at: Date; season_no: number }>(q,
+    `SELECT id, district_id, leads, clients, spend_eur::text, conversion::text, authorized_at, season_no FROM com_lead_campaigns WHERE company_id = $1 ORDER BY authorized_at DESC`, [companyId]);
+  const draws = await many<{ outcome: string; n: string }>(q, `SELECT outcome, count(*)::text AS n FROM com_b2b_order_draws WHERE company_id = $1 GROUP BY outcome ORDER BY outcome`, [companyId]);
+  return { season, crm: await crmCapacity(q, w, companyId, season), experimentalOrders: await b2bAlphaActive(q, worldId),
+    campaigns: campaigns.map((c) => ({ id: c.id, district: c.district_id, leads: c.leads, clients: c.clients, spendEur: c.spend_eur, conversion: Number(c.conversion), authorizedAt: c.authorized_at.toISOString(), season: c.season_no })),
+    orderDraws: Object.fromEntries(draws.map((d) => [d.outcome, Number(d.n)])) };
+}

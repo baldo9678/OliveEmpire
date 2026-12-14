@@ -268,7 +268,7 @@ export async function completePack(tx: Tx, jobId: string, at: Date): Promise<boo
   await tx.query(`UPDATE ind_jobs SET status = 'completed', work_h = $2, detail = detail || $3::jsonb WHERE id = $1`, [j.id, workH.toFixed(4), JSON.stringify({ outputs: [{ lotId: out.id, qty: Number(j.quantity) }], valueEur: value.toFixed(4) })]);
   await writeOutbox(tx, { worldId: j.world_id, companyId: j.company_id, type: 'PACK_JOB_COMPLETED', aggregateType: 'ind_job', aggregateId: j.id, payload: { lotId: out.id, formatId: d.formatId, units: d.units }, actor: 'engine:3.5.22' });
   // M07-S02: l'output confezionato con referenza è riservato subito alle commesse B2B aperte (priorità, compatibilità)
-  if (d.reference) await onPackagedOutput(tx, w, j.company_id);
+  if (d.reference) await onPackagedOutput(tx, w, j.company_id, at);
   await pumpPack(tx, w, j.site_id, j.family, at);
   return true;
 }

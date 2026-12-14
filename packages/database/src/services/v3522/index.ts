@@ -25,6 +25,7 @@ import { completeCampaign, completeIndustryJob, constructionStep, queueRecheck }
 import { loadWorldV3522 } from './context';
 import { completeRetailBuild, retailTick } from './retail';
 import { closeAggregation, collectReceivable } from './receivables';
+import { b2bLocalDispatch, b2bOrderWindow } from './b2b-pipeline';
 import { payInstallment } from './loans';
 import { payTax } from './taxes';
 import { refreshCreditStatus } from './credit';
@@ -105,7 +106,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONS_BOARD_INACTIVITY: async ({ tx, event, logicalNow }) => { await councillorActivityCheck(tx, String(event.payload.memberId), logicalNow); },
     CONS_ELECTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeElection(tx, String(event.payload.electionId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
-    B2B_AGGREGATION_CLOSE: async ({ tx, event }) => { await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); },
+    B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
+    B2B_ORDER_WINDOW: async ({ tx, event, logicalNow }) => { await b2bOrderWindow(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
     // M11-S02 (3.5.22.14)
     VACATION_END: async ({ tx, event, logicalNow }) => { await returnFromVacation(tx, String(event.payload.vacationId), logicalNow, 'auto'); },
@@ -118,6 +120,7 @@ export * from './commercial-s02';
 export * from './customers';
 export * from './retail';
 export * from './receivables';
+export * from './b2b-pipeline';
 export * from './finance';
 export * from './loans';
 export * from './taxes';

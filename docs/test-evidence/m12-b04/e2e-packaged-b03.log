@@ -1,0 +1,19 @@
+PASS sede: machines FR
+PASS sede: machines IM
+PASS sede: tanks inox
+PASS sede: tanks inox
+PASS centro vendita in costruzione (liquidità prenotata)
+PASS olio prodotto in inox dalla molitura automatica
+PASS packaging consegnato in magazzino
+PASS 500 bottiglie da 1 L in magazzino
+PASS riferimento al consumo sperimentale mostrato con scomposizione di C_ref
+PASS vendite al tick registrate (ricavo 4200 e costo del venduto)
+PASS riscossione 1110 → 1000 senza secondo ricavo
+PASS massa: confezioni vendute + rimaste nel centro = trasferite
+PASS persistenza al ricarico (venduto mostrato)
+PASS riconciliazione contabile
+PASS mobile: centro vendita senza overflow
+PASS nessun errore JavaScript
+
+16/16 verifiche superate
+exit 0

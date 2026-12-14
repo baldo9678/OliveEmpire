@@ -38,7 +38,7 @@ export async function ensureDistrictPool(tx: Tx, w: WorldV3522, districtId: stri
 }
 
 /** Riga d'annata del cliente (bloccata): fabbisogno pieno all'apertura, nessun riporto dall'annata precedente. */
-async function seasonRow(tx: Tx, customerId: string, seasonNo: number) {
+export async function seasonRow(tx: Tx, customerId: string, seasonNo: number) {
   await tx.query(`INSERT INTO com_customer_season(customer_id, season_no, oil_l_remaining, table_kg_remaining)
     SELECT id, $2, coalesce(oil_l_annata, 0) * headcount, coalesce(table_kg_annata, 0) * headcount FROM com_customers WHERE id = $1 ON CONFLICT DO NOTHING`, [customerId, seasonNo]);
   return one<{ oil: string; tab: string }>(tx, 'SELECT oil_l_remaining::text AS oil, table_kg_remaining::text AS tab FROM com_customer_season WHERE customer_id = $1 AND season_no = $2 FOR UPDATE', [customerId, seasonNo]);

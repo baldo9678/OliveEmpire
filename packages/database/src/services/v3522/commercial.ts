@@ -20,6 +20,8 @@ export const COMMERCIAL_BLOCKS = {
   // → clienti del CRM): finché manca non si spende e non si creano clienti o offerte.
   acquisition: { reason: 'MODULE', key: 'commercial.acquisition', message: 'Acquisizione di prospect e clienti (campagne, agenti, fiere) non ancora implementata: nessuna spesa senza effetti, nessun cliente o offerta inventati' },
   freight: { reason: 'PARAMETER_PENDING', key: 'logistics.distance_matrix_km', message: 'Spedizioni B2B fuori distretto senza matrice delle distanze (P0-09)' },
+  // M12-B04: l'acquisizione HoReCa (campagne lead) è attiva; le occasioni d'ordine dei clienti acquisiti no (DEC-253)
+  orders: { reason: 'DECISION_PENDING', key: 'DEC-253', message: 'Occasioni d’ordine dei clienti acquisiti (frequenza, quantità, accettazione del prezzo) non approvate (DEC-253): attive solo nell’alpha che le abilita' },
 } as const;
 
 async function companyState(q: Queryable, w: WorldV3522, companyId: string) {

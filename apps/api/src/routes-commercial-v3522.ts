@@ -26,6 +26,15 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   });
   const CampBody = z.object({ kind: z.enum(['social', 'search']), budgetEur: z.number().min(0).max(1e8), district: z.string().min(3).max(40), geoIndex: z.number().int().min(0).max(20) });
   app.post('/api/v1/commercial/campaigns/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.campaignPlan(pool, worldId, companyId, CampBody.parse(req.body)); });
+  // ---------------------------------------------------------------------------------------------- M12-B04 acquisizione B2B
+  const LeadBody = z.object({ district: z.string().min(3).max(40), budgetEur: z.number().min(0).max(1e8) });
+  app.post('/api/v1/commercial/campaigns/leads/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); const b = LeadBody.parse(req.body); return v3522.leadCampaignPreview(pool, worldId, companyId, { ...b, now: clock.now() }); });
+  app.post('/api/v1/commercial/campaigns/leads', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const b = LeadBody.extend({ expectedSpendEur: z.string().regex(/^\d+(\.\d{1,2})?$/) }).parse(req.body);
+    const r = await v3522.authorizeLeadCampaign(pool, { worldId, companyId, district: b.district, budgetEur: b.budgetEur, expectedSpendEur: b.expectedSpendEur, idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
+  app.get('/api/v1/commercial/b2b/pipeline', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.b2bPipelineView(pool, worldId, companyId, clock.now()); });
   // ---------------------------------------------------------------------------------------------- M07-S02
   app.get('/api/v1/commercial/crm', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.crmView(pool, worldId, companyId); });
   const AgentsBody = z.object({ staff: z.array(z.object({ type: z.string().min(2).max(60), count: z.number().int().min(0).max(1000) })).max(20) });

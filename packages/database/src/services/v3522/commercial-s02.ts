@@ -11,6 +11,7 @@ import { crefFor } from '@olive/simulation/v3522';
 import { receivablesView } from './receivables';
 import { consumeDemand } from './customers';
 import { joinAggregation } from './receivables';
+import { b2bAlphaActive, b2bLocalDispatch } from './b2b-pipeline';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
@@ -135,7 +136,7 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     closed: rows.filter((o) => !['offered', 'accepted', 'covered'].includes(o.status)).map(dto),
     queueVersion: queue?.version ?? 1,
     penalties: { tiers: w.reg.param<Array<{ after_h: number; fraction: number }>>('commercial.b2b_penalty'), failure: w.reg.param<number>('commercial.b2b_failure_penalty') },
-    blocks: { offers: [COMMERCIAL_BLOCKS.acquisition], dispatch: { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } },
+    blocks: await (async () => { const alpha = await b2bAlphaActive(q, worldId); return { offers: alpha ? [] : [COMMERCIAL_BLOCKS.orders], dispatch: alpha ? { ...COMMERCIAL_BLOCKS.freight, message: 'Partenza automatica solo verso clienti dello stesso distretto della merce (sperimentale alpha); arrivo non calcolabile senza P0-09' } : { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } }; })(),
     aggregation: { windowH: w.reg.param<number>('commercial.b2b_aggregation_min_window_h') },
     receivables: await receivablesView(q, companyId),
     rules: ['Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
@@ -168,6 +169,7 @@ async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; or
       await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
       await joinAggregation(tx, w, o.id, i.now); // P0-16: finestra di 24 h per gli ordini HoReCa sotto pallet
       await reallocateB2B(tx, w, i.companyId);
+      await b2bLocalDispatch(tx, w, i.companyId, i.now); // M12-B04 sperimentale (alpha): partenza nel distretto
     } else {
       await tx.query(`UPDATE com_b2b_orders SET status = 'rejected', decided_at = $2, decision_key = $3, version = version + 1 WHERE id = $1`, [o.id, i.now, i.idempotencyKey]);
     }
@@ -198,8 +200,11 @@ export async function reorderB2BQueue(pool: pg.Pool, i: { worldId: string; compa
 }
 
 /** Aggancio: nuovo output confezionato → riserva alle commesse aperte (anche offline, dentro l'evento di produzione). */
-export async function onPackagedOutput(tx: Tx, w: WorldV3522, companyId: string): Promise<void> {
-  if (await maybeOne(tx, `SELECT 1 FROM com_b2b_orders WHERE company_id = $1 AND status = 'accepted'`, [companyId])) await reallocateB2B(tx, w, companyId);
+export async function onPackagedOutput(tx: Tx, w: WorldV3522, companyId: string, at?: Date): Promise<void> {
+  if (await maybeOne(tx, `SELECT 1 FROM com_b2b_orders WHERE company_id = $1 AND status = 'accepted'`, [companyId])) {
+    await reallocateB2B(tx, w, companyId);
+    if (at) await b2bLocalDispatch(tx, w, companyId, at); // M12-B04 sperimentale (alpha)
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ OE-029

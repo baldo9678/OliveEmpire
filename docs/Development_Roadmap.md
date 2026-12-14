@@ -198,7 +198,8 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - M12-B01: audit funzionale, playtesting e sblocco del ciclo produttivo — completata 2026-12-14 (`docs/M12_B01_Audit_Playtest.md`): raccolta mensa con finestre e anteprima per calibro, conferimento interno, mercato NPC P0-12 solo alpha; sbocchi dei trasformati da mensa e dei confezionati in attesa delle decisioni DEC-244…249.
 - M12-B02: correzione del mercato NPC, sbocchi industriali e collaudo economico — completata 2026-12-14 (`docs/M12_B02_Report.md`).
 - M12-B03: calibrazione P0-12, commercializzazione dei prodotti finiti e collaudo economico — completata 2026-12-14 (`docs/M12_B03_Report.md`); decisioni aperte in `docs/M12_B03_Decisioni.md`.
-- M12-B04 (proposta): applicazione delle decisioni approvate, ordini B2B (DEC-253), offerta NPC di sfuso, P0-09 per spedizione e consegna.
+- M12-B04: ciclo commerciale, logistica e calibrazione economica avanzata — completata 2026-12-14 (`docs/M12_B04_Report.md`).
+- M12-B05 (proposta): decisioni P0-09/DEC-253/254/255/261, consegna e fidelizzazione, GDO ed e-commerce, offerta NPC di sfuso, collaudo multiplayer.
 - M12-B03 (proposta): calibrazione P0-12 dello squilibrio, C_ref e acquisizione M07 per i confezionati, decisioni aperte.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.
