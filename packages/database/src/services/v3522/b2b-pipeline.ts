@@ -12,7 +12,8 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { ensureDistrictPool, seasonRow } from './customers';
-import { invoiceB2BOrder } from './receivables';
+import { confirmB2BDelivery, invoiceB2BOrder } from './receivables';
+import { freightQuote, intraDistrictActive } from './freight';
 
 /**
  * M12-B04 — Pipeline B2B HoReCa (Master §10).
@@ -92,12 +93,16 @@ export async function authorizeLeadCampaign(pool: pg.Pool, i: { worldId: string;
     await postEntry(tx, { companyId: i.companyId, eventId: `lead-campaign:${c.id}`, postingKey: 'spend', effectiveAt: i.now, description: `Campagna lead B2B HoReCa ${i.district}: ${plan.leads} lead × ${money(plan.cplEur)} €`,
       lines: [{ accountCode: MARKETING_ACCOUNT, debit: money(plan.spendEur) }, { accountCode: ACCOUNT.CASH, credit: money(plan.spendEur) }] });
     let clients = 0; const expires = season + w.reg.param<number>('commercial.lead_duration_annate') - 1;
+    // DEC-261 (a), sandbox: il lead definitivamente non convertito (estrazione sfavorevole) passa a «lost» e libera la
+    // capienza prospect, restando nel CRM per la deduplica; la capienza clienti resta invariata
+    const lostFrees = Number(w.alpha?.leadLostFrees ?? 0) === 1;
     for (const cid of chosen) {
       const u = leadDraw(seed, i.companyId, cid);
       const convert = u < plan.conversion && clients < cap.freeClients;
       if (convert) clients++;
+      const stage = convert ? 'client' : lostFrees && u >= plan.conversion ? 'lost' : 'lead';
       await tx.query(`INSERT INTO com_crm_entries(world_id, company_id, customer_id, stage, first_channel, first_season_no, campaign_id, lead_expires_season_no, conversion_draw, created_at)
-        VALUES ($1,$2,$3,$4,'lead_b2b',$5,$6,$7,$8,$9)`, [w.id, i.companyId, cid, convert ? 'client' : 'lead', season, c.id, convert ? null : expires, u.toFixed(16), i.now]);
+        VALUES ($1,$2,$3,$4,'lead_b2b',$5,$6,$7,$8,$9)`, [w.id, i.companyId, cid, stage, season, c.id, stage === 'lead' ? expires : null, u.toFixed(16), i.now]);
     }
     await tx.query('UPDATE com_lead_campaigns SET clients = $2 WHERE id = $1', [c.id, clients]);
     if (clients > 0 && await b2bAlphaActive(tx, w.id)) await scheduleOrderWindow(tx, w, i.companyId, new Date(i.now.getTime() + w.reg.param<number>('commercial.b2b_aggregation_min_window_h') * H));
@@ -145,7 +150,7 @@ export async function b2bOrderWindow(tx: Tx, w: WorldV3522, companyId: string, a
       const product = line === 'IM' ? 'oil' : 'table';
       const remaining = Number(product === 'oil' ? row.oil : row.tab) - pendingOf(product);
       const f = packFormat(w.reg, fmt!); if (!f || !(f.netto > 0)) continue;
-      const cr = crefFor(w.reg, it.reference_key);
+      const cr = crefFor(w.reg, it.reference_key, { consumerAllFamilies: true });
       if ('blocked' in cr || cr.consumer.diretta === null || factor === null) continue;
       const units = orderUnits(remaining, nWin, f.netto);
       if (units === 0) continue;
@@ -187,7 +192,17 @@ export async function b2bLocalDispatch(tx: Tx, w: WorldV3522, companyId: string,
       await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Spedizione fuori distretto senza matrice delle distanze (P0-09)' WHERE id = $1`, [o.id]); continue;
     }
     await invoiceB2BOrder(tx, o.id, at);
-    await tx.query('UPDATE com_b2b_orders SET blocked_reason = $2 WHERE id = $1', [o.id, ARRIVAL_PENDING]);
+    if (intraDistrictActive(w)) {
+      // P0-09 diagonale (sperimentale): trasporto a carico del cliente, arrivo dopo il tempo della prima fascia
+      const ord = await one<{ units: number; reference_key: string }>(tx, 'SELECT units, reference_key FROM com_b2b_orders WHERE id = $1', [o.id]);
+      const per = packFormat(w.reg, ord.reference_key.split('|')[4]!)?.unita_pallet ?? 0;
+      const eq = per > 0 ? Math.max(1, Math.ceil(ord.units / per - 1e-9)) : 1;
+      const fq = freightQuote(w, { kind: 'pallets', fromDistrict: o.customer_district, toDistrict: o.customer_district, palletEq: eq, purpose: 'sale' });
+      const minutes = fq.ok ? fq.minutes : 0;
+      const arr = new Date(at.getTime() + minutes * 60_000);
+      await tx.query('UPDATE com_b2b_orders SET blocked_reason = $2 WHERE id = $1', [o.id, `In viaggio: arrivo previsto ${arr.toISOString()} (prima fascia, trasporto a carico del cliente${fq.ok ? `, ${fq.eur.toFixed(2)} € al cliente` : ''})`]);
+      await scheduleEvent(tx, { worldId: w.id, type: 'B2B_ARRIVAL', ...eventSpec('B2B_ARRIVAL'), executeAt: arr, payload: { orderId: o.id }, idempotencyKey: `b2b-arrival:${o.id}` });
+    } else await tx.query('UPDATE com_b2b_orders SET blocked_reason = $2 WHERE id = $1', [o.id, ARRIVAL_PENDING]);
     out.push(o.id);
   }
   return out;
@@ -202,4 +217,12 @@ export async function b2bPipelineView(q: Queryable, worldId: string, companyId: 
   return { season, crm: await crmCapacity(q, w, companyId, season), experimentalOrders: await b2bAlphaActive(q, worldId),
     campaigns: campaigns.map((c) => ({ id: c.id, district: c.district_id, leads: c.leads, clients: c.clients, spendEur: c.spend_eur, conversion: Number(c.conversion), authorizedAt: c.authorized_at.toISOString(), season: c.season_no })),
     orderDraws: Object.fromEntries(draws.map((d) => [d.outcome, Number(d.n)])) };
+}
+
+/** Arrivo della consegna (evento, idempotente): conferma e XP di consegna solo ora; la soddisfazione resta non calcolata
+ *  finché non sono definiti i cinque fattori di `commercial.satisfaction_weights` (decisione nuova, isolata). */
+export async function b2bArrival(tx: Tx, orderId: string, at: Date): Promise<boolean> {
+  const r = await confirmB2BDelivery(tx, orderId, at);
+  if (r.confirmed) await tx.query(`UPDATE com_b2b_orders SET blocked_reason = 'Consegnato' WHERE id = $1`, [orderId]);
+  return r.confirmed;
 }

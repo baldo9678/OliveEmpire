@@ -23,7 +23,16 @@ describe('M12-B03 — C_ref monocultivar', () => {
     expect(r.gdo.referenceEur).toBeCloseTo(Math.max(6.2602, floor), 3);
     expect(r.distributore!.priceEur).toBeLessThanOrEqual(0.99 * r.gdo.referenceEur! + 1e-4);
     expect(r.consumer.diretta).toBeCloseTo(r.cref.diretta / (1 - 0.4832), 3); // DEC-251 interpretazione (solo alpha)
-    expect(r.prep.b2b).toBeNull(); expect(r.open.join(' ')).toMatch(/prep_ref/);
+    expect(r.prep.b2b).toBe(0); // DEC-252 (M12-B05-B): preparazione B2B compresa nel BOM secondario
+  });
+  it('DEC-259: ancora del formato = ancora netta × netto + delta BOM rispetto al formato di riferimento (PK06 / PK02)', () => {
+    const a6 = ok('Coratina|IM|olio GDO|IM|PK06'); const a5 = ok('Coratina|IM|olio GDO|IM|PK05');
+    expect(a6.gdo.referenceFormat).toBe('PK06'); expect(a6.gdo.anchorEur).toBeCloseTo(6.2602, 4); // al formato di riferimento nessun delta
+    expect(a5.gdo.anchorEur).toBeCloseTo(6.2602 * 0.5 + (a5.bomEur - a6.bomEur * 0.5), 4);
+    const s3 = ok('Nocellara|GR|intere GDO|CF|PK03'); const s2 = ok('Nocellara|GR|intere GDO|CF|PK02');
+    expect(s3.gdo.referenceFormat).toBe('PK02');
+    expect(s3.gdo.anchorEur).toBeCloseTo(4.953 * 10 + (s3.bomEur - s2.bomEur * 10), 3);
+    expect(s3.gdo.referenceEur).toBeCloseTo(Math.max(s3.gdo.anchorEur!, s3.gdo.floorExPrepEur), 4); // regola del massimo invariata
   });
   it('formato diverso: il contenuto scala con il netto, BOM e processo ricalcolati, nessun costo del contenuto duplicato', () => {
     const a = ok('Coratina|IM|olio GDO|IM|PK06'); const b = ok('Coratina|IM|olio GDO|IM|PK05');

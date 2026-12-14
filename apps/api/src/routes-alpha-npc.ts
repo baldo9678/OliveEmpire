@@ -27,6 +27,12 @@ export function registerAlphaNpcRoutes(app: FastifyInstance, d: { pool: pg.Pool;
     const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Buy.parse(req.body);
     const r = await v3522.npcBuy(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
   });
+  const BuyBulk = z.object({ siteId: z.string().uuid(), liters: z.number().int().positive(), expectedTotalEur: z.string().optional() });
+  app.post('/api/v1/alpha/npc-market/buy-bulk/quote', async (req) => { const b = BuyBulk.parse(req.body); return v3522.npcBuyBulk(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
+  app.post('/api/v1/alpha/npc-market/buy-bulk', async (req, reply) => {
+    const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = BuyBulk.parse(req.body);
+    const r = await v3522.npcBuyBulk(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
+  });
   app.post('/api/v1/alpha/npc-market/sell/quote', async (req) => { const b = Sell.parse(req.body); return v3522.npcSell(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
   app.post('/api/v1/alpha/npc-market/sell', async (req, reply) => {
     const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Sell.parse(req.body);

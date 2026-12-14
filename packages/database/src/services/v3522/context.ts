@@ -1,7 +1,7 @@
 import { createRegistry, type BalanceRegistry } from '@olive/balance/v3522';
 import { clockModel, type ClockModel } from '@olive/simulation/v3522';
 import { V3522_ENGINE_VERSION } from '../../guards';
-import { one, type Queryable } from '../../db';
+import { maybeOne, one, type Queryable } from '../../db';
 
 /**
  * Contesto di un mondo v3.5.22: i parametri si leggono dallo snapshot del Balance collegato al mondo
@@ -14,6 +14,8 @@ export interface WorldV3522 {
   balanceVersionId: string;
   reg: BalanceRegistry;
   clock: ClockModel;
+  /** M12-B05-B: parametri sperimentali della sandbox alpha (solo mondi virtuali registrati, mai in produzione). */
+  alpha?: Record<string, unknown> | null;
 }
 
 const cache = new Map<string, BalanceRegistry>();
@@ -34,5 +36,6 @@ export async function loadWorldV3522(q: Queryable, worldId: string): Promise<Wor
     'SELECT id, epoch_at, balance_version_id, engine_version FROM worlds WHERE id = $1', [worldId]);
   if (w.engine_version !== V3522_ENGINE_VERSION) throw new Error(`Il mondo ${worldId} non appartiene al motore ${V3522_ENGINE_VERSION}`);
   const reg = await registryForBalanceVersion(q, w.balance_version_id);
-  return { id: w.id, epoch: new Date(w.epoch_at), balanceVersionId: w.balance_version_id, reg, clock: clockModel(reg) };
+  const a = process.env.NODE_ENV === 'production' ? null : await maybeOne<{ params: Record<string, unknown> }>(q, `SELECT a.params FROM alpha_market_worlds a JOIN worlds w ON w.id = a.world_id WHERE a.world_id = $1 AND w.clock_mode = 'virtual'`, [worldId]).catch(() => null);
+  return { id: w.id, epoch: new Date(w.epoch_at), balanceVersionId: w.balance_version_id, reg, clock: clockModel(reg), alpha: a?.params ?? null };
 }

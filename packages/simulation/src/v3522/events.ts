@@ -49,6 +49,7 @@ export const EVENT_ORDER_V3522 = {
   AGRICULTURE_UPDATE: 180,
   AGRI_SLOT_UPDATE: 181,
   MARKET_PRICE_UPDATE: 185,
+  B2B_ARRIVAL: 184, // M12-B05-B: arrivo della consegna B2B nel distretto (diagonale P0-09), evento di terzi
   B2B_AGGREGATION_CLOSE: 186,
   RETAIL_TICK: 187,
   B2B_ORDER_WINDOW: 189, // M12-B04: occasioni d'ordine dei clienti acquisiti (DEC-253, sperimentale alpha)

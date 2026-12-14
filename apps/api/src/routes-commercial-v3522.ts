@@ -34,6 +34,13 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
     const r = await v3522.authorizeLeadCampaign(pool, { worldId, companyId, district: b.district, budgetEur: b.budgetEur, expectedSpendEur: b.expectedSpendEur, idempotencyKey: d.idem(req), now: clock.now() });
     return reply.code(r.created ? 201 : 200).send(r);
   });
+  const PrivBody = z.object({ district: z.string().min(3).max(40), kind: z.enum(['social', 'search']), budgetEur: z.number().min(0).max(1e8) });
+  app.post('/api/v1/commercial/campaigns/private/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); const b = PrivBody.parse(req.body); return v3522.privateCampaignPreview(pool, worldId, companyId, { ...b, now: clock.now() }); });
+  app.post('/api/v1/commercial/campaigns/private', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const b = PrivBody.extend({ expectedSpendEur: z.string().regex(/^\d+(\.\d{1,2})?$/) }).parse(req.body);
+    const r = await v3522.authorizePrivateCampaign(pool, { worldId, companyId, ...b, idempotencyKey: d.idem(req), now: clock.now() });
+    return reply.code(r.created ? 201 : 200).send(r);
+  });
   app.get('/api/v1/commercial/b2b/pipeline', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.b2bPipelineView(pool, worldId, companyId, clock.now()); });
   // ---------------------------------------------------------------------------------------------- M07-S02
   app.get('/api/v1/commercial/crm', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.crmView(pool, worldId, companyId); });

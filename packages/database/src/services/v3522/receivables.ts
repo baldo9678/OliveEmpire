@@ -150,7 +150,10 @@ export async function joinAggregation(tx: Tx, w: WorldV3522, orderId: string, at
   if (o.channel !== 'HoReCa') return;
   const f = packFormat(w.reg, o.reference_key.split('|')[4]!);
   if (!f || f.unita_pallet === 0 || o.units >= f.unita_pallet) return;
-  const group = aggregationGroup({ referenceKey: o.reference_key, channel: o.channel, districtId: o.district_id, qMin: o.q_min === null ? null : Number(o.q_min), contract: 'spot' });
+  // M12-B05-B DEC-261 (c), sandbox: pallet misto HoReCa fra referenze fisicamente compatibili (stessa famiglia di formato:
+  // olio con olio, mensa con mensa, patè con patè), stessa qualità minima, canale, territorio e contratto; tracciabilità per ordine
+  const mixed = Number(w.alpha?.mixedPallet ?? 0) === 1;
+  const group = aggregationGroup({ referenceKey: mixed ? `misto:${f.famiglia}` : o.reference_key, channel: o.channel, districtId: o.district_id, qMin: o.q_min === null ? null : Number(o.q_min), contract: 'spot' });
   const open = await maybeOne<{ window_ends_at: Date }>(tx, `SELECT window_ends_at FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY window_ends_at LIMIT 1`, [o.company_id, group]);
   const ends = open ? open.window_ends_at : new Date(at.getTime() + w.reg.param<number>('commercial.b2b_aggregation_min_window_h') * H);
   await tx.query(`UPDATE com_b2b_orders SET sub_pallet = true, aggregation_group = $2, window_ends_at = $3, aggregation_status = 'open' WHERE id = $1`, [o.id, group, ends]);
@@ -163,9 +166,10 @@ export async function closeAggregation(tx: Tx, companyId: string, group: string,
     `SELECT id, units, reference_key, world_id FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId, group, windowEndsAt]);
   if (!rows.length) return null;
   const w = await loadWorldV3522(tx, rows[0]!.world_id);
-  const f = packFormat(w.reg, rows[0]!.reference_key.split('|')[4]!)!;
+  // pallet equivalenti: Σ confezioni / confezioni per pallet di ciascun formato (gruppo a referenza unica: identico a prima)
+  const pe = rows.reduce((a, r) => a + r.units / packFormat(w.reg, r.reference_key.split('|')[4]!)!.unita_pallet, 0);
   const units = rows.reduce((a, r) => a + r.units, 0);
-  const status = units >= f.unita_pallet ? 'pallet_ready' : 'below_pallet';
+  const status = pe >= 1 - 1e-9 ? 'pallet_ready' : 'below_pallet';
   await tx.query(`UPDATE com_b2b_orders SET aggregation_status = $4 WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open'`, [companyId, group, windowEndsAt, status]);
   return { status, units };
 }

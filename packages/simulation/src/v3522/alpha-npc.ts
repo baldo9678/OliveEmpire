@@ -22,7 +22,25 @@ import { interp } from './agri-ops';
  * k, f, m: approvati per l'alpha (2026-12-08). lambda (DEC-246 B) e lambdaSemi (DEC-244): SPERIMENTALI, non definitivi,
  * proposti in M12-B02 in attesa della calibrazione P0-12; valore neutro 1 = domanda pari al tetto NPC già approvato (f).
  */
-export interface AlphaNpcParams { k: number; f: number; m: number; lambda?: number; lambdaSemi?: number; scenario: string }
+export interface AlphaNpcParams {
+  k: number; f: number; m: number; lambda?: number; lambdaSemi?: number; scenario: string;
+  /** DEC-254 (M12-B05-B): base della domanda del fresco = λ × potenziale NPC (bacino unico fresco da olio + mensa); m non usato. */
+  freshBasis?: 'players' | 'npc';
+  /** DEC-255: sconto sul bid NPC dello sfuso (chiave autonoma `market.npc_alpha.bulk_bid_discount`). */
+  bulkBidDiscount?: number;
+  /** DEC-247-NF: domanda non alimentare del lampante = λ_NF × domanda di riferimento dello sfuso. */
+  lambdaNF?: number;
+  /** DEC-256: offerta NPC di sfuso (1 = attiva). */
+  bulkOffer?: number;
+  /** P0-09: diagonale intradistrettuale in prima fascia (1 = attiva). */
+  intraDistrictBand?: number;
+  /** DEC-258: centro vendita solo per i privati acquisiti con campagne (1 = attiva). */
+  privateAcquisition?: number;
+  /** DEC-261 (a) lead non convertito libera la capienza; (c) pallet misto HoReCa (1 = attive). */
+  leadLostFrees?: number; mixedPallet?: number;
+  /** DEC-253 e DEC-260 (ordini HoReCa, partenza e arrivo nel distretto) e DEC-251 (riferimento al consumo). */
+  b2b?: number; cref?: number;
+}
 /** Valori approvati per l'alpha privata (2026-12-08) e scenari alternativi documentati (A01/A02). */
 export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
   base: { k: 1.0, f: 0.10, m: 1.0, lambda: 1, lambdaSemi: 1, scenario: 'base' },
@@ -30,13 +48,15 @@ export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
   offerta_alta: { k: 1.5, f: 0.20, m: 1.0, lambda: 1, lambdaSemi: 1, scenario: 'offerta_alta' },
   domanda_bassa: { k: 1.0, f: 0.10, m: 0.8, lambda: 0.5, lambdaSemi: 0.5, scenario: 'domanda_bassa' },
   domanda_alta: { k: 1.0, f: 0.10, m: 1.2, lambda: 2, lambdaSemi: 2, scenario: 'domanda_alta' },
+  /** M12-B05-B, parametri sperimentali della sandbox approvati dal proprietario (versione 1; non bilanciamento multiplayer). */
+  b05_v1: { k: 1.0, f: 0.10, m: 1.0, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02, bulkOffer: 1, intraDistrictBand: 1, privateAcquisition: 1, leadLostFrees: 1, mixedPallet: 1, b2b: 1, cref: 1, scenario: 'b05_v1' },
 };
-export type AlphaNpcProduct = 'fresh_oil' | 'fresh_table' | 'bulk_oil' | 'table_semi';
+export type AlphaNpcProduct = 'fresh_oil' | 'fresh_table' | 'bulk_oil' | 'table_semi' | 'lampante_nf';
 /**
  * Segmento d'elasticità (DEC-243, solo segmenti già nel registro `market.elasticity`): materia prima da olio = industria,
  * fresco da mensa e semilavorati da mensa = standard_mensa, sfuso EVO monocultivar = mono, sfuso vergine = vergine.
  */
-export const ALPHA_SEGMENT: Record<AlphaNpcProduct, string> = { fresh_oil: 'industria', fresh_table: 'standard_mensa', bulk_oil: 'mono', table_semi: 'standard_mensa' };
+export const ALPHA_SEGMENT: Record<AlphaNpcProduct, string> = { fresh_oil: 'industria', fresh_table: 'standard_mensa', bulk_oil: 'mono', table_semi: 'standard_mensa', lampante_nf: 'industria' };
 export const BULK_SEGMENT: Record<'EVO' | 'vergine', string> = { EVO: 'mono', vergine: 'vergine' };
 
 const base = (reg: BalanceRegistry, cultivar: string) => reg.param<Record<string, { fresh_table_eur_kg: number | null; fresh_oil_eur_kg: number; oil_mass_fraction: number }>>('market.reference_pass_through.baseline_cultivar')[cultivar];
@@ -127,3 +147,13 @@ export function npcDemandTotal(reg: BalanceRegistry, product: AlphaNpcProduct | 
   const l2 = Math.max(from, xFloor); const curvePart = to > l2 ? Math.pow(d0, -a) * (Math.pow(to, 1 + a) - Math.pow(l2, 1 + a)) / (1 + a) : 0;
   return roundCent(pBase.times(floorPart + curvePart));
 }
+
+/** DEC-247-NF: prezzo di riferimento del lampante non alimentare = ancora Q90 × nodo minimo di `oil.quality.price_nodes`
+ *  (normalizzato a Q90), nessun fattore di classe né di qualità aggiuntivo; la curva e la guardia si applicano dopo, una volta. */
+export function lampanteNfPrice(reg: BalanceRegistry, cultivar: string): Decimal | null {
+  const anchor = reg.optional<number>(`oil.profile.${cultivar}.seed_bulk_Q90_eur_L`); if (anchor === null) return null;
+  const nodes = reg.param<Array<[number, number]>>('oil.quality.price_nodes');
+  return D(anchor).times(oilQualityMultiplier(reg, nodes[0]![0]));
+}
+/** DEC-244-Q: P = P_ref × n(Q)/n(85), nodi del fresco da mensa; una sola volta (il pass-through usa la quotazione senza qualità). */
+export function tableSemiQualityFactor(reg: BalanceRegistry, q: number): number { return freshQualityMultiplier(reg, q); }

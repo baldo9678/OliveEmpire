@@ -80,7 +80,7 @@ export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decim
 }
 
 // ------------------------------------------------------------------------------------------------ capienza
-async function freeCapacity(q: Queryable, locationId: string): Promise<Decimal> {
+export async function freeCapacity(q: Queryable, locationId: string): Promise<Decimal> {
   const r = await one<{ c: string; u: string; r: string }>(q, `SELECT s.capacity::text AS c,
       coalesce((SELECT sum(quantity) FROM inventory_lots WHERE location_id = s.id AND status = 'available'),0)::text AS u,
       coalesce((SELECT sum(quantity) FROM ind_space_reservations WHERE location_id = s.id AND state = 'active'),0)::text AS r FROM storage_locations s WHERE s.id = $1`, [locationId]);

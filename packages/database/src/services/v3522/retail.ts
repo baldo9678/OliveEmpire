@@ -12,6 +12,7 @@ import { scheduleEvent } from '../scheduler';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
 import { awardXp, extCostOf } from './progression';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { acquiredPrivateLeft, privateAcquisitionActive } from './private-campaigns';
 import { consumeDemand, privateDemandLeft } from './customers';
 import { crefFor } from '@olive/simulation/v3522';
 import { inventoryOutflowCents } from './agri-ops';
@@ -190,7 +191,7 @@ export async function setRetailPrice(pool: pg.Pool, i: { worldId: string; compan
  * riferimento non esiste e la vendita resta bloccata con motivo. Nel registro ufficiale resta `registryRetailReference`.
  */
 export const alphaCrefRetailReference: ReferenceResolver = (w, key) => {
-  const r = crefFor(w.reg, key);
+  const r = crefFor(w.reg, key, { consumerAllFamilies: true });
   if ('blocked' in r) throw new DomainError('PARAMETER_PENDING', r.blocked, { key });
   if (r.consumer.diretta === null) throw new DomainError('PARAMETER_PENDING', `Prezzo al consumo di riferimento non definito per ${key}: ${r.consumer.basis}`, { key: 'DEC-251' });
   return r.consumer.diretta;
@@ -218,7 +219,11 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?
   const lv = retailLevels(w.reg).find((x) => x.level === c.level)!;
   const capPallets = lv.throughputPalletAnnata * tickH / seasonH;
   const items: Array<{ key: string; price: number; npu: number; perPallet: number; product: 'oil' | 'table'; demandUnits: number; stockUnits: number; carry: number }> = [];
-  const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await privateDemandLeft(tx, w, district, 'oil', at), table: await privateDemandLeft(tx, w, district, 'table', at) };
+  // M12-B05-B DEC-258 (sandbox): con l'acquisizione attiva il centro vende solo ai privati acquisiti dall'azienda
+  const acq = privateAcquisitionActive(w);
+  const leftOf = (p: 'oil' | 'table') => (acq ? acquiredPrivateLeft(tx, w, c.company_id, district, p, at) : privateDemandLeft(tx, w, district, p, at));
+  const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await leftOf('oil'), table: await leftOf('table') };
+  if (acq && left.oil.every((x) => Number(x.left) <= 0) && left.table.every((x) => Number(x.left) <= 0)) return { sold: 0, blocked: 'Nessun cliente privato acquisito con fabbisogno residuo: serve una campagna Social/Search (DEC-258)' };
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
   const unresolved: string[] = [];
   for (const p of offered) {
@@ -248,7 +253,8 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?
         if (share.lte(0)) continue;
         got = got.plus(await consumeDemand(tx, w, { customerId: r.customerId, companyId: c.company_id, product: it.product, quantity: share.toFixed(3), sourceType: 'retail_sale', sourceId: `${c.id}:${at.toISOString()}:${it.key}`, at, exact: false }));
       }
-      for (const r of pool) r.left = (await one<{ v: string }>(tx, `SELECT ${it.product === 'oil' ? 'oil_l_remaining' : 'table_kg_remaining'}::text AS v FROM com_customer_season WHERE customer_id = $1 AND season_no = $2`, [r.customerId, pos.season])).v;
+      if (acq) { const fresh = await leftOf(it.product); for (const [j2, r] of pool.entries()) r.left = fresh[j2]!.left; }
+      else for (const r of pool) r.left = (await one<{ v: string }>(tx, `SELECT ${it.product === 'oil' ? 'oil_l_remaining' : 'table_kg_remaining'}::text AS v FROM com_customer_season WHERE customer_id = $1 AND season_no = $2`, [r.customerId, pos.season])).v;
     }
     units = Math.min(units, Math.floor(got.div(it.npu).toNumber() + 1e-9));
     const carry = units >= it.stockUnits ? 0 : Math.max(0, Math.min(0.999999, x - units));

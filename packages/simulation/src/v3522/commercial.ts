@@ -72,20 +72,22 @@ export interface CampaignPreview { kind: 'social' | 'search'; budgetEur: number;
  * Conversione base del canale × (floor + rep/100), probabilità limitata a [0,1]. Search = sottoinsieme deterministico
  * del pubblico Social (`search_audience_share`). Nessun pubblico infinito: x ≤ 1.
  */
-export function campaignPreview(reg: BalanceRegistry, i: { kind: 'social' | 'search'; budgetEur: number; poolProspects: number; geoFactor: number; awareness: number; rep: number }): CampaignPreview {
+export function campaignPreview(reg: BalanceRegistry, i: { kind: 'social' | 'search'; budgetEur: number; poolProspects: number; geoFactor: number; awareness: number; rep: number; reachFrom?: number }): CampaignPreview {
   const c = (k: string) => reg.param<number>(`commercial.${k}`);
   const N = i.kind === 'search' ? Math.floor(i.poolProspects * c('search_audience_share')) : i.poolProspects;
   const cpc0 = i.kind === 'search' ? c('cpc_search') : c('cpc_social');
   const sat = c('cpc_saturation_factor'); const ex = c('cpc_saturation_exponent');
   const k = cpc0 * i.geoFactor / (1 + c('cpc_awareness_factor') * i.awareness);
-  const spend = (x: number) => N * k * (x + sat * Math.pow(x, ex + 1) / (ex + 1));
-  let x = 0; let saturated = false;
-  if (N > 0 && i.budgetEur > 0) {
+  // M12-B05-B (DEC-258): la quota già raggiunta dall'azienda (`reachFrom`) non si azzera ripetendo la campagna
+  const x0 = Math.min(1, Math.max(0, i.reachFrom ?? 0));
+  const spend = (x: number) => N * k * (x + sat * Math.pow(x, ex + 1) / (ex + 1)) - (x0 > 0 ? N * k * (x0 + sat * Math.pow(x0, ex + 1) / (ex + 1)) : 0);
+  let x = x0; let saturated = x0 >= 1;
+  if (N > 0 && i.budgetEur > 0 && x0 < 1) {
     if (spend(1) <= i.budgetEur) { x = 1; saturated = true; } else {
-      let a = 0, b = 1; for (let it = 0; it < 80; it++) { const m = (a + b) / 2; if (spend(m) <= i.budgetEur) a = m; else b = m; } x = a;
+      let a = x0, b = 1; for (let it = 0; it < 80; it++) { const m = (a + b) / 2; if (spend(m) <= i.budgetEur) a = m; else b = m; } x = a;
     }
   }
-  const clicks = Math.floor(N * x);
+  const clicks = Math.floor(N * x) - Math.floor(N * x0);
   const conv = Math.min(1, Math.max(0, (i.kind === 'search' ? c('conversion_search') : c('conversion_social')) * (c('conversion_rep_floor') + i.rep / 100)));
   const sp = spend(x);
   return { kind: i.kind, budgetEur: i.budgetEur, poolProspects: N, reachFraction: x, clicks, spendEur: Math.round(sp * 100) / 100, avgCpcEur: clicks ? Math.round((sp / clicks) * 10000) / 10000 : 0,

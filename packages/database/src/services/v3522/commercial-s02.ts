@@ -245,5 +245,5 @@ async function retailSalesState(q: Queryable, w: Awaited<ReturnType<typeof loadW
   const keys = [...new Set(centers.flatMap((c) => [...c.stock.map((x) => x.referenceKey), ...c.prices.map((x) => x.referenceKey)]))].sort();
   return { blocked: null, experimental: true,
     message: 'SPERIMENTALE (solo alpha, DEC-251 da approvare): riferimento al consumo = C_ref/(1 − margine di riferimento diretta), C_ref = contenuto all’ancora Q90 + imballi + lavorazione di riferimento. Solo olio monocultivar; mensa e patè bloccati.',
-    references: keys.map((k) => { const r = crefFor(w.reg, k); return 'blocked' in r ? { key: k, blocked: r.blocked } : { key: k, contentEur: r.contentEur, bomEur: r.bomEur, processEur: r.processEur, crefEur: r.cref.diretta, consumerEur: r.consumer.diretta, blocked: r.consumer.diretta === null ? r.consumer.basis : null }; }) };
+    references: keys.map((k) => { const r = crefFor(w.reg, k, { consumerAllFamilies: true }); return 'blocked' in r ? { key: k, blocked: r.blocked } : { key: k, contentEur: r.contentEur, bomEur: r.bomEur, processEur: r.processEur, crefEur: r.cref.diretta, consumerEur: r.consumer.diretta, blocked: r.consumer.diretta === null ? r.consumer.basis : null }; }) };
 }

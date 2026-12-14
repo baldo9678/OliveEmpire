@@ -164,6 +164,7 @@ export function CampaignsPage() {
           {plan ? <LockedAction label="Autorizza campagna" kind="parameter" reason={plan.authorize.message} /> : null}
         </div>
       </Card>
+      {dist ? <PrivateCampaignCard district={dist} /> : null}
       {dist ? <LeadCampaignCard district={dist} /> : null}
     </div>
   );
@@ -200,6 +201,40 @@ function LeadCampaignCard({ district }: { district: string }) {
           { label: 'Clienti attesi (stima)', quantity: pv.plan.expectedClients.toFixed(1), unit: `al ${pct(pv.plan.conversion, 1)}` },
         ]} warnings={[...pv.plan.blocked, ...(pv.ordersExperimental ? ['Ordini dei clienti acquisiti: regola sperimentale DEC-253 attiva in questa alpha'] : ['Ordini dei clienti acquisiti: regola non approvata (DEC-253), nessun ordine generato']), ...pv.rules]} /> : null}
         {pv ? <div><Button onClick={() => void authorize()} {...(pv.plan.blocked.length ? { disabledReason: pv.plan.blocked.join('; ') } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Autorizza campagna lead</Button></div> : null}
+      </div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ M12-B05-B DEC-258
+interface PrivPreview { preview: { clicks: number; spendEur: number; expectedConversions: number; reachFraction: number; marginalCpcEur: number; saturated: boolean }; reachFrom: number; acquiredPersons: number; blocked: string[]; active: boolean; rules: string[] }
+function PrivateCampaignCard({ district }: { district: string }) {
+  const [kind, setKind] = useState<'social' | 'search'>('social'); const [budget, setBudget] = useState('1000');
+  const [pv, setPv] = useState<PrivPreview | null>(null); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  async function preview() { setErr(null); setDone(null); try { setPv(await post<PrivPreview>('/commercial/campaigns/private/preview', { district, kind, budgetEur: Number(budget) })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
+  async function authorize() {
+    if (!pv) return; setBusy(true); setErr(null);
+    try { const r = await post<{ persons: number; spendEur: string }>('/commercial/campaigns/private', { district, kind, budgetEur: Number(budget), expectedSpendEur: pv.preview.spendEur.toFixed(2) }, { 'Idempotency-Key': `priv-${crypto.randomUUID()}` });
+      setDone(`Campagna autorizzata: ${r.persons.toFixed(1)} clienti privati acquisiti, spesa ${formatDecimal(r.spendEur)} €.`); setPv(null);
+    } catch (e) { setErr(msgOf(e, 'Autorizzazione non riuscita')); } finally { setBusy(false); }
+  }
+  return (
+    <Card title="Campagna clienti privati (vendita diretta ed e-commerce)">
+      <div className="oe-stack">
+        <p className="oe-meta">Il centro vendita serve solo i privati acquisiti dall’azienda nel distretto {district}: bacino condiviso con le altre aziende, saturazione che non si azzera ripetendo la campagna, nessuna vendita garantita.</p>
+        <label className="oe-field">Tipo<select aria-label="Tipo campagna privati" value={kind} onChange={(e) => { setKind(e.target.value as 'social' | 'search'); setPv(null); }}><option value="social">Social</option><option value="search">Search</option></select></label>
+        <label className="oe-field">Budget (€)<input aria-label="Budget privati" type="number" min={0} step={50} value={budget} onChange={(e) => { setBudget(e.target.value); setPv(null); }} /></label>
+        <div><Button variant="secondary" onClick={() => void preview()}>Calcola preventivo privati</Button></div>
+        {err ? <Banner tone="warning">{err}</Banner> : null}
+        {done ? <Banner tone="info">{done}</Banner> : null}
+        {pv ? <QuoteSummary state="ready" lines={[
+          { label: 'Quota del pubblico già raggiunta', quantity: pct(pv.reachFrom, 1), unit: '' },
+          { label: 'Clic acquistati', quantity: String(pv.preview.clicks), unit: `CPC marginale ${formatDecimal(pv.preview.marginalCpcEur.toFixed(4))} €` },
+          { label: 'Spesa effettiva', amount: pv.preview.spendEur.toFixed(2) },
+          { label: 'Clienti privati attesi', quantity: pv.preview.expectedConversions.toFixed(1), unit: '' },
+          { label: 'Clienti privati già acquisiti', quantity: pv.acquiredPersons.toFixed(1), unit: '' },
+        ]} warnings={[...pv.blocked, ...(pv.active ? [] : ['Acquisizione dei privati non attiva in questo mondo']), ...pv.rules]} /> : null}
+        {pv ? <div><Button onClick={() => void authorize()} {...(pv.blocked.length ? { disabledReason: pv.blocked.join('; ') } : !pv.active ? { disabledReason: 'Non attiva in questo mondo' } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Autorizza campagna privati</Button></div> : null}
       </div>
     </Card>
   );

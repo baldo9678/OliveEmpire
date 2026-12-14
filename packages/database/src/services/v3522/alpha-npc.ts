@@ -20,7 +20,7 @@
  */
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { ALPHA_NPC_SCENARIOS, BULK_SEGMENT, ALPHA_SEGMENT, alphaPbase, bulkOilPrice, tableSemiPrice, cultivarHarvestWindows, harvestMaturity, localFreshFreight, npcDemandTotal, npcSupplyTotal, oilQuality, plotAge, potentialKg, seasonPosition, type AlphaNpcParams, type AlphaNpcProduct, type Tech } from '@olive/simulation/v3522';
+import { lampanteNfPrice, tableSemiQualityFactor, ALPHA_NPC_SCENARIOS, BULK_SEGMENT, ALPHA_SEGMENT, alphaPbase, bulkOilPrice, tableSemiPrice, cultivarHarvestWindows, harvestMaturity, localFreshFreight, npcDemandTotal, npcSupplyTotal, oilQuality, plotAge, potentialKg, seasonPosition, type AlphaNpcParams, type AlphaNpcProduct, type Tech } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
 import { lockOwnCash } from '../context';
@@ -35,7 +35,9 @@ import { consumeReservedLot, reserveLot } from './reservations';
 import { repayFromCollection } from './revolving';
 import type pg from 'pg';
 
-const REVENUE: Record<AlphaNpcProduct, string> = { fresh_oil: '4000', fresh_table: '4000', bulk_oil: '4100', table_semi: '4100' };
+const REVENUE: Record<AlphaNpcProduct, string> = { fresh_oil: '4000', fresh_table: '4000', bulk_oil: '4100', table_semi: '4100', lampante_nf: '4100' };
+/** Chiave del bacino di domanda: con DEC-254 fresco da olio e da mensa condividono un unico bacino del fresco (stesso potenziale NPC). */
+export const demandPoolKey = (p: AlphaNpcProduct, params: AlphaNpcParams): string => ((p === 'fresh_oil' || p === 'fresh_table') && params.freshBasis === 'npc' ? 'fresh_all' : p);
 const TABLE_OLIVES = 'TABLE_OLIVES';
 const COGS = '5000';
 const H = 3_600_000;
@@ -112,21 +114,27 @@ async function offerPool(tx: Tx, w: WorldV3522, params: AlphaNpcParams, companyI
 }
 /** Domanda condivisa dell'annata (creata al primo uso, mai rigenerata nell'annata). */
 async function demandPool(tx: Tx, w: WorldV3522, params: AlphaNpcParams, districtId: string, p: AlphaNpcProduct, season: number, at: Date) {
-  const cur = await maybeOne<{ d0: string; remaining: string }>(tx, `SELECT d0::text, remaining::text FROM alpha_npc_demand_pools WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4 FOR UPDATE`, [w.id, districtId, p, season]);
-  if (cur) return { d0: Number(cur.d0), remaining: Number(cur.remaining) };
+  const key = demandPoolKey(p, params);
+  const cur = await maybeOne<{ d0: string; remaining: string }>(tx, `SELECT d0::text, remaining::text FROM alpha_npc_demand_pools WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4 FOR UPDATE`, [w.id, districtId, key, season]);
+  if (cur) return { d0: Number(cur.d0), remaining: Number(cur.remaining), key };
   const d = districtOf(w, districtId);
+  const rp = w.reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through');
+  const oilL = (kg: Decimal) => kg.times(rp.baseline_cultivar[d.cultivar]!.oil_mass_fraction).div(rp.baseline_oil_density);
   let d0: Decimal; let basis: string;
   if (p === 'bulk_oil') { // DEC-246 B: dal potenziale NPC del distretto, mai dagli ettari dei giocatori
-    const rp = w.reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through');
-    d0 = (await npcPotentialKg(tx, w, params, districtId, season)).times(params.lambda ?? 1).times(rp.baseline_cultivar[d.cultivar]!.oil_mass_fraction).div(rp.baseline_oil_density); basis = 'npc_potential';
+    d0 = oilL(await npcPotentialKg(tx, w, params, districtId, season)).times(params.lambda ?? 1); basis = 'npc_potential';
+  } else if (p === 'lampante_nf') { // DEC-247-NF: domanda non alimentare separata, λ_NF × domanda di riferimento dello sfuso
+    d0 = oilL(await npcPotentialKg(tx, w, params, districtId, season)).times(params.lambdaNF ?? 0); basis = 'npc_potential_nf';
   } else if (p === 'table_semi') { // DEC-244: semilavorati da mensa, kg di prodotto; sperimentale
     d0 = (await npcPotentialKg(tx, w, params, districtId, season)).times(params.lambdaSemi ?? 1); basis = 'npc_potential';
+  } else if (params.freshBasis === 'npc') { // DEC-254: λ_fresco = λ sul potenziale NPC, bacino unico del fresco (olio + mensa)
+    d0 = (await npcPotentialKg(tx, w, params, districtId, season)).times(params.lambda ?? 1); basis = 'npc_potential_fresh';
   } else { d0 = (await playersPotentialKg(tx, w, districtId, season)).kg.times(params.m); basis = 'players_potential'; }
   d0 = d0.toDecimalPlaces(3);
   await tx.query(`INSERT INTO alpha_npc_demand_pools(world_id, district_id, product, season_no, cultivar, unit, d0, remaining, created_at, basis) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9) ON CONFLICT DO NOTHING`,
-    [w.id, districtId, p, season, d.cultivar, p === 'bulk_oil' ? 'l' : 'kg', d0.toFixed(3), at, basis]);
-  const r = await one<{ d0: string; remaining: string }>(tx, `SELECT d0::text, remaining::text FROM alpha_npc_demand_pools WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4 FOR UPDATE`, [w.id, districtId, p, season]);
-  return { d0: Number(r.d0), remaining: Number(r.remaining) };
+    [w.id, districtId, key, season, d.cultivar, p === 'bulk_oil' || p === 'lampante_nf' ? 'l' : 'kg', d0.toFixed(3), at, basis]);
+  const r = await one<{ d0: string; remaining: string }>(tx, `SELECT d0::text, remaining::text FROM alpha_npc_demand_pools WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4 FOR UPDATE`, [w.id, districtId, key, season]);
+  return { d0: Number(r.d0), remaining: Number(r.remaining), key };
 }
 const inWindow = (w: WorldV3522, cultivar: string, p: AlphaNpcProduct, at: Date) => {
   const win = cultivarHarvestWindows(w.reg, cultivar); const h = seasonOf(w, at).elapsedH.toNumber();
@@ -217,16 +225,29 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
       quality = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, i.now);
       if (product && l.cultivar_code) pBase = alphaPbase(w.reg, product, l.cultivar_code, quality);
     } else if (l.product_code === 'OIL' && !l.attributes.pack && ['inox_tank', 'container'].includes(l.loc_type)) {
-      if (l.attributes.origin === 'npc_purchase') throw blockedError('NPC_RESALE_FORBIDDEN', 'Merce NPC non trasformata');
+      // M12-B05-B: anche attraverso la discendenza (es. blend o travasi con lotti NPC) — nessuna rivendita senza trasformazione
+      if (l.attributes.origin === 'npc_purchase' || l.attributes.blend || await npcOrigin(tx, l.id)) throw blockedError('NPC_RESALE_FORBIDDEN', l.attributes.blend ? 'Blend: nessun acquirente NPC (nessuna cultivar di riferimento)' : 'Merce NPC non trasformata');
       const a = currentAnalysis(w, { ...l, attributes: l.attributes } as never, i.now); const oq = oilQuality(w.reg, a, l.attributes.cls === 'vergine' ? 'vergine' : undefined);
-      if (oq.cls === 'lampante') throw blockedError('NON_FOOD', 'Olio lampante: non vendibile per consumo alimentare; sbocchi industriali non alimentari non approvati (DEC-247)');
+      if (oq.cls === 'lampante') {
+        if (!(Number(params.lambdaNF ?? 0) > 0)) throw blockedError('NON_FOOD', 'Olio lampante: non vendibile per consumo alimentare; acquirente non alimentare non attivo (DEC-247-NF)');
+        // DEC-247-NF: acquirente industriale non alimentare, fusti o IBC interi (multipli di 1.000 L) oppure l'intero lotto
+        const whole = Math.abs(i.quantity - D(l.quantity).minus(l.reserved_quantity).toNumber()) < 1e-6;
+        if (!whole && Math.abs(i.quantity / 1000 - Math.round(i.quantity / 1000)) > 1e-9) throw blockedError('WHOLE_CONTAINERS', 'Lampante non alimentare: quantità in IBC interi da 1.000 L o l’intero lotto');
+        product = 'lampante_nf'; quality = oq.q; segment = 'industria';
+        const pnf = l.cultivar_code ? lampanteNfPrice(w.reg, l.cultivar_code) : null;
+        if (pnf) { pBase = pnf; detail = { cls: oq.cls, destination: 'non_alimentare', analysisQ: oq.q, basis: 'ancora Q90 × nodo minimo (0,30), curva industria, guardia 0,45' }; }
+      } else {
       product = 'bulk_oil'; quality = oq.q; segment = BULK_SEGMENT[oq.cls];
       const bp = l.cultivar_code ? bulkOilPrice(w.reg, l.cultivar_code, oq.q) : null;
-      if (bp) { pBase = bp.pBaseEurL; detail = { cls: oq.cls, segment, anchorEurL: bp.anchorEurL, deltaInputEurL: bp.deltaInputEurL, deltaProcessEurL: bp.deltaProcessEurL, qualityFactor: bp.qualityFactor }; }
+      if (bp) { pBase = bp.pBaseEurL; detail = { cls: oq.cls, segment, anchorEurL: bp.anchorEurL, deltaInputEurL: bp.deltaInputEurL, deltaProcessEurL: bp.deltaProcessEurL, qualityFactor: bp.qualityFactor, bidDiscount: Number(params.bulkBidDiscount ?? 0) }; }
+      }
     } else if (l.product_code === TABLE_OLIVES && !l.attributes.pack && !l.attributes.wip) {
       product = 'table_semi'; segment = ALPHA_SEGMENT.table_semi;
       const tp = l.cultivar_code ? tableSemiPrice(w.reg, l.cultivar_code, String(l.attributes.method ?? ''), String(l.attributes.product ?? '')) : null;
-      if (tp) { pBase = tp.pRefEurKg; detail = { method: tp.row.method, product: tp.row.product, seedOutputEurKg: tp.row.seed_output_eur_kg, qualityFactor: 'aperto (DEC-244-Q)' }; }
+      if (tp) { // DEC-244-Q: qualità una sola volta, nodi del fresco normalizzati a Q85
+        quality = Number(l.quality_score); const qf = tableSemiQualityFactor(w.reg, quality);
+        pBase = tp.pRefEurKg.times(qf); detail = { method: tp.row.method, product: tp.row.product, seedOutputEurKg: tp.row.seed_output_eur_kg, pRefEurKg: tp.pRefEurKg.toNumber(), qualityFactor: qf };
+      }
     }
     if (!product) throw blockedError('NOT_SELLABLE_TO_NPC', 'Gli NPC acquistano olive fresche, olio sfuso EVO e vergine monocultivar e semilavorati da mensa maturi; i confezionati seguono i canali commerciali');
     if (!l.cultivar_code || !l.district) throw blockedError('NO_REFERENCE_PRICE', 'Lotto senza cultivar (blend) o senza distretto');
@@ -235,10 +256,12 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
     if (!pBase) throw blockedError('NO_REFERENCE_PRICE', `Nessun prezzo di riferimento per ${product} ${l.cultivar_code}`);
     const season = seasonOf(w, i.now).season;
     const dp = await demandPool(tx, w, params, l.district, product, season, i.now);
-    if (i.quantity > dp.remaining + 1e-9) throw blockedError('NPC_DEMAND_EXHAUSTED', `Domanda NPC residua ${n(dp.remaining)} ${product === 'bulk_oil' ? 'L' : 'kg'}`);
-    const goods = npcDemandTotal(w.reg, segment ?? product, pBase, dp.d0, dp.remaining, i.quantity);
+    if (i.quantity > dp.remaining + 1e-9) throw blockedError('NPC_DEMAND_EXHAUSTED', `Domanda NPC residua ${n(dp.remaining)} ${product === 'bulk_oil' || product === 'lampante_nf' ? 'L' : 'kg'}`);
+    const curve = npcDemandTotal(w.reg, segment ?? product, pBase, dp.d0, dp.remaining, i.quantity);
+    // DEC-255: bid NPC dello sfuso scontato di `bulkBidDiscount` (sperimentale), dopo la curva e la guardia, una sola volta
+    const goods = product === 'bulk_oil' && Number(params.bulkBidDiscount ?? 0) > 0 ? curve.times(1 - Number(params.bulkBidDiscount)).toDecimalPlaces(2) : curve;
     if (!goods.gt(0)) throw blockedError('QUANTITY_TOO_SMALL', 'Quantità troppo piccola: incasso inferiore a un centesimo');
-    const quote = { product, segment: segment ?? ALPHA_SEGMENT[product], priceDetail: detail, cultivar: l.cultivar_code, quantity: i.quantity, unit: product === 'bulk_oil' ? 'l' : 'kg', quality: quality === undefined ? null : Math.round(quality * 100) / 100, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), avgEur: goods.div(i.quantity).toFixed(4), demandD0: dp.d0, demandRemaining: n(dp.remaining), freightEur: '0.00', pickup: 'ritiro presso il venditore', season };
+    const quote = { product, segment: segment ?? ALPHA_SEGMENT[product], priceDetail: detail, cultivar: l.cultivar_code, quantity: i.quantity, unit: product === 'bulk_oil' || product === 'lampante_nf' ? 'l' : 'kg', quality: quality === undefined ? null : Math.round(quality * 100) / 100, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), avgEur: goods.div(i.quantity).toFixed(4), demandD0: dp.d0, demandRemaining: n(dp.remaining), freightEur: '0.00', pickup: 'ritiro presso il venditore', season };
     if (!i.commit) return { quote };
     if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.goodsEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.goodsEur} €`);
     const tradeId = (await one<{ id: string }>(tx, 'SELECT gen_random_uuid() AS id')).id; const ev = `alpha-npc-sell:${i.companyId}:${i.idempotencyKey}`;
@@ -253,7 +276,7 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
     if (cogs.gt(0)) await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'cogs', effectiveAt: i.now, description: 'ALPHA — costo del venduto NPC', lines: [{ accountCode: COGS, debit: toMoneyString(cogs) }, { accountCode: INVENTORY_ACCOUNT, credit: toMoneyString(cogs) }] });
     else if (cogs.lt(0)) await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'cogs', effectiveAt: i.now, description: 'ALPHA — rettifica di arrotondamento del costo del venduto', lines: [{ accountCode: INVENTORY_ACCOUNT, debit: toMoneyString(cogs.neg()) }, { accountCode: COGS, credit: toMoneyString(cogs.neg()) }] });
     await repayFromCollection(tx, { companyId: i.companyId, collectedEur: goods, ref: `alpha-npc:${tradeId}`, at: i.now });
-    await tx.query(`UPDATE alpha_npc_demand_pools SET remaining = remaining - $5 WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [i.worldId, l.district, product, season, String(i.quantity)]);
+    await tx.query(`UPDATE alpha_npc_demand_pools SET remaining = remaining - $5 WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [i.worldId, l.district, dp.key, season, String(i.quantity)]);
     await tx.query(`INSERT INTO alpha_npc_trades(id, world_id, company_id, side, product, district_id, season_no, cultivar, lot_id, quantity, unit, pbase_eur, goods_eur, idempotency_key, created_at, detail) VALUES ($1,$2,$3,'sell',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [tradeId, i.worldId, i.companyId, product, l.district, season, l.cultivar_code, l.id, String(i.quantity), quote.unit, pBase.toFixed(6), quote.goodsEur, i.idempotencyKey, i.now, JSON.stringify({ segment: quote.segment, quality: quote.quality, ...detail })]);
     return { replay: false, lotId: l.id, goodsEur: quote.goodsEur, cogsEur: toMoneyString(cogs), quote };

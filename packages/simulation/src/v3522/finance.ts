@@ -81,7 +81,7 @@ export const IS_GROUPS = {
   operatingRevenue: ['4000', '4100', '4200'],
   grants: ['4900'],
   cogs: ['5000'],
-  operatingCosts: ['5100', '5200', '5300', '5400', '5450', '5700', '5800', '5850'],
+  operatingCosts: ['5100', '5200', '5300', '5400', '5450', '5700', '5800', '5810', '5850'],
   depreciation: ['5600'],
   disposalGains: ['4950'],
   disposalLosses: ['5950'],

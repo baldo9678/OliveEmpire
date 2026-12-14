@@ -25,6 +25,13 @@ export function freightQuote(w: WorldV3522, r: FreightRequest): FreightQuote {
     const f = localFreshFreight(w.reg, r.kg);
     return { ok: true, eur: f.eur, minutes: f.minutes, basis: `Fresco locale nello stesso distretto: ${w.reg.param<number>('market.local_fresh_eur_kg')} €/kg, ${f.minutes} minuti` };
   }
+  // M12-B05-B P0-09 (sperimentale, sandbox alpha): diagonale intradistrettuale = prima fascia esistente, senza km inventati
+  if (r.fromDistrict === r.toDistrict && intraDistrictActive(w)) {
+    const eq = r.kind === 'fresh' && r.kg ? Math.ceil(r.kg.div(w.reg.param<number>('logistics.fresh_interdistrict_kg_equiv')).toNumber() - 1e-9) : r.palletEq ?? 0;
+    if (eq <= 0) return { ok: false, key: 'logistics', reason: 'Nessuna unità logistica da spedire' };
+    const f = palletFreight(w.reg, 0, eq); // 0 seleziona la prima fascia (≤ 50 km): nessuna distanza geografica
+    return { ok: true, eur: f.eur, minutes: f.minutes, basis: `Diagonale intradistrettuale (P0-09, prima fascia): ${f.perPalletEur} €/pallet, ${eq} pallet equivalenti, sconto ${(f.discount * 100).toFixed(1)}%, ${f.minutes} minuti` };
+  }
   if (w.reg.isPending('logistics.distance_matrix_km')) {
     return { ok: false, key: 'logistics.distance_matrix_km', reason: r.kind === 'fresh' ? 'Fresco tra distretti: preventivo di trasporto non disponibile senza matrice delle distanze (P0-09)' : 'Preventivo di trasporto non disponibile: matrice delle distanze non approvata (P0-09)' };
   }
@@ -37,3 +44,6 @@ export function freightQuote(w: WorldV3522, r: FreightRequest): FreightQuote {
   const f = palletFreight(w.reg, km, eq);
   return { ok: true, eur: f.eur, minutes: f.minutes, basis: `${km} km, ${eq} pallet equivalenti, sconto ${(f.discount * 100).toFixed(1)}%` };
 }
+
+/** Diagonale intradistrettuale attiva: parametro della sandbox `intraDistrictBand = 1` (M12-B05-B, P0-09 sperimentale). */
+export function intraDistrictActive(w: WorldV3522): boolean { return Number(w.alpha?.intraDistrictBand ?? 0) === 1; }

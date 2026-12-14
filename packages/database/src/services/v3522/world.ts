@@ -17,6 +17,7 @@ import { chargeRetailForSeason } from './retail';
 import { chargeResearchCentersForSeason } from './research';
 import { closeFinanceForSeason } from './finance';
 import { assessTaxesForSeason } from './taxes';
+import { seasonNrv } from './nrv';
 import { rateCompaniesForSeason } from './credit';
 import type pg from 'pg';
 
@@ -98,6 +99,7 @@ export async function closeSeasonV3522(tx: Tx, worldId: string, seasonNo: number
   await snapshotMachineHours(tx, worldId, seasonNo); // MIG-DISC-35: ore di lavoro per macchina e annata
   await chargeConsortiumDuesForSeason(tx, worldId, seasonNo, logicalNow); // M10-S01: quote annuali consortili (arretrate se senza liquidità)
   await reviewRevolvingForSeason(tx, worldId, seasonNo, logicalNow); // MIG-DISC-31: interessi del fido e revisione annua
+  await seasonNrv(tx, worldId, seasonNo, logicalNow); // M12-B05-B DEC-248-NRV: costo o realizzo, il minore (solo mondi alpha con prezzi)
   await assessTaxesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S02: imposta d'annata prima dell'istantanea
   await closeFinanceForSeason(tx, worldId, seasonNo, logicalNow); // M08-S01: istantanea contabile dopo gli addebiti d'annata
   await rateCompaniesForSeason(tx, worldId, seasonNo, logicalNow); // M08-S03: rating d'annata (P0-21) sull'istantanea
