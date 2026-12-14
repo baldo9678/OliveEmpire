@@ -200,7 +200,7 @@ Accessibili in gioco: 217 sì (+1), 114 parziali; frontend 250 sì (+1). Resta u
 
 ## 10. Commit
 
-Un commit locale sul branch `migration-v3.5.22`, rebasato su origin e pushato; l'hash è in `Implementation_Status.md`.
+Commit **`c3490dd`** sul branch `migration-v3.5.22` (base 9b1b14a), pushato su origin.
 
 ## 11. Aggiornamento della VPS senza perdita dei salvataggi
 
