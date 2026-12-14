@@ -239,6 +239,7 @@ export function BalancePage() {
           <StatusLabel state={s.cashFlow.reconciled ? 'completed' : 'failed'} label={s.cashFlow.reconciled ? 'Cassa riconciliata' : 'Cassa non riconciliata'} />
         </Card>
       </div>
+      <NrvCard />
       <Card title="Indicatori economici e finanziari">
         <DataTable caption="Indicatori" rowId={(i) => i.key} rows={[...s.indicators.economic, ...s.indicators.financial]} columns={[
           { key: 'l', header: 'Indicatore', render: (i) => i.label }, { key: 'v', header: 'Valore', align: 'right', render: indValue }, { key: 'f', header: 'Definizione', render: (i) => i.formula }]} />
@@ -423,6 +424,34 @@ export function CreditStatusCard() {
       {msg ? <Banner tone="info">{msg}</Banner> : null}
       <ConfirmDialog open={confirm} title="Attivare il piano di rientro?" object={annate ? `${annate} annate` : undefined} summary={pv ? <p>Le rate scadute (<Money value={pv.amountEur} />) sono sostituite da {annate} rate annue: nessuna nuova liquidità, nessun nuovo credito fino alla chiusura del piano.</p> : null}
         confirmLabel="Attiva" submitting={busy} onConfirm={() => void go()} onCancel={() => setConfirm(false)} returnFocusRef={ref} />
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ M12-B06: svalutazioni DEC-248-NRV
+interface Nrv { adjustments: Array<{ id: string; lotId: string; season: number; kind: string; kindLabel: string; bookBeforeEur: string; nrvEur: string; amountEur: string; basis: { route?: string; quality?: number; qualityFactor?: number }; at: string;
+  lot: { product: string; category: string; cultivar: string | null; quantityNow: number; unit: string; bookValueNowEur: string; costOriginalEur: string | null; status: string } }>; totals: { writedownsEur: string; writebacksEur: string; account: string }; notes: string[] }
+const PRODUCT_IT: Record<string, string> = { FRESH_OLIVES: 'Olive fresche', OIL: 'Olio', TABLE_OLIVES: 'Olive da mensa' };
+/** Svalutazioni e ripristini al valore netto di realizzo per lotto (sola lettura): base, valore prima e dopo, stato attuale. */
+export function NrvCard() {
+  const v = useApi<Nrv>('/finance/nrv-adjustments');
+  if (v.error && !v.data) return <Card title="Svalutazioni delle scorte"><ErrorState message={v.error.message} onRetry={v.reload} /></Card>;
+  if (!v.data) return <Card title="Svalutazioni delle scorte"><LoadingState label="Caricamento delle svalutazioni" /></Card>;
+  const d = v.data;
+  return (
+    <Card title="Svalutazioni delle scorte (valore netto di realizzo)">
+      <p className="oe-meta">Conto {d.totals.account}: svalutazioni <Money value={d.totals.writedownsEur} />, ripristini <Money value={d.totals.writebacksEur} />. {d.notes.join(' ')}</p>
+      {d.adjustments.length === 0 ? <EmptyState title="Nessuna svalutazione" message="A fine annata i lotti con valore di realizzo inferiore al costo vengono rettificati qui." />
+        : <DataTable caption="Rettifiche per lotto" rowId={(r) => r.id} rows={d.adjustments} columns={[
+          { key: 'season', header: 'Annata', render: (r) => r.season },
+          { key: 'kind', header: 'Tipo', render: (r) => r.kindLabel },
+          { key: 'lot', header: 'Lotto', render: (r) => `${PRODUCT_IT[r.lot.product] ?? r.lot.product} ${r.lot.cultivar ?? ''} ${r.lot.category}`.trim() },
+          { key: 'basis', header: 'Base di realizzo', render: (r) => `${r.basis.route ?? '—'}${r.basis.quality !== undefined ? `, Q${formatDecimal(Number(r.basis.quality).toFixed(1))}` : ''}` },
+          { key: 'before', header: 'Valore prima', render: (r) => <Money value={r.bookBeforeEur} /> },
+          { key: 'nrv', header: 'Realizzo netto', render: (r) => <Money value={r.nrvEur} /> },
+          { key: 'amount', header: 'Rettifica', render: (r) => <Money value={r.kind === 'writedown' ? `-${r.amountEur}` : r.amountEur} /> },
+          { key: 'now', header: 'Residuo ora', render: (r) => r.lot.quantityNow > 0 ? <>{formatDecimal(String(Math.round(r.lot.quantityNow * 100) / 100))} {r.lot.unit}, <Money value={r.lot.bookValueNowEur} /></> : 'venduto o consumato' },
+        ]} />}
     </Card>
   );
 }

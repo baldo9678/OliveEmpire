@@ -1,0 +1,215 @@
+{
+ "generatedBy": "tests/integration/m12-b06.test.ts",
+ "balance": "3.5.22.14",
+ "scenario": "b05_v1",
+ "n3": {
+  "quotesRepeated": 5,
+  "capsUnchangedByQuotes": true,
+  "reserveOnCommitL": 78000
+ },
+ "n7": {
+  "quote": {
+   "cultivar": "Nocellara",
+   "method": "GR",
+   "product": "intere",
+   "drums": 10,
+   "drumNetKg": 150,
+   "kg": 1500,
+   "quality": 85,
+   "qualityFactor": 1,
+   "pRefEurKg": "3.8239",
+   "pBaseEurKg": "3.8239",
+   "goodsEur": "5805.66",
+   "avgEurKg": "3.8704",
+   "transferEur": "15.00",
+   "totalEur": "5820.66",
+   "reserveO0Kg": 78150,
+   "reserveRemainingKg": 78150,
+   "capacityKg": 78214,
+   "oliveEqPerKg": 1.1111,
+   "blocked": null,
+   "tanks": [
+    {
+     "locationId": "9104dd3a-1ff1-41e6-8da8-ab0775ebc148",
+     "kg": 1500
+    }
+   ],
+   "methods": [
+    "DO",
+    "GR",
+    "SS",
+    "SV"
+   ],
+   "rules": [
+    "Fusti PK04 interi da 150 kg travasati al ritiro in vasche compatibili della sede (0,01 €/kg una volta); il fusto NPC torna subito al fornitore.",
+    "Qualità consegnata = Q di riferimento del fresco NPC (Q85, fattore 1); prezzo ≥ P_ref DEC-244.",
+    "Riserva dal tetto distrettuale condiviso con fresco e sfuso (1/resa kg di olive per kg); il preventivo non la sottrae.",
+    "Merce NPC non rivendibile agli NPC senza trasformazione."
+   ],
+   "reserveCreatedOnCommit": true
+  },
+  "transformedKg": 1230,
+  "resaleAfterDN": {
+   "product": "table_semi",
+   "segment": "standard_mensa",
+   "priceDetail": {
+    "method": "GR",
+    "product": "denocciolate",
+    "seedOutputEurKg": 5.1246,
+    "pRefEurKg": 5.1246,
+    "qualityFactor": 0.990659892931695
+   },
+   "cultivar": "Nocellara",
+   "quantity": 100,
+   "unit": "kg",
+   "quality": 84.07,
+   "pBaseEur": "5.0767",
+   "goodsEur": "507.67",
+   "avgEur": "5.0767",
+   "demandD0": 8205750,
+   "demandRemaining": 8205750,
+   "freightEur": "0.00",
+   "pickup": "ritiro presso il venditore",
+   "season": 1
+  }
+ },
+ "n12Transfer": {
+  "preview": {
+   "units": 700,
+   "quantity": 700,
+   "freeUnits": 1200,
+   "palletEq": 2,
+   "destinationPlaces": 2,
+   "freight": {
+    "available": true,
+    "eur": "29.25",
+    "minutes": 2,
+    "basis": "Diagonale intradistrettuale (P0-09, prima fascia): 15 €/pallet, 2 pallet equivalenti, sconto 2.5%, 2 minuti"
+   },
+   "blocked": [],
+   "rules": [
+    "Trasporto esternalizzato a carico dell’azienda (capitalizzato nel costo del lotto); prima fascia P0-09 solo nello stesso distretto.",
+    "Alla conferma: posti di destinazione riservati, merce in viaggio non disponibile né vendibile; arrivo dopo il tempo della fascia.",
+    "Data di produzione, scadenza e qualità invariate: il trasferimento non rinnova la conservazione."
+   ]
+  },
+  "arriveAt": "2026-12-01T07:47:00.000Z",
+  "freightCapitalized": true
+ },
+ "n12Return": {
+  "slotAt": "2026-12-03T20:00:00.000Z",
+  "arriveAt": "2026-12-03T20:02:00.000Z",
+  "freightEur": "15.00"
+ },
+ "n2": {
+  "trace": {
+   "ottimizzato": [
+    {
+     "fase": "acquisto NPC",
+     "h": 97,
+     "q": 85,
+     "eur": 5551.31
+    },
+    {
+     "fase": "crivellatura conclusa, in vasca",
+     "h": 98,
+     "attesaH": 1,
+     "q": 84.15,
+     "kg": 3000
+    },
+    {
+     "fase": "avvio campagna (istantanea)",
+     "h": 98,
+     "attesaH": 1,
+     "q": 84.15422180464867
+    },
+    {
+     "fase": "maturazione GR conclusa",
+     "h": 168.1,
+     "durataH": 70,
+     "q": 84.15422180464867
+    },
+    {
+     "fase": "vendita NPC",
+     "h": 168.1,
+     "kg": 2700,
+     "eur": 10234.78,
+     "eurKg": 3.7907
+    }
+   ],
+   "inefficiente": [
+    {
+     "fase": "acquisto NPC",
+     "h": 97,
+     "q": 85,
+     "eur": 5551.31
+    },
+    {
+     "fase": "crivellatura conclusa, in vasca",
+     "h": 98,
+     "attesaH": 1,
+     "q": 84.15,
+     "kg": 3000
+    },
+    {
+     "fase": "avvio campagna (istantanea)",
+     "h": 134.5,
+     "attesaH": 37.5,
+     "q": 58.419578934029694
+    },
+    {
+     "fase": "maturazione GR conclusa",
+     "h": 204.6,
+     "durataH": 70,
+     "q": 58.419578934029694
+    },
+    {
+     "fase": "conservazione ordinaria",
+     "h": 372.6,
+     "durataH": 168,
+     "retention": 0.94,
+     "q": 54.91
+    },
+    {
+     "fase": "vendita NPC",
+     "h": 372.6,
+     "kg": 2700,
+     "eur": 6175.36,
+     "eurKg": 2.2872
+    }
+   ]
+  },
+  "pRefEurKg": 3.8239,
+  "freshPbaseEurKg": 1.846,
+  "factorOpt": 0.9915422180464867,
+  "factorIneAtSale": 0.5981250478230001
+ },
+ "nrv": {
+  "adjustment": {
+   "id": "e47f45ab-2353-4525-8243-b622fdf3652d",
+   "lotId": "ef047da9-5efe-4d68-8e00-4f01af04841d",
+   "season": 3,
+   "kind": "writedown",
+   "kindLabel": "svalutazione",
+   "bookBeforeEur": "14000.00",
+   "nrvEur": "4452.00",
+   "amountEur": "9548.00",
+   "basis": {
+    "pBase": 0.5565,
+    "route": "vendita NPC del fresco",
+    "quality": 60
+   },
+   "at": "2026-12-21T00:00:00.000Z",
+   "lot": {
+    "product": "FRESH_OLIVES",
+    "category": "oil",
+    "cultivar": "Coratina",
+    "quantityNow": 8000,
+    "unit": "kg",
+    "bookValueNowEur": "4452.00",
+    "costOriginalEur": "14000.00",
+    "status": "available"
+   }
+  }
+ }
+}

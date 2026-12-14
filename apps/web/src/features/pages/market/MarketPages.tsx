@@ -5,7 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
-import { AlphaNpcMarket, NpcBulkOfferCard } from './AlphaNpcMarket';
+import { AlphaNpcMarket, NpcBulkOfferCard, NpcSemiOfferCard } from './AlphaNpcMarket';
 import { BidDialog, BuyListingDialog, NpcOlivesDialog, PublishAuctionDialog, PublishListingDialog, type AuctionRowUi, type EligibleAsset } from './MarketDialogs';
 
 /**
@@ -34,6 +34,7 @@ export function MarketPage() {
         <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}><Link to="/mercato/p2p">Marketplace P2P</Link><Link to="/mercato/aste">Aste degli asset</Link></div></div>
       <AlphaNpcMarket />
       <NpcBulkOfferCard />
+      <NpcSemiOfferCard />
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Offerte P2P aperte" value={{ status: 'available', value: String(d.p2p.openListings) }} period="di altre aziende" />
         <KPI label="Offerte NPC di merce" value={{ status: 'unavailable', reason: 'Seed dell’offerta finita non approvato (P0-12)' }} />

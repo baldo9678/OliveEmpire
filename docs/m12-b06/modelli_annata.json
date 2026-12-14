@@ -1,0 +1,79 @@
+{
+ "generatedBy": "tests/integration/m12-b06-modelli.test.ts",
+ "balance": "3.5.22.14",
+ "scenario": "b05_v1",
+ "seasonRealH": 168,
+ "VD": {
+  "revenue": "20959.02",
+  "cogs": "12861.53",
+  "grossMargin": "8097.49",
+  "operatingCosts": "14922.69",
+  "ebitda": "-6825.20",
+  "netResult": -10809.89,
+  "capexEur": 35000,
+  "peakWorkingCapitalEur": 5880,
+  "capitalEmployedEur": 40880,
+  "roicOnEmployed": -0.264,
+  "starterCashEur": 217061.56,
+  "retailUnitsSold": 1049,
+  "machineBusyRealH": [
+   {
+    "family": "IM",
+    "h": 1.04,
+    "utilization": 0.006
+   }
+  ],
+  "balanced": true,
+  "prices": {
+   "consumerEur": 19.9796,
+   "wholesaleRefEur": 11.4094
+  }
+ },
+ "TR": {
+  "revenue": "18588.03",
+  "cogs": "18574.88",
+  "grossMargin": "13.15",
+  "operatingCosts": "12632.86",
+  "ebitda": "-12619.71",
+  "netResult": -13084.71,
+  "capexEur": 48000,
+  "peakWorkingCapitalEur": 0,
+  "capitalEmployedEur": 48000,
+  "roicOnEmployed": -0.273,
+  "starterCashEur": 189061.56,
+  "retailUnitsSold": null,
+  "machineBusyRealH": [
+   {
+    "family": "DN",
+    "h": 2.59,
+    "utilization": 0.015
+   }
+  ],
+  "balanced": true,
+  "prices": null
+ },
+ "DI": {
+  "revenue": "11988.00",
+  "cogs": "6861.00",
+  "grossMargin": "5127.00",
+  "operatingCosts": "14850.75",
+  "ebitda": "-9723.75",
+  "netResult": -13473.75,
+  "capexEur": 15000,
+  "peakWorkingCapitalEur": 9724,
+  "capitalEmployedEur": 24724,
+  "roicOnEmployed": -0.545,
+  "starterCashEur": 237061.56,
+  "retailUnitsSold": 600,
+  "machineBusyRealH": [],
+  "balanced": true,
+  "prices": {
+   "consumerEur": 19.9796,
+   "wholesaleRefEur": 11.4094
+  }
+ },
+ "notes": [
+  "Annata 1 completa con il motore reale; nessuna produzione forzata. Il bacino dei privati di IT-NOCELLARA-01 è condiviso fra VD e DI.",
+  "Capitale impiegato = immobilizzazioni lorde + capitale circolante di picco (cassa minima rispetto all’inizio, al netto degli investimenti)."
+ ]
+}

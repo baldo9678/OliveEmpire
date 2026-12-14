@@ -203,6 +203,17 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = TransferBody.parse(req.body);
     return created(reply, await v3522.transferBulk(pool, { worldId, companyId, userId: user.id, idempotencyKey: d.idem(req), now: clock.now(), request: { siteId: req.params.id, ...b } }));
   });
+  // M12-B06 (N12): trasferimento di confezionati fra sedi dello stesso distretto (prima fascia P0-09, sandbox)
+  const SiteTransferBody = z.object({ fromSiteId: Uuid, toSiteId: Uuid, lotId: Uuid, units: z.number().int().positive().max(1e7), expectedFreightEur: z.string().optional() });
+  app.get('/api/v1/industry/site-transfers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.siteTransfersView(pool, worldId, companyId); });
+  app.post('/api/v1/industry/site-transfers/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur: _x, ...b } = SiteTransferBody.parse(req.body);
+    return v3522.siteTransferPreview(pool, worldId, companyId, b);
+  });
+  app.post('/api/v1/industry/site-transfers', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur, ...b } = SiteTransferBody.parse(req.body);
+    return created(reply, await v3522.startSiteTransfer(pool, { worldId, companyId, request: b, idempotencyKey: d.idem(req), now: clock.now(), ...(expectedFreightEur ? { expectedFreightEur } : {}) }));
+  });
   // ---------------------------------------------------------------------------------------------- M04-S07/S08
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/bom', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');

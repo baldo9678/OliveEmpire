@@ -1,0 +1,20 @@
+PASS venditore: sfuso NPC acquistato
+PASS venditore: confezionamento avviato
+PASS venditore: 600 bottiglie in vendita P2P
+PASS criterio 5: distributore riceve 600 bottiglie nel magazzino dopo il viaggio
+PASS criterio 5: il distributore rivende ai propri privati acquisiti
+PASS trasferimento fra sedi: causa di blocco visibile con una sola sede
+PASS causa di blocco visibile (riserva o capienza vasche)
+PASS qualità e prezzo noti prima dell’acquisto
+PASS 1.500 kg di semilavorato NPC in vasca, provenienza tracciata
+PASS rivendita all’NPC del non trasformato bloccata e motivata
+PASS criterio 10: svalutazione registrata e visibile nel bilancio con base di realizzo
+PASS riconciliazione del trasformatore
+PASS riconciliazione del distributore
+PASS mobile: /mercato senza overflow
+PASS mobile: /finanza/bilancio?annata=1 senza overflow
+PASS mobile: /magazzino senza overflow
+PASS nessun errore JavaScript
+
+17/17 verifiche superate
+exit 0

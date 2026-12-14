@@ -141,3 +141,36 @@ export function NpcBulkOfferCard() {
     </Card>
   );
 }
+
+interface SemiQuote { quote: { cultivar: string; method: string; drums: number; drumNetKg: number; kg: number; quality: number; qualityFactor: number; pRefEurKg: string; pBaseEurKg: string; goodsEur: string; avgEurKg: string | null; transferEur: string; totalEur: string; reserveO0Kg: number; reserveRemainingKg: number; capacityKg: number; blocked: string | null; methods: string[]; rules: string[] } }
+/** M12-B06 — DEC-256 parte B: semilavorati da mensa dagli NPC in fusti interi, travasati in vasca (preventivo, conferma, esito). */
+export function NpcSemiOfferCard() {
+  const [sites, setSites] = useState<Array<{ id: string; districtId: string }>>([]);
+  const [site, setSite] = useState(''); const [method, setMethod] = useState('GR'); const [drums, setDrums] = useState('10');
+  const [q, setQ] = useState<SemiQuote['quote'] | null>(null); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  useEffect(() => { get<{ sites: Array<{ id: string; districtId: string; status?: string }> }>('/industry/sites').then((r) => { const s = r.sites.filter((x) => (x.status ?? 'active') === 'active'); setSites(s); if (s[0]) setSite(s[0].id); }).catch(() => setSites([])); }, []);
+  const body = () => ({ siteId: site, method, drums: Number(drums) });
+  const quote = async () => { setErr(null); setDone(null); setQ(null); try { setQ((await post<SemiQuote>('/alpha/npc-market/buy-semi/quote', body())).quote); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } };
+  const buy = async () => {
+    if (!q) return; setBusy(true); setErr(null);
+    try { const r = await post<{ totalEur: string }>('/alpha/npc-market/buy-semi', { ...body(), expectedTotalEur: q.totalEur }, { 'Idempotency-Key': crypto.randomUUID() }); setDone(`Acquisto registrato: ${q.kg} kg ${q.cultivar} ${q.method}, ${r.totalEur} €, travasati in vasca.`); setQ(null); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Semilavorati da mensa dagli NPC (fusti interi, sperimentale)">
+      <p className="oe-meta">Per il trasformatore senza terreni (DEC-256): riserva proporzionale alla linea CF, tetto del distretto condiviso con fresco e sfuso, qualità e prezzo noti prima dell’acquisto. Merce non rivendibile agli NPC senza trasformazione.</p>
+      <label className="oe-field">Sede<select aria-label="Sede semilavorati" value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
+      <label className="oe-field">Metodo<select aria-label="Metodo semilavorati" value={method} onChange={(e) => { setMethod(e.target.value); setQ(null); }}>{['DO', 'SV', 'GR', 'SS'].map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+      <label className="oe-field">Fusti da 150 kg<input aria-label="Fusti semilavorati" type="number" min={1} step={1} value={drums} onChange={(e) => { setDrums(e.target.value); setQ(null); }} /></label>
+      <div><Button variant="secondary" onClick={() => void quote()} {...(!site ? { disabledReason: 'Nessuna sede attiva' } : {})}>Calcola preventivo semilavorati</Button></div>
+      {err ? <Banner tone="warning">{err}</Banner> : null}
+      {done ? <Banner tone="info">{done}</Banner> : null}
+      {q ? <div className="oe-stack">
+        <p>{q.cultivar} {q.method} intere, {q.drums} fusti = {formatDecimal(String(q.kg))} kg, Q{formatDecimal(q.quality.toFixed(1))} (fattore {formatDecimal(q.qualityFactor.toFixed(3))}): P_ref {formatDecimal(q.pRefEurKg)} €/kg, media {q.avgEurKg ? formatDecimal(q.avgEurKg) : '—'} €/kg, merce <Money value={q.goodsEur} />, travaso <Money value={q.transferEur} />, totale <Money value={q.totalEur} />. Riserva {formatDecimal(String(Math.round(q.reserveRemainingKg)))} / {formatDecimal(String(Math.round(q.reserveO0Kg)))} kg.</p>
+        {q.blocked ? <Banner tone="warning">{q.blocked}</Banner> : null}
+        <ul className="oe-meta">{q.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+        <Button onClick={() => void buy()} {...(q.blocked ? { disabledReason: q.blocked } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Acquista semilavorati</Button>
+      </div> : null}
+    </Card>
+  );
+}

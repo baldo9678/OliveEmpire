@@ -584,7 +584,7 @@ async function completeSecondary(tx: Tx, j: { id: string; world_id: string; comp
   const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes)
     VALUES ($1,$2,$3,'${TABLE_PRODUCT}',$4,'kg',$5,$6,$7,$8,0,$9,$10,$11,$12,$13) RETURNING id`,
     [j.world_id, j.company_id, d.tankLocationId, `${d.method}:${d.product}`, d.outKg.toFixed(6), value.toString(), src.quality_score, src.last_quality_at, at, src.expires_at, src.cultivar_code, src.harvest_season,
-      JSON.stringify({ ...src.attributes, product: d.product, steps: d.steps.map((s) => s.family), wasteKg: d.wasteKg, oilL: d.oil.reduce((a, o) => a + o.liters, 0), secondaryJobId: j.id })]);
+      JSON.stringify({ ...src.attributes, ...(src.attributes.origin === 'npc_purchase' ? { origin: 'npc_transformed' } : {}), product: d.product, steps: d.steps.map((s) => s.family), wasteKg: d.wasteKg, oilL: d.oil.reduce((a, o) => a + o.liters, 0), secondaryJobId: j.id })]);
   await produced(tx, j, lot.id, d.outKg.toFixed(6), value, Number(src.quality_score), ev, at, d.lotId, 'kg');
   for (const o of d.oil) await tx.query(`INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit) VALUES ($1,$2,$3,'l')`, [o.lotId, lot.id, o.liters]);
   await tx.query(`UPDATE ind_space_reservations SET state = 'consumed' WHERE job_id = $1 AND state = 'active'`, [j.id]);

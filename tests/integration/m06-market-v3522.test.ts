@@ -196,6 +196,10 @@ describe('M06 — blocchi logistici e contenitori (ceduti e a rendere) con obbli
     expect(ret.slot_at.toISOString()).toBe(nextEmptyReturnAt(reg, ret.due_at).toISOString());
     const cashB = await acct(B.companyId, '1000');
     await goTo(Math.max(now, (ret.slot_at.getTime() - epoch.getTime()) / H) + 0.01);
+    // M12-B06 (N12): il contenitore viaggia per il tempo della tratta (stub 10 minuti) e rientra solo all'arrivo
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM pkg_container_returns WHERE container_id = $1', [f2.containerId])).status).toBe('in_transit');
+    expect((await one<{ status: string }>(pool, 'SELECT status FROM pkg_containers WHERE id = $1', [f2.containerId])).status).toBe('in_transit');
+    await goTo((ret.slot_at.getTime() - epoch.getTime()) / H + (STUB.minutes + 1) / 60);
     const done = await one<{ status: string; processed_at: Date }>(pool, 'SELECT status, processed_at FROM pkg_container_returns WHERE container_id = $1', [f2.containerId]);
     expect([done.status, done.processed_at.toISOString()]).toEqual(['returned', ret.slot_at.toISOString()]);
     const c2b = await one<{ company_id: string; status: string; location_id: string; home_location_id: string; site_id: string }>(pool, 'SELECT company_id, status, location_id, home_location_id, site_id FROM pkg_containers WHERE id = $1', [f2.containerId]);

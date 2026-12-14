@@ -244,7 +244,7 @@ export async function siteInventory(q: Queryable, worldId: string, companyId: st
   const rows = lots.map((l) => {
     const qty = Number(l.quantity); const res = Number(l.reserved_quantity);
     const qNow = l.product_code === 'FRESH_OLIVES' ? decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now)
-      : l.product_code === 'TABLE_OLIVES' && l.attributes.method && !l.attributes.wip && !l.maturing ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.produced_at.getTime()) / H_MS) : Number(l.quality_score);
+      : l.product_code === 'TABLE_OLIVES' && l.attributes.method && !l.attributes.wip && !l.maturing ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - new Date(String(l.attributes.treatedAt ?? l.produced_at.toISOString())).getTime()) / H_MS) : Number(l.quality_score);
     const wip = l.wip_job || l.maturing || !!l.attributes.wip;
     return { id: l.id, location: { id: l.location_id, type: l.loc_type, name: l.loc_name }, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, unit: l.unit, quantity: qty,
       available: wip ? 0 : Math.max(0, qty - res), reserved: wip ? 0 : res, inProcess: wip ? qty : 0, bookValueEur: money(D(l.book_value)), unitCost: qty > 0 ? Number(l.book_value) / qty : 0, q: Number(qNow.toFixed(2)),
@@ -487,36 +487,52 @@ export async function processContainerReturns(tx: Tx, worldId: string, slotAt: D
     if (c.company_id !== r.company_id || c.status !== 'at_counterparty') {
       await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, 'Contenitore non più presso la controparte: nessun rientro duplicato', slotAt]); blocked++; continue;
     }
-    if (r.freight_payer === 'owner') {
-      await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, P0_BLOCKS.returnFreight.message, slotAt]);
-      await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'return_blocked',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, reason: 'P0-09' })]);
-      blocked++; continue;
-    }
-    // controparte giocatore (contratto P2P a rendere): il trasporto di ritorno è a suo carico e va quotato; senza tratta → bloccato
-    let freightEur = D(0);
-    if (r.counterparty_kind === 'company') {
-      const ct = await one<{ format_id: string }>(tx, 'SELECT format_id FROM pkg_containers WHERE id = $1', [r.container_id]);
-      const origin = await one<{ district_id: string }>(tx, 'SELECT district_id FROM ind_sites WHERE id = $1', [r.origin_site_id]);
+    // trasporto di ritorno: dalla controparte alla sede d'origine; M12-B06 (N12) con la diagonale P0-09 attiva anche quando paga il
+    // proprietario; senza tratta quotabile resta bloccato (nessuna distanza inventata)
+    const ct = await one<{ format_id: string }>(tx, 'SELECT format_id FROM pkg_containers WHERE id = $1', [r.container_id]);
+    const origin = await one<{ district_id: string }>(tx, 'SELECT district_id FROM ind_sites WHERE id = $1', [r.origin_site_id]);
+    let freightEur = D(0); let minutes = 0;
+    if (r.counterparty_kind === 'company' || r.freight_payer === 'owner') {
       const fq = freightQuote(w!, { kind: 'containers', fromDistrict: r.counterparty_district ?? '', toDistrict: origin.district_id, palletEq: palletEquivalents(w!.reg, ct.format_id === 'PK08' ? { ibcs: 1 } : { drums: 1 }), purpose: 'return' });
       if (!fq.ok) {
-        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, fq.reason, slotAt]);
+        const reason = r.freight_payer === 'owner' && fq.key === 'logistics.distance_matrix_km' ? P0_BLOCKS.returnFreight.message : fq.reason;
+        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, reason, slotAt]);
         await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'return_blocked',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, reason: fq.key })]);
         blocked++; continue;
       }
-      const avail = await lockOwnCash(tx, r.counterparty_ref);
+      const payer = r.freight_payer === 'owner' ? r.company_id : r.counterparty_ref;
+      const avail = await lockOwnCash(tx, payer);
       if (avail.lt(fq.eur)) {
-        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, 'Liquidità della controparte insufficiente per il trasporto di ritorno', slotAt]);
+        await tx.query(`UPDATE pkg_container_returns SET status = 'blocked', blocked_reason = $2, processed_at = $3 WHERE id = $1`, [r.id, r.freight_payer === 'owner' ? 'Liquidità del proprietario insufficiente per il trasporto di ritorno' : 'Liquidità della controparte insufficiente per il trasporto di ritorno', slotAt]);
         blocked++; continue;
       }
-      freightEur = fq.eur;
-      if (freightEur.gt(0)) await postEntry(tx, { companyId: r.counterparty_ref, eventId: `container-return:${r.id}`, postingKey: 'return_freight', effectiveAt: slotAt, description: 'Trasporto di ritorno del contenitore a rendere (a carico dell’acquirente)',
+      freightEur = fq.eur; minutes = fq.minutes;
+      if (freightEur.gt(0)) await postEntry(tx, { companyId: payer, eventId: `container-return:${r.id}`, postingKey: 'return_freight', effectiveAt: slotAt, description: r.freight_payer === 'owner' ? 'Trasporto di ritorno del contenitore a rendere (a carico del proprietario)' : 'Trasporto di ritorno del contenitore a rendere (a carico dell’acquirente)',
         lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(freightEur) }, { accountCode: ACCOUNT.CASH, credit: money(freightEur) }] });
     }
-    await tx.query(`UPDATE pkg_containers SET status = 'dirty', site_id = $2, location_id = coalesce(home_location_id, location_id), cycle = cycle + 1, version = version + 1 WHERE id = $1`, [r.container_id, r.origin_site_id]);
-    await tx.query(`UPDATE pkg_container_returns SET status = 'returned', processed_at = $2 WHERE id = $1`, [r.id, slotAt]);
-    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'returned',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, from: `${r.counterparty_kind} ${r.counterparty_ref}`, siteId: r.origin_site_id, freightEur: money(freightEur) })]);
-    await writeOutbox(tx, { worldId, companyId: r.company_id, type: 'CONTAINER_RETURNED', aggregateType: 'pkg_container', aggregateId: r.container_id, payload: { returnId: r.id, slotAt: slotAt.toISOString() }, actor: 'engine:3.5.22' });
+    if (minutes > 0) {
+      // M12-B06 (N12): il contenitore viaggia (non utilizzabile) e rientra all'arrivo; nessun teletrasporto
+      const arrive = new Date(slotAt.getTime() + Math.ceil(minutes * 60_000));
+      await tx.query(`UPDATE pkg_containers SET status = 'in_transit', version = version + 1 WHERE id = $1`, [r.container_id]);
+      await tx.query(`UPDATE pkg_container_returns SET status = 'in_transit', processed_at = $2, arrive_at = $3, freight_eur = $4 WHERE id = $1`, [r.id, slotAt, arrive, money(freightEur)]);
+      await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'return_departed',$4)`, [r.container_id, r.company_id, slotAt, JSON.stringify({ returnId: r.id, arriveAt: arrive.toISOString(), freightEur: money(freightEur), payer: r.freight_payer })]);
+      await scheduleEvent(tx, { worldId, type: 'CONTAINER_RETURN_ARRIVAL', ...eventSpec('CONTAINER_RETURN_ARRIVAL'), executeAt: arrive, payload: { returnId: r.id }, idempotencyKey: `container-return-arrival:${r.id}` });
+      returned++; continue;
+    }
+    await containerReturnArrived(tx, r.id, slotAt, freightEur);
     returned++;
   }
   return { returned, blocked };
+}
+/** Arrivo del contenitore reso alla sede d'origine (evento, idempotente): «vuoto sporco», stessa proprietà. */
+export async function containerReturnArrived(tx: Tx, returnId: string, at: Date, freightEur?: Decimal): Promise<boolean> {
+  const r = await maybeOne<{ id: string; world_id: string; company_id: string; container_id: string; origin_site_id: string; status: string; counterparty_kind: string; counterparty_ref: string; freight_eur: string | null }>(tx,
+    'SELECT id, world_id, company_id, container_id, origin_site_id, status, counterparty_kind, counterparty_ref, freight_eur::text FROM pkg_container_returns WHERE id = $1 FOR UPDATE', [returnId]);
+  if (!r || r.status === 'returned' || r.status === 'blocked') return false;
+  const fe = freightEur ?? D(r.freight_eur ?? 0);
+  await tx.query(`UPDATE pkg_containers SET status = 'dirty', site_id = $2, location_id = coalesce(home_location_id, location_id), cycle = cycle + 1, version = version + 1 WHERE id = $1`, [r.container_id, r.origin_site_id]);
+  await tx.query(`UPDATE pkg_container_returns SET status = 'returned', processed_at = coalesce(processed_at, $2), freight_eur = coalesce(freight_eur, $3) WHERE id = $1`, [r.id, at, money(fe)]);
+  await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'returned',$4)`, [r.container_id, r.company_id, at, JSON.stringify({ returnId: r.id, from: `${r.counterparty_kind} ${r.counterparty_ref}`, siteId: r.origin_site_id, freightEur: money(fe) })]);
+  await writeOutbox(tx, { worldId: r.world_id, companyId: r.company_id, type: 'CONTAINER_RETURNED', aggregateType: 'pkg_container', aggregateId: r.container_id, payload: { returnId: r.id, arrivedAt: at.toISOString() }, actor: 'engine:3.5.22' });
+  return true;
 }

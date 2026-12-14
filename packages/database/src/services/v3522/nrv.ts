@@ -1,5 +1,5 @@
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { alphaPbase, bulkOilPrice, lampanteNfPrice, oilQuality, tableSemiPrice, tableSemiQualityFactor } from '@olive/simulation/v3522';
+import { alphaPbase, bulkOilPrice, lampanteNfPrice, oilQuality, tableQualityNow, tableSemiPrice, tableSemiQualityFactor } from '@olive/simulation/v3522';
 import { many, maybeOne, type Tx } from '../../db';
 import { postEntry } from '../ledger';
 import { loadWorldV3522, type WorldV3522 } from './context';
@@ -24,7 +24,7 @@ import { decayedQuality } from './agri-planning';
  * COGS e scarti successivi usano il valore contabile residuo (book_value): nessuna doppia imputazione.
  */
 const WRITE_DOWN = '5810';
-interface L { id: string; company_id: string; product_code: string; category_code: string; quantity: string; book_value: string; cost_original: string | null; quality_score: string; decay_per_hour: string; last_quality_at: Date;
+interface L { id: string; company_id: string; product_code: string; category_code: string; quantity: string; book_value: string; cost_original: string | null; quality_score: string; decay_per_hour: string; last_quality_at: Date; produced_at: Date;
   cultivar_code: string | null; attributes: Record<string, unknown>; loc_type: string; site_id: string | null }
 
 async function nrvOf(tx: Tx, w: WorldV3522, l: L, at: Date): Promise<{ nrv: Decimal; basis: Record<string, unknown> } | null> {
@@ -53,8 +53,9 @@ async function nrvOf(tx: Tx, w: WorldV3522, l: L, at: Date): Promise<{ nrv: Deci
   }
   if (l.product_code === 'TABLE_OLIVES' && !l.attributes.pack && !l.attributes.wip) {
     const tp = tableSemiPrice(w.reg, c, String(l.attributes.method ?? ''), String(l.attributes.product ?? '')); if (!tp) return null;
-    const qf = tableSemiQualityFactor(w.reg, Number(l.quality_score));
-    return { nrv: qty.times(tp.pRefEurKg).times(qf), basis: { route: 'vendita NPC del semilavorato', pRefEurKg: tp.pRefEurKg.toNumber(), qualityFactor: qf } };
+    const qNow = tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (at.getTime() - new Date(String(l.attributes.treatedAt ?? l.produced_at.toISOString())).getTime()) / 3_600_000);
+    const qf = tableSemiQualityFactor(w.reg, qNow);
+    return { nrv: qty.times(tp.pRefEurKg).times(qf), basis: { route: 'vendita NPC del semilavorato', pRefEurKg: tp.pRefEurKg.toNumber(), quality: qNow, qualityFactor: qf } };
   }
   return null;
 }
@@ -62,7 +63,7 @@ async function nrvOf(tx: Tx, w: WorldV3522, l: L, at: Date): Promise<{ nrv: Deci
 export async function seasonNrv(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<{ writedowns: number; writebacks: number }> {
   const w = await loadWorldV3522(tx, worldId);
   if (!w.alpha) return { writedowns: 0, writebacks: 0 };
-  const lots = await many<L>(tx, `SELECT l.id, l.company_id, l.product_code, l.category_code, l.quantity::text, l.book_value::text, l.cost_original::text, l.quality_score::text, l.decay_per_hour::text, l.last_quality_at,
+  const lots = await many<L>(tx, `SELECT l.id, l.company_id, l.product_code, l.category_code, l.quantity::text, l.book_value::text, l.cost_original::text, l.quality_score::text, l.decay_per_hour::text, l.last_quality_at, l.produced_at,
       l.cultivar_code, l.attributes, s.type::text AS loc_type, coalesce(s.site_ref, (SELECT a.site_id FROM ind_assets a WHERE a.id = s.asset_ref)) AS site_id
     FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.world_id = $1 AND l.status = 'available' AND l.quantity > 0 AND l.reserved_quantity = 0
       AND NOT EXISTS (SELECT 1 FROM inv_nrv_adjustments x WHERE x.lot_id = l.id AND x.season_no = $2) ORDER BY l.company_id, l.id FOR UPDATE OF l`, [worldId, seasonNo]);
@@ -85,4 +86,22 @@ export async function seasonNrv(tx: Tx, worldId: string, seasonNo: number, at: D
     if (kind === 'writedown') wd++; else wb++;
   }
   return { writedowns: wd, writebacks: wb };
+}
+
+/**
+ * M12-B06 — Vista delle svalutazioni (OE: finanza › scorte): rettifiche al valore netto di realizzo per lotto, con base di
+ * calcolo, valore prima/dopo, stato attuale del lotto (residuo, valore contabile, costo originario). Sola lettura.
+ */
+export async function nrvAdjustmentsView(q: import('../../db').Queryable, worldId: string, companyId: string) {
+  const rows = await many<{ id: string; lot_id: string; season_no: number; kind: string; book_before: string; nrv_eur: string; amount_eur: string; basis: Record<string, unknown>; at: Date;
+    product_code: string; category_code: string; cultivar_code: string | null; quantity: string; unit: string; book_value: string; cost_original: string | null; status: string }>(q,
+    `SELECT x.id, x.lot_id, x.season_no, x.kind, x.book_before::text, x.nrv_eur::text, x.amount_eur::text, x.basis, x.at, l.product_code, l.category_code, l.cultivar_code, l.quantity::text, l.unit, l.book_value::text, l.cost_original::text, l.status::text
+       FROM inv_nrv_adjustments x JOIN inventory_lots l ON l.id = x.lot_id WHERE x.company_id = $1 AND x.world_id = $2 ORDER BY x.at DESC, x.id LIMIT 500`, [companyId, worldId]);
+  const tot = (k: string) => rows.filter((r) => r.kind === k).reduce((a, r) => a.plus(r.amount_eur), D(0));
+  return {
+    adjustments: rows.map((r) => ({ id: r.id, lotId: r.lot_id, season: r.season_no, kind: r.kind, kindLabel: r.kind === 'writedown' ? 'svalutazione' : 'ripristino', bookBeforeEur: D(r.book_before).toFixed(2), nrvEur: D(r.nrv_eur).toFixed(2), amountEur: r.amount_eur,
+      basis: r.basis, at: r.at.toISOString(), lot: { product: r.product_code, category: r.category_code, cultivar: r.cultivar_code, quantityNow: Number(r.quantity), unit: r.unit, bookValueNowEur: D(r.book_value).toFixed(2), costOriginalEur: r.cost_original === null ? null : D(r.cost_original).toFixed(2), status: r.status } })),
+    totals: { writedownsEur: toMoneyString(tot('writedown')), writebacksEur: toMoneyString(tot('writeback')), account: '5810' },
+    notes: ['Rettifica a fine annata al minore fra costo e valore netto di realizzo (DEC-248-NRV, sandbox); ripristino fino al costo originario.', 'Vendite e scarti successivi usano il valore contabile residuo: la perdita non si conta due volte.'],
+  };
 }

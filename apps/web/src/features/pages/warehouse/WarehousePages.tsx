@@ -4,7 +4,7 @@ import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
-import { useApi, useSession } from '../../session';
+import { useApi, useSession, WORLD_ADVANCED } from '../../session';
 import { PackagingDialog, PackJobsCard } from './PackagingJob';
 import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
 
@@ -74,6 +74,7 @@ export function WarehousePage() {
       {buy && siteId ? <PackagingPurchaseDialog siteId={siteId} onClose={() => setBuy(false)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
       {pack && siteId ? <PackagingDialog siteId={siteId} lotId={pack} onClose={() => setPack(null)} onDone={() => { inv.reload(); setVer((v) => v + 1); }} returnFocusRef={trigger} /> : null}
       {siteId ? <PackJobsCard siteId={siteId} version={ver} /> : null}
+      {siteId && d ? <SiteTransferCard siteId={siteId} sites={sites.data.sites} lots={d.lots.filter((l) => l.location.type === 'site_warehouse' && !!l.formatId && (l.packUnits ?? 0) > 0 && l.available > 0)} onDone={inv.reload} /> : null}
       {fill && siteId ? <FillDialog siteId={siteId} lotId={fill.lotId} formatId={fill.formatId} onClose={() => setFill(null)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
@@ -227,5 +228,52 @@ function CleaningDialog({ container, label, onClose, onDone, returnFocusRef }: {
         {pv.data ? <QuoteSummary state="ready" lines={[{ label: `Ciclo ${pv.data.cycle}`, amount: pv.data.costEur }]} warnings={pv.data.rules} /> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ M12-B06 (N12): trasferimento fra sedi
+interface StPreview { units: number; freeUnits: number; palletEq: number; destinationPlaces: number; freight: { available: true; eur: string; minutes: number; basis: string } | { available: false; reason: string }; blocked: Array<{ reason: string; message: string }>; rules: string[] }
+interface StList { transfers: Array<{ id: string; fromSiteId: string; toSiteId: string; reference: string | null; units: number; freightEur: string; status: string; statusLabel: string; departedAt: string; arriveAt: string }> }
+/** Confezionati da questa sede a un'altra sede dell'azienda: preventivo del trasporto, posti riservati, viaggio e arrivo. */
+export function SiteTransferCard({ siteId, sites, lots, onDone }: { siteId: string; sites: Array<{ id: string; districtId: string }>; lots: Inv['lots']; onDone: () => void }) {
+  const others = sites.filter((x) => x.id !== siteId);
+  const [lot, setLot] = useState(''); const [to, setTo] = useState(''); const [units, setUnits] = useState('');
+  const [pv, setPv] = useState<StPreview | null>(null); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const list = useApi<StList>('/industry/site-transfers');
+  const lotId = lot || lots[0]?.id || ''; const dest = to || others[0]?.id || '';
+  const body = () => ({ fromSiteId: siteId, toSiteId: dest, lotId, units: Number(units) });
+  const preview = async () => { setErr(null); setDone(null); setPv(null); try { setPv(await post<StPreview>('/industry/site-transfers/preview', body())); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } };
+  const confirm = async () => {
+    if (!pv || !pv.freight.available) return; setBusy(true); setErr(null);
+    try { const r = await post<{ arriveAt: string; freightEur: string }>('/industry/site-transfers', { ...body(), expectedFreightEur: pv.freight.eur }, { 'Idempotency-Key': crypto.randomUUID() }); setDone(`Partito: arrivo previsto ${utc(r.arriveAt)}, trasporto ${r.freightEur} €.`); setPv(null); onDone(); list.reload(); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : 'Trasferimento non riuscito'); } finally { setBusy(false); }
+  };
+  const site = (id: string) => sites.find((x) => x.id === id)?.districtId ?? id.slice(0, 8);
+  const reason = !others.length ? 'Serve una seconda sede dell’azienda' : !lots.length ? 'Nessun confezionato disponibile in questa sede' : !(Number(units) > 0) ? 'Indica il numero di confezioni' : null;
+  return (
+    <Card title="Trasferimento fra sedi (confezionati)">
+      <p className="oe-meta">Trasporto esternalizzato nello stesso distretto con la prima fascia (sandbox, P0-09); fra distretti diversi resta bloccato finché manca la matrice delle distanze.</p>
+      <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label className="oe-field">Lotto<select aria-label="Lotto da trasferire" value={lotId} onChange={(e) => { setLot(e.target.value); setPv(null); }}>{lots.map((l) => <option key={l.id} value={l.id}>{`${l.formatId} × ${l.packUnits} · ${l.cultivar ?? ''} ${l.category}`}</option>)}</select></label>
+        <label className="oe-field">Destinazione<select aria-label="Sede di destinazione" value={dest} onChange={(e) => { setTo(e.target.value); setPv(null); }}>{others.map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
+        <label className="oe-field">Confezioni<input aria-label="Confezioni da trasferire" type="number" min={1} step={1} value={units} onChange={(e) => { setUnits(e.target.value); setPv(null); }} /></label>
+        <Button variant="secondary" onClick={() => void preview()} {...(reason ? { disabledReason: reason } : {})}>Calcola trasferimento</Button>
+      </div>
+      {err ? <Banner tone="warning">{err}</Banner> : null}
+      {done ? <Banner tone="info">{done}</Banner> : null}
+      {pv ? <div className="oe-stack">
+        <p>{pv.units} confezioni ({pv.palletEq} pallet equivalenti, {pv.destinationPlaces} posti riservati a destinazione) · {pv.freight.available ? <>trasporto <Money value={pv.freight.eur} />, {pv.freight.minutes} minuti — {pv.freight.basis}</> : pv.freight.reason}</p>
+        {pv.blocked.map((b) => <Banner key={b.reason + b.message} tone="warning">{b.message}</Banner>)}
+        <ul className="oe-meta">{pv.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+        <Button onClick={() => void confirm()} {...(pv.blocked.length ? { disabledReason: pv.blocked[0]!.message } : busy ? { disabledReason: 'Operazione in corso' } : {})}>Conferma trasferimento</Button>
+      </div> : null}
+      {list.data?.transfers.length ? <DataTable caption="Trasferimenti" rows={list.data.transfers} rowId={(t) => t.id} columns={[
+        { key: 'r', header: 'Da → a', render: (t) => `${site(t.fromSiteId)} → ${site(t.toSiteId)}` },
+        { key: 'u', header: 'Confezioni', align: 'right', render: (t) => String(t.units) },
+        { key: 's', header: 'Stato', render: (t) => <StatusLabel state={t.status === 'delivered' ? 'completed' : 'running'} label={t.statusLabel} /> },
+        { key: 'a', header: 'Arrivo', render: (t) => utc(t.arriveAt) },
+        { key: 'f', header: 'Trasporto', align: 'right', render: (t) => <Money value={t.freightEur} /> },
+      ]} /> : null}
+    </Card>
   );
 }

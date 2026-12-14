@@ -65,7 +65,7 @@ function lotNow(w: WorldV3522, l: SrcLot, now: Date) {
     const Q = oilQuality(w.reg, a, l.attributes.cls === 'vergine' ? 'vergine' : undefined); q = Q.q; cls = Q.cls;
   }
   if (l.product_code === 'TABLE_OLIVES' && l.attributes.method && !l.attributes.wip) {
-    q = tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.produced_at.getTime()) / H_MS);
+    q = tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - new Date(String(l.attributes.treatedAt ?? l.produced_at.toISOString())).getTime()) / H_MS);
     if (tableExpiry(w.reg, w.clock, String(l.attributes.method), l.produced_at, l.expires_at, now).state === 'expired') blocked.push('Lotto scaduto: non commerciabile');
   } else if (l.expires_at && now.getTime() >= l.expires_at.getTime()) blocked.push('Lotto scaduto: non commerciabile');
   if (l.attributes.wip) blocked.push('Californiana prima della sterilizzazione: non commerciabile');

@@ -33,6 +33,13 @@ export function registerAlphaNpcRoutes(app: FastifyInstance, d: { pool: pg.Pool;
     const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = BuyBulk.parse(req.body);
     const r = await v3522.npcBuyBulk(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
   });
+  // M12-B06: DEC-256 parte B — semilavorati da mensa NPC in fusti interi travasati in vasca
+  const BuySemi = z.object({ siteId: z.string().uuid(), method: z.string().min(2).max(3), drums: z.number().int().positive().max(100000), expectedTotalEur: z.string().optional() });
+  app.post('/api/v1/alpha/npc-market/buy-semi/quote', async (req) => { const b = BuySemi.parse(req.body); return v3522.npcBuySemi(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
+  app.post('/api/v1/alpha/npc-market/buy-semi', async (req, reply) => {
+    const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = BuySemi.parse(req.body);
+    const r = await v3522.npcBuySemi(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
+  });
   app.post('/api/v1/alpha/npc-market/sell/quote', async (req) => { const b = Sell.parse(req.body); return v3522.npcSell(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
   app.post('/api/v1/alpha/npc-market/sell', async (req, reply) => {
     const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Sell.parse(req.body);

@@ -32,6 +32,7 @@ export function registerFinanceRoutes(app: FastifyInstance, d: IndustryRouteDeps
   app.get('/api/v1/finance/revolving', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.revolvingView(pool, worldId, companyId, clock.now()); });
   // M08-S02 — OE-088 piano, OE-089 previsione, OE-081 riconciliazione, imposte
   const Id = z.string().uuid();
+  app.get('/api/v1/finance/nrv-adjustments', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.nrvAdjustmentsView(pool, worldId, companyId); }); // M12-B06: svalutazioni DEC-248-NRV
   app.get('/api/v1/finance/forecast', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.liquidityForecast(pool, worldId, companyId, clock.now()); });
   app.get('/api/v1/finance/loans', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.loansView(pool, companyId); });
   app.get<{ Params: { id: string } }>('/api/v1/finance/loans/:id', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.loanDetail(pool, companyId, Id.parse(req.params.id), clock.now()); });

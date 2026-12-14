@@ -48,7 +48,9 @@ export async function npcBuyBulk(pool: pg.Pool, i: NpcBuyBulkInput) {
     const capL = await imCapacityL(tx, w, site.id);
     if (!(capL > 0)) throw blockedError('NO_PACKAGING_LINE', 'Serve una linea di confezionamento IM attiva nella sede: la riserva è proporzionale alla capacità');
     const kpl = kgPerL(w, d.cultivar);
-    // riserva (creata al primo uso, come per il fresco) dal tetto distrettuale condiviso in kg equivalenti
+    // riserva (creata al primo acquisto confermato) dal tetto distrettuale condiviso in kg equivalenti; M12-B06 (N3): il
+    // preventivo calcola la stessa riserva ma la annulla (SAVEPOINT), senza sottrarre il tetto agli altri
+    if (!i.commit) await tx.query('SAVEPOINT npc_quote');
     let cur = await maybeOne<{ o0: string; rem: string }>(tx, `SELECT o0_kg::text AS o0, remaining_kg::text AS rem FROM alpha_npc_offer_pools WHERE company_id = $1 AND district_id = $2 AND product = 'bulk_oil' AND season_no = $3 FOR UPDATE`, [i.companyId, site.district_id, season]);
     if (!cur) {
       await tx.query(`INSERT INTO alpha_npc_district_caps(world_id, district_id, season_no, cap_kg) VALUES ($1,$2,$3,0) ON CONFLICT DO NOTHING`, [w.id, site.district_id, season]);
@@ -85,7 +87,7 @@ export async function npcBuyBulk(pool: pg.Pool, i: NpcBuyBulkInput) {
     const blocked = rest.gt(1e-6) ? `Capienza inox compatibile insufficiente: mancano ${rest.toFixed(0)} L` : null;
     const quote = { cultivar: d.cultivar, liters: i.liters, quality: Math.round(Q.q * 100) / 100, cls: Q.cls, pBaseEurL: bp.pBaseEurL.toFixed(4), goodsEur: toMoneyString(goods), avgEurL: goods.div(i.liters).toFixed(4), reserveO0L: o0, reserveRemainingL: rem, capacityL: Math.round(capL), blocked,
       rules: ['IBC interi da 1.000 L travasati al ritiro negli inox della sede; trasporto locale a carico del compratore non dovuto (ritiro nel distretto, IBC restituito subito).', 'Prezzo ≥ Pbase (DEC-242) alla qualità consegnata; riserva dal tetto distrettuale condiviso col fresco.', 'Merce NPC non rivendibile agli NPC senza trasformazione; nessun blend NPC acquistabile.'] };
-    if (!i.commit) return { quote };
+    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: true } }; }
     if (blocked) throw blockedError('NO_INOX_SPACE', blocked);
     if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.goodsEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.goodsEur} €`);
     const avail = await lockOwnCash(tx, i.companyId);

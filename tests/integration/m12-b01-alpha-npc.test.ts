@@ -70,8 +70,8 @@ describe('Acquisto NPC', () => {
     const q = await buy(I, siteI, 2000, 'q', false) as { quote: { pBaseEur: string; goodsEur: string; freightEur: string; totalEur: string; poolO0Kg: number; capacityKg: number } };
     const pb = alphaPbase(reg, 'fresh_oil', CV, reg.param<number>('market.fresh_reference_Q'))!;
     expect(q.quote.poolO0Kg).toBeCloseTo(q.quote.capacityKg * 1.0, 2); // k = 1
-    const cap = await one<{ cap_kg: string; allocated_kg: string }>(pool, `SELECT cap_kg::text, allocated_kg::text FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2`, [worldId, D1]);
-    expect(Number(cap.allocated_kg)).toBeLessThanOrEqual(Number(cap.cap_kg));
+    // M12-B06 (N3): il preventivo non crea la riserva né sottrae il tetto
+    expect(await one<{ n: number }>(pool, `SELECT count(*)::int AS n FROM alpha_npc_offer_pools WHERE company_id = $1`, [I.companyId])).toEqual({ n: 0 });
     expect(Number(q.quote.goodsEur)).toBeGreaterThanOrEqual(Number(pb.times(2000).toFixed(2)));
     expect(q.quote.freightEur).toBe((2000 * reg.param<number>('market.local_fresh_eur_kg')).toFixed(2));
     const cash0 = await acct(I.companyId, '1000'); const inv0 = await acct(I.companyId, '1200');
@@ -82,6 +82,8 @@ describe('Acquisto NPC', () => {
     expect(await acct(I.companyId, '1200')).toBeCloseTo(inv0 + tot, 2);
     const lot = await one<{ attributes: { origin: string }; reserved_quantity: string }>(pool, 'SELECT attributes, reserved_quantity::text FROM inventory_lots WHERE id = $1', [b1.lotId]);
     expect(lot.attributes.origin).toBe('npc_purchase'); expect(Number(lot.reserved_quantity)).toBe(2000); // in coda di molitura
+    const cap = await one<{ cap_kg: string; allocated_kg: string }>(pool, `SELECT cap_kg::text, allocated_kg::text FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = $2`, [worldId, D1]);
+    expect(Number(cap.allocated_kg)).toBeLessThanOrEqual(Number(cap.cap_kg));
     const pool1 = await one<{ o0_kg: string; remaining_kg: string }>(pool, `SELECT o0_kg::text, remaining_kg::text FROM alpha_npc_offer_pools WHERE company_id = $1`, [I.companyId]);
     expect(Number(pool1.o0_kg) - Number(pool1.remaining_kg)).toBeCloseTo(2000, 3);
     // concorrenza: FIXTURE riserva residua portata a 1.500 kg; due acquisti simultanei da 1.000 → uno solo

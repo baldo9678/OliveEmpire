@@ -238,7 +238,13 @@ describe('M12-B02 — collaudo economico: 5 modelli × 3 annate', () => {
       // mensa: raccolta e acquisti nella finestra mensa
       await goTo(h0 + winTab[0] + 1);
       for (const c of cos) if (c.name === 'PM') await harvest(c);
-      for (const h of [winTab[0] + 2, winTab[0] + 14, winTab[0] + 26]) { await goTo(h0 + h); for (const c of cos) if (c.name === 'ST') { await sellAll(c); await rationalBuy(c); } for (const c of cos) if (c.name === 'PM') await sellAll(c); }
+      // M12-B06 (N2): SIM_ST_POLICY=pronta → lo stabilimento avvia la campagna appena la crivellatura riempie le vasche
+      // (controllo orario nelle 4 h successive all'acquisto) invece di attendere la fine della finestra; stessa regola, solo diversa gestione
+      const prompt = process.env.SIM_ST_POLICY === 'pronta';
+      for (const h of [winTab[0] + 2, winTab[0] + 14, winTab[0] + 26]) {
+        await goTo(h0 + h); for (const c of cos) if (c.name === 'ST') { await sellAll(c); await rationalBuy(c); } for (const c of cos) if (c.name === 'PM') await sellAll(c);
+        if (prompt) for (let k = 1; k <= 4; k++) { await goTo(h0 + h + k); for (const c of cos) if (c.name === 'ST') await campaigns(c); } // ogni ora finché la crivellatura riempie le vasche
+      }
       await goTo(h0 + winTab[1] - 1);
       for (const c of cos) if (c.name === 'ST') { await rationalBuy(c); }
       await goTo(h0 + winTab[1] + 0.5);
@@ -264,7 +270,7 @@ describe('M12-B02 — collaudo economico: 5 modelli × 3 annate', () => {
     await goTo(SEASONS * S + 80); for (const c of cos) await sellAll(c); await goTo(SEASONS * S + 100);
     const tail = Object.fromEntries(await Promise.all(cos.map(async (c) => [c.name, { cash: await acct(c, '1000'), inventory: await many(pool, `SELECT product_code, round(sum(quantity),1)::text AS qty, round(sum(book_value),2)::text AS eur FROM inventory_lots WHERE company_id = $1 AND status = 'available' AND quantity > 0 AND product_code IN ('FRESH_OLIVES','OIL','TABLE_OLIVES') GROUP BY 1`, [c.companyId]) }])));
     const notes = Object.fromEntries(cos.map((c) => [c.name, c.notes]));
-    writeFileSync(OUT, JSON.stringify({ generatedBy: 'tests/integration/m12-b02-sim-5-modelli.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', seasons: SEASONS, npcMarket: await v3522.alphaMarketParams(pool, worldId), override: OVERRIDE, farmProgram: process.env.SIM_FARM ?? 'full', reservePolicyEur: RESERVE, report, purchaseDecisions: decisions, tailSeason4: tail, notes }, null, 1));
+    writeFileSync(OUT, JSON.stringify({ generatedBy: 'tests/integration/m12-b02-sim-5-modelli.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', seasons: SEASONS, npcMarket: await v3522.alphaMarketParams(pool, worldId), override: OVERRIDE, stPolicy: process.env.SIM_ST_POLICY ?? 'fine_finestra', farmProgram: process.env.SIM_FARM ?? 'full', reservePolicyEur: RESERVE, report, purchaseDecisions: decisions, tailSeason4: tail, notes }, null, 1));
     for (const c of cos) for (const x of report[c.name]!.seasons as Array<{ reconciliation: boolean; balanced: boolean }>) { expect(x.reconciliation, c.name).toBe(true); expect(x.balanced, c.name).toBe(true); }
     if (ONLY || SEASONS < 3) return;
     type Sx = { campaignKg: number; harvestedKg: number; milledKg: number; npcTrades: Array<{ side: string; product: string; avg: number | null }> };

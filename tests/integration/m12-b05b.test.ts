@@ -107,8 +107,8 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     await expect(buy(1500, false)).rejects.toThrow(/IBC interi/);
     const q = (await buy(2000, false)) as { quote: { goodsEur: string; pBaseEurL: string; avgEurL: string; reserveO0L: number; blocked: string | null } };
     expect(q.quote.blocked).toBeNull(); expect(Number(q.quote.avgEurL)).toBeGreaterThanOrEqual(Number(q.quote.pBaseEurL) - 1e-6);
-    const capBefore = await one<{ a: string }>(pool, `SELECT allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = 'IT-CORATINA-04'`, [worldId]);
     const r = await buy(2000, true, q.quote.goodsEur) as { replay: boolean };
+    const capBefore = await one<{ a: string }>(pool, `SELECT allocated_kg::text AS a FROM alpha_npc_district_caps WHERE world_id = $1 AND district_id = 'IT-CORATINA-04'`, [worldId]); // M12-B06 (N3): riserva creata solo al commit
     expect(r.replay).toBe(false);
     const rp = reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through');
     expect(Number(capBefore.a)).toBeCloseTo(q.quote.reserveO0L * rp.baseline_oil_density / rp.baseline_cultivar.Coratina!.oil_mass_fraction, 0); // riserva in kg equivalenti dal tetto condiviso
@@ -164,9 +164,12 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     const pe = st.reduce((a, o) => a + o.units / (o.reference_key.endsWith('PK06') ? 600 : 160), 0);
     console.log('[b05b] campagne', campaigns, 'clienti', clients, 'crm', JSON.stringify(by), 'ordini', st.length, 'pallet eq', pe.toFixed(2), 'stati', [...new Set(st.map((x) => x.status))].join(','));
     if (pe >= 1) {
-      expect(st.every((x) => x.status === 'delivered')).toBe(true); // arrivo dopo 2 minuti reali (prima fascia)
+      // M12-B06: estrazioni dipendenti dall'id casuale dell'azienda; si verificano i gruppi effettivamente chiusi a «pallet pronto»
+      const agg = await many<{ status: string; aggregation_status: string | null }>(pool, `SELECT status, aggregation_status FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
+      expect(agg.filter((x) => x.aggregation_status === 'pallet_ready').every((x) => x.status === 'delivered')).toBe(true); // arrivo dopo 2 minuti reali (prima fascia)
+      expect(agg.filter((x) => x.aggregation_status !== 'pallet_ready').every((x) => ['accepted', 'covered'].includes(x.status))).toBe(true); // nessuna partenza sotto pallet
       const xp = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_b2b_orders WHERE id = ANY($1::uuid[]) AND delivered_at IS NOT NULL AND delivered_at > dispatched_at`, [offers.map((o) => o.id)]);
-      expect(Number(xp.n)).toBe(st.length);
+      expect(Number(xp.n)).toBe(agg.filter((x) => x.status === 'delivered').length); expect(Number(xp.n)).toBeGreaterThan(0);
       const due = (await one<{ d: Date }>(pool, 'SELECT max(due_at) AS d FROM com_receivables WHERE company_id = $1', [C.companyId])).d;
       await goTo((due.getTime() - epoch.getTime()) / H + 0.5);
       expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_receivables WHERE company_id = $1 AND status <> 'collected'`, [C.companyId])).n).toBe('0');

@@ -1,5 +1,5 @@
 """
-M12-B01…B05-B — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+M12-B01…B06 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
 Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
 aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
 Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
@@ -24,16 +24,6 @@ OVERRIDE = {
     'FC-0047': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B01: ingresso in coda CR dopo conferimento (massa e valore conservati)'),
     'FC-0064': dict(normativa='parziale', backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no',
                     nota='M12-B02: P0-12 sperimentale solo alpha; sfuso conforme al Master (DEC-242), segmenti del registro (DEC-243), domanda sfuso/semilavorati dal potenziale NPC (DEC-246 B, λ sperimentale), semilavorati mensa (DEC-244), vergine sì/lampante no (DEC-247); multiplayer bloccato da P0-12'),
-    # M12-B05-B: deliberazioni approvate (sandbox b05_v1); evidenza m12-b05b (6 test), e2e-b05b 18/18, e2e-alpha e e2e-cycle-b02 sotto b05_v1
-    'FC-0074': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B05-B: vendita solo ai privati acquisiti (DEC-258), olio e mensa (DEC-251 a, sandbox); senza clienti nessun ricavo (e2e-b05b criteri 8-9)'),
-    'FC-0071': dict(backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B05-B: campagne Social/Search privati e lead B2B autorizzabili; agenti e fiere non implementati; retention bloccata (fattori di soddisfazione non definiti)'),
-    'FC-0136': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: campagne privati e lead B2B'),
-    'FC-0194': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: preventivo e autorizzazione delle campagne privati con saturazione persistente'),
-    'FC-0077': dict(backend='sì', api='sì', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: pallet misto HoReCa per famiglia (DEC-261 c, sandbox)'),
-    'FC-0080': dict(backend='sì', api='sì', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', tech='no', nonimpl='no', nota='M12-B05-B: partenza e arrivo nel distretto in prima fascia (DEC-260, P0-09 diagonale, sandbox); fuori distretto bloccato (matrice); e2e-b05b criterio 7'),
-    'FC-0081': dict(backend='parziale', api='parziale', giocabile='parziale', unit='sì', nota='M12-B05-B: scadenza delle offerte 2 finestre; penalità di ritardo ancora non applicate'),
-    'FC-0082': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='parziale', nota='M12-B05-B: P2P di confezionati nello stesso distretto in prima fascia (test m12-b05b distributore)'),
-    'FC-0202': dict(backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nota='M12-B05-B: spedizione nel distretto (sandbox); interdistrettuale bloccata (P0-09 matrice)'),
     # M12-B04: acquisizione HoReCa normata (campagna lead → CRM), ordini DEC-253 e partenza nel distretto solo alpha
     'FC-0070': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B04: lead e clienti dal bacino HoReCa condiviso (campagna lead_b2b), capienza uffici; e2e-b2b-b04'),
     'FC-0071': dict(backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B04: campagna lead B2B autorizzabile; Social/Search e agenti ancora bloccati (regola di conversione in ordini e-commerce, DEC-253)'),
@@ -57,6 +47,25 @@ OVERRIDE = {
     'FC-0273': dict(backend='sì', api='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B02: campagne GR in tre annate consecutive (sim 5 modelli) e da sandbox (e2e-cycle-b02)'),
     'FC-0060': dict(unit='sì', e2e='sì', nota='M12-B02: classe e Q determinano il prezzo dello sfuso una sola volta (nodi oil.quality.price_nodes; tetto 79 per il vergine)'),
     'FC-0132': dict(frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B01: preventivo → conferma → commit idempotente sul mercato NPC alpha'),
+    # M12-B05-B: deliberazioni approvate (sandbox b05_v1); evidenza m12-b05b (6 test), e2e-b05b 18/18, e2e-alpha e e2e-cycle-b02 sotto b05_v1
+    'FC-0074': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B05-B: vendita solo ai privati acquisiti (DEC-258), olio e mensa (DEC-251 a, sandbox); senza clienti nessun ricavo (e2e-b05b criteri 8-9)'),
+    'FC-0071': dict(backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B05-B: campagne Social/Search privati e lead B2B autorizzabili; agenti e fiere non implementati; retention bloccata (fattori di soddisfazione non definiti)'),
+    'FC-0136': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: campagne privati e lead B2B'),
+    'FC-0194': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: preventivo e autorizzazione delle campagne privati con saturazione persistente'),
+    'FC-0077': dict(backend='sì', api='sì', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B05-B: pallet misto HoReCa per famiglia (DEC-261 c, sandbox)'),
+    'FC-0080': dict(backend='sì', api='sì', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', tech='no', nonimpl='no', nota='M12-B05-B: partenza e arrivo nel distretto in prima fascia (DEC-260, P0-09 diagonale, sandbox); fuori distretto bloccato (matrice); e2e-b05b criterio 7'),
+    'FC-0081': dict(backend='parziale', api='parziale', giocabile='parziale', unit='sì', nota='M12-B05-B: scadenza delle offerte 2 finestre; penalità di ritardo ancora non applicate'),
+    'FC-0082': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='parziale', nota='M12-B05-B: P2P di confezionati nello stesso distretto in prima fascia (test m12-b05b distributore)'),
+    'FC-0202': dict(backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nota='M12-B05-B: spedizione nel distretto (sandbox); interdistrettuale bloccata (P0-09 matrice)'),
+    # M12-B06: implementazioni di regole approvate (m12-b06 6 test, m12-b06-modelli, e2e-b06 17/17); ordine: le voci più recenti vincono
+    'FC-0064': dict(normativa='parziale', backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B06: offerta NPC di semilavorati (DEC-256 B) e sfuso in sandbox; preventivi senza effetti sul tetto (N3 tecnico); criterio anti-accaparramento da ratificare'),
+    'FC-0054': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B06: semilavorati NPC in fusti PK04 interi travasati in vasca; IBC dello sfuso (B05B)'),
+    'FC-0058': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B06: conservazione applicata anche alla vendita NPC e al realizzo NRV; clock dal trattamento originale'),
+    'FC-0067': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='parziale', dec='sì', tech='sì', nonimpl='no', nota='M12-B06: trasferimenti di confezionati fra sedi e resi nello stesso distretto in prima fascia (sandbox); fra distretti bloccato (P0-09 matrice)'),
+    'FC-0068': dict(backend='sì', api='sì', frontend='parziale', giocabile='parziale', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B06: reso con viaggio e arrivo (nessun teletrasporto), costo al soggetto previsto; verificato in integrazione (m12-b06, m06)'),
+    'FC-0083': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B06: distributore compra confezionati P2P dall’interfaccia e li rivende ai propri privati (e2e-b06)'),
+    'FC-0100': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B06: svalutazioni DEC-248-NRV visibili nel bilancio per lotto (e2e-b06 criterio 10)'),
+    'FC-0081': dict(backend='parziale', api='parziale', giocabile='parziale', unit='sì', dec='sì', nota='M12-B06: penali di ritardo normate ma senza scadenza di consegna dell’ordine accettato (N10)'),
 }
 yes = lambda c: 'sì' if c else 'no'
 def derive(x):
@@ -83,7 +92,7 @@ for x in rows:
                 '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
                 '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
                 '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
-dst = ROOT / 'docs/M12_B05B_Matrice_Funzionale.csv'
+dst = ROOT / 'docs/M12_B06_Matrice_Funzionale.csv'
 with open(dst, 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 print(f'{len(out)} righe → {dst.relative_to(ROOT)}')

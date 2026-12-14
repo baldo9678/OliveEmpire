@@ -20,7 +20,7 @@
  */
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { lampanteNfPrice, tableSemiQualityFactor, ALPHA_NPC_SCENARIOS, BULK_SEGMENT, ALPHA_SEGMENT, alphaPbase, bulkOilPrice, tableSemiPrice, cultivarHarvestWindows, harvestMaturity, localFreshFreight, npcDemandTotal, npcSupplyTotal, oilQuality, plotAge, potentialKg, seasonPosition, type AlphaNpcParams, type AlphaNpcProduct, type Tech } from '@olive/simulation/v3522';
+import { lampanteNfPrice, tableQualityNow, tableSemiQualityFactor, ALPHA_NPC_SCENARIOS, BULK_SEGMENT, ALPHA_SEGMENT, alphaPbase, bulkOilPrice, tableSemiPrice, cultivarHarvestWindows, harvestMaturity, localFreshFreight, npcDemandTotal, npcSupplyTotal, oilQuality, plotAge, potentialKg, seasonPosition, type AlphaNpcParams, type AlphaNpcProduct, type Tech } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
 import { lockOwnCash } from '../context';
@@ -157,6 +157,9 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (!inWindow(w, d.cultivar, i.product, i.now)) throw blockedError('OUT_OF_CAMPAIGN', 'Olive fresche acquistabili solo nella finestra di raccolta della cultivar (Master §9)');
     const q = w.reg.param<number>('market.fresh_reference_Q'); const pBase = alphaPbase(w.reg, i.product, d.cultivar, q);
     if (!pBase) throw blockedError('NO_REFERENCE_PRICE', `Nessun prezzo di riferimento per ${i.product} ${d.cultivar}`);
+    // M12-B06 (N3, correzione tecnica): il preventivo è informativo e non sottrae il tetto condiviso; la riserva calcolata
+    // è quella che nascerebbe confermando ora, annullata a fine preventivo (SAVEPOINT) e ricalcolata al commit.
+    if (!i.commit) await tx.query('SAVEPOINT npc_quote');
     const pool0 = await offerPool(tx, w, params, i.companyId, site.district_id, i.product, season, i.now);
     if (i.kg > pool0.remaining + 1e-9) throw blockedError('NPC_OFFER_EXHAUSTED', `Riserva NPC residua ${n(pool0.remaining)} kg`);
     const goods = npcSupplyTotal(w.reg, i.product, pBase, pool0.o0, pool0.remaining, i.kg); const freight = localFreshFreight(w.reg, i.kg).eur; const total = goods.plus(freight);
@@ -174,9 +177,9 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (est.blockedJobs > 0) risks.push(`Lavori in coda bloccati: ${est.blockedReasons.join('; ')}`);
     if (ownCash.lt(total.plus(processEur))) risks.push(`Liquidità propria ${toMoneyString(ownCash)} € inferiore ad acquisto + lavorazione stimata ${toMoneyString(total.plus(processEur))} €: la lavorazione resterebbe bloccata`);
     const processing = { family: familyOf(i.product), ratePerRealH: n(est.ratePerRealH), queueKg: n(est.queueKg), waitRealH: waitH === null ? null : Math.round(waitH * 10) / 10, windowLeftH: Math.round(hLeft * 10) / 10,
-      processEurPerKg: est.eurPerKg.toFixed(4), processEur: toMoneyString(processEur), cashNeededEur: toMoneyString(total.plus(processEur)), ownCashEur: toMoneyString(ownCash), qualityLossPoints: waitH === null ? null : Math.round(waitH * decay * 100) / 100, risks, note: 'Stima informativa: non riserva capacità né liquidità' };
+      processEurPerKg: est.eurPerKg.toFixed(4), processEur: toMoneyString(processEur), cashNeededEur: toMoneyString(total.plus(processEur)), ownCashEur: toMoneyString(ownCash), qualityLossPoints: waitH === null ? null : Math.round(q * (1 - Math.exp(-decay * waitH)) * 100) / 100, risks, note: 'Stima informativa: non riserva capacità né liquidità' };
     const quote = { product: i.product, cultivar: d.cultivar, kg: i.kg, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), freightEur: toMoneyString(freight), totalEur: toMoneyString(total), avgEurKg: goods.div(i.kg).toFixed(4), poolO0Kg: pool0.o0, poolRemainingKg: n(pool0.remaining), capacityKg: n(pool0.capacity), season, processing };
-    if (!i.commit) return { quote };
+    if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: true } }; }
     if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.totalEur} €`);
     const available = await lockOwnCash(tx, i.companyId);
     if (available.lt(total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(available) });
@@ -199,7 +202,7 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
 }
 
 // ------------------------------------------------------------------------------------------------ vendita agli NPC
-interface SellLot { id: string; company_id: string; world_id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; book_value: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; cultivar_code: string | null; status: string; attributes: Record<string, unknown>; district: string | null; loc_type: string }
+interface SellLot { id: string; company_id: string; world_id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; book_value: string; quality_score: string; last_quality_at: Date; produced_at: Date; decay_per_hour: string; cultivar_code: string | null; status: string; attributes: Record<string, unknown>; district: string | null; loc_type: string }
 /** Il lotto (o un suo antenato senza trasformazione) proviene da un acquisto NPC? */
 async function npcOrigin(q: Queryable, lotId: string): Promise<boolean> {
   const r = await maybeOne<{ hit: boolean }>(q, `WITH RECURSIVE anc(id) AS (SELECT $1::uuid UNION SELECT ll.parent_lot_id FROM lot_lineage ll JOIN anc ON ll.child_lot_id = anc.id JOIN inventory_lots p ON p.id = ll.parent_lot_id WHERE p.product_code = 'FRESH_OLIVES')
@@ -213,7 +216,7 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
     const params = await alphaMarketParams(tx, i.worldId); const w = await loadWorldV3522(tx, i.worldId);
     if (i.commit) { const prev = await maybeOne<{ lot_id: string; goods_eur: string }>(tx, `SELECT lot_id, goods_eur::text FROM alpha_npc_trades WHERE company_id = $1 AND idempotency_key = $2`, [i.companyId, i.idempotencyKey]); if (prev) return { replay: true, lotId: prev.lot_id, goodsEur: prev.goods_eur }; }
     if (!(i.quantity > 0) || !Number.isFinite(i.quantity)) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');
-    const l = await maybeOne<SellLot>(tx, `SELECT l.id, l.company_id, l.world_id, l.product_code, l.category_code, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.decay_per_hour::text, l.cultivar_code, l.status::text, l.attributes,
+    const l = await maybeOne<SellLot>(tx, `SELECT l.id, l.company_id, l.world_id, l.product_code, l.category_code, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.produced_at, l.decay_per_hour::text, l.cultivar_code, l.status::text, l.attributes,
         coalesce(s.district_code, (SELECT x.district_id FROM ind_sites x WHERE x.id = s.site_ref)) AS district, s.type::text AS loc_type
       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.id = $1 FOR UPDATE OF l`, [i.lotId]);
     if (!l || l.company_id !== i.companyId || l.world_id !== i.worldId) throw new DomainError('NOT_FOUND', 'Lotto inesistente o di un’altra azienda');
@@ -242,10 +245,15 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
       if (bp) { pBase = bp.pBaseEurL; detail = { cls: oq.cls, segment, anchorEurL: bp.anchorEurL, deltaInputEurL: bp.deltaInputEurL, deltaProcessEurL: bp.deltaProcessEurL, qualityFactor: bp.qualityFactor, bidDiscount: Number(params.bulkBidDiscount ?? 0) }; }
       }
     } else if (l.product_code === TABLE_OLIVES && !l.attributes.pack && !l.attributes.wip) {
+      // M12-B06 (DEC-256 parte B): semilavorato NPC non trasformato → nessuna rivendita all'NPC
+      if (l.attributes.origin === 'npc_purchase') throw blockedError('NPC_RESALE_FORBIDDEN', 'Semilavorato acquistato dagli NPC e non trasformato: non rivendibile agli NPC');
       product = 'table_semi'; segment = ALPHA_SEGMENT.table_semi;
       const tp = l.cultivar_code ? tableSemiPrice(w.reg, l.cultivar_code, String(l.attributes.method ?? ''), String(l.attributes.product ?? '')) : null;
       if (tp) { // DEC-244-Q: qualità una sola volta, nodi del fresco normalizzati a Q85
-        quality = Number(l.quality_score); const qf = tableSemiQualityFactor(w.reg, quality);
+        // M12-B06 (N2, conformità al Master §7 «Conservazione mensa»): Q al momento della vendita = Q_snapshot ·
+        // retention^(tempo dal trattamento originale / annata), come nel P2P e nel magazzino (prima: Q_snapshot)
+        quality = tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (i.now.getTime() - new Date(String(l.attributes.treatedAt ?? l.produced_at.toISOString())).getTime()) / 3_600_000);
+        const qf = tableSemiQualityFactor(w.reg, quality);
         pBase = tp.pRefEurKg.times(qf); detail = { method: tp.row.method, product: tp.row.product, seedOutputEurKg: tp.row.seed_output_eur_kg, pRefEurKg: tp.pRefEurKg.toNumber(), qualityFactor: qf };
       }
     }
@@ -345,16 +353,17 @@ export async function npcMarketView(pool: pg.Pool, worldId: string, companyId: s
       window: x ? { from: new Date(pos.startsAt.getTime() + x[0] * H).toISOString(), to: new Date(pos.startsAt.getTime() + x[1] * H).toISOString() } : null, open: inWindow(w, d.cultivar, p, now) });
   }
   const lots = await many<{ id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; cultivar_code: string | null; district: string | null; origin: string | null; loc_type: string; pack: boolean; wip: boolean;
-      quality_score: string; decay_per_hour: string; last_quality_at: Date; produced_at: Date; harvest_season: number | null; method: string | null; semi: string | null }>(pool,
+      quality_score: string; decay_per_hour: string; last_quality_at: Date; produced_at: Date; harvest_season: number | null; method: string | null; semi: string | null; qsnap: string | null; treated: string | null }>(pool,
     `SELECT l.id, l.product_code, l.category_code, l.quantity::text, l.reserved_quantity::text, l.cultivar_code, coalesce(s.district_code, (SELECT x.district_id FROM ind_sites x WHERE x.id = s.site_ref)) AS district, l.attributes->>'origin' AS origin, s.type::text AS loc_type,
-            coalesce((l.attributes->>'pack')::boolean, false) AS pack, coalesce((l.attributes->>'wip')::boolean, false) AS wip, l.quality_score::text, l.decay_per_hour::text, l.last_quality_at, l.produced_at, l.harvest_season, l.attributes->>'method' AS method, l.attributes->>'product' AS semi
+            coalesce((l.attributes->>'pack')::boolean, false) AS pack, coalesce((l.attributes->>'wip')::boolean, false) AS wip, l.quality_score::text, l.decay_per_hour::text, l.last_quality_at, l.produced_at, l.harvest_season, l.attributes->>'method' AS method, l.attributes->>'product' AS semi, l.attributes->>'qSnapshot' AS qsnap, l.attributes->>'treatedAt' AS treated
        FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.company_id = $1 AND l.status = 'available' AND l.quantity > l.reserved_quantity
         AND (l.product_code = 'FRESH_OLIVES' OR (l.product_code = 'OIL' AND s.type IN ('inox_tank','container')) OR l.product_code = '${TABLE_OLIVES}') ORDER BY l.produced_at`, [companyId]);
   const sellable = lots.filter((l) => !l.pack && !l.wip).map((l) => {
     const product: AlphaNpcProduct | null = l.product_code === 'OIL' ? 'bulk_oil' : l.product_code === TABLE_OLIVES ? 'table_semi' : productOfCategory(l.category_code);
-    const quality = l.product_code === 'FRESH_OLIVES' ? decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now) : Number(l.quality_score);
+    const quality = l.product_code === 'FRESH_OLIVES' ? decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now)
+      : l.product_code === TABLE_OLIVES && l.method ? tableQualityNow(w.reg, l.method, Number(l.qsnap ?? l.quality_score), (now.getTime() - new Date(l.treated ?? l.produced_at.toISOString()).getTime()) / 3_600_000) : Number(l.quality_score);
     const blocked = l.product_code === 'OIL' && l.category_code === 'lampante' ? 'Lampante: non alimentare (DEC-247)' : l.product_code === 'OIL' && !l.cultivar_code ? 'Blend: prezzo da C_ref (MIG-DISC-27)'
-      : l.product_code === TABLE_OLIVES && !(l.cultivar_code && tableSemiPrice(w.reg, l.cultivar_code, l.method ?? '', l.semi ?? '')) ? 'Nessun prezzo di riferimento per metodo e prodotto' : l.origin === 'npc_purchase' && l.product_code === 'FRESH_OLIVES' ? 'Merce NPC non trasformata' : null;
+      : l.product_code === TABLE_OLIVES && !(l.cultivar_code && tableSemiPrice(w.reg, l.cultivar_code, l.method ?? '', l.semi ?? '')) ? 'Nessun prezzo di riferimento per metodo e prodotto' : l.origin === 'npc_purchase' && l.product_code !== 'OIL' ? 'Merce NPC non trasformata' : null;
     return { lotId: l.id, product, category: l.category_code, freeQty: nDown(D(l.quantity).minus(l.reserved_quantity)), freeExact: D(l.quantity).minus(l.reserved_quantity).toString(), unit: l.product_code === 'OIL' ? 'l' : 'kg', cultivar: l.cultivar_code, districtId: l.district,
       npcOrigin: l.origin === 'npc_purchase', quality: Math.round(quality * 100) / 100, season: l.harvest_season, method: l.method, semiProduct: l.semi, producedAt: l.produced_at.toISOString(), blocked,
       groupKey: [product, l.category_code, l.cultivar_code, l.district, l.harvest_season, l.method ?? '', l.semi ?? ''].join('|') };

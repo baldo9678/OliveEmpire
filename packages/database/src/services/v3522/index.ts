@@ -10,7 +10,8 @@ import { jobHandlersV3522, type JobKindRegistry } from './jobs';
 import { seasonHandlersV3522 } from './world';
 import { completeIrrigationInstall } from './irrigation';
 import { deliverMaterial } from './agri-assets';
-import { completeCleaning, deliverPackaging, processContainerReturns } from './warehouse';
+import { completeCleaning, containerReturnArrived, deliverPackaging, processContainerReturns } from './warehouse';
+import { siteTransferArrival } from './site-transfers';
 import { completePack } from './packaging';
 import { departContract, deliverContract } from './market';
 import { settleSupplierPayable } from './supplier-credit';
@@ -107,6 +108,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONS_ELECTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeElection(tx, String(event.payload.electionId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
     B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
+    CONTAINER_RETURN_ARRIVAL: async ({ tx, event, logicalNow }) => { await containerReturnArrived(tx, String(event.payload.returnId), logicalNow); },
+    SITE_TRANSFER_ARRIVAL: async ({ tx, event, logicalNow }) => { await siteTransferArrival(tx, String(event.payload.transferId), logicalNow); },
     B2B_ARRIVAL: async ({ tx, event, logicalNow }) => { await b2bArrival(tx, String(event.payload.orderId), logicalNow); },
     B2B_ORDER_WINDOW: async ({ tx, event, logicalNow }) => { await b2bOrderWindow(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
     AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
@@ -123,6 +126,8 @@ export * from './retail';
 export * from './receivables';
 export * from './b2b-pipeline';
 export * from './alpha-npc-bulk';
+export * from './alpha-npc-semi';
+export * from './site-transfers';
 export * from './nrv';
 export * from './private-campaigns';
 export * from './finance';

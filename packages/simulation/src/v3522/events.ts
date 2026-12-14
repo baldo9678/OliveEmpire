@@ -23,6 +23,8 @@ export const EVENT_ORDER_V3522 = {
   RETAIL_BUILD_COMPLETE: 123,
   FERMENTATION_COMPLETE: 120,
   CONTAINER_RETURN: 130,
+  CONTAINER_RETURN_ARRIVAL: 131, // M12-B06 (N12): arrivo del contenitore reso (diagonale P0-09), nessun teletrasporto
+  SITE_TRANSFER_ARRIVAL: 139, // M12-B06 (N12): arrivo del trasferimento fra sedi dello stesso distretto
   MKT_CONTRACT_DEPART: 138,
   CONTRACT_DELIVERY: 140,
   CONS_CONTRACT_DEADLINE: 144,

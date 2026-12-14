@@ -201,6 +201,8 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - M12-B04: ciclo commerciale, logistica e calibrazione economica avanzata — completata 2026-12-14 (`docs/M12_B04_Report.md`).
 - M12-B05-A: documento deliberativo — completata 2026-12-14 (`docs/M12_B05A_Deliberazioni.md`).
 - M12-B05-B: attuazione delle deliberazioni approvate — completata 2026-12-14 (`docs/M12_B05B_Report.md`).
+- M12-B06: chiusura delle lacune commerciali, industriali e logistiche — completata 2026-12-14 (`docs/M12_B06_Report.md`).
+- M12-B07 (proposta): ratifica delle decisioni N1/N3/N4/N6/N8/N9/N10 e loro attuazione; collaudo multiplayer.
 - M12-B06 (proposta): decisioni N1–N12, soddisfazione/retention, penalità, e-commerce, contratti GDO/PL, matrice P0-09 interdistrettuale, collaudo multiplayer.
 - M12-B03 (proposta): calibrazione P0-12 dello squilibrio, C_ref e acquisizione M07 per i confezionati, decisioni aperte.
 
