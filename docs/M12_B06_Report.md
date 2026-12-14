@@ -1,6 +1,6 @@
 # M12-B06 — Chiusura delle lacune commerciali, industriali e logistiche
 
-Data 2026-12-14 · branch `migration-v3.5.22` · baseline 53e68f5 / 57b3013 / e2e664d · Balance 3.5.22.14 invariato · Master invariato · scenario sandbox `b05_v1` invariato.
+Data 2026-12-14 · commit 1197de0 · branch `migration-v3.5.22` · baseline 53e68f5 / 57b3013 / e2e664d · Balance 3.5.22.14 invariato · Master invariato · scenario sandbox `b05_v1` invariato.
 Nessun intervento sulla VPS, nessun salvataggio cancellato, liquidazione bloccata, nessuna approvazione cumulativa.
 
 ## 1. Sintesi
