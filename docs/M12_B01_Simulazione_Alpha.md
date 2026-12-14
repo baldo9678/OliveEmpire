@@ -2,6 +2,8 @@
 
 I dati vengono da `docs/M12_B01_Simulazione_Alpha.json`, generato da `tests/integration/m12-b01-sim-alpha.test.ts`.
 
+> **Errata 2026-12-14.** Vedi `docs/M12_B01_Decisioni_DEC242_249.md` §0: (1) il Pbase dello sfuso (DEC-242) non è conforme al Master §9 (ancora `seed_bulk_Q90_eur_L`); (2) il «97% a olio» vale solo per la riproduzione non gestita a 2,6 g, non per la partita del proprietario (6,86 g); (3) DEC-245, 246 e 247 sono riformulate. **Le perdite di FRA e IND sono in gran parte dovute a (1) e non vanno lette come dato di bilanciamento.**
+
 Condizioni: Balance 3.5.22.14, clima SINTETICO DI TEST, mercato NPC k = 1,0, f = 0,10, m = 1,0 (scenario base). Database isolato.
 
 Sono **tre aziende, non 500**: le simulazioni massive restano escluse, come da vincolo.

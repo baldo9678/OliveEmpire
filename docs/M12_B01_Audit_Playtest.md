@@ -3,6 +3,8 @@
 Data 2026-12-14 · branch `migration-v3.5.22` · base VPS 573a978 (M12-A02) · Balance 3.5.22.14 invariato · Master invariato.
 Comprende il lavoro recuperato del brief M12-B01 v1 (2026-12-08, interrotto): mercato NPC sperimentale P0-12 per la sola alpha.
 
+> **Errata 2026-12-14.** Vedi `docs/M12_B01_Decisioni_DEC242_249.md` §0: (1) il Pbase dello sfuso (DEC-242) non è conforme al Master §9 (ancora `seed_bulk_Q90_eur_L`); (2) il «97% a olio» vale solo per la riproduzione non gestita a 2,6 g, non per la partita del proprietario (6,86 g); (3) DEC-245, 246 e 247 sono riformulate. Le conclusioni su FRA e IND sono da rileggere alla luce di (1).
+
 ## 1. Sintesi
 
 - **P0-A (raccolta da mensa): nessun bug nel backend.** Nocellara ha la finestra mensa alle ore **96–134** dell'annata e quella da olio alle **120–168** (`agriculture.phenology`, nessuno sfasamento per Nocellara). La raccolta da mensa non dipende dagli impianti propri. Il dialogo però non mostrava né le finestre né la classificazione attesa. Si sono sommate due cause:
@@ -212,7 +214,7 @@ Le 151 decisioni cumulative non sono state approvate. La liquidazione delle azie
 
 ## 9. Commit
 
-Commit locale sul branch `migration-v3.5.22`, rebasato su origin, poi push. L'hash è nell'handoff di `Implementation_Status.md`.
+Commit **`6a9cfd8`** sul branch `migration-v3.5.22` (base 573a978), pushato su origin.
 
 ## 10. Aggiornamento della VPS senza perdita dei salvataggi
 
