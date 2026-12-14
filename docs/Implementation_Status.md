@@ -240,6 +240,10 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | MIG-DISC-46 | Riferimenti grafici `references/ux/OE-*.png` | aperto (M11-S01) | Il caricamento del proprietario non contiene i 100 file (solo `.gitkeep`); manifest con 100 mancanti; catalogo dei 54 asset assente; ricontrollato in M11-S02 su tutti i rami: ancora 0 file OE-*.png; catalogo dei 54 asset approvato dal proprietario ma non presente nel repository; M12-A01: il proprietario dichiara completate le 100 schermate e i 54 asset, ricontrollato il repository (tutti i rami): ancora 0 file caricati |
 | MIG-DISC-47 | Master §9 «bacino commerciale privato … indipendente per azienda» / Master §10 e P0-15 «bacino unico per distretto condiviso» | aperto (M12-A01) | Il codice segue il §10 approvato (3.5.22.9); il §9 conserva la frase precedente. Correzione testuale da approvare (`docs/M12_A01_Parametri_Pending.md` §3.1) |
 
+## Backlog UX
+
+- UX-B07-01 (M12-B07-A, N2 accolta, 2026-12-14): assistente industriale. Avvisa il giocatore quando una vasca è pronta (crivellatura conclusa, nessun riempimento in corso) e quando l'attesa prima dell'avvio della campagna comporta decadimento (Master §5/§7, `exp(−0,01·h)`). Mostra la perdita di Q in punti e la stima della perdita economica (P_ref × Δfattore DEC-244-Q × kg in uscita). Solo informativo: nessun avvio automatico. Rif. `docs/M12_B06_Diagnosi_N2.md`.
+
 ## Stati e regole di aggiornamento
 
 - `da_verificare`: inventario iniziale, nessuna attestazione. `in_corso`: lavoro iniziato. `bloccato`: causa esplicita. `implementato_da_testare`: codice presente, prove mancanti. `verified`: criteri applicabili verificati e prove registrate. `non_applicabile`: motivare e citare fonte. Non confondere stato della UX con stato del backend.
