@@ -6,7 +6,7 @@ Data 2026-12-14 · branch `migration-v3.5.22`.
 |---|---|
 | Base | fd7a76b / 8ed69df / 254c3ff |
 | Commit Master §9 | `e2e664d` |
-| Commit funzionale | nel Registro sessioni |
+| Commit funzionale | `53e68f5` |
 | Migrazione | **0064** (additiva) |
 | Balance | 3.5.22.14 **invariato** |
 | Parametri sperimentali | versionati come scenario sandbox `b05_v1` (`docs/m12-b05b/parametri_sandbox_b05_v1.json`). **Non** sono il bilanciamento definitivo multiplayer |
