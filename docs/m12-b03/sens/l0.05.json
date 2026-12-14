@@ -1,0 +1,2538 @@
+{
+ "generatedBy": "tests/integration/m12-b02-sim-5-modelli.test.ts",
+ "balance": "3.5.22.14",
+ "climate": "SINTETICO DI TEST",
+ "seasons": 3,
+ "npcMarket": {
+  "f": 0.1,
+  "k": 1,
+  "m": 1,
+  "lambda": 0.05,
+  "scenario": "base+lambda=0.05",
+  "lambdaSemi": 1
+ },
+ "override": {
+  "lambda": 0.05
+ },
+ "reservePolicyEur": 15000,
+ "report": {
+  "PO": {
+   "label": "Agricoltore puro da olio",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 250000,
+     "cashEnd": 216336.5,
+     "investmentsEur": 37333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 54950,
+     "avgFruitWeightG": 3.8,
+     "rejectKg": 769,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 769,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 29982.38,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 7500,
+     "directCosts": 20645.88,
+     "rent": 0,
+     "admin": 500,
+     "depreciation": 2333.33,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-harvest": 7500,
+      "mgr-admin": 500,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "irrigation-install": 35000,
+      "agri-asset-season": 350,
+      "agri-pass": 2785.74,
+      "agri-water": 10072.28,
+      "alpha-npc-sell": -29982.38,
+      "starter": -250000
+     },
+     "income": {
+      "revenue": "29982.38",
+      "cogs": "7500.00",
+      "grossMargin": "22482.38",
+      "operatingCosts": "21145.88",
+      "ebitda": "1336.50",
+      "depreciation": "2333.33",
+      "netResult": "-996.83"
+     },
+     "equityEur": 249003.17,
+     "totalAssetsEur": 249003.17,
+     "fixedNetEur": 32666.67,
+     "liabilitiesEur": 0,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 1336.5,
+     "investingCashFlowEur": -35000,
+     "cashMinEur": 187204.12,
+     "workingCapitalEur": 216336.5,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 61263,
+       "consumed": 54181,
+       "remaining": 7082,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 54181,
+       "eur": 29982.38,
+       "avg": 0.5534
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 216336.5,
+     "cashEnd": 219448.19,
+     "investmentsEur": 2333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 60449,
+     "avgFruitWeightG": 3.84,
+     "rejectKg": 612,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 612,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 33767.98,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 7500,
+     "directCosts": 22855.92,
+     "rent": 0,
+     "admin": 1150.37,
+     "depreciation": 4666.66,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-harvest": 7500,
+      "agri-asset-season": 700,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "agri-pass": 2785.74,
+      "agri-water": 11932.32,
+      "mgr-admin": 1149.91,
+      "mgr-ineff": 0.46,
+      "alpha-npc-sell": -33767.98
+     },
+     "income": {
+      "revenue": "33767.98",
+      "cogs": "7500.00",
+      "grossMargin": "26267.98",
+      "operatingCosts": "23156.29",
+      "ebitda": "3111.69",
+      "depreciation": "2333.33",
+      "netResult": "778.36"
+     },
+     "equityEur": 249781.53,
+     "totalAssetsEur": 249781.53,
+     "fixedNetEur": 30333.34,
+     "liabilitiesEur": 0,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 3111.69,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 186680.58,
+     "workingCapitalEur": 219448.19,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 69509,
+       "consumed": 59837,
+       "remaining": 9672,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 59837,
+       "eur": 33767.98,
+       "avg": 0.5643
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 219448.19,
+     "cashEnd": 224821.24,
+     "investmentsEur": 2333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 60879,
+     "avgFruitWeightG": 3.92,
+     "rejectKg": 609,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 609,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 35285.92,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 7500,
+     "directCosts": 22102.98,
+     "rent": 0,
+     "admin": 1310.26,
+     "depreciation": 4666.66,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-harvest": 7500,
+      "agri-asset-season": 700,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "agri-pass": 2785.74,
+      "mgr-admin": 1309.29,
+      "agri-water": 11179.38,
+      "mgr-ineff": 0.97,
+      "alpha-npc-sell": -35285.92
+     },
+     "income": {
+      "revenue": "35285.92",
+      "cogs": "7500.00",
+      "grossMargin": "27785.92",
+      "operatingCosts": "22412.87",
+      "ebitda": "5373.05",
+      "depreciation": "2333.33",
+      "netResult": "2334.41"
+     },
+     "equityEur": 252115.94,
+     "totalAssetsEur": 252821.25,
+     "fixedNetEur": 28000.01,
+     "liabilitiesEur": 705.31,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 5373.05,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 190545.21,
+     "workingCapitalEur": 224115.93,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 0,
+       "unit": "kg",
+       "eur": 0,
+       "q": 98
+      }
+     ],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 77756,
+       "consumed": 60270,
+       "remaining": 17486,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 60270,
+       "eur": 35285.92,
+       "avg": 0.5855
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "PM": {
+   "label": "Agricoltore puro da mensa",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 250000,
+     "cashEnd": 221205.37,
+     "investmentsEur": 37333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 60541,
+     "avgFruitWeightG": 7.32,
+     "rejectKg": 848,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 848,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 70776.09,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 39600,
+     "directCosts": 24470.72,
+     "rent": 0,
+     "admin": 500,
+     "depreciation": 2333.33,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-admin": 500,
+      "agri-material": 4927.4,
+      "supplier-credit": 4927.39,
+      "agri-harvest": 39600,
+      "agri-pass": 3900,
+      "irrigation-install": 35000,
+      "agri-asset-season": 350,
+      "agri-water": 10365.93,
+      "alpha-npc-sell": -70776.09,
+      "starter": -250000
+     },
+     "income": {
+      "revenue": "70776.09",
+      "cogs": "39600.00",
+      "grossMargin": "31176.09",
+      "operatingCosts": "24970.72",
+      "ebitda": "6205.37",
+      "depreciation": "2333.33",
+      "netResult": "2904.03"
+     },
+     "equityEur": 252904.03,
+     "totalAssetsEur": 253872.04,
+     "fixedNetEur": 32666.67,
+     "liabilitiesEur": 968.01,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 6205.37,
+     "investingCashFlowEur": -35000,
+     "cashMinEur": 178962.17,
+     "workingCapitalEur": 220237.36,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 3306,
+       "remaining": 66694,
+       "unit": "kg"
+      },
+      {
+       "product": "fresh_table",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 56387,
+       "remaining": 13613,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 3306,
+       "eur": 3941.26,
+       "avg": 1.1922
+      },
+      {
+       "side": "sell",
+       "product": "fresh_table",
+       "qty": 56387,
+       "eur": 66834.83,
+       "avg": 1.1853
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 221205.37,
+     "cashEnd": 224416.85,
+     "investmentsEur": 2333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 58939,
+     "avgFruitWeightG": 7.39,
+     "rejectKg": 597,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 597,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 69702.92,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 39600,
+     "directCosts": 25418.16,
+     "rent": 0,
+     "admin": 1355.27,
+     "depreciation": 4666.66,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "tax": 968.01,
+      "agri-asset-season": 700,
+      "agri-material": 4927.4,
+      "supplier-credit": 4927.39,
+      "agri-harvest": 39600,
+      "agri-pass": 3900,
+      "mgr-admin": 1353.88,
+      "agri-water": 10963.37,
+      "mgr-ineff": 1.39,
+      "alpha-npc-sell": -69702.92
+     },
+     "income": {
+      "revenue": "69702.92",
+      "cogs": "39600.00",
+      "grossMargin": "30102.92",
+      "operatingCosts": "25923.43",
+      "ebitda": "4179.49",
+      "depreciation": "2333.33",
+      "netResult": "1384.62"
+     },
+     "equityEur": 254288.65,
+     "totalAssetsEur": 254750.19,
+     "fixedNetEur": 30333.34,
+     "liabilitiesEur": 461.54,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 3211.48,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 183789.49,
+     "workingCapitalEur": 223955.31,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_table",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 55397,
+       "remaining": 14603,
+       "unit": "kg"
+      },
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 2945,
+       "remaining": 67055,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 2945,
+       "eur": 3547.68,
+       "avg": 1.2045
+      },
+      {
+       "side": "sell",
+       "product": "fresh_table",
+       "qty": 55397,
+       "eur": 66155.24,
+       "avg": 1.1942
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 224416.85,
+     "cashEnd": 227026.89,
+     "investmentsEur": 2333.33,
+     "boughtKg": 0,
+     "boughtEur": 0,
+     "harvestedKg": 53163,
+     "avgFruitWeightG": 7.54,
+     "rejectKg": 532,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 532,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 64747.1,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 36000,
+     "directCosts": 25172.94,
+     "rent": 0,
+     "admin": 1707.85,
+     "depreciation": 4666.66,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-asset-season": 700,
+      "agri-material": 4927.4,
+      "supplier-credit": 4927.39,
+      "tax": 461.54,
+      "agri-pass": 3900,
+      "agri-harvest": 36000,
+      "mgr-ineff": 2.77,
+      "mgr-admin": 1705.08,
+      "agri-water": 10718.15,
+      "alpha-npc-sell": -64747.1
+     },
+     "income": {
+      "revenue": "64747.10",
+      "cogs": "36000.00",
+      "grossMargin": "28747.10",
+      "operatingCosts": "25675.52",
+      "ebitda": "3071.58",
+      "depreciation": "2333.33",
+      "netResult": "553.69"
+     },
+     "equityEur": 254842.34,
+     "totalAssetsEur": 255026.9,
+     "fixedNetEur": 28000.01,
+     "liabilitiesEur": 184.56,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 2610.04,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 188187.49,
+     "workingCapitalEur": 226842.33,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 0,
+       "unit": "kg",
+       "eur": 0,
+       "q": 96
+      }
+     ],
+     "capacity": null,
+     "npcDemand": [
+      {
+       "product": "fresh_oil",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 2643,
+       "remaining": 67357,
+       "unit": "kg"
+      },
+      {
+       "product": "fresh_table",
+       "basis": "players_potential",
+       "d0": 70000,
+       "consumed": 49989,
+       "remaining": 20011,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [],
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 2643,
+       "eur": 3198.65,
+       "avg": 1.2101
+      },
+      {
+       "side": "sell",
+       "product": "fresh_table",
+       "qty": 49989,
+       "eur": 61548.45,
+       "avg": 1.2313
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "FR": {
+   "label": "Frantoio indipendente",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 109061.56,
+     "cashEnd": 164909.27,
+     "investmentsEur": 1934.18,
+     "boughtKg": 293500,
+     "boughtEur": 275162.92,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 293500,
+     "oilL": 72509,
+     "oilYieldLkg": 0.247,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 385724.81,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 316252.92,
+     "directCosts": 1265.75,
+     "rent": 20701.5,
+     "admin": 2007.68,
+     "depreciation": 1934.18,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-ineff": 7.68,
+      "ind-job": 41090,
+      "alpha-npc-buy": 275162.92,
+      "ind-lease": 23289.19,
+      "mgr-admin": 2000,
+      "ind-asset": 128000,
+      "ind-season": 1265.75,
+      "alpha-npc-sell": -385724.81,
+      "starter": -250000
+     },
+     "income": {
+      "revenue": "385724.81",
+      "cogs": "316252.92",
+      "grossMargin": "69471.89",
+      "operatingCosts": "13624.18",
+      "ebitda": "55847.71",
+      "depreciation": "1934.18",
+      "netResult": "40435.15"
+     },
+     "equityEur": 290435.15,
+     "totalAssetsEur": 303913.53,
+     "fixedNetEur": 126065.82,
+     "liabilitiesEur": 13478.38,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 66198.46,
+     "investingCashFlowEur": -140938.44,
+     "cashMinEur": 29383.14,
+     "workingCapitalEur": 161781.64,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 16.89,
+      "availableRealH": 168,
+      "utilization": 0.1,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 293500,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 584567,
+       "consumed": 72509,
+       "remaining": 512058,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 293500
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 293500,
+       "eur": 275162.92,
+       "avg": 0.9375
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 72509,
+       "eur": 385724.81,
+       "avg": 5.3197
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 164909.27,
+     "cashEnd": 206744.88,
+     "investmentsEur": 1934.18,
+     "boughtKg": 293500,
+     "boughtEur": 275162.92,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 293500,
+     "oilL": 73566,
+     "oilYieldLkg": 0.2506,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 387154.08,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 316252.92,
+     "directCosts": 2531.5,
+     "rent": 20701.5,
+     "admin": 5978.35,
+     "depreciation": 3868.36,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-admin": 5928.62,
+      "mgr-ineff": 49.73,
+      "ind-job": 41090,
+      "alpha-npc-buy": 275162.92,
+      "ind-season": 2531.5,
+      "ind-lease": 20701.5,
+      "tax": 13478.38,
+      "alpha-npc-sell": -387154.08
+     },
+     "income": {
+      "revenue": "387154.08",
+      "cogs": "316252.92",
+      "grossMargin": "70901.16",
+      "operatingCosts": "15587.17",
+      "ebitda": "55313.99",
+      "depreciation": "1934.18",
+      "netResult": "40034.86"
+     },
+     "equityEur": 330470.01,
+     "totalAssetsEur": 343814.96,
+     "fixedNetEur": 124131.64,
+     "liabilitiesEur": 13344.95,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 41835.61,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 18756.35,
+     "workingCapitalEur": 203750.68,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 16.89,
+      "availableRealH": 168,
+      "utilization": 0.1,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 293500,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 584567,
+       "consumed": 73566,
+       "remaining": 511002,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 293500
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 293500,
+       "eur": 275162.92,
+       "avg": 0.9375
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 73566,
+       "eur": 387154.08,
+       "avg": 5.2627
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 206744.88,
+     "cashEnd": 253649.96,
+     "investmentsEur": 1934.18,
+     "boughtKg": 293500,
+     "boughtEur": 275162.92,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 293500,
+     "oilL": 72970,
+     "oilYieldLkg": 0.2486,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 392093.42,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 316252.92,
+     "directCosts": 2531.13,
+     "rent": 20701.5,
+     "admin": 7945.01,
+     "depreciation": 3868.36,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-ineff": 84.19,
+      "mgr-admin": 7860.82,
+      "ind-job": 41090,
+      "alpha-npc-buy": 275162.92,
+      "ind-season": 2531.13,
+      "ind-lease": 20701.5,
+      "tax": 13344.95,
+      "alpha-npc-sell": -392093.42
+     },
+     "income": {
+      "revenue": "392093.42",
+      "cogs": "316252.92",
+      "grossMargin": "75840.50",
+      "operatingCosts": "15590.47",
+      "ebitda": "60250.03",
+      "depreciation": "1934.18",
+      "netResult": "43736.89"
+     },
+     "equityEur": 374206.9,
+     "totalAssetsEur": 388785.86,
+     "fixedNetEur": 122197.46,
+     "liabilitiesEur": 14578.96,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 46905.08,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 27566.03,
+     "workingCapitalEur": 249421.75,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 16.89,
+      "availableRealH": 168,
+      "utilization": 0.1,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 293500,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 584567,
+       "consumed": 72970,
+       "remaining": 511597,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 293500
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 293500,
+       "eur": 275162.92,
+       "avg": 0.9375
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 72970,
+       "eur": 392093.42,
+       "avg": 5.3734
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "ST": {
+   "label": "Stabilimento mensa indipendente",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 168061.56,
+     "cashEnd": 45784.18,
+     "investmentsEur": 1390.5,
+     "boughtKg": 54000,
+     "boughtEur": 104491.44,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 54000,
+     "semiOutKg": 0,
+     "tableYield": 0,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 0,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 0,
+     "directCosts": 841.05,
+     "rent": 20701.5,
+     "admin": 2004.14,
+     "depreciation": 1390.5,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "ind-season": 841.05,
+      "ind-asset": 69000,
+      "ind-job": 4590,
+      "mgr-ineff": 4.14,
+      "ind-lease": 23289.19,
+      "mgr-admin": 2000,
+      "alpha-npc-buy": 104491.44,
+      "starter": -250000
+     },
+     "income": {
+      "revenue": "0.00",
+      "cogs": "0.00",
+      "grossMargin": "0.00",
+      "operatingCosts": "13195.94",
+      "ebitda": "-13195.94",
+      "depreciation": "1390.50",
+      "netResult": "-14586.44"
+     },
+     "equityEur": 235413.56,
+     "totalAssetsEur": 235413.56,
+     "fixedNetEur": 67609.5,
+     "liabilitiesEur": 0,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 109081.44,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": -111926.63,
+     "investingCashFlowEur": -81938.44,
+     "cashMinEur": 45784.18,
+     "workingCapitalEur": 165216.37,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 54000,
+       "unit": "kg",
+       "eur": 109081.44,
+       "q": 83.26
+      }
+     ],
+     "capacity": {
+      "family": "CR",
+      "busyRealH": 3.11,
+      "availableRealH": 168,
+      "utilization": 0.02,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 54000,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [],
+     "npcOffer": [
+      {
+       "product": "fresh_table",
+       "o0Kg": 782143,
+       "consumedKg": 54000
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_table",
+       "qty": 54000,
+       "eur": 104491.44,
+       "avg": 1.935
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 45784.18,
+     "cashEnd": 96756.07,
+     "investmentsEur": 1390.5,
+     "boughtKg": 54000,
+     "boughtEur": 104491.44,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 54000,
+     "semiOutKg": 48600,
+     "tableYield": 0.9,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 185669.59,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 121501.44,
+     "directCosts": 1682.1,
+     "rent": 20701.5,
+     "admin": 4008.6,
+     "depreciation": 2781,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-ineff": 8.6,
+      "ind-job": 4590,
+      "mgr-admin": 4000,
+      "ind-lease": 20701.5,
+      "ind-season": 1682.1,
+      "ind-campaign": 12420,
+      "alpha-npc-buy": 104491.44,
+      "alpha-npc-sell": -185669.59
+     },
+     "income": {
+      "revenue": "185669.59",
+      "cogs": "121501.44",
+      "grossMargin": "64168.15",
+      "operatingCosts": "13196.26",
+      "ebitda": "50971.89",
+      "depreciation": "1390.50",
+      "netResult": "40832.65"
+     },
+     "equityEur": 276246.21,
+     "totalAssetsEur": 284994.95,
+     "fixedNetEur": 66219,
+     "liabilitiesEur": 8748.74,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 109081.44,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 50971.89,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 33364.18,
+     "workingCapitalEur": 207439.52,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 54000,
+       "unit": "kg",
+       "eur": 109081.44,
+       "q": 83.26
+      }
+     ],
+     "capacity": {
+      "family": "CR",
+      "busyRealH": 3.11,
+      "availableRealH": 168,
+      "utilization": 0.02,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 54000,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "table_semi",
+       "basis": "npc_potential",
+       "d0": 32823000,
+       "consumed": 48600,
+       "remaining": 32774400,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_table",
+       "o0Kg": 782143,
+       "consumedKg": 54000
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_table",
+       "qty": 54000,
+       "eur": 104491.44,
+       "avg": 1.935
+      },
+      {
+       "side": "sell",
+       "product": "table_semi",
+       "qty": 48600,
+       "eur": 185669.59,
+       "avg": 3.8204
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 96756.07,
+     "cashEnd": 138504.94,
+     "investmentsEur": 1390.5,
+     "boughtKg": 54000,
+     "boughtEur": 104491.44,
+     "harvestedKg": 0,
+     "avgFruitWeightG": 0,
+     "rejectKg": 0,
+     "milledKg": 0,
+     "oilL": 0,
+     "oilYieldLkg": null,
+     "campaignKg": 54000,
+     "semiOutKg": 48600,
+     "tableYield": 0.9,
+     "scrapKg": 0,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 185669.59,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 121501.44,
+     "directCosts": 1682.1,
+     "rent": 20701.5,
+     "admin": 4483.2,
+     "depreciation": 2781,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "tax": 8748.74,
+      "ind-job": 4590,
+      "mgr-admin": 4464.17,
+      "ind-lease": 20701.5,
+      "mgr-ineff": 19.03,
+      "ind-season": 1682.1,
+      "ind-campaign": 12420,
+      "alpha-npc-buy": 104491.44,
+      "alpha-npc-sell": -185669.59
+     },
+     "income": {
+      "revenue": "185669.59",
+      "cogs": "121501.44",
+      "grossMargin": "64168.15",
+      "operatingCosts": "13670.54",
+      "ebitda": "50497.61",
+      "depreciation": "1390.50",
+      "netResult": "36830.33"
+     },
+     "equityEur": 313076.54,
+     "totalAssetsEur": 325353.32,
+     "fixedNetEur": 64828.5,
+     "liabilitiesEur": 12276.78,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 109081.44,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 41748.87,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 75587.33,
+     "workingCapitalEur": 245660.35,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 54000,
+       "unit": "kg",
+       "eur": 109081.44,
+       "q": 83.26
+      }
+     ],
+     "capacity": {
+      "family": "CR",
+      "busyRealH": 3.11,
+      "availableRealH": 168,
+      "utilization": 0.02,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 54000,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "table_semi",
+       "basis": "npc_potential",
+       "d0": 32823000,
+       "consumed": 48600,
+       "remaining": 32774400,
+       "unit": "kg"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_table",
+       "o0Kg": 782143,
+       "consumedKg": 54000
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_table",
+       "qty": 54000,
+       "eur": 104491.44,
+       "avg": 1.935
+      },
+      {
+       "side": "sell",
+       "product": "table_semi",
+       "qty": 48600,
+       "eur": 185669.59,
+       "avg": 3.8204
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "IN": {
+   "label": "Azienda integrata",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 109061.56,
+     "cashEnd": 81100.6,
+     "investmentsEur": 39215.91,
+     "boughtKg": 229000,
+     "boughtEur": 206233.9,
+     "harvestedKg": 54950,
+     "avgFruitWeightG": 3.8,
+     "rejectKg": 769,
+     "milledKg": 283181,
+     "oilL": 71279,
+     "oilYieldLkg": 0.2517,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 769,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 296755.66,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 175502.47,
+     "directCosts": 23978.98,
+     "rent": 20701.5,
+     "admin": 2007.68,
+     "depreciation": 4215.91,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-harvest": 7500,
+      "mgr-ineff": 7.68,
+      "ind-job": 39645.31,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "irrigation-install": 35000,
+      "agri-asset-season": 350,
+      "agri-pass": 2785.74,
+      "ind-lease": 23289.19,
+      "alpha-npc-buy": 206233.9,
+      "mgr-admin": 2000,
+      "ind-asset": 128000,
+      "ind-season": 1227.13,
+      "agri-water": 12178.25,
+      "alpha-npc-sell": -296755.66,
+      "starter": -250000
+     },
+     "income": {
+      "revenue": "296755.66",
+      "cogs": "175502.47",
+      "grossMargin": "121253.19",
+      "operatingCosts": "36337.41",
+      "ebitda": "84915.78",
+      "depreciation": "4215.91",
+      "netResult": "60524.90"
+     },
+     "equityEur": 310524.9,
+     "totalAssetsEur": 330699.87,
+     "fixedNetEur": 158784.09,
+     "liabilitiesEur": 20174.97,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 77876.74,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 17389.79,
+     "investingCashFlowEur": -175938.44,
+     "cashMinEur": 16773.61,
+     "workingCapitalEur": 149153.12,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "OIL",
+       "qty": 18028,
+       "unit": "l",
+       "eur": 77876.74,
+       "q": 99.35
+      }
+     ],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 16.29,
+      "availableRealH": 168,
+      "utilization": 0.1,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 283181,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 714532,
+       "consumed": 53252,
+       "remaining": 661280,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 229000
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 229000,
+       "eur": 206233.9,
+       "avg": 0.9006
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 53252,
+       "eur": 296755.66,
+       "avg": 5.5727
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 81100.6,
+     "cashEnd": 240826.16,
+     "investmentsEur": 4566.7,
+     "boughtKg": 293500,
+     "boughtEur": 275162.92,
+     "harvestedKg": 60449,
+     "avgFruitWeightG": 3.84,
+     "rejectKg": 612,
+     "milledKg": 353337,
+     "oilL": 88312,
+     "oilYieldLkg": 0.2499,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 612,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 548062.68,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 410006.83,
+     "directCosts": 23740.26,
+     "rent": 20701.5,
+     "admin": 5525.86,
+     "depreciation": 8782.61,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "agri-harvest": 7500,
+      "agri-asset-season": 700,
+      "mgr-admin": 5483.78,
+      "ind-job": 49467.17,
+      "mgr-ineff": 42.08,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "agri-pass": 2785.74,
+      "alpha-npc-buy": 275162.92,
+      "ind-season": 2722.01,
+      "ind-lease": 20701.5,
+      "tax": 20174.97,
+      "agri-water": 10094.65,
+      "alpha-npc-sell": -548062.68
+     },
+     "income": {
+      "revenue": "548062.68",
+      "cogs": "410006.83",
+      "grossMargin": "138055.85",
+      "operatingCosts": "36032.06",
+      "ebitda": "102023.79",
+      "depreciation": "4566.70",
+      "netResult": "73092.82"
+     },
+     "equityEur": 383617.72,
+     "totalAssetsEur": 407981.99,
+     "fixedNetEur": 154217.39,
+     "liabilitiesEur": 24364.27,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 0,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 159725.56,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 21846.42,
+     "workingCapitalEur": 226812.64,
+     "balanced": true,
+     "inventoryEnd": [],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 20.33,
+      "availableRealH": 168,
+      "utilization": 0.12,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 353337,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 714532,
+       "consumed": 106339,
+       "remaining": 608193,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 293500
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 293500,
+       "eur": 275162.92,
+       "avg": 0.9375
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 106339,
+       "eur": 548062.68,
+       "avg": 5.1539
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 240826.16,
+     "cashEnd": 267551.1,
+     "investmentsEur": 4394.27,
+     "boughtKg": 293500,
+     "boughtEur": 275162.92,
+     "harvestedKg": 60879,
+     "avgFruitWeightG": 3.92,
+     "rejectKg": 609,
+     "milledKg": 336311,
+     "oilL": 83386,
+     "oilYieldLkg": 0.2479,
+     "campaignKg": 0,
+     "semiOutKg": 0,
+     "tableYield": null,
+     "scrapKg": 609,
+     "scrapEur": 0,
+     "revenueByAccount": {
+      "4000 agricoli": 0,
+      "4100 industriali": 418052.3,
+      "4200 prodotti finiti": 0
+     },
+     "cogs": 322956.92,
+     "directCosts": 24550.13,
+     "rent": 20701.5,
+     "admin": 7678.82,
+     "depreciation": 8960.97,
+     "stockLosses": 0,
+     "financial": 0,
+     "cashOutByNature": {
+      "mgr-ineff": 82.99,
+      "mgr-admin": 7595.83,
+      "agri-harvest": 7500,
+      "agri-asset-season": 700,
+      "ind-job": 47083.53,
+      "agri-material": 3718.94,
+      "supplier-credit": 3718.92,
+      "ind-season": 2858.13,
+      "agri-pass": 2785.74,
+      "alpha-npc-buy": 275162.92,
+      "tax": 24364.27,
+      "ind-lease": 20701.5,
+      "agri-water": 10768.4,
+      "alpha-npc-sell": -418052.3
+     },
+     "income": {
+      "revenue": "418052.30",
+      "cogs": "322956.92",
+      "grossMargin": "95095.38",
+      "operatingCosts": "37216.64",
+      "ebitda": "57878.74",
+      "depreciation": "4394.27",
+      "netResult": "40113.35"
+     },
+     "equityEur": 423731.07,
+     "totalAssetsEur": 437102.19,
+     "fixedNetEur": 149823.12,
+     "liabilitiesEur": 13371.12,
+     "tradePayablesEur": 0,
+     "inventoryBookEur": 4345.24,
+     "receivablesEur": 0,
+     "operatingCashFlowEur": 29169.23,
+     "investingCashFlowEur": 0,
+     "cashMinEur": 28606.95,
+     "workingCapitalEur": 271320.26,
+     "balanced": true,
+     "inventoryEnd": [
+      {
+       "product": "FRESH_OLIVES",
+       "qty": 17459,
+       "unit": "kg",
+       "eur": 2172.62,
+       "q": 56.47
+      },
+      {
+       "product": "OIL",
+       "qty": 4193,
+       "unit": "l",
+       "eur": 4616.91,
+       "q": 79
+      }
+     ],
+     "capacity": {
+      "family": "FR",
+      "busyRealH": 19.84,
+      "availableRealH": 168,
+      "utilization": 0.12,
+      "jobs": [
+       {
+        "status": "completed",
+        "kg": 336311,
+        "blocked": null
+       },
+       {
+        "status": "running",
+        "kg": 17459,
+        "blocked": null
+       }
+      ]
+     },
+     "npcDemand": [
+      {
+       "product": "bulk_oil",
+       "basis": "npc_potential",
+       "d0": 714532,
+       "consumed": 79193,
+       "remaining": 635338,
+       "unit": "l"
+      }
+     ],
+     "npcOffer": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "consumedKg": 293500
+      }
+     ],
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 293500,
+       "eur": 275162.92,
+       "avg": 0.9375
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 79193,
+       "eur": 418052.3,
+       "avg": 5.2789
+      }
+     ],
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  }
+ },
+ "purchaseDecisions": [
+  {
+   "co": "ST",
+   "h": 98,
+   "category": "table_large",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 782143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 63574
+  },
+  {
+   "co": "ST",
+   "h": 98,
+   "category": "table_medium",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 764143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 47550
+  },
+  {
+   "co": "ST",
+   "h": 98,
+   "category": "table_small",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 746143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 32545
+  },
+  {
+   "co": "ST",
+   "h": 110,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 110,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 110,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 122,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 122,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 122,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 133,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 133,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "ST",
+   "h": 133,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 16763
+  },
+  {
+   "co": "FR",
+   "h": 134.5,
+   "category": "oil",
+   "kg": 82000,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 82240
+  },
+  {
+   "co": "IN",
+   "h": 134.5,
+   "category": "oil",
+   "kg": 25000,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 25495
+  },
+  {
+   "co": "FR",
+   "h": 140,
+   "category": "oil",
+   "kg": 106500,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 700143,
+   "capKg": 486667,
+   "spaceKg": 149891,
+   "cashKg": 106735
+  },
+  {
+   "co": "IN",
+   "h": 140,
+   "category": "oil",
+   "kg": 34000,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 757143,
+   "capKg": 432486,
+   "spaceKg": 101128,
+   "cashKg": 34454
+  },
+  {
+   "co": "FR",
+   "h": 152,
+   "category": "oil",
+   "kg": 105000,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 593643,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 114412
+  },
+  {
+   "co": "IN",
+   "h": 152,
+   "category": "oil",
+   "kg": 100500,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 723143,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 100501
+  },
+  {
+   "co": "FR",
+   "h": 164,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 69524,
+   "spaceKg": 149891,
+   "cashKg": 106139
+  },
+  {
+   "co": "IN",
+   "h": 164,
+   "category": "oil",
+   "kg": 69500,
+   "limit": "capacità nella finestra",
+   "breakeven": 1.112,
+   "poolKg": 622643,
+   "capKg": 69524,
+   "spaceKg": 149891,
+   "cashKg": 119665
+  },
+  {
+   "co": "FR",
+   "h": 167,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 17381,
+   "spaceKg": 149891,
+   "cashKg": 106139
+  },
+  {
+   "co": "IN",
+   "h": 167,
+   "category": "oil",
+   "kg": -52500,
+   "limit": "capacità nella finestra",
+   "breakeven": 1.112,
+   "poolKg": 553143,
+   "capKg": -52119,
+   "spaceKg": 82337,
+   "cashKg": 56250
+  },
+  {
+   "co": "ST",
+   "h": 266,
+   "category": "table_large",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 782143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 84745
+  },
+  {
+   "co": "ST",
+   "h": 266,
+   "category": "table_medium",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 764143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 68137
+  },
+  {
+   "co": "ST",
+   "h": 266,
+   "category": "table_small",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 746143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 52551
+  },
+  {
+   "co": "ST",
+   "h": 278,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 278,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 278,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 290,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 290,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 290,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 301,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 301,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "ST",
+   "h": 301,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 36191
+  },
+  {
+   "co": "FR",
+   "h": 302.5,
+   "category": "oil",
+   "kg": 119000,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 119284
+  },
+  {
+   "co": "IN",
+   "h": 302.5,
+   "category": "oil",
+   "kg": 110500,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 110549
+  },
+  {
+   "co": "FR",
+   "h": 308,
+   "category": "oil",
+   "kg": 14500,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 663143,
+   "capKg": 367667,
+   "spaceKg": 42791,
+   "cashKg": 14929
+  },
+  {
+   "co": "IN",
+   "h": 308,
+   "category": "oil",
+   "kg": 3500,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 671643,
+   "capKg": 324165,
+   "spaceKg": 3640,
+   "cashKg": 14103
+  },
+  {
+   "co": "FR",
+   "h": 320,
+   "category": "oil",
+   "kg": 148500,
+   "limit": "liquidità",
+   "breakeven": 1.112,
+   "poolKg": 648643,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 148787
+  },
+  {
+   "co": "IN",
+   "h": 320,
+   "category": "oil",
+   "kg": 149500,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 668143,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 175572
+  },
+  {
+   "co": "FR",
+   "h": 332,
+   "category": "oil",
+   "kg": 11500,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 500143,
+   "capKg": 69524,
+   "spaceKg": 149891,
+   "cashKg": 136983
+  },
+  {
+   "co": "IN",
+   "h": 332,
+   "category": "oil",
+   "kg": 30000,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 518643,
+   "capKg": 69524,
+   "spaceKg": 149891,
+   "cashKg": 161886
+  },
+  {
+   "co": "FR",
+   "h": 335,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 17381,
+   "spaceKg": 149891,
+   "cashKg": 134566
+  },
+  {
+   "co": "IN",
+   "h": 335,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 9545,
+   "spaceKg": 142839,
+   "cashKg": 152524
+  },
+  {
+   "co": "ST",
+   "h": 434,
+   "category": "table_large",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 782143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 102282
+  },
+  {
+   "co": "ST",
+   "h": 434,
+   "category": "table_medium",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 764143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 85191
+  },
+  {
+   "co": "ST",
+   "h": 434,
+   "category": "table_small",
+   "kg": 18000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 746143,
+   "capKg": null,
+   "spaceKg": 18000,
+   "cashKg": 69124
+  },
+  {
+   "co": "ST",
+   "h": 446,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 446,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 446,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 458,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 458,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 458,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 469,
+   "category": "table_large",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 469,
+   "category": "table_medium",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "ST",
+   "h": 469,
+   "category": "table_small",
+   "kg": 0,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 2.809,
+   "poolKg": 728143,
+   "capKg": null,
+   "spaceKg": 0,
+   "cashKg": 52285
+  },
+  {
+   "co": "FR",
+   "h": 470.5,
+   "category": "oil",
+   "kg": 149500,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 155978
+  },
+  {
+   "co": "IN",
+   "h": 470.5,
+   "category": "oil",
+   "kg": 149500,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 782143,
+   "capKg": 582262,
+   "spaceKg": 149891,
+   "cashKg": 151231
+  },
+  {
+   "co": "FR",
+   "h": 476,
+   "category": "oil",
+   "kg": 15000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 632643,
+   "capKg": 337167,
+   "spaceKg": 15341,
+   "cashKg": 21997
+  },
+  {
+   "co": "IN",
+   "h": 476,
+   "category": "oil",
+   "kg": 8000,
+   "limit": "spazio di stoccaggio",
+   "breakeven": 1.112,
+   "poolKg": 632643,
+   "capKg": 329274,
+   "spaceKg": 8238,
+   "cashKg": 17840
+  },
+  {
+   "co": "FR",
+   "h": 488,
+   "category": "oil",
+   "kg": 129000,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 617643,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 180700
+  },
+  {
+   "co": "IN",
+   "h": 488,
+   "category": "oil",
+   "kg": 136000,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 624643,
+   "capKg": 278095,
+   "spaceKg": 149891,
+   "cashKg": 182001
+  },
+  {
+   "co": "FR",
+   "h": 500,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 69524,
+   "spaceKg": 149891,
+   "cashKg": 165011
+  },
+  {
+   "co": "IN",
+   "h": 500,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 52065,
+   "spaceKg": 134178,
+   "cashKg": 165378
+  },
+  {
+   "co": "FR",
+   "h": 503,
+   "category": "oil",
+   "kg": 0,
+   "limit": "prezzo marginale oltre il pareggio",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": 17381,
+   "spaceKg": 149891,
+   "cashKg": 165011
+  },
+  {
+   "co": "IN",
+   "h": 503,
+   "category": "oil",
+   "kg": -18000,
+   "limit": "capacità nella finestra",
+   "breakeven": 1.112,
+   "poolKg": 488643,
+   "capKg": -17537,
+   "spaceKg": 118464,
+   "cashKg": 174445
+  }
+ ],
+ "tailSeason4": {
+  "PO": {
+   "cash": 216871.1,
+   "inventory": [
+    {
+     "product_code": "FRESH_OLIVES",
+     "qty": "0.0",
+     "eur": "0.00"
+    }
+   ]
+  },
+  "PM": {
+   "cash": 220798.58,
+   "inventory": [
+    {
+     "product_code": "FRESH_OLIVES",
+     "qty": "0.0",
+     "eur": "0.00"
+    }
+   ]
+  },
+  "FR": {
+   "cash": 239071,
+   "inventory": []
+  },
+  "ST": {
+   "cash": 299477.75,
+   "inventory": []
+  },
+  "IN": {
+   "cash": 280487.01,
+   "inventory": []
+  }
+ },
+ "notes": {
+  "PO": [
+   "vendita lotto: Quantità troppo piccola: incasso inferiore a un centesimo"
+  ],
+  "PM": [
+   "vendita lotto: Quantità troppo piccola: incasso inferiore a un centesimo",
+   "vendita parziale fresh_oil"
+  ],
+  "FR": [],
+  "ST": [
+   "invendibile: Merce NPC non trasformata"
+  ],
+  "IN": [
+   "conferimento: Capienza inox compatibile insufficiente: mancano 911 L di Coratina",
+   "conferimento: Capienza inox compatibile insufficiente: mancano 1751 L di Coratina",
+   "conferimento: Capienza inox compatibile insufficiente: mancano 661 L di Coratina",
+   "conferimento: Capienza inox compatibile insufficiente: mancano 99 L di Coratina",
+   "conferimento: Capienza inox compatibile insufficiente: mancano 3916 L di Coratina",
+   "conferimento: Capienza inox compatibile insufficiente: mancano 3663 L di Coratina"
+  ]
+ }
+}

@@ -1,0 +1,24 @@
+PASS ordine CO01
+PASS ordine CO02
+PASS ordine CO03
+PASS ordine CO04
+PASS trattamenti autorizzati
+PASS irrigazione installata
+PASS destinazione Mensa predefinita nella finestra
+PASS anteprima: prevalenza dei calibri da mensa (frutti concimati e irrigati)
+PASS raccolta conclusa: peso medio ≥ 6 g, quota mensa > 70%
+FAIL gruppo di lotti omogenei con numero di lotti
+PASS preventivo con esito per lotto
+PASS vendita registrata per la quantità scelta, ripartita sui lotti
+PASS sede: machines
+PASS sede: tanks
+PASS preventivo d'acquisto informativo (capacità, costo di lavorazione, liquidità)
+PASS campagna GR avviata
+PASS semilavorato maturo in vasca
+PASS semilavorato venduto per intero (nessun residuo), incasso registrato
+PASS riconciliazione contabile
+PASS mobile: mercato senza overflow
+PASS nessun errore JavaScript
+
+20/21 verifiche superate
+exit 1

@@ -196,6 +196,29 @@ async function splitJob(tx: Tx, jobId: string, kg: Decimal, fitKg: Decimal): Pro
   }
   return n.id;
 }
+/**
+ * M12-B03 (UX dei lavori fermi): al primo blocco per liquidità notifica i membri dell'azienda con costo e liquidità e
+ * programma una verifica periodica (`clock.market_update_h`). Quando la liquidità propria copre il costo, notifica che il
+ * blocco è risolvibile e smette di verificare; il riavvio resta un'azione del giocatore («Riavvia coda»).
+ */
+async function notifyJobBlock(tx: Tx, w: WorldV3522, i: { companyId: string; siteId: string; jobId: string; family: string; costEur: string; availEur: string; at: Date }) {
+  await notifyMembers(tx, w.id, i.companyId, 'IND_JOB_BLOCKED', `Lavorazione ${i.family} ferma: servono ${i.costEur} € di liquidità propria, disponibili ${i.availEur} €`, { siteId: i.siteId, jobId: i.jobId }, i.at);
+  const next = new Date(i.at.getTime() + w.reg.param<number>('clock.market_update_h') * H_MS);
+  await scheduleEvent(tx, { worldId: w.id, companyId: i.companyId, type: 'IND_QUEUE_RECHECK', ...eventSpec('IND_QUEUE_RECHECK'), executeAt: next, payload: { siteId: i.siteId, jobId: i.jobId, companyId: i.companyId }, idempotencyKey: `ind-recheck:${i.jobId}:${next.toISOString()}` });
+}
+async function notifyMembers(tx: Tx, worldId: string, companyId: string, type: string, message: string, payload: Record<string, unknown>, at: Date) {
+  for (const m of await many<{ user_id: string }>(tx, 'SELECT user_id FROM company_members WHERE company_id = $1', [companyId]))
+    await tx.query(`INSERT INTO notifications(world_id, company_id, user_id, type, message, payload, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [worldId, companyId, m.user_id, type, message, JSON.stringify(payload), at]);
+}
+export async function queueRecheck(tx: Tx, w: WorldV3522, p: { siteId: string; jobId: string; companyId: string }, at: Date): Promise<void> {
+  const j = await maybeOne<{ status: string; blocked_reason: string | null; family: string }>(tx, 'SELECT status, blocked_reason, family FROM ind_jobs WHERE id = $1', [p.jobId]);
+  if (!j || j.status !== 'queued' || !j.blocked_reason?.startsWith('Liquidità insufficiente')) return; // già ripartito o bloccato per altro
+  const cost = D(/\(([\d.]+) €\)/.exec(j.blocked_reason)?.[1] ?? '0');
+  const avail = await lockOwnCash(tx, p.companyId);
+  if (avail.gte(cost)) { await notifyMembers(tx, w.id, p.companyId, 'IND_JOB_RESOLVABLE', `Lavorazione ${j.family} risolvibile: liquidità ${money(avail)} € ≥ costo ${money(cost)} €. Riavvia la coda della sede.`, { siteId: p.siteId, jobId: p.jobId }, at); return; }
+  const next = new Date(at.getTime() + w.reg.param<number>('clock.market_update_h') * H_MS);
+  await scheduleEvent(tx, { worldId: w.id, companyId: p.companyId, type: 'IND_QUEUE_RECHECK', ...eventSpec('IND_QUEUE_RECHECK'), executeAt: next, payload: p, idempotencyKey: `ind-recheck:${p.jobId}:${next.toISOString()}` });
+}
 /** Avvia il prossimo lavoro della famiglia se le macchine sono libere: capacità combinata, cassa prenotata, evento di fine. */
 export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: string, at: Date): Promise<void> {
   if (await maybeOne(tx, `SELECT 1 FROM ind_jobs WHERE site_id = $1 AND family = $2 AND status = 'running' AND kind IN ('cr','fr')`, [siteId, family])) return;
@@ -235,7 +258,13 @@ export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: s
   }
   cost = cost.toDecimalPlaces(2);
   const avail = await lockOwnCash(tx, j.company_id);
-  if (avail.lt(cost)) { await tx.query('UPDATE ind_jobs SET blocked_reason = $2 WHERE id = $1', [j.id, `Liquidità insufficiente per il costo di processo (${money(cost)} €)`]); return; }
+  if (avail.lt(cost)) {
+    const reason = `Liquidità insufficiente per il costo di processo (${money(cost)} €)`;
+    const prev = await one<{ r: string | null }>(tx, 'SELECT blocked_reason AS r FROM ind_jobs WHERE id = $1', [j.id]);
+    await tx.query('UPDATE ind_jobs SET blocked_reason = $2 WHERE id = $1', [j.id, reason]);
+    if (prev.r !== reason) await notifyJobBlock(tx, w, { companyId: j.company_id, siteId, jobId: j.id, family, costEur: money(cost), availEur: money(avail), at });
+    return;
+  }
   const res = cost.gt(0) ? await reserveCashV3522(tx, { worldId: j.world_id, companyId: j.company_id, sourceType: 'ind_job', sourceId: j.id, amount: money(cost) }) : null;
   const realH = kg.div(rate); const end = new Date(at.getTime() + Math.ceil(realH.toNumber() * H_MS));
   await tx.query(`UPDATE ind_jobs SET status = 'running', start_at = $2, end_at = $3, cost_eur = $4, cash_reservation_id = $5, blocked_reason = NULL, detail = detail || $6::jsonb WHERE id = $1`,

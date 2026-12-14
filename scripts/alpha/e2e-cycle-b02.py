@@ -85,6 +85,7 @@ with sync_playwright() as pw:
     # 3. vendita per gruppo dal Mercato
     P.goto(f"{BASE}/mercato"); P.wait_for_selector("text=Mercato NPC sperimentale", timeout=20000)
     row = P.locator("tr").filter(has_text="calibro grande").first
+    row.wait_for(timeout=20000)  # M12-B03: la tabella dei gruppi arriva dopo l'intestazione
     check("gruppo di lotti omogenei con numero di lotti", row.count() >= 1 and row.locator("details").count() >= 1)
     row.get_by_role("button", name="Vendi").click(); d = dialog(P); d.wait_for()
     d.get_by_label("Quantità (kg)").fill("1500"); d.get_by_role("button", name="Calcola preventivo").click(); P.wait_for_timeout(1500)

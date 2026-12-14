@@ -152,7 +152,7 @@ interface BuildLevel { level: number; capexEur: string; buildRealH: number; life
 interface Center { id: string; siteId: string; level: number; tenure: string; status: string; capexEur: string; lifeAnnate: number; depreciatedEur: string; readyAt: string; stockPallet: number; usedPallet: number;
   stock: Array<{ lotId: string; referenceKey: string; units: number; quality: number }>; prices: Array<{ referenceKey: string; unitPriceEur: string; active: boolean; version: number }>; soldUnits: number; revenueEur: string; uncollectedEur: string; stockout: boolean }
 interface Retail { levels: Array<{ level: number; areaM2: number; capexEur: number; stockPallet: number; throughputPalletAnnata: number; opexEurAnnata: number }>; buildRealH: number;
-  elasticities: { discount: number; premium: number; maxDemandMultiplier: number }; sites: Array<{ siteId: string; district: string; hq: boolean; tenure: string; build: BuildLevel[] }>; centers: Center[]; sales: { message: string }; rules: string[] }
+  elasticities: { discount: number; premium: number; maxDemandMultiplier: number }; sites: Array<{ siteId: string; district: string; hq: boolean; tenure: string; build: BuildLevel[] }>; centers: Center[]; sales: { message: string; experimental?: boolean; blocked: unknown; references?: Array<{ key: string; contentEur?: number; bomEur?: number; processEur?: number; crefEur?: number; consumerEur?: number | null; blocked: string | null }> }; rules: string[] }
 interface WhLot { id: string; reference: string | null; units: number }
 export function RetailPage() {
   const r = useApi<Retail>('/commercial/retail');
@@ -185,7 +185,13 @@ export function RetailPage() {
               </section>
               <CapacityMeter total={c.stockPallet} occupied={c.usedPallet} unit="posti pallet" scope="stock del centro" />
               {c.stockout ? <Banner tone="warning">Stock esaurito: nessuna vendita finché non trasferisci merce. Il marketing non si ferma automaticamente.</Banner> : null}
-              <LockedAction label="Vendita passiva al tick" kind="parameter" reason={d.sales.message} />
+              {d.sales.experimental ? <>
+                <Banner tone="warning" title="Vendita al tick attiva (riferimento sperimentale)">{d.sales.message}</Banner>
+                <DataTable caption="Prezzo di riferimento per confezione" rows={d.sales.references ?? []} rowId={(x) => x.key} emptyMessage="Trasferisci referenze nel centro per vedere il riferimento" columns={[
+                  { key: 'r', header: 'Referenza', render: (x) => refLabel(x.key) },
+                  { key: 'c', header: 'Contenuto + imballi + lavorazione', align: 'right', render: (x) => (x.crefEur === undefined ? '—' : `${fmt(x.contentEur ?? 0, 2)} + ${fmt(x.bomEur ?? 0, 2)} + ${fmt(x.processEur ?? 0, 2)} = ${fmt(x.crefEur, 2)} €`) },
+                  { key: 'p', header: 'Riferimento al consumo', align: 'right', render: (x) => (x.consumerEur ? `${fmt(x.consumerEur, 2)} €` : <StatusLabel state="locked" label="Bloccata" reason={x.blocked ?? ''} />) }]} />
+              </> : <LockedAction label="Vendita passiva al tick" kind="parameter" reason={d.sales.message} />}
               <div className="oe-row" style={{ gap: 8 }}><Button onClick={() => void act(`collect:${c.id}`, () => post(`/commercial/retail/centers/${c.id}/collect`, {}, { 'Idempotency-Key': k(`collect:${c.id}`) }), 'Incassi riscossi: trasferiti in liquidità senza nuovo ricavo.')}
                 {...(Number(c.uncollectedEur) > 0 ? dis : { disabledReason: 'Nessun incasso da riscuotere' })}>Riscuoti incassi</Button></div>
               <TransferForm center={c} busy={busy} onDone={(t) => { setMsg({ tone: 'info', text: t }); r.reload(); }} onError={(t) => setMsg({ tone: 'warning', text: t })} />

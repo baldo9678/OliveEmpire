@@ -6,7 +6,8 @@ import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { COMMERCIAL_BLOCKS } from './commercial';
 import { reserveLot } from './reservations';
-import { RETAIL_REFERENCE_BLOCK, retailBuildPreview, retailCenterView } from './retail';
+import { RETAIL_REFERENCE_BLOCK, alphaCrefActive, retailBuildPreview, retailCenterView } from './retail';
+import { crefFor } from '@olive/simulation/v3522';
 import { receivablesView } from './receivables';
 import { consumeDemand } from './customers';
 import { joinAggregation } from './receivables';
@@ -214,17 +215,30 @@ export async function retailView(q: Queryable, worldId: string, companyId: strin
     }
     out.push({ siteId: s.id, district: s.district_id, hq: s.is_hq, tenure: s.tenure, build: levels });
   }
+  const centers = await retailCenterView(q, w, companyId, now);
   return {
     season: seasonPosition(w.clock, w.epoch, now).season,
     levels: retailLevels(w.reg),
     elasticities: { discount: w.reg.param<number>('commercial.retail.discount_elasticity'), premium: w.reg.param<number>('commercial.retail.premium_elasticity'), maxDemandMultiplier: w.reg.param<number>('commercial.retail.max_demand_multiplier') },
     buildRealH: w.reg.param<number>('commercial.retail.build_real_h'),
     sites: out,
-    centers: await retailCenterView(q, w, companyId, now),
-    sales: { blocked: RETAIL_REFERENCE_BLOCK, message: RETAIL_REFERENCE_BLOCK.message },
+    centers,
+    sales: await retailSalesState(q, w, worldId, centers),
     rules: ['Edificio opzionale condiviso fisico/e-commerce; uno per sede; stock e throughput dal registro.', `Costruzione in ${w.reg.param<number>('commercial.retail.build_real_h')} ore reali senza SAL: liquidità prenotata all’avvio, pagamento unico e attivazione al completamento.`,
       'Su complesso in affitto: contratto attivo e non disdetto; ammortamento entro la durata residua; alla cessazione il residuo va a minusvalenza (5950), nessun rimborso.',
       'Trasferimento manuale e fisico dal magazzino della stessa sede; nessun rifornimento automatico; nessun prelievo per il B2B.',
       'Vendita al tick: ricavo e costo del venduto al tick, incasso immediato su 1110; il click trasferisce in liquidità senza secondo ricavo.'],
   };
+}
+
+/**
+ * M12-B03: stato della vendita al tick. Registro ufficiale: bloccata (MIG-DISC-27). Alpha sandbox: riferimento al consumo
+ * sperimentale (DEC-251) con scomposizione di C_ref per ogni referenza in stock o a listino; mensa e patè restano bloccati.
+ */
+async function retailSalesState(q: Queryable, w: Awaited<ReturnType<typeof loadWorldV3522>>, worldId: string, centers: Awaited<ReturnType<typeof retailCenterView>>) {
+  if (!(await alphaCrefActive(q, worldId))) return { blocked: RETAIL_REFERENCE_BLOCK, message: RETAIL_REFERENCE_BLOCK.message, experimental: false, references: [] };
+  const keys = [...new Set(centers.flatMap((c) => [...c.stock.map((x) => x.referenceKey), ...c.prices.map((x) => x.referenceKey)]))].sort();
+  return { blocked: null, experimental: true,
+    message: 'SPERIMENTALE (solo alpha, DEC-251 da approvare): riferimento al consumo = C_ref/(1 − margine di riferimento diretta), C_ref = contenuto all’ancora Q90 + imballi + lavorazione di riferimento. Solo olio monocultivar; mensa e patè bloccati.',
+    references: keys.map((k) => { const r = crefFor(w.reg, k); return 'blocked' in r ? { key: k, blocked: r.blocked } : { key: k, contentEur: r.contentEur, bomEur: r.bomEur, processEur: r.processEur, crefEur: r.cref.diretta, consumerEur: r.consumer.diretta, blocked: r.consumer.diretta === null ? r.consumer.basis : null }; }) };
 }

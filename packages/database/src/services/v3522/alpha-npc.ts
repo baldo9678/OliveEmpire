@@ -51,9 +51,12 @@ export async function alphaMarketParams(q: Queryable, worldId: string): Promise<
   return r.params;
 }
 /** Registrazione del mondo (solo sandbox): scenario approvato o alternativo documentato. */
-export async function enableAlphaMarket(q: Queryable, worldId: string, scenario = 'base'): Promise<AlphaNpcParams> {
+export async function enableAlphaMarket(q: Queryable, worldId: string, scenario = 'base', override: Partial<Omit<AlphaNpcParams, 'scenario'>> = {}): Promise<AlphaNpcParams> {
   if (process.env.NODE_ENV === 'production') throw new Error('Mercato NPC sperimentale vietato in produzione');
-  const p = ALPHA_NPC_SCENARIOS[scenario]; if (!p) throw new Error(`Scenario sconosciuto: ${scenario}`);
+  const s0 = ALPHA_NPC_SCENARIOS[scenario]; if (!s0) throw new Error(`Scenario sconosciuto: ${scenario}`);
+  // M12-B03: scenari di sensibilità autorizzati solo come esperimento (k, f, m, λ, λ_semi); nessun effetto sul Balance
+  for (const [k, v] of Object.entries(override)) if (typeof v !== 'number' || !(v > 0) || !Number.isFinite(v)) throw new Error(`Parametro sperimentale non valido: ${k}`);
+  const p: AlphaNpcParams = Object.keys(override).length ? { ...s0, ...override, scenario: `${scenario}+${Object.entries(override).map(([k, v]) => `${k}=${v}`).join(',')}` } : s0;
   const w = await one<{ clock_mode: string }>(q, 'SELECT clock_mode FROM worlds WHERE id = $1', [worldId]);
   if (w.clock_mode !== 'virtual') throw new Error('Mercato NPC sperimentale ammesso solo su mondi con orologio virtuale');
   await q.query(`INSERT INTO alpha_market_worlds(world_id, params) VALUES ($1,$2) ON CONFLICT (world_id) DO UPDATE SET params = EXCLUDED.params`, [worldId, JSON.stringify(p)]);

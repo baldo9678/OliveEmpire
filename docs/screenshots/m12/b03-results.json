@@ -1,0 +1,66 @@
+[
+ {
+  "check": "sede: machines FR",
+  "ok": true
+ },
+ {
+  "check": "sede: machines IM",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks inox",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks inox",
+  "ok": true
+ },
+ {
+  "check": "centro vendita in costruzione (liquidità prenotata)",
+  "ok": true
+ },
+ {
+  "check": "olio prodotto in inox dalla molitura automatica",
+  "ok": true
+ },
+ {
+  "check": "packaging consegnato in magazzino",
+  "ok": true
+ },
+ {
+  "check": "500 bottiglie da 1 L in magazzino",
+  "ok": true
+ },
+ {
+  "check": "riferimento al consumo sperimentale mostrato con scomposizione di C_ref",
+  "ok": true
+ },
+ {
+  "check": "vendite al tick registrate (ricavo 4200 e costo del venduto)",
+  "ok": true
+ },
+ {
+  "check": "riscossione 1110 → 1000 senza secondo ricavo",
+  "ok": true
+ },
+ {
+  "check": "massa: confezioni vendute + rimaste nel centro = trasferite",
+  "ok": true
+ },
+ {
+  "check": "persistenza al ricarico (venduto mostrato)",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile",
+  "ok": true
+ },
+ {
+  "check": "mobile: centro vendita senza overflow",
+  "ok": true
+ },
+ {
+  "check": "nessun errore JavaScript",
+  "ok": true
+ }
+]

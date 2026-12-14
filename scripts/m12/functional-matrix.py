@@ -1,5 +1,5 @@
 """
-M12-B01/B02 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+M12-B01/B02/B03 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
 Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
 aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
 Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
@@ -24,6 +24,17 @@ OVERRIDE = {
     'FC-0047': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B01: ingresso in coda CR dopo conferimento (massa e valore conservati)'),
     'FC-0064': dict(normativa='parziale', backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no',
                     nota='M12-B02: P0-12 sperimentale solo alpha; sfuso conforme al Master (DEC-242), segmenti del registro (DEC-243), domanda sfuso/semilavorati dal potenziale NPC (DEC-246 B, λ sperimentale), semilavorati mensa (DEC-244), vergine sì/lampante no (DEC-247); multiplayer bloccato da P0-12'),
+    # M12-B03: evidenza da e2e-packaged-b03 (16/16) e m12-b03-commerciale (integrazione); vendita al tick solo con il riferimento sperimentale DEC-251 (alpha)
+    'FC-0074': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B03: vendita al tick operativa nell’alpha con riferimento sperimentale DEC-251 (solo olio monocultivar); nel registro ufficiale bloccata (MIG-DISC-27/DEC-251)'),
+    'FC-0076': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B03: vendite e riscossione 1110→1000 dall’interfaccia (alpha)'),
+    'FC-0203': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: costruzione del centro dall’interfaccia (e2e-packaged-b03)'),
+    'FC-0204': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: trasferimento dal magazzino della sede (e2e-packaged-b03)'),
+    'FC-0205': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: prezzo per referenza salvato dall’interfaccia, riferimento sperimentale mostrato'),
+    'FC-0206': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: riscossione senza secondo ricavo (e2e-packaged-b03)'),
+    'FC-0327': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: riscossione unica, 1110 azzerato'),
+    'FC-0328': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', dec='no', nonimpl='no', nota='M12-B03: trasferimento dal centro (e2e-packaged-b03)'),
+    'FC-0269': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B03: motivo di blocco per lavoro, notifica al blocco e quando risolvibile, riavvio manuale (m12-b03-commerciale)'),
+    'FC-0118': dict(backend='sì', api='sì', giocabile='parziale', unit='sì', nota='M12-B03: notifiche IND_JOB_BLOCKED / IND_JOB_RESOLVABLE'),
     'FC-0049': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B02: vasche mature svuotate tornano vuote e riutilizzabili (prima: una sola campagna per vasca); collaudo ST 3 annate, e2e-cycle-b02'),
     'FC-0273': dict(backend='sì', api='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B02: campagne GR in tre annate consecutive (sim 5 modelli) e da sandbox (e2e-cycle-b02)'),
     'FC-0060': dict(unit='sì', e2e='sì', nota='M12-B02: classe e Q determinano il prezzo dello sfuso una sola volta (nodi oil.quality.price_nodes; tetto 79 per il vergine)'),
@@ -54,7 +65,7 @@ for x in rows:
                 '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
                 '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
                 '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
-dst = ROOT / 'docs/M12_B02_Matrice_Funzionale.csv'
+dst = ROOT / 'docs/M12_B03_Matrice_Funzionale.csv'
 with open(dst, 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 print(f'{len(out)} righe → {dst.relative_to(ROOT)}')

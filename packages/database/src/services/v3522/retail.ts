@@ -13,6 +13,8 @@ import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACC
 import { awardXp, extCostOf } from './progression';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeDemand, privateDemandLeft } from './customers';
+import { crefFor } from '@olive/simulation/v3522';
+import { inventoryOutflowCents } from './agri-ops';
 import { consumeCashReservation, consumeReservedLot, releaseCashReservation, reserveCashV3522, reserveLot } from './reservations';
 import { openPayable } from './supplier-credit';
 
@@ -181,10 +183,28 @@ export async function setRetailPrice(pool: pg.Pool, i: { worldId: string; compan
  * ripartito sui tick rimanenti dell'annata, diviso tra le referenze offerte dello stesso prodotto e moltiplicato per
  * R; capacità = throughput annuo × quota temporale del tick; ripartizione proporzionale con riporto di frazioni.
  */
-export async function retailTick(tx: Tx, centerId: string, at: Date, resolve: ReferenceResolver = registryRetailReference): Promise<{ sold: number; blocked: string | null }> {
+/**
+ * M12-B03 — SOLO ALPHA SANDBOX (sperimentale, in attesa di DEC-251): prezzo al consumo di riferimento della vendita
+ * diretta = C_ref/(1 − reference_margin.diretta − commissione) con C_ref da `crefFor` (contenuto all'ancora Q90 dello
+ * sfuso, BOMref, process_ref; nessuna preparazione in negozio). Solo olio monocultivar: per mensa e patè il margine di
+ * riferimento non esiste e la vendita resta bloccata con motivo. Nel registro ufficiale resta `registryRetailReference`.
+ */
+export const alphaCrefRetailReference: ReferenceResolver = (w, key) => {
+  const r = crefFor(w.reg, key);
+  if ('blocked' in r) throw new DomainError('PARAMETER_PENDING', r.blocked, { key });
+  if (r.consumer.diretta === null) throw new DomainError('PARAMETER_PENDING', `Prezzo al consumo di riferimento non definito per ${key}: ${r.consumer.basis}`, { key: 'DEC-251' });
+  return r.consumer.diretta;
+};
+export async function alphaCrefActive(q: Queryable, worldId: string): Promise<boolean> {
+  if (process.env.NODE_ENV === 'production') return false;
+  const r = await maybeOne<{ cref: string | null }>(q, `SELECT a.params->>'cref' AS cref FROM alpha_market_worlds a JOIN worlds w ON w.id = a.world_id WHERE a.world_id = $1 AND w.clock_mode = 'virtual'`, [worldId]);
+  return !!r && r.cref !== '0';
+}
+export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null }> {
   const c = await maybeOne<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id = $1 FOR UPDATE`, [centerId]);
   if (!c || c.status !== 'active') return { sold: 0, blocked: 'Centro non attivo' };
   const w = await loadWorldV3522(tx, c.world_id);
+  const resolve = resolveArg ?? (await alphaCrefActive(tx, w.id) ? alphaCrefRetailReference : registryRetailReference);
   await scheduleTick(tx, w, c.id, at);
   if (await maybeOne(tx, 'SELECT 1 FROM com_retail_sales WHERE center_id = $1 AND tick_at = $2', [c.id, at])) return { sold: 0, blocked: null };
   const district = (await one<{ d: string }>(tx, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
@@ -200,14 +220,17 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolve: Re
   const items: Array<{ key: string; price: number; npu: number; perPallet: number; product: 'oil' | 'table'; demandUnits: number; stockUnits: number; carry: number }> = [];
   const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await privateDemandLeft(tx, w, district, 'oil', at), table: await privateDemandLeft(tx, w, district, 'table', at) };
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
+  const unresolved: string[] = [];
   for (const p of offered) {
     let ref: number;
-    try { ref = resolve(w, p.reference_key); } catch (e) { return { sold: 0, blocked: (e as Error).message }; }
+    // M12-B03: una referenza senza riferimento non blocca le altre (prima il tick si fermava alla prima)
+    try { ref = resolve(w, p.reference_key); } catch (e) { unresolved.push((e as Error).message); continue; }
     const f = packFormat(w.reg, p.reference_key.split('|')[4]!)!; const product = p.reference_key.split('|')[3] === 'IM' ? 'oil' : 'table';
     const need = left[product].reduce((a, x) => a + Number(x.left), 0) / ticksLeft / Math.max(1, byProduct[product]);
     const mult = retailDemandMultiplier(w.reg, Number(p.unit_price_eur), ref);
     items.push({ key: p.reference_key, price: Number(p.unit_price_eur), npu: f.netto, perPallet: f.unita_pallet || 1, product, demandUnits: need * mult / f.netto, stockUnits: Math.floor((stock.get(p.reference_key)! + 1e-9) / f.netto), carry: Number(p.carry) });
   }
+  if (!items.length) return { sold: 0, blocked: unresolved[0] ?? 'Nessuna referenza vendibile' };
   // capacità in pallet equivalenti ripartita in proporzione alla domanda servibile; riporto delle frazioni, niente arretrato
   const servablePe = items.map((it) => Math.max(0, Math.min(it.demandUnits, it.stockUnits)) / it.perPallet);
   const tot = servablePe.reduce((a, b) => a + b, 0); const scale = tot > capPallets && tot > 0 ? capPallets / tot : 1;
@@ -251,7 +274,9 @@ async function postRetailSale(tx: Tx, w: WorldV3522, c: CenterRow, key: string, 
   }
   const revenue = price.times(units).toDecimalPlaces(2);
   await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'sale', effectiveAt: at, description: `Vendita diretta ${units} pz (${key})`, lines: [{ accountCode: RECEIVABLE_RETAIL, debit: money(revenue) }, { accountCode: REVENUE, credit: money(revenue) }] });
-  const cg = cogs.toDecimalPlaces(2);
+  // M12-B03: costo del venduto al centesimo pari alla riduzione dei lotti rispetto ai conti di magazzino (nessun residuo)
+  await lockOwnCash(tx, c.company_id);
+  const cg = await inventoryOutflowCents(tx, c.company_id);
   if (cg.gt(0)) await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'cogs', effectiveAt: at, description: 'Costo del venduto (vendita diretta)', lines: [{ accountCode: COGS, debit: money(cg) }, { accountCode: INVENTORY_ACCOUNT, credit: money(cg) }] });
   await tx.query('INSERT INTO com_retail_sales(center_id, company_id, tick_at, reference_key, units, revenue_eur, cogs_eur) VALUES ($1,$2,$3,$4,$5,$6,$7)', [c.id, c.company_id, at, key, units, money(revenue), cogs.toFixed(4)]);
   await awardXp(tx, { worldId: w.id, companyId: c.company_id, eventId: ev, source: 'retail', revenueNetEur: revenue, extCostEur: ext, at }); // M09-S02: XP alla vendita diretta

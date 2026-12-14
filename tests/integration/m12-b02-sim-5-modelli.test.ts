@@ -1,9 +1,11 @@
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
 import { drainDue, many, one, v3522, V3522_ENGINE_VERSION, type Pool } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
-import { cultivarHarvestWindows, plantsPerHa, recommendedKgPerPlant } from '@olive/simulation/v3522';
+import { bulkOilPrice, cultivarHarvestWindows, plantsPerHa, recommendedKgPerPlant, tableSemiPrice } from '@olive/simulation/v3522';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
@@ -20,6 +22,11 @@ import { freshDatabase, auth, uniqueEmail } from './helpers';
  *  IN  azienda integrata              Coratina I  IT-CORATINA-03  coltiva, FR + 4 inox; molisce il proprio raccolto e integra con acquisti NPC
  */
 const reg = loadBalance(); const S = reg.param<number>('clock.season_real_h');
+// M12-B03: esecuzione parametrica per la sensibilità P0-12 (solo scenari sperimentali, nessun effetto sul Balance)
+const OVERRIDE = JSON.parse(process.env.SIM_PARAMS ?? '{}') as Record<string, number>;
+const SEASONS = Number(process.env.SIM_SEASONS ?? 3); const OUT = process.env.SIM_OUT ?? join(tmpdir(), 'M12_sim_5_modelli.json'); // i documenti B02/B03 si rigenerano con SIM_OUT esplicito
+const ONLY = process.env.SIM_MODELS ? new Set(process.env.SIM_MODELS.split(',')) : null;
+const cashMin: Record<string, number> = {};
 const epoch = new Date('2026-11-30T00:00:00.000Z'); const H = 3_600_000;
 let pool: Pool; let worldId: string;
 let app: Awaited<ReturnType<typeof import('@olive/api').buildApp>>['app'];
@@ -27,7 +34,8 @@ const clock = new VirtualClock(new Date(epoch.getTime() + 0.25 * H), { allowVirt
 let seq = 0; const key = () => `sim5-${Date.now()}-${++seq}-abcdef`;
 const at = (h: number) => new Date(epoch.getTime() + h * H);
 const hNow = () => (clock.now().getTime() - epoch.getTime()) / H;
-const goTo = async (h: number) => { for (let t = hNow(); t < h;) { t = Math.min(h, t + 6); for (let i = 0; i < 4000; i++) { const r = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'w-sim5', now: at(t), leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (r.processed === 0) break; } clock.set(at(t)); } };
+const goTo = async (h: number) => { for (let t = hNow(); t < h;) { t = Math.min(h, t + 6); for (let i = 0; i < 4000; i++) { const r = await drainDue(pool, v3522.handlersV3522({}), { workerId: 'w-sim5', now: at(t), leaseSeconds: 60, engineVersion: V3522_ENGINE_VERSION }); if (r.processed === 0) break; } clock.set(at(t));
+  for (const c of cos) { const b = Number((await one<{ b: string }>(pool, `SELECT coalesce(sum(balance),0)::text AS b FROM accounts WHERE company_id = $1 AND code = '1000'`, [c.companyId])).b); cashMin[c.name] = Math.min(cashMin[c.name] ?? Infinity, b); } } };
 type Model = 'PO' | 'PM' | 'FR' | 'ST' | 'IN';
 interface Co { name: Model; label: string; cultivar: string; tech: 'T' | 'I'; district: string; token: string; companyId: string; plotId: string; siteId: string | null; ha: number; farms: boolean; family: 'FR' | 'CR' | null; notes: string[] }
 const cos: Co[] = [];
@@ -44,7 +52,7 @@ const decisions: Array<Record<string, unknown>> = [];
 beforeAll(async () => {
   ({ pool } = await freshDatabase('2026-11-23T00:00:00.000Z', { recurring: false }));
   worldId = await v3522.createWorldV3522(pool, { name: 'Mondo alpha 5 modelli', epochAt: epoch, seed: 'alpha-sim5', clockMode: 'virtual', climateMode: 'synthetic_test' });
-  await v3522.enableAlphaMarket(pool, worldId, 'base');
+  await v3522.enableAlphaMarket(pool, worldId, 'base', OVERRIDE);
   const { configFromEnv, buildApp } = await import('@olive/api');
   ({ app } = await buildApp({ pool, clock, config: { ...configFromEnv({ NODE_ENV: 'test', API_ENGINE: '3.5.22' }), defaultWorldName: 'Mondo alpha 5 modelli', sessionTtlHours: 24 * 90 }, disableOutboxPolling: true }));
   const defs: Array<Omit<Co, 'token' | 'companyId' | 'plotId' | 'siteId' | 'ha' | 'notes'>> = [
@@ -54,7 +62,7 @@ beforeAll(async () => {
     { name: 'ST', label: 'Stabilimento mensa indipendente', cultivar: 'Nocellara', tech: 'T', district: 'IT-NOCELLARA-03', farms: false, family: 'CR' },
     { name: 'IN', label: 'Azienda integrata', cultivar: 'Coratina', tech: 'I', district: 'IT-CORATINA-03', farms: true, family: 'FR' },
   ];
-  for (const s of defs) {
+  for (const s of defs.filter((d) => !ONLY || ONLY.has(d.name))) {
     const r = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: { email: uniqueEmail('sim5'), password: 'password-sicura-123', displayName: `Modello ${s.name}`, timezone: 'Europe/Rome' } });
     const b = r.json() as { token: string; user: { id: string } };
     await app.inject({ method: 'POST', url: '/api/v1/companies', headers: auth(b.token), payload: { name: `Sim5 ${s.name} ${Math.random().toString(36).slice(2, 6)}` } });
@@ -87,6 +95,7 @@ async function farmProgram(list: Co[], h0: number) {
     for (const c of retry) { const t = await treat(c); note(c, `annata ${Math.floor(h0 / S) + 1}: materiali integrati (+50%) dopo NO_STOCK, trattamenti ${t.statusCode === 201 ? 'autorizzati' : t.body.slice(0, 120)}`); }
   }
   for (const c of list) {
+    if (process.env.SIM_FARM === 'no_irrigation') continue; // M12-B03: variante «agricoltore a basso impegno» (solo nutrizione)
     const ir = await post(c, `/api/v1/agronomy/plots/${c.plotId}/irrigation`, {}); if (![201, 200, 409].includes(ir.statusCode)) note(c, `irrigazione ${ir.statusCode}`);
     await app.inject({ method: 'PUT', url: `/api/v1/agronomy/plots/${c.plotId}/irrigation/policy`, headers: auth(c.token), payload: { policy: 'quality', budgetEurSeason: '20000' } });
   }
@@ -122,9 +131,21 @@ async function rationalBuy(c: Co) {
       spaceKg = free / Math.max(1, cats.length - cats.indexOf(category)); // lascia spazio agli altri calibri
     }
     const cashKg = (Number(p.ownCashEur) - RESERVE) / unit;
-    const kg = Math.floor(Math.min(q.quote.poolRemainingKg, capKg, spaceKg, cashKg) / 500) * 500;
-    const limit = [['riserva NPC', q.quote.poolRemainingKg], ['capacità nella finestra', capKg], ['spazio di stoccaggio', spaceKg], ['liquidità', cashKg]].sort((x, y) => Number(x[1]) - Number(y[1]))[0]![0];
-    decisions.push({ co: c.name, h: Math.round(hNow() * 10) / 10, category, kg, limit, poolKg: Math.round(q.quote.poolRemainingKg), capKg: Number.isFinite(capKg) ? Math.round(capKg) : null, spaceKg: Math.round(spaceKg), cashKg: Math.round(cashKg) });
+    let kg = Math.floor(Math.min(q.quote.poolRemainingKg, capKg, spaceKg, cashKg) / 500) * 500;
+    let limit = [['riserva NPC', q.quote.poolRemainingKg], ['capacità nella finestra', capKg], ['spazio di stoccaggio', spaceKg], ['liquidità', cashKg]].sort((x, y) => Number(x[1]) - Number(y[1]))[0]![0] as string;
+    // M12-B03: il giocatore razionale non compra oltre il punto in cui il prezzo marginale supera il valore netto atteso
+    // dell'output per kg di olive (sfuso a Q95 o semilavorato GR alla resa seed, al netto della lavorazione), con 10% di prudenza
+    const breakeven = 0.9 * (c.family === 'FR'
+      ? bulkOilPrice(reg, c.cultivar, 95)!.pBaseEurL.toNumber() * 0.22 / 0.916 - Number(p.processEurPerKg)
+      : tableSemiPrice(reg, 'Nocellara', 'GR', 'intere')!.pRefEurKg.toNumber() * 0.9 - reg.param<number>('mensa.methods.GR.process_eur_kg') - Number(p.processEurPerKg));
+    const goods = async (x: number) => (x <= 0 ? 0 : Number(((await v3522.npcBuy(pool, { worldId, companyId: c.companyId, siteId: c.siteId!, product, ...(product === 'fresh_table' ? { category } : {}), kg: x, idempotencyKey: 'q', now: clock.now(), commit: false })) as { quote: { goodsEur: string } }).quote.goodsEur));
+    const marginal = async (x: number) => (await goods(x) - await goods(x - 500)) / 500;
+    if (kg >= 500 && await marginal(kg) > breakeven) {
+      let lo = 0, hi = kg; // ricerca dicotomica sul prezzo marginale (multipli di 500 kg)
+      while (hi - lo > 500) { const mid = Math.floor((lo + hi) / 1000) * 500; if (mid <= lo) break; if (await marginal(mid) <= breakeven) lo = mid; else hi = mid; }
+      kg = lo; limit = 'prezzo marginale oltre il pareggio';
+    }
+    decisions.push({ co: c.name, h: Math.round(hNow() * 10) / 10, category, kg, limit, breakeven: Math.round(breakeven * 1000) / 1000, poolKg: Math.round(q.quote.poolRemainingKg), capKg: Number.isFinite(capKg) ? Math.round(capKg) : null, spaceKg: Math.round(spaceKg), cashKg: Math.round(cashKg) });
     if (kg < 500) continue;
     try {
       const r = await v3522.npcBuy(pool, { worldId, companyId: c.companyId, siteId: c.siteId, product, ...(product === 'fresh_table' ? { category } : {}), kg, idempotencyKey: key(), now: clock.now(), commit: true }) as { goodsEur: string; freightEur: string };
@@ -160,7 +181,7 @@ async function campaigns(c: Co) {
 // ------------------------------------------------------------------------------------------------ misure per annata
 async function seasonMeasures(c: Co, s: number, startCash: number, startCapex: number) {
   const from = at((s - 1) * S); const to = at(s * S + 0.5);
-  const st = (await get(c, `/api/v1/finance/statements?season=${s}`)).json() as { incomeStatement: Record<string, string>; balanceSheet: { assets: Record<string, string>; liabilities: Record<string, string>; balanced: boolean } };
+  const st = (await get(c, `/api/v1/finance/statements?season=${s}`)).json() as { incomeStatement: Record<string, string>; balanceSheet: { assets: Record<string, string>; liabilities: Record<string, string>; equity: Record<string, string>; balanced: boolean }; cashFlow: Record<string, string> };
   const byAcct = await many<{ code: string; net: string }>(pool, `SELECT a.code, sum(l.debit - l.credit)::text AS net FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
     WHERE e.company_id = $1 AND e.effective_at >= $2 AND e.effective_at < $3 AND (a.code LIKE '4%' OR a.code LIKE '5%') GROUP BY 1 ORDER BY 1`, [c.companyId, from, to]);
   const cashOut = await many<{ nature: string; eur: string }>(pool, `SELECT split_part(e.event_id, ':', 1) AS nature, sum(l.credit - l.debit)::text AS eur FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
@@ -192,6 +213,8 @@ async function seasonMeasures(c: Co, s: number, startCash: number, startCapex: n
     cogs: net(['5000']), directCosts: net(['5100']), rent: net(['5200']), admin: net(['5300']), depreciation: net(['5600']), stockLosses: net(['5800']), financial: net(['5750']),
     cashOutByNature: Object.fromEntries(cashOut.map((x) => [x.nature, r2(Number(x.eur))])),
     income: { revenue: I.operatingRevenue, cogs: I.cogs, grossMargin: I.grossMargin, operatingCosts: I.operatingCosts, ebitda: I.ebitda, depreciation: I.depreciation, netResult: I.netResult },
+    equityEur: Number(st.balanceSheet.equity.total), totalAssetsEur: Number(A.total), fixedNetEur: Number(A.fixedNet), liabilitiesEur: Number(Lb.total), tradePayablesEur: Number(Lb.tradePayables),
+    inventoryBookEur: Number(A.inventory), receivablesEur: Number(A.receivables), operatingCashFlowEur: Number(st.cashFlow.operating), investingCashFlowEur: Number(st.cashFlow.investing), cashMinEur: r2(cashMin[c.name] ?? 0),
     workingCapitalEur: r2(Number(A.currentTotal) - (Number(Lb.tradePayables) + Number(Lb.taxPayables) + Number(Lb.commissionPayables ?? 0) + Number(Lb.other ?? 0))), balanced: st.balanceSheet.balanced,
     inventoryEnd: inv.map((x) => ({ product: x.product_code, qty: Math.round(Number(x.qty)), unit: x.unit, eur: r2(Number(x.eur)), q: Number(x.q) })),
     capacity: c.family ? { family: c.family, busyRealH: r2(busyH), availableRealH: capacityH, utilization: r2(busyH / capacityH), jobs: jobs.map((j) => ({ status: j.status, kg: Math.round(Number(j.kg)), blocked: j.blocked })) } : null,
@@ -205,12 +228,13 @@ async function seasonMeasures(c: Co, s: number, startCash: number, startCapex: n
 describe('M12-B02 — collaudo economico: 5 modelli × 3 annate', () => {
   it('ciclo completo con il mercato NPC sperimentale corretto', async () => {
     const winOil = cultivarHarvestWindows(reg, 'Coratina').oil; const winTab = cultivarHarvestWindows(reg, 'Nocellara').table!;
-    for (let s = 1; s <= 3; s++) {
+    for (let s = 1; s <= SEASONS; s++) {
       const h0 = (s - 1) * S;
       const start: Record<string, { cash: number; capex: number }> = {};
+      for (const c of cos) cashMin[c.name] = Infinity;
       for (const c of cos) { start[c.name] = { cash: await acct(c, '1000'), capex: await acct(c, '15%') }; flows[c.name] = { bought: 0, boughtEur: 0, harvested: 0 }; }
       for (const c of cos) await sellAll(c); // giacenze dell'annata precedente (lavorazioni concluse a cavallo dell'annata)
-      await farmProgram(cos.filter((c) => c.farms), h0);
+      if (process.env.SIM_FARM !== 'none') await farmProgram(cos.filter((c) => c.farms), h0);
       // mensa: raccolta e acquisti nella finestra mensa
       await goTo(h0 + winTab[0] + 1);
       for (const c of cos) if (c.name === 'PM') await harvest(c);
@@ -237,11 +261,12 @@ describe('M12-B02 — collaudo economico: 5 modelli × 3 annate', () => {
       for (const c of cos) report[c.name]!.seasons.push(await seasonMeasures(c, s, start[c.name]!.cash, start[c.name]!.capex));
     }
     // coda: lavorazioni e campagne dell'ultima annata completate e vendute nella quarta (fuori dal confronto per annata)
-    await goTo(3 * S + 80); for (const c of cos) await sellAll(c); await goTo(3 * S + 100);
+    await goTo(SEASONS * S + 80); for (const c of cos) await sellAll(c); await goTo(SEASONS * S + 100);
     const tail = Object.fromEntries(await Promise.all(cos.map(async (c) => [c.name, { cash: await acct(c, '1000'), inventory: await many(pool, `SELECT product_code, round(sum(quantity),1)::text AS qty, round(sum(book_value),2)::text AS eur FROM inventory_lots WHERE company_id = $1 AND status = 'available' AND quantity > 0 AND product_code IN ('FRESH_OLIVES','OIL','TABLE_OLIVES') GROUP BY 1`, [c.companyId]) }])));
     const notes = Object.fromEntries(cos.map((c) => [c.name, c.notes]));
-    writeFileSync('docs/M12_B02_Simulazione_5_Modelli.json', JSON.stringify({ generatedBy: 'tests/integration/m12-b02-sim-5-modelli.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', npcMarket: { k: 1, f: 0.1, m: 1, lambda: 1, lambdaSemi: 1, note: 'λ sperimentali, non definitivi' }, reservePolicyEur: RESERVE, report, purchaseDecisions: decisions, tailSeason4: tail, notes }, null, 1));
+    writeFileSync(OUT, JSON.stringify({ generatedBy: 'tests/integration/m12-b02-sim-5-modelli.test.ts', balance: reg.version, climate: 'SINTETICO DI TEST', seasons: SEASONS, npcMarket: await v3522.alphaMarketParams(pool, worldId), override: OVERRIDE, farmProgram: process.env.SIM_FARM ?? 'full', reservePolicyEur: RESERVE, report, purchaseDecisions: decisions, tailSeason4: tail, notes }, null, 1));
     for (const c of cos) for (const x of report[c.name]!.seasons as Array<{ reconciliation: boolean; balanced: boolean }>) { expect(x.reconciliation, c.name).toBe(true); expect(x.balanced, c.name).toBe(true); }
+    if (ONLY || SEASONS < 3) return;
     type Sx = { campaignKg: number; harvestedKg: number; milledKg: number; npcTrades: Array<{ side: string; product: string; avg: number | null }> };
     const st = report.ST!.seasons as Sx[]; const fr = report.FR!.seasons as Sx[];
     expect(st[1]!.campaignKg, 'vasche riutilizzate dopo la vendita').toBeGreaterThan(0); expect(st[2]!.campaignKg).toBeGreaterThan(0);

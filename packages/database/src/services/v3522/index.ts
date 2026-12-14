@@ -21,7 +21,8 @@ import { agriSlotUpdate } from './agri-season';
 import { completeRenewal } from './agri-planning';
 import { assetReady, completeAssetUpgrade, completeExpansion } from './industry';
 import { completeBlend } from './industry-oil';
-import { completeCampaign, completeIndustryJob, constructionStep } from './industry-pipeline';
+import { completeCampaign, completeIndustryJob, constructionStep, queueRecheck } from './industry-pipeline';
+import { loadWorldV3522 } from './context';
 import { completeRetailBuild, retailTick } from './retail';
 import { closeAggregation, collectReceivable } from './receivables';
 import { payInstallment } from './loans';
@@ -89,6 +90,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     // 3.5.22.9: centro vendita, crediti verso clienti, aggregazione B2B (idempotenti, offline)
     RETAIL_BUILD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRetailBuild(tx, String(event.payload.centerId), logicalNow); },
     RETAIL_TICK: async ({ tx, event, logicalNow }) => { await retailTick(tx, String(event.payload.centerId), logicalNow); },
+    IND_QUEUE_RECHECK: async ({ tx, event, logicalNow }) => { await queueRecheck(tx, await loadWorldV3522(tx, event.world_id), event.payload as never, logicalNow); },
     RECEIVABLE_DUE: async ({ tx, event, logicalNow }) => { await collectReceivable(tx, String(event.payload.receivableId), logicalNow); },
     LOAN_PAYMENT: async ({ tx, event, logicalNow }) => { await payInstallment(tx, String(event.payload.loanId), Number(event.payload.n), logicalNow); },
     TAX_PAYMENT: async ({ tx, event, logicalNow }) => { await payTax(tx, String(event.payload.companyId), Number(event.payload.seasonNo), logicalNow); },
