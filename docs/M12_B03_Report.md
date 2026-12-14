@@ -1,6 +1,6 @@
 # M12-B03 — Calibrazione P0-12, commercializzazione dei prodotti finiti, collaudo economico
 
-Data 2026-12-14 · branch `migration-v3.5.22` · Balance 3.5.22.14 **invariato** · Master **invariato** · nessuna migrazione nuova (ultima 0062) · solo database isolato locale (PostgreSQL 16, porta 55432); nessun accesso a Neon o alla VPS.
+Data 2026-12-14 · branch `migration-v3.5.22` · commit `0e49e49` · Balance 3.5.22.14 **invariato** · Master **invariato** · nessuna migrazione nuova (ultima 0062) · solo database isolato locale (PostgreSQL 16, porta 55432); nessun accesso a Neon o alla VPS.
 
 I parametri sperimentali si passano per scenario (`enableAlphaMarket(..., override)`, `SANDBOX_NPC_PARAMS`). Nessun valore di k, f, m, λ o λ_semi è stato reso definitivo. Le decisioni aperte sono in `docs/M12_B03_Decisioni.md`.
 
