@@ -1,6 +1,6 @@
 # M12-B07-B — Completamento del comparto commerciale e correzioni multiplayer
 
-Ramo `migration-v3.5.22`. Baseline 1197de0 / fb72f91 / 4ed2a35 (977/977, web 24/24, migrazione 0065, scenario `b05_v1`).
+Ramo `migration-v3.5.22`, commit di codice `c0c9b4a`. Baseline 1197de0 / fb72f91 / 4ed2a35 (977/977, web 24/24, migrazione 0065, scenario `b05_v1`).
 Tutto il nuovo comportamento è **sperimentale e confinato alla sandbox** (scenario `b07_v1`, default della sandbox; `SANDBOX_NPC_SCENARIO=b05_v1` per tornare indietro). Nessun parametro sperimentale è presentato come regola multiplayer definitiva.
 
 ## 1. Registro delle deliberazioni implementate
