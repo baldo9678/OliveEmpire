@@ -84,7 +84,7 @@ export function PlotFolderPage() {
       <TreatmentDialog open={treatments} plot={{ id: plot.id, districtId: plot.districtId, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }} onClose={() => setTreatments(false)} onDone={reload} returnFocusRef={trigger} />
       <PruningDialog open={dialog === 'pruning'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
       <HarvestDialog open={dialog === 'harvest'} plot={{ id: plot.id, districtId: plot.districtId, tech: plot.tech, label: `${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha` }}
-        enabled={!!data.compatibleActions.find((a) => a.key === 'harvest')?.enabled} reason={data.compatibleActions.find((a) => a.key === 'harvest')?.reason ?? null} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
+        windows={data.harvestWindows ?? null} enabled={!!data.compatibleActions.find((a) => a.key === 'harvest')?.enabled} reason={data.compatibleActions.find((a) => a.key === 'harvest')?.reason ?? null} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
       <RenewalDialog open={dialog === 'renewal'} plotId={plot.id} label={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />
       <DeliveryDialog open={dialog === 'delivery'} onClose={() => setDialog(null)} returnFocusRef={trigger} />
       <IrrigationPolicyDialog open={dialog === 'policy'} plotId={plot.id} label={`${plotLabel(plot)} · ${formatDecimal(plot.ha)} ha`} onClose={() => setDialog(null)} onDone={reload} returnFocusRef={trigger} />

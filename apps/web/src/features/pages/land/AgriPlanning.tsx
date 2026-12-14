@@ -197,24 +197,61 @@ export function RenewalDialog({ open, plotId, label, onClose, onDone, returnFocu
 }
 
 // ------------------------------------------------------------------------------------------------ OE-057
+/**
+ * Conferimento del raccolto (M12-B01): la porta `POST /agronomy/harvest/deliveries` esisteva già lato server
+ * (destinazione `own_facility` registrata dall'industria M04), ma il dialogo era rimasto il segnaposto M03. Ora il
+ * giocatore sceglie i lotti (raggruppati per categoria, cultivar e annata, con selezione massiva e singola) e li
+ * conferisce alla propria sede compatibile; ogni lotto è inviato separatamente per conservare l'esito individuale
+ * (capienza o politica d'ingresso) e la tracciabilità. La vendita del fresco avviene dal Mercato.
+ */
+type FreshLot = { id: string; category: string; cultivar: string; seasonNo: number; districtId: string; kg: string; bookValueEur: string; qualityAtHarvest: string; qualityNow: string; method: string | null };
+const CAT: Record<string, string> = { table_large: 'Mensa grande', table_medium: 'Mensa media', table_small: 'Mensa piccola', oil: 'Olio' };
 export function DeliveryDialog({ open, onClose, returnFocusRef }: { open: boolean; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
-  const f = useApi<{ lots: Array<{ id: string; category: string; cultivar: string; seasonNo: number; districtId: string; kg: string; bookValueEur: string; qualityAtHarvest: string; qualityNow: string; method: string | null }>; totals: { kg: string; bookValueEur: string };
+  const f = useApi<{ lots: FreshLot[]; totals: { kg: string; bookValueEur: string };
     destinations: Array<{ key: string; label: string; module: string; byDistrict: Record<string, { status: string; reason: string | null }> }>; notes: string[] }>(open ? '/agronomy/harvest/fresh' : null);
   const d = f.data;
-  const anyAvailable = !!d?.destinations.some((x) => Object.values(x.byDistrict).some((v) => v.status === 'available'));
+  const [sel, setSel] = useState<Set<string> | null>(null);
+  const [busy, setBusy] = useState(false); const [log, setLog] = useState<Array<{ id: string; ok: boolean; msg: string }>>([]);
+  const own = d?.destinations.find((x) => x.key === 'own_facility');
+  const okDistrict = (dist: string) => own?.byDistrict[dist]?.status === 'available';
+  const deliverable = (d?.lots ?? []).filter((l) => okDistrict(l.districtId));
+  const chosen = sel ?? new Set(deliverable.map((l) => l.id));
+  const chosenLots = deliverable.filter((l) => chosen.has(l.id));
+  const groups = Object.values((d?.lots ?? []).reduce<Record<string, { key: string; label: string; lots: FreshLot[] }>>((acc, l) => {
+    const k = `${l.category}|${l.cultivar}|${l.seasonNo}|${l.districtId}`; (acc[k] ??= { key: k, label: `${CAT[l.category] ?? l.category} · ${l.cultivar} · annata ${l.seasonNo} · ${l.districtId}`, lots: [] }).lots.push(l); return acc; }, {}));
+  const toggle = (ids: string[], on: boolean) => { const s = new Set(chosen); ids.forEach((i) => (on ? s.add(i) : s.delete(i))); setSel(s); };
+  async function deliver() {
+    setBusy(true); const out: typeof log = [];
+    // ordine di deterioramento: prima i lotti con qualità attuale più bassa
+    for (const l of [...chosenLots].sort((a, b) => Number(a.qualityNow) - Number(b.qualityNow))) {
+      try { await post('/agronomy/harvest/deliveries', { destination: 'own_facility', lotIds: [l.id] }); out.push({ id: l.id, ok: true, msg: `${formatDecimal(Number(l.kg).toFixed(0))} kg conferiti` }); }
+      catch (e) { out.push({ id: l.id, ok: false, msg: e instanceof ApiError ? e.message : 'Conferimento non riuscito' }); }
+    }
+    setLog(out); setSel(null); setBusy(false); f.reload();
+  }
+  const okN = log.filter((x) => x.ok).length;
   return (
-    <ConfirmDialog open={open} title="Conferimento del raccolto" confirmLabel="Autorizza conferimento" cancelLabel="Chiudi" onConfirm={onClose} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={anyAvailable ? undefined : 'Nessuna destinazione disponibile: stabilimenti (M04) e compratori (M06/M09) non ancora attivi'}
+    <ConfirmDialog open={open} title="Conferimento del raccolto" confirmLabel={`Conferisci ${chosenLots.length} lotti alla sede`} cancelLabel="Chiudi" onConfirm={() => void deliver()} onCancel={() => { setLog([]); setSel(null); onClose(); }} returnFocusRef={returnFocusRef} submitting={busy}
+      confirmDisabledReason={!deliverable.length ? (own ? Object.values(own.byDistrict)[0]?.reason ?? 'Nessuna sede compatibile nel distretto' : 'Destinazione non disponibile') : !chosenLots.length ? 'Seleziona almeno un lotto' : undefined}
       summary={<div className="oe-stack">
         {f.error && !d ? <ErrorState message={f.error.message} onRetry={f.reload} /> : null}
         {d ? <>
-          <section className="oe-grid oe-grid--kpi"><KPI label="Olive in campo" value={{ status: 'available', value: <Quantity value={d.totals.kg} unit="kg" /> }} /><KPI label="Costo storico" value={{ status: 'available', value: <Money value={d.totals.bookValueEur} /> }} /></section>
-          {d.lots.length ? <DataTable caption="Lotti in attesa" rows={d.lots} rowId={(l) => l.id} columns={[
-            { key: 'c', header: 'Categoria', render: (l) => ({ table_large: 'Mensa grande', table_medium: 'Mensa media', table_small: 'Mensa piccola', oil: 'Olio' } as Record<string, string>)[l.category] ?? l.category },
-            { key: 'v', header: 'Cultivar', render: (l) => `${l.cultivar} · annata ${l.seasonNo}` }, { key: 'k', header: 'kg', align: 'right', render: (l) => <Quantity value={l.kg} unit="kg" /> },
-            { key: 'q', header: 'Q alla raccolta → ora', align: 'right', render: (l) => `${Number(l.qualityAtHarvest).toFixed(1)} → ${l.qualityNow}` }, { key: 'b', header: 'Costo storico', align: 'right', render: (l) => <Money value={l.bookValueEur} /> }]} />
-            : <EmptyState title="Nessun raccolto in attesa" kind="no_data" message="Le olive raccolte compaiono qui fino al conferimento." />}
-          {d.destinations.map((x) => <LockedAction key={x.key} label={`${x.label} (${x.module})`} kind="not_implemented" reason={Object.values(x.byDistrict)[0]?.reason ?? 'Destinazione non attiva in questa fase'} />)}
+          <section className="oe-grid oe-grid--kpi"><KPI label="Olive in campo" value={{ status: 'available', value: <Quantity value={d.totals.kg} unit="kg" /> }} /><KPI label="Costo storico" value={{ status: 'available', value: <Money value={d.totals.bookValueEur} /> }} />
+            <KPI label="Selezionate" value={{ status: 'available', value: <Quantity value={chosenLots.reduce((s, l) => s + Number(l.kg), 0).toFixed(0)} unit="kg" /> }} /></section>
+          {groups.length ? groups.map((g) => {
+            const ids = g.lots.filter((l) => okDistrict(l.districtId)).map((l) => l.id); const all = ids.length > 0 && ids.every((i) => chosen.has(i));
+            return <details key={g.key} className="oe-card"><summary><label><input type="checkbox" checked={all} disabled={!ids.length} onChange={(e) => toggle(ids, e.target.checked)} /> {g.label}: {g.lots.length} lotti, <Quantity value={g.lots.reduce((s, l) => s + Number(l.kg), 0).toFixed(0)} unit="kg" /></label></summary>
+              <DataTable caption={`Lotti ${g.label}`} rows={g.lots} rowId={(l) => l.id} columns={[
+                { key: 's', header: '', render: (l) => <input type="checkbox" aria-label={`Seleziona il lotto ${l.id.slice(0, 8)}`} checked={chosen.has(l.id)} disabled={!okDistrict(l.districtId)} onChange={(e) => toggle([l.id], e.target.checked)} /> },
+                { key: 'k', header: 'kg', align: 'right', render: (l) => <Quantity value={l.kg} unit="kg" /> },
+                { key: 'q', header: 'Q alla raccolta → ora', align: 'right', render: (l) => `${formatDecimal(Number(l.qualityAtHarvest).toFixed(1))} → ${formatDecimal(Number(l.qualityNow).toFixed(1))}` },
+                { key: 'b', header: 'Costo storico', align: 'right', render: (l) => <Money value={l.bookValueEur} /> }]} /></details>;
+          }) : <EmptyState title="Nessun raccolto in attesa" kind="no_data" message="Le olive raccolte compaiono qui fino al conferimento o alla vendita." />}
+          {d.destinations.map((x) => { const st = Object.entries(x.byDistrict); const av = st.some(([, v]) => v.status === 'available');
+            return av ? <p key={x.key} className="oe-meta">{x.label}: disponibile{st.filter(([, v]) => v.status !== 'available').map(([k, v]) => ` · ${k}: ${v.reason}`).join('')}</p>
+              : <LockedAction key={x.key} label={x.label} kind={x.key === 'own_facility' ? 'resource' : 'not_implemented'} reason={st[0]?.[1].reason ?? 'Destinazione non attiva'} />; })}
+          <p className="oe-meta">Vendita del fresco: dal Mercato (nell’alpha, mercato NPC sperimentale con ritiro presso il venditore).</p>
+          {log.length ? <Banner tone={okN === log.length ? 'success' : 'warning'} role="status">{okN} di {log.length} lotti conferiti.{log.filter((x) => !x.ok).slice(0, 3).map((x) => ` ${x.msg}.`).join('')}</Banner> : null}
           {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
         </> : <LoadingState label="Carico il raccolto" />}
       </div>} />

@@ -133,3 +133,4 @@ export * from './vacation';
 export * from './vacation-state';
 export * from './premium';
 export * from './commercial-s03';
+export * from './alpha-npc';

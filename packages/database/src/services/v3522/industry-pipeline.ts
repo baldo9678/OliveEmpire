@@ -50,6 +50,8 @@ const machRate = (w: WorldV3522, m: Mach) => machineRatePerRealH(w.reg, w.clock,
 /** M09-S02: riduzione IN dei costi diretti di lavorazione della macchina retrofittata (la sola componente macchina). */
 const inDirect = (w: WorldV3522, m: Mach, eur: Decimal) => eur.times(1 - machineInBenefit(w.reg, machineEffectiveInLevel(w.reg, m.family, m.in_level ?? 0, m.rd_in ?? 0)).directCost).toDecimalPlaces(2);
 const familyRate = (w: WorldV3522, ms: Mach[]) => ms.reduce((s, m) => s.plus(machRate(w, m)), D(0));
+/** Capacità effettiva (kg d'input per ora reale) delle macchine attive di una famiglia nella sede. */
+export async function siteFamilyRatePerRealH(q: Queryable, w: WorldV3522, siteId: string, family: 'FR' | 'CR'): Promise<Decimal> { return familyRate(w, await machines(q, siteId, family)); }
 /** Ore operative, usura strutturale e perdita di condizione (DEC-037 provvisoria) per ogni macchina che ha lavorato `realH`. */
 export async function chargeWork(tx: Tx, w: WorldV3522, ms: Mach[], realH: Decimal, at: Date): Promise<Decimal> {
   let total = D(0);

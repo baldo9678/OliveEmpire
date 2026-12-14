@@ -8,6 +8,8 @@ import { useApi, useSession } from '../../session';
 import { CompareOwnCt } from './AgriPlanning';
 import { TECH_LABEL, pct } from './shared';
 import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
+import type { HarvestWindow } from '../../land-api';
+const utcShort = (iso: string) => new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC';
 
 /**
  * M03-S03/S04/S05 — Dialoghi e pagine operative (OE-013, 015, 045, 047, 048, 049, 050, 051, 052).
@@ -23,6 +25,22 @@ interface OperationQuote { kind: string; passes: PlannedPass[]; totalCostEur: st
 
 const PASS_LABEL: Record<string, string> = { CO01: 'CO01 organico', CO02_A: 'CO02 minerale (1° passaggio)', CO02_B: 'CO02 minerale (2°)', CO03: 'CO03 fioritura', CO04_A: 'CO04 accrescimento (1°)', CO04_B: 'CO04 accrescimento (2°)',
   FT_1: 'Fitosanitario 1', FT_2: 'Fitosanitario 2', FT_3: 'Fitosanitario 3', TR_1: 'Trinciatura 1', TR_2: 'Trinciatura 2', PRUNE: 'Potatura', HARVEST_TABLE: 'Raccolta mensa', HARVEST_OIL: 'Raccolta olio' };
+
+interface ExpectedSplit { tableLarge: number; tableMedium: number; tableSmall: number; oil: number; reject: number; qTable: number | null; qOil: number; minTableWeightG: number }
+/** M12-B01: stima della classificazione del raccolto (calibri mensa, olio, scarto) con lo stato colturale attuale, prima dell’autorizzazione. */
+function HarvestSplitPreview({ passes }: { passes: PlannedPass[] }) {
+  const rows = passes.filter((p) => p.status === 'planned' && p.detail.expectedSplit);
+  if (!rows.length) return null;
+  const kg = (x: number) => formatDecimal(String(Math.round(x)));
+  return <>{rows.map((p) => {
+    const e = p.detail.expectedSplit as ExpectedSplit; const w = Number(p.detail.weightG ?? 0); const table = e.tableLarge + e.tableMedium + e.tableSmall;
+    const tot = table + e.oil + e.reject; const isTable = p.passId === 'HARVEST_TABLE';
+    return <div key={p.key} className="oe-stack">
+      <p className="oe-meta">Classificazione stimata (stato colturale attuale; ogni tranche usa lo stato al momento della raccolta): {isTable ? <>calibro grande {kg(e.tableLarge)} kg · medio {kg(e.tableMedium)} kg · piccolo {kg(e.tableSmall)} kg (Q {e.qTable === null ? '—' : formatDecimal(e.qTable.toFixed(1))}) · </> : null}olio {kg(e.oil)} kg (Q {formatDecimal(e.qOil.toFixed(1))}) · scarto di cernita {kg(e.reject)} kg. Peso medio stimato del frutto {formatDecimal(w.toFixed(2))} g.</p>
+      {isTable && tot > 0 && table / tot < 0.5 ? <Banner tone="warning" title="Gran parte del raccolto non raggiunge i calibri da mensa">Il calibro minimo da mensa corrisponde a circa {formatDecimal(e.minTableWeightG.toFixed(2))} g per frutto: la quota sotto calibro viene classificata come olive da olio. Il peso dei frutti dipende da nutrizione in accrescimento (CO04), disponibilità idrica, fertilità e carico della pianta.</Banner> : null}
+    </div>;
+  })}</>;
+}
 
 /** Dialogo generico di autorizzazione: preventivo del server, passaggi EDF, esclusioni con motivo, conferma esplicita del parziale. */
 function OperationDialog({ open, title, object, kind, request: req, form, onClose, onDone, returnFocusRef }: {
@@ -82,6 +100,7 @@ function OperationDialog({ open, title, object, kind, request: req, form, onClos
                   { key: 'h', header: 'Ore operative', align: 'right', render: (p) => formatDecimal(p.workH.toFixed(2)) },
                   { key: 'c', header: 'Costo', align: 'right', render: (p) => <Money value={p.costEur} /> },
                 ]} />
+              {kind === 'harvest' ? <HarvestSplitPreview passes={quote.passes} /> : null}
               {excluded.length ? (
                 <label className="oe-row"><input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} /> Autorizza solo i passaggi pianificabili ({excluded.length} esclusi con motivo)</label>
               ) : null}
@@ -168,11 +187,14 @@ export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef, sea
 }
 
 // ------------------------------------------------------------------------------------------------ OE-015 raccolta
-export function HarvestDialog({ open, plot, enabled, reason, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+export function HarvestDialog({ open, plot, enabled, reason, windows, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; windows?: { table: HarvestWindow | null; oil: HarvestWindow } | null; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const [method, setMethod] = useState('manual');
-  const [dest, setDest] = useState('oil');
+  // Destinazione predefinita: la mensa se la sua finestra è aperta (o non ancora aperta) e quella dell'olio no.
+  const [dest, setDest] = useState(windows?.table && windows.table.status !== 'closed' && windows.oil.status !== 'open' ? 'table' : 'oil');
+  const winText = (x: HarvestWindow | null | undefined) => (!x ? 'non prevista per questa cultivar' : `${utcShort(x.from)} – ${utcShort(x.to)} (ore ${x.fromH}–${x.toH} dell’annata): ${x.status === 'open' ? 'aperta' : x.status === 'closed' ? 'chiusa' : 'non ancora aperta'}`);
+  const destWin = dest === 'table' ? windows?.table : windows?.oil;
   const [mode, setMode] = useState<'own' | 'ct'>('own');
   const [workers, setWorkers] = useState('10'); const [ops, setOps] = useState('2'); const [helpers, setHelpers] = useState('1'); const [rented, setRented] = useState('2');
   const toolIds = owned.filter((m) => m.asset === 'abbacchiatore').map((m) => m.id);
@@ -185,7 +207,7 @@ export function HarvestDialog({ open, plot, enabled, reason, onClose, onDone, re
         <div className="oe-stack">
           <div className="oe-grid oe-grid--2">
             <Select label="Tecnica" value={method} onChange={setMethod} options={[{ value: 'manual', label: 'Manuale selettiva' }, { value: 'electric', label: 'Abbacchiatori' }, { value: 'shaker', label: 'Scuotitore (T/I)' }, { value: 'overrow', label: 'Scavallante (S)' }]} />
-            <Select label="Destinazione" value={dest} onChange={setDest} options={[{ value: 'oil', label: 'Olio' }, { value: 'table', label: 'Mensa (classificata per calibro)' }]} />
+            <Select label="Destinazione" value={dest} onChange={setDest} options={[{ value: 'oil', label: 'Olio' }, ...(windows && !windows.table ? [] : [{ value: 'table', label: 'Mensa (classificata per calibro)' }])]} />
             {method === 'shaker' || method === 'overrow' ? <Select label="Esecuzione" value={mode} onChange={(v) => setMode(v as 'own' | 'ct')} options={[{ value: 'ct', label: 'Contoterzista (€/ha)' }, { value: 'own', label: `Macchina propria (${machineIds.length})` }]} /> : null}
             {method === 'manual' ? <FormField label="Operai" value={workers} onChange={setWorkers} inputMode="numeric" unit="persone" help="Oltre 1 addetto per ettaro la produttività marginale cala (congestione)" /> : null}
             {method === 'electric' ? <>
@@ -194,7 +216,9 @@ export function HarvestDialog({ open, plot, enabled, reason, onClose, onDone, re
               <FormField label="Abbacchiatori a noleggio" value={rented} onChange={setRented} inputMode="numeric" help={`Propri nel distretto: ${toolIds.length}`} />
             </> : null}
           </div>
-          <p className="oe-meta">Il raccolto resta in campo in attesa di conferimento o trasformazione e la qualità decade nel tempo. Nessuna vendita garantita.</p>
+          {windows ? <div className="oe-meta"><p>Finestra mensa: {winText(windows.table)}.</p><p>Finestra olio: {winText(windows.oil)}.</p></div> : null}
+          {destWin && destWin.status !== 'open' ? <Banner tone="warning">La finestra della destinazione scelta è {destWin.status === 'closed' ? 'chiusa per questa annata' : 'non ancora aperta'}: il preventivo escluderà il terreno.</Banner> : null}
+          <p className="oe-meta">La raccolta da mensa non richiede impianti propri: il raccolto resta in campo (area conferimento), classificato per calibro, in attesa di conferimento a una sede compatibile o di vendita; la qualità decade nel tempo.</p>
         </div>
       ) : <LockedAction label="Raccolta" kind="parameter" reason={reason ?? 'Non disponibile'} />} />
   );

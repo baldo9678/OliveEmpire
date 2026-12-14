@@ -8,7 +8,7 @@ import { listPlots, type PlotDto } from './land';
 import { irrigationForPlot, irrigationQuote, type IrrigationDto } from './irrigation';
 import { cropNow } from './agri-ops';
 import { worldClimateMode } from './agri-season';
-import { seasonPosition } from '@olive/simulation/v3522';
+import { cultivarHarvestWindows, seasonPosition } from '@olive/simulation/v3522';
 
 /**
  * M03 — Cartella del terreno, trattamenti cumulativi e parco macchine (letture). Lo scheduler cumulativo (P0-26) è
@@ -42,7 +42,10 @@ export interface AgronomyFolder {
   irrigation: IrrigationDto;
   history: Array<{ type: 'purchase' | 'starter_grant' | 'irrigation' | 'state'; at: string; label: string }>;
   compatibleActions: Array<{ key: string; label: string; enabled: boolean; reason: string | null }>;
+  /** Finestre di raccolta dell'annata corrente (Balance `agriculture.phenology.harvest_*_h` con lo sfasamento della cultivar); `table` null se la cultivar non ha uso mensa. */
+  harvestWindows: { table: HarvestWindowDto | null; oil: HarvestWindowDto };
 }
+export interface HarvestWindowDto { fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }
 
 export async function agronomyFolder(q: Queryable, worldId: string, companyId: string, plotId: string, now: Date): Promise<AgronomyFolder> {
   const w = await loadWorldV3522(q, worldId);
@@ -75,7 +78,10 @@ export async function agronomyFolder(q: Queryable, worldId: string, companyId: s
   const forecast: AgronomyFolder['sections']['forecast'] = cr ? { status: 'available', value: { yieldKg: cr.crop.yieldKg.toFixed(0), harvestedKg: cr.harvestedKg.toFixed(0), harvestableKg: cr.harvestableKg.toFixed(0),
     weightG: cr.crop.weightG.toFixed(2), potentialKg: cr.potentialKg.toFixed(0), note: `Stima allo stato attuale (${provenance.toLowerCase()}); estate e raccolta non ancora concluse, patologie non attive` } }
     : unavailable(mode === 'none' ? `Previsione di raccolto non calcolabile: ${climateReason}` : 'Previsione disponibile dopo fioritura e inizio estate (bilancio idrico di fase)');
+  const pos = seasonPosition(w.clock, w.epoch, now); const nowH = pos.elapsedH.toNumber(); const hw = cultivarHarvestWindows(w.reg, plot.cultivar);
+  const winDto = (x: [number, number]): HarvestWindowDto => ({ fromH: x[0], toH: x[1], from: new Date(pos.startsAt.getTime() + x[0] * 3_600_000).toISOString(), to: new Date(pos.startsAt.getTime() + x[1] * 3_600_000).toISOString(), status: nowH < x[0] ? 'not_yet' : nowH <= x[1] ? 'open' : 'closed' });
   return {
+    harvestWindows: { table: hw.table ? winDto(hw.table) : null, oil: winDto(hw.oil) },
     plot,
     biology: { initialHealth: bio('initial_health'), healthFloor: bio('health_floor'), initialFertility: bio('initial_fertility'), fertilityFloor: bio('fertility_floor'), initialReserves: bio('initial_reserves') },
     sections: {

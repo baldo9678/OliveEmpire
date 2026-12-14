@@ -46,6 +46,7 @@ export interface AgronomyFolder {
   irrigation: IrrigationDto;
   history: Array<{ type: string; at: string; label: string }>;
   compatibleActions: Array<{ key: string; label: string; enabled: boolean; reason: string | null }>;
+  harvestWindows?: { table: HarvestWindow | null; oil: HarvestWindow };
 }
 export interface PassRef { passId: string; sku: string; annualShare: string; startH: number; endH: number; referenceKg: string; referenceMaterialEur: string }
 export interface TreatmentsOverview {
@@ -71,3 +72,5 @@ export interface StarterGrantDto {
 }
 /** Etichetta del terreno: SKU del catalogo oppure «Concessione starter» (la concessione dal registro non è uno SKU). */
 export const plotLabel = (p: { sku: string | null }): string => p.sku ?? 'Concessione starter';
+
+export interface HarvestWindow { fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }

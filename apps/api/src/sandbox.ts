@@ -15,6 +15,7 @@ import { VirtualClock } from '@olive/simulation';
 import { clockModel, SANDBOX_SPEEDS, sandboxTarget, seasonPosition, type SandboxStep } from '@olive/simulation/v3522';
 import { buildApp } from './app';
 import { configFromEnv } from './config';
+import { registerAlphaNpcRoutes } from './routes-alpha-npc';
 
 loadEnv();
 const env = process.env;
@@ -56,6 +57,9 @@ await drainNow();
 const config = { ...configFromEnv({ ...env, API_ENGINE: '3.5.22', DEFAULT_WORLD_NAME: active }), host: '127.0.0.1', sessionTtlHours: 24 * 365 };
 const { app } = await buildApp({ pool, clock, config, disableOutboxPolling: true });
 const w = await v3522.loadWorldV3522(pool, world.id); const cm = clockModel(w.reg);
+// M12-B01: mercato NPC sperimentale (P0-12 approvato solo per l'alpha; scenario da SANDBOX_NPC_SCENARIO, default «base»).
+const npcEnabled = env.SANDBOX_NPC_MARKET !== 'false';
+if (npcEnabled) { const p = await v3522.enableAlphaMarket(pool, world.id, env.SANDBOX_NPC_SCENARIO ?? 'base'); console.log(`[sandbox] mercato NPC sperimentale: k=${p.k} f=${p.f} m=${p.m} (${p.scenario})`); registerAlphaNpcRoutes(app, { pool, clock, worldId: world.id }); }
 
 let busy = false; let speed: number | null = null;
 let run: { from: string; target: string; current: string; events: number } | null = null;
@@ -67,7 +71,7 @@ async function state() {
   const worlds = (await pool.query<{ name: string; created_at: Date; now: string | null }>(`SELECT w.name, w.created_at, m.value->>'now' AS now FROM worlds w LEFT JOIN sandbox_meta m ON m.key = 'clock:' || w.id WHERE w.engine_version = $1 ORDER BY w.created_at`, [V3522_ENGINE_VERSION])).rows;
   return { sandbox: true, world: active, worlds: worlds.map((x) => ({ name: x.name, createdAt: x.created_at.toISOString(), now: x.now, active: x.name === active })),
     now: clock.now().toISOString(), epoch: world.epoch_at.toISOString(), season: pos.season, elapsedH: Number(pos.elapsedH.toFixed(2)), seasonRealH: cm.seasonSeconds / 3600,
-    nextEvent: ne ? { type: ne.type, at: ne.execute_at.toISOString() } : null, targets, speeds: SANDBOX_SPEEDS, speed, paused: speed === null, busy, run, last };
+    nextEvent: ne ? { type: ne.type, at: ne.execute_at.toISOString() } : null, climate: CLIMATE, npcMarket: npcEnabled, targets, speeds: SANDBOX_SPEEDS, speed, paused: speed === null, busy, run, last };
 }
 /** Avanza fino a `to` a passi di 6 ore: stessi eventi, stesso ordine del worker in tempo reale. */
 async function advanceTo(to: Date, label: string) {

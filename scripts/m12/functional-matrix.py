@@ -1,0 +1,60 @@
+"""
+M12-B01 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
+aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
+Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
+"""
+import csv, re, pathlib, collections, subprocess
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+rows = list(csv.DictReader(open(ROOT / 'docs/Functional_Coverage.csv', encoding='utf-8')))
+
+# segnaposto e azioni dichiarate non implementate nel frontend (LockedAction kind not_implemented), per file
+census = subprocess.run(['grep', '-rln', 'kind="not_implemented"\\|not_implemented\'', str(ROOT / 'apps/web/src/features')], capture_output=True, text=True).stdout.split()
+PLACEHOLDER_OE = {  # OE-ID più vicino che precede la riga nel sorgente (censimento M12-B01)
+    'OE-042': 'TutorialPage:52', 'OE-065': 'IndustryPipeline:213', 'OE-067': 'IndustryPipeline:259', 'OE-069': 'IndustryLifecycle:35',
+    'OE-058': 'IndustryPages:136', 'OE-021': 'IndustryPages:316,349', 'OE-037': 'ResearchS02:193', 'OE-084': 'CommercialS03Pages:101',
+    'OE-096': 'AccountPage:87', 'OE-009': 'ConsortiumPages:149', 'OE-036': 'ConsortiumPages:377'}
+# verifiche eseguite in M12-B01 (test di integrazione m12-b01-*, e2e browser e2e-playtest-b01 22/22)
+OVERRIDE = {
+    'FC-0033': dict(api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B01: finestre esposte, anteprima calibri, raccolta mensa senza impianti (m12-b01-playtest, e2e-playtest-b01)'),
+    'FC-0164': dict(api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B01: dialogo raccolta con finestre e destinazione predefinita'),
+    'FC-0034': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nota='M12-B01: conferimento interno attivo; destinazione «compratore» resta bloccata (M06/M09, P0-09)'),
+    'FC-0259': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nota='M12-B01: selezione lotti raggruppati; vendita fresca solo dal mercato NPC alpha'),
+    'FC-0260': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nota='M12-B01: conferimento massivo lotto per lotto; vendita a compratore non attiva'),
+    'FC-0047': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B01: ingresso in coda CR dopo conferimento (massa e valore conservati)'),
+    'FC-0064': dict(normativa='parziale', backend='parziale', api='parziale', frontend='parziale', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no',
+                    nota='M12-B01: P0-12 sperimentale solo alpha (k=1, f=0,10, m=1); multiplayer bloccato da P0-12 normativo; DEC-242/243 proposte'),
+    'FC-0132': dict(frontend='sì', giocabile='parziale', unit='sì', e2e='sì', nota='M12-B01: preventivo → conferma → commit idempotente sul mercato NPC alpha'),
+}
+yes = lambda c: 'sì' if c else 'no'
+def derive(x):
+    impl, test, note = x['implementazione'].lower(), x['test'].lower(), (x['note'] + ' ' + x['implementazione']).lower()
+    nonimpl = impl.startswith('non_implementato')
+    partial = impl.startswith('parziale') or 'con_blocchi' in impl or impl.startswith('in_corso') or impl.startswith('bloccato')
+    tipo = x['tipo']
+    back = 'no' if nonimpl else 'parziale' if partial else 'sì'
+    api = 'n.a.' if tipo in ('audit',) else back
+    ux = tipo.startswith('azione') or tipo == 'lettura'
+    fe = 'n.a.' if not ux else ('no' if nonimpl else 'parziale' if partial else 'sì')
+    ph = [PLACEHOLDER_OE[s] for s in re.split('[;, ]+', x['screen_ids']) if s in PLACEHOLDER_OE]
+    dec = bool(x['gate_balance']) or bool(re.search(r'\bp0-\d|mig-disc|pending|da calibrare|bloccat', note)) or x['stato_copertura'] == 'bloccante_da_calibrare'
+    tech = bool(re.search(r'distance_matrix|osrm|p0-09|arriva(no)? con|modulo successivo|m0[6-9]\b|m1[0-1]\b', note))
+    gioc = 'no' if nonimpl or fe == 'no' else 'parziale' if (partial or dec or ph) else ('sì' if fe == 'sì' else 'n.a.')
+    unit = 'no' if test.startswith('non_eseguito') or not test.strip() else 'sì'
+    e2e = 'sì' if re.search(r'e2e|playwright|browser', test) else 'no'
+    return dict(normativa='sì' if x['fonte'] else 'no', backend=back, api=api, frontend=fe, giocabile=gioc, unit=unit, e2e=e2e, dec=yes(dec), tech=yes(tech),
+                nonimpl=yes(nonimpl), segnaposto='; '.join(ph), nota='')
+out = []
+for x in rows:
+    d = derive(x); d.update(OVERRIDE.get(x['id'], {}))
+    out.append({'id': x['id'], 'capitolo': x['capitolo'], 'funzionalita': x['funzionalita'], 'screen_ids': x['screen_ids'], 'tipo': x['tipo'],
+                '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
+                '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
+                '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
+dst = ROOT / 'docs/M12_B01_Matrice_Funzionale.csv'
+with open(dst, 'w', newline='', encoding='utf-8') as f:
+    w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
+print(f'{len(out)} righe → {dst.relative_to(ROOT)}')
+for k in [c for c in out[0] if c[0].isdigit()]:
+    print(k, dict(collections.Counter(r[k] for r in out)))
+print('file frontend con segnaposto:', len(census))

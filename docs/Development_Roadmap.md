@@ -195,6 +195,8 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - Nessun mockup dedicato obbligatorio; consultare riferimenti specifici solo per test/audit.
 - M12-A01: consolidamento normativo — completata 2026-12-08 (sola analisi): `docs/M12_A01_Registro_Decisioni.md`, `docs/M12_A01_Parametri_Pending.md`, `docs/M12_A01_Liquidazione.md`, `docs/M12_A01_Piano_Bilanciamento.md`.
 - M12-A02: alpha sandbox locale con pannello temporale — completata 2026-12-08 (`pnpm alpha`, `docs/M12_A02_Alpha.md`); ciclo di vendita ancora bloccato da P0-12, canale dei confezionati e P0-09.
+- M12-B01: audit funzionale, playtesting e sblocco del ciclo produttivo — completata 2026-12-14 (`docs/M12_B01_Audit_Playtest.md`): raccolta mensa con finestre e anteprima per calibro, conferimento interno, mercato NPC P0-12 solo alpha; sbocchi dei trasformati da mensa e dei confezionati in attesa delle decisioni DEC-244…249.
+- M12-B02 (proposta): decisioni DEC-242…249, sbocchi NPC approvati, UX-04/05, playtesting a tre annate con i cinque modelli d'impresa.
 
 Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backend e cross-domain pertinenti. Non considerare le righe UX sufficienti a coprire tutte le regole.
 

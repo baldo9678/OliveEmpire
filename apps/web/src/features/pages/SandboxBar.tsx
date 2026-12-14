@@ -12,7 +12,7 @@ import { WORLD_ADVANCED } from '../session';
 type Step = 'next_event' | 'hour' | 'day' | 'phase' | 'season';
 interface SandboxState {
   sandbox: true; world: string; worlds: Array<{ name: string; createdAt: string; now: string | null; active: boolean }>;
-  now: string; season: number; elapsedH: number; seasonRealH: number; nextEvent: { type: string; at: string } | null;
+  now: string; season: number; climate?: string; npcMarket?: boolean; elapsedH: number; seasonRealH: number; nextEvent: { type: string; at: string } | null;
   targets: Record<Step, { at: string; label: string } | null>; speeds: number[]; speed: number | null; paused: boolean; busy: boolean;
   run: { target: string; current: string; events: number } | null;
   last: { label: string; to: string; events: number; seconds: number; dead: number; error: string | null } | null;
@@ -65,6 +65,7 @@ export function SandboxBar() {
         <Button variant="tertiary" {...(busy ? { disabledReason: 'Metti in pausa' } : {})} onClick={() => { setName(''); setConfirm(''); setDlg({ resume: false }); }}>Nuova partita</Button>
         {s.worlds.length > 1 ? <Button variant="tertiary" {...(busy ? { disabledReason: 'Metti in pausa' } : {})} onClick={() => { setName(s.worlds.find((x) => !x.active)?.name ?? ''); setConfirm(''); setDlg({ resume: true }); }}>Riprendi partita</Button> : null}
       </div>
+      {s.climate === 'synthetic_test' ? <p className="oe-meta" role="note"><strong>Clima SINTETICO DI TEST</strong> (approvato solo per l’alpha privata; P0-01 aperto per il multiplayer){s.npcMarket ? ' · mercato NPC sperimentale attivo (Mercato)' : ''}.</p> : null}
       {s.run ? <p className="oe-meta" role="status">Avanzamento verso {formatDateTimeUtc(s.run.target)}: {formatDateTimeUtc(s.run.current)}, {s.run.events} eventi elaborati</p>
         : s.last ? <p className="oe-meta" role="status">Ultimo avanzamento ({s.last.label}): {s.last.events} eventi in {s.last.seconds} s{s.last.dead ? `, ${s.last.dead} falliti` : ''}</p> : null}
       {s.last?.error ? <Banner tone="danger" role="alert">{s.last.error}</Banner> : null}

@@ -1,0 +1,862 @@
+{
+ "generatedBy": "tests/integration/m12-b01-sim-alpha.test.ts",
+ "balance": "3.5.22.14",
+ "climate": "SINTETICO DI TEST",
+ "npcMarket": {
+  "k": 1,
+  "f": 0.1,
+  "m": 1
+ },
+ "report": {
+  "AGR": {
+   "strategy": "Azienda agricola",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 250000,
+     "cashEnd": 215764.2,
+     "statements": {
+      "income": {
+       "operatingRevenue": "19337.80",
+       "grants": "0.00",
+       "cogs": "7499.47",
+       "grossMargin": "11838.33",
+       "operatingCosts": "11073.60",
+       "commissions": "0.00",
+       "ebitda": "764.73",
+       "depreciation": "2333.33",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-1568.60",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-1568.60",
+       "taxes": "0.00",
+       "netResult": "-1568.60"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "215764.20",
+        "receivables": "0.00",
+        "inventory": "0.53",
+        "currentTotal": "215764.73",
+        "deposits": "0.00",
+        "fixedGross": "35000.00",
+        "accumulatedDepreciation": "2333.33",
+        "fixedNet": "32666.67",
+        "other": "0.00",
+        "total": "248431.40"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-1568.60",
+        "other": "0.00",
+        "total": "248431.40"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "764.20",
+       "investing": "-35000.00",
+       "financing": "250000.00",
+       "netChange": "215764.20",
+       "opening": "0.00",
+       "closing": "215764.20",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 33700,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 33226,
+       "eur": 19337.8,
+       "freight": 0,
+       "avg": 0.582
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "fresh_oil",
+       "d0": 61263,
+       "unit": "kg",
+       "usedPct": 54.2
+      }
+     ],
+     "inventory": {
+      "freshKg": 2,
+      "oilL": 0,
+      "bookEur": 0.53
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 215764.2,
+     "cashEnd": 217835.51,
+     "statements": {
+      "income": {
+       "operatingRevenue": "20741.87",
+       "grants": "0.00",
+       "cogs": "7499.55",
+       "grossMargin": "13242.32",
+       "operatingCosts": "11170.56",
+       "commissions": "0.00",
+       "ebitda": "2071.76",
+       "depreciation": "2333.33",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-261.57",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-261.57",
+       "taxes": "0.00",
+       "netResult": "-261.57"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "217835.51",
+        "receivables": "0.00",
+        "inventory": "0.98",
+        "currentTotal": "217836.49",
+        "deposits": "0.00",
+        "fixedGross": "35000.00",
+        "accumulatedDepreciation": "4666.66",
+        "fixedNet": "30333.34",
+        "other": "0.00",
+        "total": "248169.83"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-1830.17",
+        "other": "0.00",
+        "total": "248169.83"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "2071.31",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "2071.31",
+       "opening": "215764.20",
+       "closing": "217835.51",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 34616,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 34186,
+       "eur": 20741.87,
+       "freight": 0,
+       "avg": 0.6067
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "fresh_oil",
+       "d0": 69509,
+       "unit": "kg",
+       "usedPct": 49.2
+      }
+     ],
+     "inventory": {
+      "freshKg": 5,
+      "oilL": 0,
+      "bookEur": 0.98
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 217835.51,
+     "cashEnd": 220214.64,
+     "statements": {
+      "income": {
+       "operatingRevenue": "21053.21",
+       "grants": "0.00",
+       "cogs": "7499.36",
+       "grossMargin": "13553.85",
+       "operatingCosts": "11174.08",
+       "commissions": "0.00",
+       "ebitda": "2379.77",
+       "depreciation": "2333.33",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "46.44",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "46.44",
+       "taxes": "0.00",
+       "netResult": "46.44"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "220214.64",
+        "receivables": "0.00",
+        "inventory": "1.62",
+        "currentTotal": "220216.26",
+        "deposits": "0.00",
+        "fixedGross": "35000.00",
+        "accumulatedDepreciation": "6999.99",
+        "fixedNet": "28000.01",
+        "other": "0.00",
+        "total": "248216.27"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-1783.73",
+        "other": "0.00",
+        "total": "248216.27"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "2379.13",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "2379.13",
+       "opening": "217835.51",
+       "closing": "220214.64",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 34242,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "fresh_oil",
+       "qty": 33871,
+       "eur": 21053.21,
+       "freight": 0,
+       "avg": 0.6216
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "fresh_oil",
+       "d0": 77756,
+       "unit": "kg",
+       "usedPct": 43.6
+      }
+     ],
+     "inventory": {
+      "freshKg": 7,
+      "oilL": 0,
+      "bookEur": 1.62
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "FRA": {
+   "strategy": "Agricola con frantoio",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 109061.56,
+     "cashEnd": 52875.42,
+     "statements": {
+      "income": {
+       "operatingRevenue": "8252.38",
+       "grants": "0.00",
+       "cogs": "9104.40",
+       "grossMargin": "-852.02",
+       "operatingCosts": "12892.31",
+       "commissions": "0.00",
+       "ebitda": "-13744.33",
+       "depreciation": "2857.45",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-16601.78",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-16601.78",
+       "taxes": "0.00",
+       "netResult": "-16601.78"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "63226.17",
+        "receivables": "0.00",
+        "inventory": "7441.81",
+        "currentTotal": "70667.98",
+        "deposits": "2587.69",
+        "fixedGross": "163000.00",
+        "accumulatedDepreciation": "2857.45",
+        "fixedNet": "160142.55",
+        "other": "0.00",
+        "total": "233398.22"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-16601.78",
+        "other": "0.00",
+        "total": "233398.22"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-10835.39",
+       "investing": "-175938.44",
+       "financing": "250000.00",
+       "netChange": "63226.17",
+       "opening": "0.00",
+       "closing": "63226.17",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 11651,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 2758,
+       "eur": 8252.38,
+       "freight": 0,
+       "avg": 2.9922
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "bulk_oil",
+       "d0": 14714,
+       "unit": "l",
+       "usedPct": 18.7
+      }
+     ],
+     "inventory": {
+      "freshKg": 0,
+      "oilL": 1,
+      "bookEur": 3.95
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 52875.42,
+     "cashEnd": 35468.37,
+     "statements": {
+      "income": {
+       "operatingRevenue": "17941.00",
+       "grants": "0.00",
+       "cogs": "12104.59",
+       "grossMargin": "5836.41",
+       "operatingCosts": "23240.94",
+       "commissions": "0.00",
+       "ebitda": "-17404.53",
+       "depreciation": "2964.55",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-20369.08",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-20369.08",
+       "taxes": "0.00",
+       "netResult": "-20369.08"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "45819.12",
+        "receivables": "0.00",
+        "inventory": "7444.33",
+        "currentTotal": "53263.45",
+        "deposits": "2587.69",
+        "fixedGross": "163000.00",
+        "accumulatedDepreciation": "5822.00",
+        "fixedNet": "157178.00",
+        "other": "0.00",
+        "total": "213029.14"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-36970.86",
+        "other": "0.00",
+        "total": "213029.14"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-17407.05",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "-17407.05",
+       "opening": "63226.17",
+       "closing": "45819.12",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 33357,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 7902,
+       "eur": 17941,
+       "freight": 0,
+       "avg": 2.2704
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "bulk_oil",
+       "d0": 16694,
+       "unit": "l",
+       "usedPct": 47.3
+      }
+     ],
+     "inventory": {
+      "freshKg": 0,
+      "oilL": 3,
+      "bookEur": 6.47
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 35468.37,
+     "cashEnd": 19046.59,
+     "statements": {
+      "income": {
+       "operatingRevenue": "19201.60",
+       "grants": "0.00",
+       "cogs": "12346.18",
+       "grossMargin": "6855.42",
+       "operatingCosts": "23272.21",
+       "commissions": "0.00",
+       "ebitda": "-16416.79",
+       "depreciation": "2973.27",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-19390.06",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-19390.06",
+       "taxes": "0.00",
+       "netResult": "-19390.06"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "29397.34",
+        "receivables": "0.00",
+        "inventory": "7449.32",
+        "currentTotal": "36846.66",
+        "deposits": "2587.69",
+        "fixedGross": "163000.00",
+        "accumulatedDepreciation": "8795.27",
+        "fixedNet": "154204.73",
+        "other": "0.00",
+        "total": "193639.08"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-56360.92",
+        "other": "0.00",
+        "total": "193639.08"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-16421.78",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "-16421.78",
+       "opening": "45819.12",
+       "closing": "29397.34",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 35068,
+     "npcTrades": [
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 8319,
+       "eur": 19201.6,
+       "freight": 0,
+       "avg": 2.3082
+      }
+     ],
+     "offerPools": [],
+     "demandPools": [
+      {
+       "product": "bulk_oil",
+       "d0": 18675,
+       "unit": "l",
+       "usedPct": 44.5
+      }
+     ],
+     "inventory": {
+      "freshKg": 0,
+      "oilL": 6,
+      "bookEur": 11.46
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  },
+  "IND": {
+   "strategy": "Industriale",
+   "seasons": [
+    {
+     "season": 1,
+     "cashStart": 109061.56,
+     "cashEnd": 6011.84,
+     "statements": {
+      "income": {
+       "operatingRevenue": "20207.22",
+       "grants": "0.00",
+       "cogs": "38170.64",
+       "grossMargin": "-17963.42",
+       "operatingCosts": "12651.43",
+       "commissions": "0.00",
+       "ebitda": "-30614.85",
+       "depreciation": "666.68",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-31281.53",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-31281.53",
+       "taxes": "0.00",
+       "netResult": "-31281.53"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "6011.84",
+        "receivables": "0.00",
+        "inventory": "82785.62",
+        "currentTotal": "88797.46",
+        "deposits": "2587.69",
+        "fixedGross": "128000.00",
+        "accumulatedDepreciation": "666.68",
+        "fixedNet": "127333.32",
+        "other": "0.00",
+        "total": "218718.47"
+       },
+       "liabilities": {
+        "tradePayables": "0.00",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "0.00"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-31281.53",
+        "other": "0.00",
+        "total": "218718.47"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-103049.72",
+       "investing": "-140938.44",
+       "financing": "250000.00",
+       "netChange": "6011.84",
+       "opening": "0.00",
+       "closing": "6011.84",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 0,
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 135000,
+       "eur": 114681.26,
+       "freight": 675,
+       "avg": 0.8495
+      },
+      {
+       "side": "sell",
+       "product": "bulk_oil",
+       "qty": 9600,
+       "eur": 20207.22,
+       "freight": 0,
+       "avg": 2.1049
+      }
+     ],
+     "offerPools": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "usedPct": 17.3
+      }
+     ],
+     "demandPools": [
+      {
+       "product": "bulk_oil",
+       "d0": 14714,
+       "unit": "l",
+       "usedPct": 65.2
+      }
+     ],
+     "inventory": {
+      "freshKg": 95000,
+      "oilL": 7,
+      "bookEur": 82785.62
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 2,
+     "cashStart": 6011.84,
+     "cashEnd": 414.62,
+     "statements": {
+      "income": {
+       "operatingRevenue": "0.00",
+       "grants": "0.00",
+       "cogs": "0.00",
+       "grossMargin": "0.00",
+       "operatingCosts": "12639.90",
+       "commissions": "0.00",
+       "ebitda": "-12639.90",
+       "depreciation": "516.68",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-13156.58",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-13156.58",
+       "taxes": "0.00",
+       "netResult": "-13156.58"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "414.62",
+        "receivables": "0.00",
+        "inventory": "88194.73",
+        "currentTotal": "88609.35",
+        "deposits": "2587.69",
+        "fixedGross": "128000.00",
+        "accumulatedDepreciation": "1183.36",
+        "fixedNet": "126816.64",
+        "other": "0.00",
+        "total": "218013.68"
+       },
+       "liabilities": {
+        "tradePayables": "12451.79",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "12451.79"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-44438.11",
+        "other": "0.00",
+        "total": "205561.89"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-5597.22",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "-5597.22",
+       "opening": "6011.84",
+       "closing": "414.62",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 0,
+     "npcTrades": [
+      {
+       "side": "buy",
+       "product": "fresh_oil",
+       "qty": 5000,
+       "eur": 3984.11,
+       "freight": 25,
+       "avg": 0.7968
+      }
+     ],
+     "offerPools": [
+      {
+       "product": "fresh_oil",
+       "o0Kg": 782143,
+       "usedPct": 0.6
+      }
+     ],
+     "demandPools": [],
+     "inventory": {
+      "freshKg": 90000,
+      "oilL": 2409,
+      "bookEur": 88194.73
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    },
+    {
+     "season": 3,
+     "cashStart": 414.62,
+     "cashEnd": 266.44,
+     "statements": {
+      "income": {
+       "operatingRevenue": "0.00",
+       "grants": "0.00",
+       "cogs": "0.00",
+       "grossMargin": "0.00",
+       "operatingCosts": "12549.45",
+       "commissions": "0.00",
+       "ebitda": "-12549.45",
+       "depreciation": "466.68",
+       "disposalGains": "0.00",
+       "disposalLosses": "0.00",
+       "ebit": "-13016.13",
+       "financialCharges": "0.00",
+       "otherNet": "0.00",
+       "preTax": "-13016.13",
+       "taxes": "0.00",
+       "netResult": "-13016.13"
+      },
+      "balanceSheet": {
+       "assets": {
+        "liquidity": "266.44",
+        "receivables": "0.00",
+        "inventory": "88194.73",
+        "currentTotal": "88461.17",
+        "deposits": "2587.69",
+        "fixedGross": "128000.00",
+        "accumulatedDepreciation": "1650.04",
+        "fixedNet": "126349.96",
+        "other": "0.00",
+        "total": "217398.82"
+       },
+       "liabilities": {
+        "tradePayables": "24853.06",
+        "financialDebt": "0.00",
+        "taxPayables": "0.00",
+        "commissionPayables": "0.00",
+        "other": "0.00",
+        "total": "24853.06"
+       },
+       "equity": {
+        "capital": "250000.00",
+        "retainedEarnings": "0.00",
+        "cumulativeResult": "-57454.24",
+        "other": "0.00",
+        "total": "192545.76"
+       },
+       "balanced": true,
+       "difference": "0.00"
+      },
+      "cashFlow": {
+       "operating": "-148.18",
+       "investing": "0.00",
+       "financing": "0.00",
+       "netChange": "-148.18",
+       "opening": "414.62",
+       "closing": "266.44",
+       "reconciled": true
+      }
+     },
+     "harvestedKg": 0,
+     "npcTrades": [],
+     "offerPools": [],
+     "demandPools": [],
+     "inventory": {
+      "freshKg": 90000,
+      "oilL": 2409,
+      "bookEur": 88194.73
+     },
+     "reconciliation": true,
+     "failedChecks": []
+    }
+   ]
+  }
+ },
+ "notes": {
+  "AGR": [],
+  "FRA": [
+   "annata 1: trattamenti rifiutati {\"error\":{\"code\":\"NO_STOCK\",\"message\":\"Materiali insufficienti nel deposito del distretto: CO01, CO0"
+  ],
+  "IND": [
+   "acquisto: Liquidità propria insufficiente",
+   "vendita: OIL_CLASS_NOT_PRICED"
+  ]
+ }
+}

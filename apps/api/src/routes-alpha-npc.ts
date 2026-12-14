@@ -1,0 +1,35 @@
+import { v3522 } from '@olive/database';
+import { DomainError } from '@olive/shared';
+import type { Clock } from '@olive/simulation';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type pg from 'pg';
+import { z } from 'zod';
+
+/**
+ * M12-B01 — Rotte del mercato NPC SPERIMENTALE: registrate soltanto dal server sandbox (`sandbox.ts`), mai dall'API
+ * ordinaria. Il servizio verifica comunque la registrazione del mondo e rifiuta la produzione.
+ */
+export function registerAlphaNpcRoutes(app: FastifyInstance, d: { pool: pg.Pool; clock: Clock; worldId: string }) {
+  const { pool, clock, worldId } = d;
+  async function company(req: FastifyRequest) {
+    const user = (req as unknown as { user: { id: string } | null }).user;
+    if (!user) throw new DomainError('UNAUTHENTICATED', 'Autenticazione richiesta');
+    const companyId = await v3522.companyForUser3522(pool, worldId, user.id);
+    if (!companyId) throw new DomainError('NOT_FOUND', 'Azienda non ancora creata');
+    return companyId;
+  }
+  const key = (req: FastifyRequest) => { const k = req.headers['idempotency-key']; if (typeof k !== 'string' || k.length < 8) throw new DomainError('VALIDATION_ERROR', 'Header idempotency-key obbligatorio'); return k; };
+  const Buy = z.object({ siteId: z.string().uuid(), product: z.enum(['fresh_oil', 'fresh_table']), category: z.string().optional(), kg: z.number().positive(), expectedTotalEur: z.string().optional() });
+  const Sell = z.object({ lotId: z.string().uuid(), quantity: z.number().positive(), expectedTotalEur: z.string().optional() });
+  app.get('/api/v1/alpha/npc-market', async (req) => v3522.npcMarketView(pool, worldId, await company(req), clock.now()));
+  app.post('/api/v1/alpha/npc-market/buy/quote', async (req) => { const b = Buy.parse(req.body); return v3522.npcBuy(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
+  app.post('/api/v1/alpha/npc-market/buy', async (req, reply) => {
+    const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Buy.parse(req.body);
+    const r = await v3522.npcBuy(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
+  });
+  app.post('/api/v1/alpha/npc-market/sell/quote', async (req) => { const b = Sell.parse(req.body); return v3522.npcSell(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });
+  app.post('/api/v1/alpha/npc-market/sell', async (req, reply) => {
+    const companyId = await company(req); await v3522.assertNotOnVacation(pool, companyId, req.method, req.url); const b = Sell.parse(req.body);
+    const r = await v3522.npcSell(pool, { worldId, companyId, ...b, idempotencyKey: key(req), now: clock.now(), commit: true }); return reply.code(r.replay ? 200 : 201).send(r);
+  });
+}

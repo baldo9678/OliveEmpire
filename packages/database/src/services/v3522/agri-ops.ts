@@ -331,6 +331,10 @@ export async function harvestQuote(tx: Tx, worldId: string, companyId: string, r
     if (!pre && cr) {
       kg = cr.harvestableKg; const load = kg / cr.plants;
       Object.assign(detail, { kgTarget: kg, loadKgTree: load, weightG: cr.crop.weightG });
+      // M12-B01: anteprima della classificazione (stima con lo stato colturale attuale; le tranche usano lo stato al momento della raccolta)
+      const est = classifyHarvest(reg, { kg, cultivar: p.cultivar, weightG: cr.crop.weightG, h: cr.input.h, ws: cr.input.ws, methodPenaltyQ: penalty, destination: req.destination });
+      detail.expectedSplit = { tableLarge: est.tableLarge, tableMedium: est.tableMedium, tableSmall: est.tableSmall, oil: est.oil, reject: est.reject, qTable: est.qTable, qOil: est.qOil,
+        minTableWeightG: 1000 / reg.param<number[]>('agriculture.biology.calibre_upper_olives_kg')[8]! };
       if (req.method === 'manual' || req.method === 'electric') {
         const team = req.method === 'manual'
           ? manualTeam(reg, { workers: req.workers ?? 0, ha: Number(p.ha), loadKgTree: load })

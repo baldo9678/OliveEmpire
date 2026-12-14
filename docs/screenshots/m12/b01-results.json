@@ -1,0 +1,90 @@
+[
+ {
+  "check": "clima sintetico dichiarato nel pannello",
+  "ok": true
+ },
+ {
+  "check": "finestre di raccolta visibili (mensa aperta)",
+  "ok": true
+ },
+ {
+  "check": "destinazione Mensa selezionabile e predefinita nella sua finestra",
+  "ok": true
+ },
+ {
+  "check": "anteprima classificazione per calibro nel preventivo",
+  "ok": true
+ },
+ {
+  "check": "preventivo raccolta mensa senza impianti propri",
+  "ok": true
+ },
+ {
+  "check": "raccolta da mensa autorizzata",
+  "ok": true
+ },
+ {
+  "check": "raccolta conclusa con lotti da mensa per calibro",
+  "ok": true
+ },
+ {
+  "check": "massa: raccolto = lotti in campo + scarto di cernita",
+  "ok": true
+ },
+ {
+  "check": "conferimento: lotti raggruppati e motivo esplicito senza sede",
+  "ok": true
+ },
+ {
+  "check": "preventivo vendita NPC del fresco da mensa (≤ Pbase)",
+  "ok": true
+ },
+ {
+  "check": "vendita NPC registrata",
+  "ok": true
+ },
+ {
+  "check": "sede: machines CR",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks silo_block",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks silo_block",
+  "ok": true
+ },
+ {
+  "check": "sede: tanks silo_block",
+  "ok": true
+ },
+ {
+  "check": "conferimento massivo abilitato con sede compatibile",
+  "ok": true
+ },
+ {
+  "check": "massa conservata nel conferimento (trasferiti + rimasti = in campo prima)",
+  "ok": true
+ },
+ {
+  "check": "nessun lotto duplicato (ogni origine trasferita una volta)",
+  "ok": true
+ },
+ {
+  "check": "crivellatura: olive nei silos dopo l'avanzamento",
+  "ok": true
+ },
+ {
+  "check": "riconciliazione contabile",
+  "ok": true
+ },
+ {
+  "check": "mobile: conferimento senza overflow",
+  "ok": true
+ },
+ {
+  "check": "nessun errore JavaScript",
+  "ok": true
+ }
+]
