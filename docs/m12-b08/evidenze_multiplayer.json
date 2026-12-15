@@ -3,12 +3,12 @@
  "balance": "3.5.22.16",
  "scenario": "b07_v1",
  "horecaOffers": {
-  "A": 27,
-  "B": 28,
-  "C": 17
+  "A": 19,
+  "B": 26,
+  "C": 26
  },
  "horecaSharedCustomers": 2,
- "horecaConservationRows": 136,
+ "horecaConservationRows": 135,
  "gdoTender": [
   {
    "company": "B",

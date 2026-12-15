@@ -37,7 +37,10 @@ export function WarehousePage() {
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (sites.error && !sites.data) return <ErrorState message={sites.error.message} onRetry={sites.reload} />;
   if (!sites.data) return <LoadingState label="Carico le sedi" />;
-  if (!sites.data.sites.length) return <EmptyState title="Nessuna sede" kind="no_data" message="Il magazzino è nella sede industriale: acquista o affitta un complesso." cta={{ label: 'Stabilimenti', href: '/stabilimenti/immobili' }} />;
+  if (!sites.data.sites.length) return (
+    <div className="oe-stack"><div className="oe-page-head"><div><h1>Magazzino</h1><p className="oe-meta">Scorte dell’azienda: depositi agricoli e, dopo l’acquisto di una sede, magazzini industriali.</p></div></div>
+      <CentralStock key={ver} />
+      <EmptyState title="Nessuna sede industriale" kind="no_data" message="Olio, semilavorati e confezionati stanno nel magazzino di una sede: acquista o affitta un complesso." cta={{ label: 'Stabilimenti', href: '/stabilimenti/immobili' }} /></div>);
   const d = inv.data;
   const rows = (d?.lots ?? []).filter((l) => !filter || l.product === filter);
   return (

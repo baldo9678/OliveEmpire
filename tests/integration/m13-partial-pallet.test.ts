@@ -63,9 +63,14 @@ describe('M13 — spedizione dei gruppi HoReCa incompleti alla chiusura della fi
     const price = (cr.consumer.diretta * channelWtpFactor(reg, 'Ristorante')! * 0.8).toFixed(4);
     expect((await post(B, '/api/v1/commercial/catalog/items', { referenceKey: REF, status: 'active', unitPriceEur: price, channels: ['HoReCa'] })).statusCode).toBeLessThan(300);
     // campagna piccola: pochi clienti, volume totale sotto un pallet (160 confezioni da 5 L)
-    const pv = (await post(B, '/api/v1/commercial/campaigns/leads/preview', { district: D_, budgetEur: 1500 })).json() as { plan: { spendEur: number } };
-    const camp = (await post(B, '/api/v1/commercial/campaigns/leads', { district: D_, budgetEur: 1500, expectedSpendEur: pv.plan.spendEur.toFixed(2) })).json() as { clients: number };
-    expect(camp.clients).toBeGreaterThan(0);
+    // la conversione dei lead è un'estrazione deterministica per azienda: se una campagna piccola non porta clienti se ne ripete una
+    let clients = 0;
+    for (let i = 0; i < 6 && clients === 0; i++) {
+      const pv = (await post(B, '/api/v1/commercial/campaigns/leads/preview', { district: D_, budgetEur: 1500 })).json() as { plan: { spendEur: number } };
+      const camp = (await post(B, '/api/v1/commercial/campaigns/leads', { district: D_, budgetEur: 1500, expectedSpendEur: pv.plan.spendEur.toFixed(2) })).json() as { clients?: number };
+      clients += camp.clients ?? 0;
+    }
+    expect(clients).toBeGreaterThan(0);
     await goTo(nowH + 24.1);
     const offers = await many<{ id: string; units: number }>(pool, `SELECT id, units FROM com_b2b_orders WHERE company_id = $1 AND status = 'offered'`, [B.companyId]);
     expect(offers.length).toBeGreaterThan(0);
@@ -93,5 +98,26 @@ describe('M13 — spedizione dei gruppi HoReCa incompleti alla chiusura della fi
     expect(after.every((r) => r.status === 'collected')).toBe(true);
     const rec = ((await app.inject({ method: 'GET', url: '/api/v1/finance/reconciliation', headers: auth(B.token) })).json() as { checks: Array<{ ok: boolean }> }).checks.filter((x) => !x.ok);
     expect(rec).toEqual([]);
+  });
+
+  it('P1-P3: magazzino centralizzato e assistente industriale rispondono (sola lettura) con scorte e lotti reali', async () => {
+    const A = await player();
+    await fixtureTins(A, 50);
+    const c = (await app.inject({ method: 'GET', url: '/api/v1/warehouse/central', headers: auth(A.token) }));
+    expect(c.statusCode).toBe(200);
+    const cj = c.json() as { sites: Array<{ lots: Array<{ product: string; category: string }> }>; materials: unknown[] };
+    expect(cj.sites.length).toBe(1);
+    expect(cj.sites[0]!.lots.some((l) => l.product === 'OIL')).toBe(true);
+    const a = await app.inject({ method: 'GET', url: '/api/v1/industry/assistant', headers: auth(A.token) });
+    expect(a.statusCode).toBe(200);
+    const aj = a.json() as { sites: Array<{ families: unknown[]; tanks: unknown[]; waiting: unknown[]; blocks: string[]; economicLoss: { status: string } }> };
+    expect(aj.sites.length).toBe(1);
+    expect(aj.sites[0]!.families.length).toBe(2);
+    expect(aj.sites[0]!.economicLoss.status).toBe('unavailable'); // DEC-244-Q aperto: nessuna stima inventata
+    // l'assistente non scrive: le scorte restano identiche
+    const before = await one<{ q: string }>(pool, `SELECT sum(quantity)::text q FROM inventory_lots WHERE company_id = $1`, [A.companyId]);
+    await app.inject({ method: 'GET', url: '/api/v1/industry/assistant', headers: auth(A.token) });
+    const after = await one<{ q: string }>(pool, `SELECT sum(quantity)::text q FROM inventory_lots WHERE company_id = $1`, [A.companyId]);
+    expect(after.q).toBe(before.q);
   });
 });

@@ -262,7 +262,7 @@ export async function siteInventory(q: Queryable, worldId: string, companyId: st
  * (depositi agricoli dei distretti). Nessun secondo sistema di inventario né scritture.
  */
 export async function centralWarehouse(q: Queryable, worldId: string, companyId: string, now: Date) {
-  const sites = await many<{ id: string }>(q, `SELECT id FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY created_at, id`, [companyId]);
+  const sites = await many<{ id: string }>(q, `SELECT id FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY acquired_at, id`, [companyId]);
   const inv = [];
   for (const s of sites) inv.push(await siteInventory(q, worldId, companyId, s.id, now));
   const mat = await materialStock(q, companyId);

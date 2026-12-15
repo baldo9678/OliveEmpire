@@ -542,3 +542,7 @@ Il dettaglio resta in UX_Registry.json. Aggiornare insieme al registro solo i ca
 | DEC-239 | 2026-12-08 | Premium: programmazione di trattamenti e potature delle annate successive entro l'orizzonte, stessi costi; raccolte, irrigazione e industria esclusi | `docs/M11_S02_Decisioni_e_Proposte.md` | Da approvare | Reversibile |
 | DEC-240 | 2026-12-08 | Fido: scadenza a +24 h dall'innesco con evento dedicato; `CHOICE_EXPIRED`; conversione automatica idempotente; utilizzato zero = nessun piano; lock cassa → fido | `docs/M11_S02_Decisioni_e_Proposte.md` | Da approvare | Reversibile |
 | DEC-241 | 2026-12-08 | Proposta di liquidazione delle aziende inattive in tre fasi e per categoria, decisioni L-1…L-13 | `docs/M11_S02_Decisioni_e_Proposte.md` | Da esaminare (nessuna implementazione) | — |
+
+
+## M13-PLAYABLE (2026-12-15)
+- Baseline f23c4bb → HoReCa sotto pallet (scenario `m13_v1`, migrazione 0068), magazzino centralizzato, assistente agronomico, assistente industriale (UX-B07-01 parziale: perdita in euro non determinabile, DEC-244-Q aperta). P4 dashboard rinviata. Report: `docs/M13_Report.md`. Prove: `docs/test-evidence/m13/`. Browser `e2e-m13` 28/28. Prossima slice: nessuna proposta; attendere decisioni del proprietario.

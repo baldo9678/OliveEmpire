@@ -30,7 +30,7 @@
    "blocked": null,
    "tanks": [
     {
-     "locationId": "168e1517-2f34-4477-816d-fabd443abefa",
+     "locationId": "058b69a1-9aea-4174-b9da-b0d9127d6b37",
      "kg": 1500
     }
    ],
@@ -195,8 +195,8 @@
  },
  "nrv": {
   "adjustment": {
-   "id": "fc02f9ed-875c-4bd0-a11e-54ce054184e2",
-   "lotId": "7ead45a4-faed-43bc-a109-dd70cbd92b26",
+   "id": "e66445c1-ecc3-4fa0-b820-2de8a0283581",
+   "lotId": "34f577ba-9922-4ad1-a994-a00fa4f87a26",
    "season": 3,
    "kind": "writedown",
    "kindLabel": "svalutazione",

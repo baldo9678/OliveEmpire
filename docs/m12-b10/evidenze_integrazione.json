@@ -56,7 +56,7 @@
   "privateLabel": {
    "reference": 56.0638,
    "bid": {
-    "company_id": "fefe150a-b398-4964-abcf-10fbfd62c0b7",
+    "company_id": "906104d2-b236-45f5-8b86-e0ad3e49bf13",
     "unit_price_eur": "50.4574",
     "eligible": true,
     "score": "87.5000",
@@ -144,6 +144,54 @@
     "agentRate": 0.02,
     "amount": "971.06",
     "channel": "24.28",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "809.21",
+    "channel": "20.23",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "1025.00",
+    "channel": "25.63",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "647.37",
+    "channel": "16.18",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "809.21",
+    "channel": "20.23",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "539.48",
+    "channel": "13.49",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "539.48",
+    "channel": "13.49",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "431.58",
+    "channel": "10.79",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "269.74",
+    "channel": "6.74",
     "agentExtra": "0.00"
    }
   ],
