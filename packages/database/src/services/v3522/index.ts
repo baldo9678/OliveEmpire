@@ -112,7 +112,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONS_BOARD_INACTIVITY: async ({ tx, event, logicalNow }) => { await councillorActivityCheck(tx, String(event.payload.memberId), logicalNow); },
     CONS_ELECTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeElection(tx, String(event.payload.electionId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
-    B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
+    B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready' || r?.status === 'partial_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
     CONTAINER_RETURN_ARRIVAL: async ({ tx, event, logicalNow }) => { await containerReturnArrived(tx, String(event.payload.returnId), logicalNow); },
     SITE_TRANSFER_ARRIVAL: async ({ tx, event, logicalNow }) => { await siteTransferArrival(tx, String(event.payload.transferId), logicalNow); },
     AGENT_PROSPECT: async ({ tx, event, logicalNow }) => { await agentProspect(tx, event.payload as { agentId: string; periodNo: number; idx: number }, logicalNow); },

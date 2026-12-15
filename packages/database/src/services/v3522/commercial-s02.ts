@@ -14,6 +14,7 @@ import { receivablesView } from './receivables';
 import { consumeDemand } from './customers';
 import { joinAggregation } from './receivables';
 import { b2bAlphaActive, b2bLocalDispatch } from './b2b-pipeline';
+import { freightQuote } from './freight';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
@@ -123,6 +124,15 @@ async function coverageOf(q: Queryable, companyId: string): Promise<Map<string, 
   return new Map(rows.map((r) => [r.order_id, Number(r.qty)]));
 }
 
+/** M13: costo di trasporto a carico del compratore (tariffa minima del pallet equivalente) mostrato già in offerta. */
+function freightInfo(w: WorldV3522, o: { reference_key: string; units: number; district_id: string }) {
+  const per = packFormat(w.reg, o.reference_key.split('|')[4]!)?.unita_pallet ?? 0;
+  if (!per || o.units >= per) return { freightEur: null, freightNote: null as string | null };
+  const f = freightQuote(w, { kind: 'pallets', fromDistrict: o.district_id, toDistrict: o.district_id, palletEq: 1, purpose: 'sale' });
+  const partial = Number(w.alpha?.partialPallet ?? 0) === 1;
+  return { freightEur: f.ok ? f.eur.toFixed(2) : null, freightNote: f.ok ? `${partial ? 'Sotto pallet: parte alla chiusura della finestra di 24 h anche se incompleto. ' : ''}Trasporto a carico del cliente, tariffa minima di 1 pallet equivalente: ${f.eur.toFixed(2)} €. Nessuna penale per il pallet incompleto.` : f.reason };
+}
+
 export async function b2bView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const rows = await many<OrderRow & { customer_type: string; district_id: string }>(q, `SELECT ${ORDER_COLS.split(', ').map((c) => `o.${c}`).join(', ')}, c.customer_type, c.district_id
@@ -134,7 +144,7 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     const delayH = (now.getTime() - o.due_at.getTime()) / 3_600_000;
     return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits,
       unitPriceEur: o.unit_price_eur, valueEur: (Number(o.unit_price_eur) * o.units).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: o.due_at.toISOString(),
-      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null };
+      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null, ...freightInfo(w, o) };
   };
   return {
     offers: rows.filter((o) => o.status === 'offered').map(dto),

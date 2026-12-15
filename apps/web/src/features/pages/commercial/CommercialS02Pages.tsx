@@ -75,7 +75,7 @@ export function CrmPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
-interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null }
+interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null; freightEur?: string | null; freightNote?: string | null }
 interface B2B { aggregation: { windowH: number }; receivables: { openEur: string; openCommissionEur: string; openNetExpectedEur: string; rows: Array<{ id: string; channel: string; amountEur: string; commissionRate: number | null; commissionEur: string | null; netExpectedEur: string | null; netCollectedEur: string | null; issuedAt: string; dueAt: string; status: string }> }; offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
 const refLabel = (k: string) => k.split('|').join(' · ');
 export function B2BPage() {
@@ -104,8 +104,8 @@ export function B2BPage() {
     { key: 'c', header: 'Cliente', render: (o: Order) => `${o.customerType} · ${o.district}` }, { key: 'r', header: 'Referenza', render: (o: Order) => refLabel(o.referenceKey) },
     { key: 'q', header: 'Richiesto · riservato', align: 'right' as const, render: (o: Order) => `${fmt(o.units)} · ${fmt(o.reservedUnits)} pz` },
     { key: 'v', header: 'Valore', align: 'right' as const, render: (o: Order) => <Money value={o.valueEur} /> }, { key: 'm', header: 'Qmin', align: 'right' as const, render: (o: Order) => (o.qMin === null ? '—' : fmt(o.qMin, 1)) },
-    { key: 'd', header: 'Consegna', render: (o: Order) => `${when(o.dueAt)}${o.penaltyFractionNow > 0 ? ` · ritardo, penalità ${pct(o.penaltyFractionNow, 0)}` : ''}` },
-    { key: 'g', header: 'Aggregazione', render: (o: Order) => (o.aggregationStatus === null ? '—' : o.aggregationStatus === 'open' ? `finestra fino a ${when(o.windowEndsAt!)}` : o.aggregationStatus === 'pallet_ready' ? 'pallet pronto' : 'sotto pallet, in attesa') },
+    { key: 'd', header: 'Consegna', render: (o: Order) => `${when(o.dueAt)}${o.freightNote ? ` · ${o.freightNote}` : ''}${o.penaltyFractionNow > 0 ? ` · ritardo, penalità ${pct(o.penaltyFractionNow, 0)}` : ''}` },
+    { key: 'g', header: 'Aggregazione', render: (o: Order) => (o.aggregationStatus === null ? '—' : o.aggregationStatus === 'open' ? `finestra fino a ${when(o.windowEndsAt!)}` : o.aggregationStatus === 'pallet_ready' ? 'pallet pronto' : o.aggregationStatus === 'partial_ready' ? 'parte incompleto (tariffa minima)' : 'sotto pallet, in attesa') },
     { key: 's', header: 'Stato', render: (o: Order) => (o.status === 'covered' ? <StatusLabel state="locked" label="Coperto, partenza bloccata" reason={o.blockedReason ?? undefined} /> : o.status === 'accepted' ? <StatusLabel state="running" label="In copertura" /> : <StatusLabel state="ready" label={o.status === 'offered' ? 'Offerta' : o.status} />) },
     { key: 'a', header: '', render: (o: Order) => actions(o, d.queue.indexOf(o)) },
   ];

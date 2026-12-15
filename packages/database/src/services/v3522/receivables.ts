@@ -197,7 +197,9 @@ export async function closeAggregation(tx: Tx, companyId: string, group: string,
   // pallet equivalenti: Σ confezioni / confezioni per pallet di ciascun formato (gruppo a referenza unica: identico a prima)
   const pe = rows.reduce((a, r) => a + r.units / packFormat(w.reg, r.reference_key.split('|')[4]!)!.unita_pallet, 0);
   const units = rows.reduce((a, r) => a + r.units, 0);
-  const status = pe >= 1 - 1e-9 ? 'pallet_ready' : 'below_pallet';
+  // M13: con `partialPallet` il gruppo incompleto parte alla chiusura (tariffa minima del pallet equivalente a carico del compratore, nessuna penale)
+  const partial = Number(w.alpha?.partialPallet ?? 0) === 1;
+  const status = pe >= 1 - 1e-9 ? 'pallet_ready' : partial ? 'partial_ready' : 'below_pallet';
   await tx.query(`UPDATE com_b2b_orders SET aggregation_status = $4 WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open'`, [companyId, group, windowEndsAt, status]);
   return { status, units };
 }

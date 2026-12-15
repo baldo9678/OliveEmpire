@@ -38,6 +38,8 @@ export interface AlphaNpcParams {
   privateAcquisition?: number;
   /** DEC-261 (a) lead non convertito libera la capienza; (c) pallet misto HoReCa (1 = attive). */
   leadLostFrees?: number; mixedPallet?: number;
+  /** M13: gruppo HoReCa incompleto spedito alla chiusura della finestra, tariffa minima a carico del compratore (1 = attiva). */
+  partialPallet?: number;
   /** DEC-253 e DEC-260 (ordini HoReCa, partenza e arrivo nel distretto) e DEC-251 (riferimento al consumo). */
   b2b?: number; cref?: number;
   /** M12-B07-B N6: fasce qualitative dello sfuso NPC (1 = attive) e quote del tetto unico (Standard/Selezione/Premium). */
@@ -178,3 +180,6 @@ export function lampanteNfPrice(reg: BalanceRegistry, cultivar: string): Decimal
 }
 /** DEC-244-Q: P = P_ref × n(Q)/n(85), nodi del fresco da mensa; una sola volta (il pass-through usa la quotazione senza qualità). */
 export function tableSemiQualityFactor(reg: BalanceRegistry, q: number): number { return freshQualityMultiplier(reg, q); }
+
+/** M13-PLAYABLE: b10_v1 + spedizione dei gruppi HoReCa sotto pallet (tariffa minima a carico del compratore); solo sandbox. */
+ALPHA_NPC_SCENARIOS.m13_v1 = { ...ALPHA_NPC_SCENARIOS.b10_v1!, partialPallet: 1, scenario: 'm13_v1' };

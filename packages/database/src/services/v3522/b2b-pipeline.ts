@@ -187,7 +187,7 @@ export async function b2bLocalDispatch(tx: Tx, w: WorldV3522, companyId: string,
       WHERE o.company_id = $1 AND o.status = 'covered' ORDER BY o.priority`, [companyId]);
   const out: string[] = [];
   for (const o of rows) {
-    if (o.sub_pallet && o.aggregation_status !== 'pallet_ready') continue;
+    if (o.sub_pallet && o.aggregation_status !== 'pallet_ready' && o.aggregation_status !== 'partial_ready') continue;
     const sites = await many<{ d: string }>(tx, `SELECT DISTINCT s.district_id AS d FROM inventory_reservations r JOIN inventory_lots l ON l.id = r.lot_id JOIN storage_locations sl ON sl.id = l.location_id JOIN ind_sites s ON s.id = sl.site_ref
        WHERE r.company_id = $1 AND r.source_type = 'b2b_order' AND r.state = 'active' AND split_part(r.source_id, '#', 1) = $2`, [companyId, o.id]);
     if (!sites.length || sites.some((s) => s.d !== o.customer_district)) {
