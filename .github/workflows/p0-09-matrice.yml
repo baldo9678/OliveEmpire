@@ -177,6 +177,6 @@ jobs:
         run: |
           d=risultati/run-${{ github.run_id }}
           mkdir -p $d && cp -r out/* $d/ 2>/dev/null || true
-          [ -d out/osrm-raw ] && tar czf $d/osrm-raw.tgz -C out osrm-raw && rm -rf $d/osrm-raw
+          [ -d out/osrm-raw ] && tar czf - -C out osrm-raw | split -b 90m -d - $d/osrm-raw.tgz.part- && rm -rf $d/osrm-raw  # limite GitHub 100 MB per file: ricomporre con cat osrm-raw.tgz.part-* > osrm-raw.tgz
           git config user.name "p0-09-bot"; git config user.email "actions@users.noreply.github.com"
           git add $d && git commit -m "P0-09: risultati dell'esecuzione ${{ github.run_id }} (da validare, non importati nel Balance)" && git push origin HEAD:p0-09-calcolo || echo "nessun risultato da pubblicare" 
