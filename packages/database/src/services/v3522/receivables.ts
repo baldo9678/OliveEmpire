@@ -29,6 +29,12 @@ import { consumeReservedLot } from './reservations';
  */
 const money = (d: Decimal) => toMoneyString(d);
 const H = 3_600_000;
+/** M12-B09: agente che ha acquisito il cliente, se in servizio all'istante (attivo, in preavviso, o cessato dopo l'istante). */
+async function agentOf(tx: Tx, companyId: string, customerId: string, at: Date): Promise<{ id: string; commission: number } | null> {
+  const r = await maybeOne<{ id: string; commission: string; status: string; ended_at: Date | null }>(tx, `SELECT a.id, a.commission::text, a.status, a.ended_at FROM com_crm_entries e JOIN com_agents a ON a.id = e.agent_id WHERE e.company_id = $1 AND e.customer_id = $2`, [companyId, customerId]);
+  if (!r || (r.status === 'ended' && (!r.ended_at || r.ended_at.getTime() <= at.getTime()))) return null;
+  return { id: r.id, commission: Number(r.commission) };
+}
 export const RECEIVABLE_ACCOUNT = '1100'; const REVENUE = '4200'; const COGS = '5000';
 /** DEC-124: commissioni commerciali di canale, costo separato (codice legacy «Commissioni di mercato»). */
 export const COMMISSION_ACCOUNT = '5450';
@@ -60,10 +66,13 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   const termKey = B2B_CHANNEL_TERMS[o.channel];
   if (!termKey) throw new DomainError('VALIDATION_ERROR', `Termine d'incasso non definito per il canale ${o.channel}`);
   const dueAt = new Date(at.getTime() + Math.round(paymentTermRealH(w.reg, termKey) * H));
-  const rate = channelCommissionRate(w.reg, o.channel);
+  // M12-B09 A5: cliente acquisito da un agente in servizio → commissione dell'agente sull'incasso; per l'HoReCa sostituisce la
+  // commissione d'agente di canale (`HoReCa_agent`), così la fee non si duplica (Master §10). GDO/PL: la commissione di canale resta.
+  const ag = await agentOf(tx, o.company_id, o.customer_id, at);
+  const rate = ag && o.channel === 'HoReCa' ? 0 : channelCommissionRate(w.reg, o.channel);
   const commission = revenue.times(rate).toDecimalPlaces(2);
-  const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur, commission_accrued_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission)]);
+  const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur, commission_accrued_at, agent_id, agent_commission_rate)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7,$11,$12) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission), ag?.id ?? null, ag?.commission ?? null]);
   // competenza: la commissione è un costo dello stesso periodo del ricavo, con obbligazione verso il canale fino all'incasso
   if (commission.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: ev, postingKey: 'commission', effectiveAt: at, description: `Commissione di canale maturata (${o.channel}, ${(rate * 100).toLocaleString('it-IT')}%)`,
     lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(commission) }, { accountCode: COMMISSION_PAYABLE_ACCOUNT, credit: money(commission) }] });
@@ -116,6 +125,15 @@ export async function collectReceivable(tx: Tx, receivableId: string, at: Date):
   await postEntry(tx, { companyId: r.company_id, eventId: `receivable:${r.id}`, postingKey: 'collect', effectiveAt: at, description: `Incasso credito verso cliente alla scadenza (${r.channel})`,
     lines: [{ accountCode: ACCOUNT.CASH, debit: money(net) }, ...(commission.gt(0) ? [{ accountCode: r.accrued ? COMMISSION_PAYABLE_ACCOUNT : COMMISSION_ACCOUNT, debit: money(commission) }] : []), { accountCode: RECEIVABLE_ACCOUNT, credit: r.amount_eur }] });
   await tx.query(`UPDATE com_receivables SET status = 'collected', collected_at = $2, net_collected_eur = $3 WHERE id = $1`, [r.id, at, money(net)]);
+  // M12-B09 A5: commissione dell'agente sul valore effettivamente incassato, una sola volta, se l'agente è ancora in servizio
+  const ag = await maybeOne<{ agent_id: string | null; rate: string | null; done: string | null; customer_id: string }>(tx, 'SELECT agent_id, agent_commission_rate::text AS rate, agent_commission_eur::text AS done, customer_id FROM com_receivables WHERE id = $1', [r.id]);
+  if (ag?.agent_id && ag.rate !== null && ag.done === null) {
+    const live = await agentOf(tx, r.company_id, ag.customer_id, at);
+    const fee = live && live.id === ag.agent_id ? D(r.amount_eur).times(ag.rate).toDecimalPlaces(2) : D(0);
+    await tx.query('UPDATE com_receivables SET agent_commission_eur = $2 WHERE id = $1', [r.id, money(fee)]);
+    if (fee.gt(0)) await postEntry(tx, { companyId: r.company_id, eventId: `receivable-agent:${r.id}`, postingKey: 'agent_commission', effectiveAt: at, description: `Commissione dell’agente sul valore incassato (${(Number(ag.rate) * 100).toLocaleString('it-IT')}%)`,
+      lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(fee) }, { accountCode: ACCOUNT.CASH, credit: money(fee) }] });
+  }
   await repayFromCollection(tx, { companyId: r.company_id, collectedEur: net, ref: `receivable:${r.id}`, at }); // MIG-DISC-31: rientro automatico del fido
   return true;
 }

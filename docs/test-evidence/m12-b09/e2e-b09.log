@@ -1,0 +1,22 @@
+PASS scenario del mondo b09_v1: agenti e fiere attivi
+PASS sede in affitto (API reale)
+PASS CRM: sezione agenti N11-A presente, piano d’organico solo indicativo
+PASS anteprima: copertura geografica esplicita (nessuna copertura inesistente)
+PASS tipi esteri non selezionabili
+PASS agente Locale in servizio (DB)
+PASS fiere estere bloccate nel calendario
+PASS iscrizione registrata e stand pagato
+PASS Key Account GDO assunto dall’interfaccia
+PASS addebiti: fissi agenti 1.000 + 15.000 e stand 750 (più eventuali costi di gestione)
+PASS fiera svolta all’apertura: prospect entro il pianificato
+PASS prospect degli agenti distribuiti nel periodo (nessuna generazione immediata)
+PASS nessun cliente duplicato nel CRM
+NOTE nessuna gara aperta dai prospect del Key Account in questo seme: l'anteprima del rischio E1 è verificata nei test d'integrazione (m12-b09)
+PASS T1: scheda presente; con una sola sede il requisito è esplicito
+PASS mobile 390: CRM e agenti senza scorrimento orizzontale
+PASS mobile 390: dialogo fiere senza scorrimento orizzontale
+PASS mobile 390: contenitori senza scorrimento orizzontale
+PASS nessun errore JavaScript nelle pagine
+
+RISULTATO 18/18
+exit 0

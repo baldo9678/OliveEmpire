@@ -97,7 +97,7 @@ describe('M07-S03 — funzioni pure fiere e certificazioni', async () => {
   const { loadBalance: lb } = await import('@olive/balance/v3522');
   const r = lb();
   it('stand, BIO, DOP e certificazioni astratte dal registro', () => {
-    expect(s.fairQuote(r, 'HoReCa', 3)).toMatchObject({ standEur: 15000, prospectFactor: 4, conversionRelative: 0.1, prospects: { min: 120, max: 320 } });
+    expect(s.fairQuote(r, 'HoReCa', 3)).toMatchObject({ standEur: 15000, prospectFactor: 4, conversionRelative: 0.1, prospects: { min: 55, max: 55, planned: 55 } }); // M12-B09 F4: 30 + (80 − 30) × (4 − 1)/6 = 55 (prima: intervallo × fattore)
     expect(() => s.fairQuote(r, 'HoReCa', 5)).toThrow();
     expect(s.bioQuote(r, 25)).toEqual({ conversionAnnate: 3, initialEur: 1750, annualEur: 1050 });
     const ok = s.dopCheck(r, { productiveAnnate: 5, qualityLookback: [92, 91, 95], rep: 80, blend: false, ha: 10 });

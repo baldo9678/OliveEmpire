@@ -48,6 +48,8 @@ export interface AlphaNpcParams {
   satisfaction?: number; b2bShipDeadlineH?: number; b2bFailureAfterH?: number;
   /** M12-B07-B N9: gare e contratti GDO/PL (1 = attivi), consegne per annata (4) e intervallo (42 h). */
   gdoContracts?: number; gdoDeliveries?: number; gdoDeliveryIntervalH?: number;
+  /** M12-B09 N11-A/N11-F: agenti e fiere (1 = attivi) e calendario sperimentale delle fiere (ore dall'inizio dell'annata). */
+  agents?: number; fairs?: number; fairWindows?: Record<string, [number, number]>;
 }
 /** Valori approvati per l'alpha privata (2026-12-08) e scenari alternativi documentati (A01/A02). */
 export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
@@ -61,6 +63,10 @@ export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
   /** M12-B07-B: b05_v1 + deliberazioni B07-A approvate (N1, N1-bis, N6, N8, N9, N10); sperimentali, solo sandbox. */
   b07_v1: { k: 1.0, f: 0.10, m: 1.0, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02, bulkOffer: 1, intraDistrictBand: 1, privateAcquisition: 1, leadLostFrees: 1, mixedPallet: 1, b2b: 1, cref: 1,
     bulkBands: 1, bandStandard: 0.40, bandSelezione: 0.45, bandPremium: 0.15, ecommerceShare: 0.30, satisfaction: 1, b2bShipDeadlineH: 72, b2bFailureAfterH: 48, gdoContracts: 1, gdoDeliveries: 4, gdoDeliveryIntervalH: 42, scenario: 'b07_v1' },
+  /** M12-B09: b07_v1 + N11-A agenti e N11-F fiere (calendario F1 sperimentale); solo sandbox. */
+  b09_v1: { k: 1.0, f: 0.10, m: 1.0, lambda: 0.25, lambdaSemi: 0.25, freshBasis: 'npc', bulkBidDiscount: 0.05, lambdaNF: 0.02, bulkOffer: 1, intraDistrictBand: 1, privateAcquisition: 1, leadLostFrees: 1, mixedPallet: 1, b2b: 1, cref: 1,
+    bulkBands: 1, bandStandard: 0.40, bandSelezione: 0.45, bandPremium: 0.15, ecommerceShare: 0.30, satisfaction: 1, b2bShipDeadlineH: 72, b2bFailureAfterH: 48, gdoContracts: 1, gdoDeliveries: 4, gdoDeliveryIntervalH: 42,
+    agents: 1, fairs: 1, fairWindows: { Regionale: [12, 36], HoReCa: [36, 60], 'Agroalimentare nazionale': [60, 84], 'Salone EVO': [84, 108], 'Private Label': [108, 132], Internazionale: [132, 156], 'Expo globale': [132, 156] }, scenario: 'b09_v1' },
 };
 export type AlphaNpcProduct = 'fresh_oil' | 'fresh_table' | 'bulk_oil' | 'table_semi' | 'lampante_nf';
 /**

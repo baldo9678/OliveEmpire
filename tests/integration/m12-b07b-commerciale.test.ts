@@ -219,8 +219,8 @@ describe('M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10
       }
       const over = (await post(B, `/api/v1/commercial/gdo/tenders/${t.id}/bids/preview`, { referenceKey: TIN, unitPriceEur: Number((ref * 1.05).toFixed(4)) })).json() as { preview: { eligible: boolean; reasons: string[] } };
       expect(over.preview.eligible).toBe(false); expect(over.preview.reasons.join(';')).toMatch(/GDO_ref/);
-      expect((await post(B, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.95).toFixed(4)) })).statusCode).toBe(201);
-      const eb = await post(E, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.80).toFixed(4)) });
+      expect((await post(B, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.95).toFixed(4)), confirmRisk: true })).statusCode).toBe(201);
+      const eb = await post(E, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.80).toFixed(4)), confirmRisk: true });
       expect(eb.statusCode).toBe(409); expect(eb.body).toMatch(/Reputazione/);
       // gara con unico offerente non ammissibile: E inserisce l'offerta, poi la verifica alla chiusura la esclude (fixture: offerta registrata prima
       // della verifica, per collaudare che la chiusura ricontrolli i requisiti anche senza concorrenza)
@@ -266,7 +266,7 @@ describe('M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10
       await pool.query(`UPDATE inventory_lots SET attributes = jsonb_set(attributes, '{reference}', to_jsonb($2::text)) WHERE company_id = $1 AND attributes->>'reference' = 'FIXTURE-HOLD'`, [B.companyId, TIN]);
       const t = await tenderFor('IT-NOCELLARA-01', 'GDO', (await many<{ customer_id: string }>(pool, 'SELECT customer_id FROM com_gdo_tenders')).map((x) => x.customer_id));
       const ref = (crefFor(reg, TIN) as { gdo: { referenceEur: number } }).gdo.referenceEur;
-      const bid = await post(B, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.9).toFixed(4)) });
+      const bid = await post(B, `/api/v1/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.9).toFixed(4)), confirmRisk: true });
       if (bid.statusCode !== 201) { evidence.withdraw = { skipped: bid.body }; return; }
       const closeAt = (await one<{ c: Date }>(pool, 'SELECT closes_at AS c FROM com_gdo_tenders WHERE id = $1', [t.id])).c;
       // la chiusura e l'apertura della prima consegna cadono nello stesso istante: si avanza fino alla chiusura soltanto

@@ -1,0 +1,104 @@
+oe_id,schermata_registro,percorso_previsto_registro,percorso_file_presente,affidabilita,nota
+OE-001,Dashboard,references/ux/OE-001.png,,mancante,nessun file: si usa il contratto UX
+OE-002,Uliveti,references/ux/OE-002.png,,mancante,nessun file: si usa il contratto UX
+OE-003,Stabilimenti,references/ux/OE-003.png,,mancante,nessun file: si usa il contratto UX
+OE-004,Magazzino,references/ux/OE-004.png,,mancante,nessun file: si usa il contratto UX
+OE-005,Mercato,references/ux/OE-005.png,,mancante,nessun file: si usa il contratto UX
+OE-006,Commerciale,references/ux/OE-006.png,,mancante,nessun file: si usa il contratto UX
+OE-007,Finanza,references/ux/OE-007.png,,mancante,nessun file: si usa il contratto UX
+OE-008,Ricerca & Sviluppo,references/ux/OE-008.png,references/ux_import/Centro Ricerche dell’Impero Olivicolo.png,probabile,associazione probabile: da confermare
+OE-009,Consorzio,references/ux/OE-009.png,,mancante,nessun file: si usa il contratto UX
+OE-010,Mappa dei distretti,references/ux/OE-010.png,,mancante,nessun file: si usa il contratto UX
+OE-011,Acquisto terreni,references/ux/OE-011.png,,mancante,nessun file: si usa il contratto UX
+OE-012,Cartella agronomica,references/ux/OE-012.png,references/ux_import/Cartella agronomica di Olive Empire.png,certa,
+OE-013,Trattamenti cumulativi,references/ux/OE-013.png,,mancante,nessun file: si usa il contratto UX
+OE-014,Parco macchine agricolo,references/ux/OE-014.png,,mancante,nessun file: si usa il contratto UX
+OE-015,Raccolta,references/ux/OE-015.png,,mancante,nessun file: si usa il contratto UX
+OE-016,Acquisto e ampliamento stabilimenti,references/ux/OE-016.png,,mancante,nessun file: si usa il contratto UX
+OE-017,Layout interno stabilimento,references/ux/OE-017.png,,mancante,nessun file: si usa il contratto UX
+OE-018,Acquisto e upgrade macchinari,references/ux/OE-018.png,,mancante,nessun file: si usa il contratto UX
+OE-019,Silos e maturazione,references/ux/OE-019.png,,mancante,nessun file: si usa il contratto UX
+OE-020,Cisterne e conservazione,references/ux/OE-020.png,,mancante,nessun file: si usa il contratto UX
+OE-021,Laboratorio blend,references/ux/OE-021.png,,mancante,nessun file: si usa il contratto UX
+OE-022,Configurazione confezionamento,references/ux/OE-022.png,references/ux_import/Configurazione confezionamento Olive Empire.png,certa,
+OE-023,Marketplace P2P,references/ux/OE-023.png,,mancante,nessun file: si usa il contratto UX
+OE-024,Aste degli asset,references/ux/OE-024.png,references/ux_import/Asta del trattore compatto John Deere.png,duplicato,variante R1: scelta del progettista; file non rinominato
+OE-024,Aste degli asset,references/ux/OE-024.png,references/ux_import/Asta del trattore in Olive Empire.png,duplicato,variante R1: scelta del progettista; file non rinominato
+OE-024,Aste degli asset,references/ux/OE-024.png,references/ux_import/Asta del trattore nell’Impero delle Olive.png,duplicato,variante R1: scelta del progettista; file non rinominato
+OE-025,Catalogo commerciale,references/ux/OE-025.png,references/ux_import/Catalogo commerciale Olive Empire.png,certa,
+OE-026,Campagne marketing,references/ux/OE-026.png,,mancante,nessun file: si usa il contratto UX
+OE-027,CRM e agenti,references/ux/OE-027.png,,mancante,nessun file: si usa il contratto UX
+OE-028,Commesse B2B e priorità,references/ux/OE-028.png,,mancante,nessun file: si usa il contratto UX
+OE-029,Centro vendita diretta,references/ux/OE-029.png,references/ux_import/Centro Vendita Olive Empire.png,certa,
+OE-030,Richiesta finanziamenti e fido,references/ux/OE-030.png,,mancante,nessun file: si usa il contratto UX
+OE-031,Bilancio aziendale,references/ux/OE-031.png,references/ux_import/Bilancio aziendale di Olive Empire.png,certa,
+OE-032,Management,references/ux/OE-032.png,,mancante,nessun file: si usa il contratto UX
+OE-033,Albero delle tecnologie,references/ux/OE-033.png,references/ux_import/Albero delle Tecnologie dell’Olio.png,certa,
+OE-034,Aste consortili,references/ux/OE-034.png,references/ux_import/Aste consortili di Olive Empire.png,certa,
+OE-035,Conferimento commesse consortili,references/ux/OE-035.png,references/ux_import/Conferimento consortile delle olive.png,certa,
+OE-036,Licenze e specialisti,references/ux/OE-036.png,,mancante,nessun file: si usa il contratto UX
+OE-037,Progressione e achievement,references/ux/OE-037.png,,mancante,nessun file: si usa il contratto UX
+OE-038,Profilo e modalità vacanza,references/ux/OE-038.png,,mancante,nessun file: si usa il contratto UX
+OE-039,Login e registrazione,references/ux/OE-039.png,references/ux_import/Accesso a Olive Empire al tramonto.png,certa,
+OE-040,Creazione azienda,references/ux/OE-040.png,,mancante,nessun file: si usa il contratto UX
+OE-041,Scelta primo distretto e cultivar,references/ux/OE-041.png,,mancante,nessun file: si usa il contratto UX
+OE-042,Tutorial interattivo,references/ux/OE-042.png,,mancante,nessun file: si usa il contratto UX
+OE-043,Dashboard mobile,references/ux/OE-043.png,,mancante,nessun file: si usa il contratto UX
+OE-044,Navigazione mobile,references/ux/OE-044.png,,mancante,nessun file: si usa il contratto UX
+OE-045,Gestione operativa mobile,references/ux/OE-045.png,,mancante,nessun file: si usa il contratto UX
+OE-046,Installazione impianto irriguo,references/ux/OE-046.png,,mancante,nessun file: si usa il contratto UX
+OE-047,Politica irrigua e budget,references/ux/OE-047.png,,mancante,nessun file: si usa il contratto UX
+OE-048,Clima e bilancio idrico distrettuale,references/ux/OE-048.png,,mancante,nessun file: si usa il contratto UX
+OE-049,Configurazione potatura selettiva,references/ux/OE-049.png,references/ux_import/Configurazione potatura selettiva oliva.png,certa,
+OE-050,Potatura meccanica su chioma bassa,references/ux/OE-050.png,,mancante,nessun file: si usa il contratto UX
+OE-051,Diagnostica fitosanitaria,references/ux/OE-051.png,,mancante,nessun file: si usa il contratto UX
+OE-052,Acquisto concimi e fitofarmaci,references/ux/OE-052.png,,mancante,nessun file: si usa il contratto UX
+OE-053,Preventivo mezzi propri o contoterzista,references/ux/OE-053.png,references/ux_import/Confronto costi per la concimazione degli uliveti.png,probabile,associazione probabile: da confermare
+OE-054,Agenda dei passaggi agricoli,references/ux/OE-054.png,,mancante,nessun file: si usa il contratto UX
+OE-055,Storico agronomico e calibri,references/ux/OE-055.png,,mancante,nessun file: si usa il contratto UX
+OE-056,Rinnovo uliveto intensivo,references/ux/OE-056.png,,mancante,nessun file: si usa il contratto UX
+OE-057,Conferimento raccolto proprio,references/ux/OE-057.png,references/ux_import/Conferimento del raccolto d’ulivo.png,probabile,associazione probabile: da confermare
+OE-058,Affitto complesso industriale,references/ux/OE-058.png,references/ux_import/Affitto del complesso industriale olivaio.png,duplicato,variante R1: scelta del progettista; file non rinominato
+OE-058,Affitto complesso industriale,references/ux/OE-058.png,references/ux_import/Affitto del complesso industriale olivicolo.png,duplicato,variante R1: scelta del progettista; file non rinominato
+OE-059,Ampliamento indipendente del magazzino,references/ux/OE-059.png,,mancante,nessun file: si usa il contratto UX
+OE-060,Costruzione nuova sede,references/ux/OE-060.png,,mancante,nessun file: si usa il contratto UX
+OE-061,Coda automatica olive fresche,references/ux/OE-061.png,,mancante,nessun file: si usa il contratto UX
+OE-062,Esito crivellatura e smistamento,references/ux/OE-062.png,,mancante,nessun file: si usa il contratto UX
+OE-063,Avvio cumulativo maturazione,references/ux/OE-063.png,references/ux_import/Avvio Cumulativo della Maturazione.png,certa,
+OE-064,Catena trasformazioni secondarie,references/ux/OE-064.png,references/ux_import/Catena trasformazioni olive in patè.png,certa,
+OE-065,Pipeline Californiana e sterilizzazione,references/ux/OE-065.png,,mancante,nessun file: si usa il contratto UX
+OE-066,Analisi chimica lotto olio,references/ux/OE-066.png,,mancante,nessun file: si usa il contratto UX
+OE-067,Travaso sfuso da silo o inox,references/ux/OE-067.png,,mancante,nessun file: si usa il contratto UX
+OE-068,Acquisto packaging e sconti volume,references/ux/OE-068.png,references/ux_import/Acquisto packaging nell’Impero dell’Olio.png,certa,
+OE-069,Dettaglio distinta base pallet,references/ux/OE-069.png,,mancante,nessun file: si usa il contratto UX
+OE-070,Blocco produzione per spazio insufficiente,references/ux/OE-070.png,references/ux_import/Blocco produzione in magazzino.png,certa,
+OE-071,Scadenze e declassamento lotti,references/ux/OE-071.png,,mancante,nessun file: si usa il contratto UX
+OE-072,Manutenzione automatica e fine vita,references/ux/OE-072.png,,mancante,nessun file: si usa il contratto UX
+OE-073,Sostituzione asset a fine vita,references/ux/OE-073.png,,mancante,nessun file: si usa il contratto UX
+OE-074,Acquisto olive NPC in campagna,references/ux/OE-074.png,,mancante,nessun file: si usa il contratto UX
+OE-075,Pubblica inserzione P2P,references/ux/OE-075.png,,mancante,nessun file: si usa il contratto UX
+OE-076,Conferma acquisto parziale P2P,references/ux/OE-076.png,references/ux_import/Conferma acquisto parziale P2P.png,certa,
+OE-077,Pubblicazione asta asset,references/ux/OE-077.png,,mancante,nessun file: si usa il contratto UX
+OE-078,Rilancio asta e liquidità vincolata,references/ux/OE-078.png,,mancante,nessun file: si usa il contratto UX
+OE-079,Spedizioni e merce in transito,references/ux/OE-079.png,,mancante,nessun file: si usa il contratto UX
+OE-080,Reso contenitori vuoti,references/ux/OE-080.png,,mancante,nessun file: si usa il contratto UX
+OE-081,Credito fornitori e scadenze,references/ux/OE-081.png,,mancante,nessun file: si usa il contratto UX
+OE-082,Fiere e scelta stand,references/ux/OE-082.png,,mancante,nessun file: si usa il contratto UX
+OE-083,Certificazioni BIO e DOP,references/ux/OE-083.png,references/ux_import/Certificazioni BIO e DOP della Tenuta Nocellara.png,certa,
+OE-084,Certificazioni commerciali astratte,references/ux/OE-084.png,,mancante,nessun file: si usa il contratto UX
+OE-085,Accettazione offerta B2B,references/ux/OE-085.png,,mancante,nessun file: si usa il contratto UX
+OE-086,Trasferimento stock al centro vendita,references/ux/OE-086.png,,mancante,nessun file: si usa il contratto UX
+OE-087,Incasso vendita diretta e stockout,references/ux/OE-087.png,,mancante,nessun file: si usa il contratto UX
+OE-088,Piano ammortamento finanziamento,references/ux/OE-088.png,,mancante,nessun file: si usa il contratto UX
+OE-089,Previsione liquidità e fido,references/ux/OE-089.png,,mancante,nessun file: si usa il contratto UX
+OE-090,Insolvenza e piano di rientro,references/ux/OE-090.png,,mancante,nessun file: si usa il contratto UX
+OE-091,Assunzione manager e convenienza,references/ux/OE-091.png,references/ux_import/Assunzione del COO in Olive Empire.png,probabile,associazione probabile: da confermare
+OE-092,Avvio ricerca e pagamento per annata,references/ux/OE-092.png,,mancante,nessun file: si usa il contratto UX
+OE-093,Fondo consortile e donazione,references/ux/OE-093.png,,mancante,nessun file: si usa il contratto UX
+OE-094,Commessa consortile fallita,references/ux/OE-094.png,references/ux_import/Commessa consortile fallita di Olive Empire.png,certa,
+OE-095,Calendario avanzato Premium,references/ux/OE-095.png,references/ux_import/Calendario Premium Olive Empire.png,certa,
+OE-096,Rientro dalla modalità vacanza,references/ux/OE-096.png,,mancante,nessun file: si usa il contratto UX
+OE-097,Mobile — irrigazione e trattamenti,references/ux/OE-097.png,,mancante,nessun file: si usa il contratto UX
+OE-098,Mobile — produzione e saturazione,references/ux/OE-098.png,,mancante,nessun file: si usa il contratto UX
+OE-099,Mobile — acquisto marketplace,references/ux/OE-099.png,,mancante,nessun file: si usa il contratto UX
+OE-100,Mobile — commessa consortile e garanzia,references/ux/OE-100.png,,mancante,nessun file: si usa il contratto UX

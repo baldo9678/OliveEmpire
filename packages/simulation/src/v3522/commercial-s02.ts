@@ -215,7 +215,8 @@ export function fairQuote(reg: BalanceRegistry, fairName: string, tier: number) 
   if (!Number.isInteger(tier) || tier < 1 || tier > f.stand_eur.length) throw new Error(`Stand fuori da 1…${f.stand_eur.length}`);
   const k = tier - 1;
   return { fair: f.name, periodAnnate: f.period_annate, tier, standEur: f.stand_eur[k]!, prospectFactor: factor[k]!, conversionRelative: conv[k]!,
-    prospects: f.prospect_range ? { min: f.prospect_range[0] * factor[k]!, max: f.prospect_range[1] * factor[k]! } : null };
+    // M12-B09 F4 approvata: prospect = min + (max − min) × (fattore − 1)/6, interi, nell'intervallo del registro
+    prospects: f.prospect_range ? (() => { const n = Math.min(f.prospect_range[1], Math.max(f.prospect_range[0], Math.round(f.prospect_range[0] + ((f.prospect_range[1] - f.prospect_range[0]) * (factor[k]! - 1)) / 6))); return { min: n, max: n, planned: n }; })() : null };
 }
 /** BIO: conversione in annate, costo iniziale e annuale per appezzamento (fisso + per ettaro). */
 export function bioQuote(reg: BalanceRegistry, ha: number) {

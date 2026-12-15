@@ -214,6 +214,17 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur, ...b } = SiteTransferBody.parse(req.body);
     return created(reply, await v3522.startSiteTransfer(pool, { worldId, companyId, request: b, idempotencyKey: d.idem(req), now: clock.now(), ...(expectedFreightEur ? { expectedFreightEur } : {}) }));
   });
+  // M12-B09 (T1): sfuso e semilavorati fra sedi proprie con contenitori propri pieni, travaso a destinazione e reso del vuoto
+  const ContainerTransferBody = z.object({ fromSiteId: Uuid, toSiteId: Uuid, containerIds: z.array(Uuid).min(1).max(200), targetLocationId: Uuid, expectedFreightEur: z.string().optional() });
+  app.get('/api/v1/industry/container-transfers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.containerTransfersView(pool, worldId, companyId); });
+  app.post('/api/v1/industry/container-transfers/preview', async (req) => {
+    const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur: _x, ...b } = ContainerTransferBody.parse(req.body);
+    return v3522.containerTransferPreview(pool, worldId, companyId, b, clock.now());
+  });
+  app.post('/api/v1/industry/container-transfers', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur, ...b } = ContainerTransferBody.parse(req.body);
+    return created(reply, await v3522.startContainerTransfer(pool, { worldId, companyId, request: b, idempotencyKey: d.idem(req), now: clock.now(), ...(expectedFreightEur ? { expectedFreightEur } : {}) }));
+  });
   // ---------------------------------------------------------------------------------------------- M04-S07/S08
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/bom', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');

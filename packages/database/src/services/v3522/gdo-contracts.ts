@@ -85,7 +85,7 @@ export async function gdoLeadCampaign(pool: pg.Pool, i: { worldId: string; compa
   });
 }
 
-export async function openTender(tx: Tx, w: WorldV3522, gp: { tenderH: number }, t: { customerId: string; size: string; district: string; channel: 'GDO' | 'private_label'; category: 'oil' | 'table'; origin: 'campaign' | 'test_fixture'; companyId: string | null; at: Date }) {
+export async function openTender(tx: Tx, w: WorldV3522, gp: { tenderH: number }, t: { customerId: string; size: string; district: string; channel: 'GDO' | 'private_label'; category: 'oil' | 'table'; origin: 'campaign' | 'agent' | 'fair' | 'test_fixture'; companyId: string | null; at: Date }) {
   const season = seasonPosition(w.clock, w.epoch, t.at).season;
   const row = await seasonRow(tx, t.customerId, season);
   const need = Number(t.category === 'oil' ? row.oil : row.tab);
@@ -96,8 +96,54 @@ export async function openTender(tx: Tx, w: WorldV3522, gp: { tenderH: number },
   return r.id;
 }
 
+/**
+ * E1 (M12-B09): rischio economico dell'offerta mostrato prima della conferma. Nessun prezzo minimo: solo informazione.
+ * Margine rispetto a C_ref e, se determinabile, al costo storico della scorta; costi ancora da sostenere (unità non in scorta,
+ * stimate a C_ref); commissioni del canale; margine complessivo del contratto; scenari alternativi e mai sommati fra loro:
+ * ritardo (scaglione massimo sul valore di una consegna), una consegna fallita (ricavo e costo di quella consegna non
+ * realizzati + penale), risoluzione (prime due fallite: nessuna consegna, due penali), recesso dopo la prima consegna (penale
+ * di recesso sul residuo). Speciale sotto `b2b_special_margin_floor`, sottocosto sotto zero.
+ */
+async function bidRisk(q: Queryable, w: WorldV3522, gp: { deliveries: number }, tender: { channel: string; duration_annate: number }, companyId: string, referenceKey: string, price: number, units: number, cref: number | null, netto: number) {
+  const k = w.reg.param<Record<string, number>>('packaging.commission')[tender.channel === 'GDO' ? 'GDO' : 'private_label'] ?? 0;
+  const special = w.reg.param<number>('packaging.b2b_special_margin_floor');
+  const late = Math.max(...w.reg.param<Array<{ fraction: number }>>('commercial.b2b_penalty').map((x) => x.fraction));
+  const fail = w.reg.param<number>('commercial.b2b_failure_penalty');
+  let wd: number | null = null; try { wd = w.reg.param<number>('commercial.gdo_withdrawal_penalty'); } catch { wd = null; }
+  const st = await one<{ v: string | null; qn: string | null }>(q, `SELECT sum(book_value * (quantity - reserved_quantity) / NULLIF(quantity,0))::text AS v, sum(quantity - reserved_quantity)::text AS qn
+     FROM inventory_lots WHERE company_id = $1 AND attributes->>'reference' = $2 AND status = 'available' AND quantity > reserved_quantity`, [companyId, referenceKey]);
+  const stockUnits = st.qn ? Math.floor(Number(st.qn) / netto + 1e-9) : 0;
+  const ownUnitCost = stockUnits > 0 && st.v ? Number(st.v) / (Number(st.qn) / netto) : null;
+  const deliveries = gp.deliveries * tender.duration_annate; const totalUnits = units * deliveries;
+  const net = price * (1 - k); const vd = price * units;
+  const unitCost = (n: number) => { const fromStock = Math.min(n, stockUnits); return fromStock * (ownUnitCost ?? cref ?? 0) + (n - fromStock) * (cref ?? 0); };
+  const toIncurUnits = Math.max(0, totalUnits - stockUnits);
+  const totalCost = unitCost(totalUnits); const commissions = price * totalUnits * k;
+  const totalMargin = price * totalUnits - commissions - totalCost;
+  const perDeliveryMargin = deliveries > 0 ? totalMargin / deliveries : 0;
+  const marginRef = cref === null ? null : net - cref; const marginRefPct = marginRef === null ? null : marginRef / price;
+  const marginOwn = ownUnitCost === null ? null : net - ownUnitCost;
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const scenarios = {
+    perfect: r2(totalMargin),
+    lateOver24h: r2(totalMargin - late * vd),
+    oneFailed: r2(totalMargin - perDeliveryMargin - fail * vd),
+    terminated: r2(-2 * fail * vd),
+    withdrawAfterFirst: wd === null ? null : r2(perDeliveryMargin - wd * vd * (deliveries - 1)),
+  };
+  const subcost = marginRefPct !== null && marginRefPct < 0; const isSpecial = marginRefPct !== null && marginRefPct < special;
+  return { commissionRate: k, crefUnitEur: cref, ownUnitCostEur: ownUnitCost === null ? null : Math.round(ownUnitCost * 10000) / 10000, stockUnits,
+    unitNetEur: Math.round(net * 10000) / 10000, marginRefUnitEur: marginRef === null ? null : Math.round(marginRef * 10000) / 10000, marginRefPct, marginOwnUnitEur: marginOwn === null ? null : Math.round(marginOwn * 10000) / 10000,
+    deliveries, totalUnits, unitsToProduce: toIncurUnits, costsToIncurEur: r2(toIncurUnits * (cref ?? 0)), commissionsEur: r2(commissions), contractMarginEur: r2(totalMargin), deliveryValueEur: r2(vd), scenarios,
+    flag: subcost ? 'sottocosto' : isSpecial ? 'offerta_speciale' : 'ordinaria', requiresConfirmation: subcost || isSpecial,
+    warning: subcost ? `Offerta sottocosto: margine ${(marginRefPct! * 100).toFixed(1)}% rispetto a C_ref. Perdita prevista anche con esecuzione perfetta. Conferma esplicita richiesta.`
+      : isSpecial ? `Offerta speciale: margine ${(marginRefPct! * 100).toFixed(1)}% sotto il ${(special * 100).toFixed(0)}% (Master §10: nessun compratore né margine garantiti). Conferma esplicita richiesta.` : null,
+    notes: ['Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).', ownUnitCost === null ? 'Costo aziendale non determinabile: nessuna scorta libera della referenza; si usa C_ref.' : 'Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.',
+      'Stime: C_ref è un costo di riferimento, non un costo garantito.'] };
+}
+
 /** Valutazione di un'offerta (preventivo e verifica alla chiusura, stessi criteri). */
-async function assessBid(q: Queryable, w: WorldV3522, gp: { deliveries: number; intervalH: number }, tender: { channel: string; category: string; annual_need: string; min_reputation: number; district_id: string }, companyId: string, referenceKey: string, price: number) {
+async function assessBid(q: Queryable, w: WorldV3522, gp: { deliveries: number; intervalH: number }, tender: { channel: string; category: string; annual_need: string; min_reputation: number; district_id: string; duration_annate: number }, companyId: string, referenceKey: string, price: number) {
   const reasons: string[] = []; const parts = referenceKey.split('|'); const line = parts[3]!; const f = packFormat(w.reg, parts[4] ?? '');
   if (!f) throw new DomainError('VALIDATION_ERROR', 'Formato della referenza sconosciuto');
   if ((line === 'IM') !== (tender.category === 'oil')) reasons.push('Referenza non della categoria richiesta');
@@ -120,20 +166,29 @@ async function assessBid(q: Queryable, w: WorldV3522, gp: { deliveries: number; 
   for (const m of await many<{ level: number; condition: string }>(q, `SELECT a.level, a.condition::text FROM ind_assets a JOIN ind_sites s ON s.id = a.site_id WHERE s.company_id = $1 AND s.district_id = $2 AND a.family = $3 AND a.status = 'active'`, [companyId, tender.district_id, family])) {
     const pq = packagingQuote(w.reg, w.clock, { formatId: f.id, netQty: 1000, family, level: m.level, condition: Number(m.condition) }); if ('ratePerRealH' in pq) rate += Number(pq.ratePerRealH);
   }
-  const capOk = rate * gp.intervalH >= units * f.netto - 1e-6;
-  if (!capOk) reasons.push(`Capacità di confezionamento nel distretto insufficiente: ${Math.floor(rate * gp.intervalH / f.netto)} confezioni in ${gp.intervalH} h contro ${units}`);
+  // M12-B09 (collaudo anti-abuso E1): la capacità approvata in N9 vale per l'insieme degli impegni, non per una gara isolata:
+  // si sottraggono le consegne per periodo dei contratti attivi della stessa famiglia di linee nel distretto.
+  let committed = 0;
+  for (const k of await many<{ reference_key: string; units_per_delivery: number }>(q, `SELECT reference_key, units_per_delivery FROM com_gdo_contracts c JOIN com_customers cu ON cu.id = c.customer_id
+      WHERE c.company_id = $1 AND c.status = 'active' AND cu.district_id = $2`, [companyId, tender.district_id])) {
+    const kp = k.reference_key.split('|'); if ((kp[3] === 'IM' ? 'IM' : 'CF') !== family) continue;
+    committed += k.units_per_delivery * (packFormat(w.reg, kp[4] ?? '')?.netto ?? 0);
+  }
+  const capOk = rate * gp.intervalH - committed >= units * f.netto - 1e-6;
+  if (!capOk) reasons.push(`Capacità di confezionamento nel distretto insufficiente: ${Math.max(0, Math.floor((rate * gp.intervalH - committed) / f.netto))} confezioni libere in ${gp.intervalH} h (già impegnate dai contratti attivi: ${Math.round(committed)}) contro ${units}`);
   const rating = await maybeOne<{ score: string; class: string }>(q, 'SELECT score::text, class FROM fin_ratings WHERE company_id = $1 ORDER BY computed_at DESC LIMIT 1', [companyId]).catch(() => null);
   const order = ratingOrder(w.reg); const solid = rating ? Math.max(0, Math.min(100, Number(rating.score))) : 50;
   if (rating && rating.class === order[order.length - 1]) reasons.push(`Solidità insufficiente (rating ${rating.class})`);
   const rep = await companyReputation(q, w, companyId);
   if (rep < tender.min_reputation) reasons.push(`Reputazione ${rep.toFixed(1)} sotto la minima della fascia ${tender.min_reputation}`);
-  return { eligible: reasons.length === 0, reasons, units, pallets: perPallet > 0 ? units / perPallet : 0, annualUnits: units * gp.deliveries, gdoRefEur: gdoRef, quality, reputation: rep, solidity: solid, capacityUnits42h: Math.floor(rate * gp.intervalH / f.netto) };
+  const risk = await bidRisk(q, w, gp, tender, companyId, referenceKey, price, units, 'blocked' in cr ? null : cr.contentEur + cr.bomEur + cr.processEur, f.netto);
+  return { risk, committedPerPeriod: Math.round(committed), eligible: reasons.length === 0, reasons, units, pallets: perPallet > 0 ? units / perPallet : 0, annualUnits: units * gp.deliveries, gdoRefEur: gdoRef, quality, reputation: rep, solidity: solid, capacityUnits42h: Math.floor(rate * gp.intervalH / f.netto) };
 }
 
-export async function gdoBid(pool: pg.Pool, i: { worldId: string; companyId: string; tenderId: string; referenceKey: string; unitPriceEur: number; now: Date; commit: boolean }) {
+export async function gdoBid(pool: pg.Pool, i: { worldId: string; companyId: string; tenderId: string; referenceKey: string; unitPriceEur: number; now: Date; commit: boolean; confirmRisk?: boolean }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId); const gp = await gdoParams(tx, i.worldId); if (!gp) throw blocked('GDO_DISABLED', 'Contratti GDO non attivi');
-    const t = await maybeOne<{ id: string; status: string; channel: string; category: string; annual_need: string; min_reputation: number; district_id: string; closes_at: Date }>(tx, `SELECT id, status, channel, category, annual_need::text, min_reputation, district_id, closes_at FROM com_gdo_tenders WHERE id = $1 ${i.commit ? 'FOR UPDATE' : ''}`, [i.tenderId]);
+    const t = await maybeOne<{ id: string; status: string; channel: string; category: string; annual_need: string; min_reputation: number; district_id: string; closes_at: Date; duration_annate: number }>(tx, `SELECT id, status, channel, category, annual_need::text, min_reputation, district_id, closes_at, duration_annate FROM com_gdo_tenders WHERE id = $1 ${i.commit ? 'FOR UPDATE' : ''}`, [i.tenderId]);
     if (!t) throw new DomainError('NOT_FOUND', 'Gara inesistente');
     if (t.status !== 'open' || t.closes_at <= i.now) throw blocked('TENDER_CLOSED', 'Gara chiusa');
     if (!(await maybeOne(tx, `SELECT 1 FROM ind_sites WHERE company_id = $1 AND district_id = $2 AND status = 'active'`, [i.companyId, t.district_id]))) throw blocked('NO_SITE', 'Serve una sede attiva nel distretto del cliente');
@@ -141,9 +196,11 @@ export async function gdoBid(pool: pg.Pool, i: { worldId: string; companyId: str
     const preview = { ...a, unitPriceEur: i.unitPriceEur.toFixed(4), deliveries: gp.deliveries, intervalH: gp.intervalH, contractValueAnnataEur: toMoneyString(D(i.unitPriceEur).times(a.annualUnits)) };
     if (!i.commit) return { preview };
     if (!a.eligible) throw blocked('BID_NOT_ELIGIBLE', a.reasons.join('; '));
-    await tx.query(`INSERT INTO com_gdo_bids(tender_id, company_id, reference_key, unit_price_eur, units_per_delivery, pallets_per_delivery, at) VALUES ($1,$2,$3,$4,$5,$6,$7)
-      ON CONFLICT (tender_id, company_id) DO UPDATE SET reference_key = EXCLUDED.reference_key, unit_price_eur = EXCLUDED.unit_price_eur, units_per_delivery = EXCLUDED.units_per_delivery, pallets_per_delivery = EXCLUDED.pallets_per_delivery, at = EXCLUDED.at`,
-      [t.id, i.companyId, i.referenceKey, i.unitPriceEur.toFixed(4), a.units, a.pallets, i.now]);
+    // E1 (M12-B09): prezzo libero; per offerta speciale (margine < 5%) o sottocosto (< 0) serve la conferma esplicita
+    if (a.risk.requiresConfirmation && !i.confirmRisk) throw new DomainError('ACTION_BLOCKED', a.risk.warning!, { reason: 'RISK_CONFIRMATION_REQUIRED', risk: a.risk });
+    await tx.query(`INSERT INTO com_gdo_bids(tender_id, company_id, reference_key, unit_price_eur, units_per_delivery, pallets_per_delivery, at, risk, risk_confirmed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      ON CONFLICT (tender_id, company_id) DO UPDATE SET reference_key = EXCLUDED.reference_key, unit_price_eur = EXCLUDED.unit_price_eur, units_per_delivery = EXCLUDED.units_per_delivery, pallets_per_delivery = EXCLUDED.pallets_per_delivery, at = EXCLUDED.at, risk = EXCLUDED.risk, risk_confirmed = EXCLUDED.risk_confirmed`,
+      [t.id, i.companyId, i.referenceKey, i.unitPriceEur.toFixed(4), a.units, a.pallets, i.now, JSON.stringify(a.risk), a.risk.requiresConfirmation ? true : false]);
     return { preview, submitted: true };
   });
 }

@@ -1,0 +1,18 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ✓ |integration| tests/integration/m12-b09.test.ts (9 tests) 27261ms
+   ✓ M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin  1447ms
+   ✓ M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio  3504ms
+   ✓ M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa  14718ms
+   ✓ M12-B09 — agenti N11-A > Key Account GDO: fisso 15.000 €, gara aperta da prospect convertito, nessuna duplicazione con lead GDO  3402ms
+   ✓ M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità  501ms
+   ✓ M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti  515ms
+   ✓ M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero  444ms
+   ✓ M12-B09 — E1 rischio economico delle offerte GDO > abuso: azienda con liquidità insufficiente e manipolazione del prezzo minimo fra account concorrenti  672ms
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  12:54:36
+   Duration  30.52s (transform 2.01s, setup 0ms, collect 704ms, tests 27.26s, environment 0ms, prepare 52ms)
+

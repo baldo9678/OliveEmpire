@@ -1,11 +1,11 @@
 {
  "generatedBy": "tests/integration/m12-b06.test.ts",
- "balance": "3.5.22.14",
+ "balance": "3.5.22.15",
  "scenario": "b05_v1",
  "n3": {
   "quotesRepeated": 5,
   "capsUnchangedByQuotes": true,
-  "reserveOnCommitL": 78000
+  "reserveOnCommitL": 78214.286
  },
  "n7": {
   "quote": {
@@ -19,18 +19,18 @@
    "qualityFactor": 1,
    "pRefEurKg": "3.8239",
    "pBaseEurKg": "3.8239",
-   "goodsEur": "5805.66",
+   "goodsEur": "5805.61",
    "avgEurKg": "3.8704",
    "transferEur": "15.00",
-   "totalEur": "5820.66",
-   "reserveO0Kg": 78150,
-   "reserveRemainingKg": 78150,
+   "totalEur": "5820.61",
+   "reserveO0Kg": 78214.28571428571,
+   "reserveRemainingKg": 78214.28571428571,
    "capacityKg": 78214,
    "oliveEqPerKg": 1.1111,
    "blocked": null,
    "tanks": [
     {
-     "locationId": "9104dd3a-1ff1-41e6-8da8-ab0775ebc148",
+     "locationId": "f100db09-49e5-4e86-bf97-20f04030b6a8",
      "kg": 1500
     }
    ],
@@ -43,10 +43,10 @@
    "rules": [
     "Fusti PK04 interi da 150 kg travasati al ritiro in vasche compatibili della sede (0,01 €/kg una volta); il fusto NPC torna subito al fornitore.",
     "Qualità consegnata = Q di riferimento del fresco NPC (Q85, fattore 1); prezzo ≥ P_ref DEC-244.",
-    "Riserva dal tetto distrettuale condiviso con fresco e sfuso (1/resa kg di olive per kg); il preventivo non la sottrae.",
+    "Limite individuale dalla capacità CF attiva; il tetto distrettuale condiviso con fresco e sfuso (1/resa kg di olive per kg) si consuma solo all’acquisto.",
     "Merce NPC non rivendibile agli NPC senza trasformazione."
    ],
-   "reserveCreatedOnCommit": true
+   "reserveCreatedOnCommit": false
   },
   "transformedKg": 1230,
   "resaleAfterDN": {
@@ -95,6 +95,15 @@
   },
   "arriveAt": "2026-12-01T07:47:00.000Z",
   "freightCapitalized": true
+ },
+ "p009Readiness": {
+  "transfer": "fra distretti con stub di trasporto",
+  "freight": {
+   "available": true,
+   "eur": "37.50",
+   "minutes": 30,
+   "basis": "STUB DI TEST (nessuna distanza)"
+  }
  },
  "n12Return": {
   "slotAt": "2026-12-03T20:00:00.000Z",
@@ -174,7 +183,7 @@
      "fase": "vendita NPC",
      "h": 372.6,
      "kg": 2700,
-     "eur": 6175.36,
+     "eur": 6175.35,
      "eurKg": 2.2872
     }
    ]
@@ -182,12 +191,12 @@
   "pRefEurKg": 3.8239,
   "freshPbaseEurKg": 1.846,
   "factorOpt": 0.9915422180464867,
-  "factorIneAtSale": 0.5981250478230001
+  "factorIneAtSale": 0.598124079255908
  },
  "nrv": {
   "adjustment": {
-   "id": "e47f45ab-2353-4525-8243-b622fdf3652d",
-   "lotId": "ef047da9-5efe-4d68-8e00-4f01af04841d",
+   "id": "2c4e79d7-25bb-4d44-bd86-ca95d7d61775",
+   "lotId": "d1c9ae8e-286d-4bfc-a036-4f9a53f717bf",
    "season": 3,
    "kind": "writedown",
    "kindLabel": "svalutazione",

@@ -43,7 +43,7 @@ async function plan(q: Queryable, w: WorldV3522, companyId: string, r: SiteTrans
     `SELECT l.id, l.location_id, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.status::text, l.product_code, l.attributes, s.type::text AS loc_type, s.site_ref FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.id = $1 AND l.company_id = $2`, [r.lotId, companyId]);
   if (!l) throw new DomainError('NOT_FOUND', 'Lotto inesistente o di un’altra azienda');
   if (l.status !== 'available') b('LOT', 'Lotto non disponibile');
-  if (!l.attributes.pack) b('NOT_PACKAGED', 'Trasferibili fra sedi solo i confezionati pallettizzati (sfuso e semilavorati richiedono contenitori a rendere: non in questa versione)');
+  if (!l.attributes.pack) b('NOT_PACKAGED', 'Qui si trasferiscono i confezionati pallettizzati; sfuso e semilavorati viaggiano nei contenitori propri (IBC e fusti, trasferimento contenitori T1)');
   if (l.loc_type !== 'site_warehouse' || l.site_ref !== from.id) b('SOURCE', 'Il lotto non è nel magazzino della sede d’origine');
   const fmt = packFormat(w.reg, String(l.attributes.formatId ?? ''));
   const net = Number(l.attributes.netPerUnit ?? fmt?.netto ?? 0);

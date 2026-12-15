@@ -57,6 +57,11 @@ export const EVENT_ORDER_V3522 = {
   GDO_DELIVERY_CHECK: 187, // M12-B07-B (N9): verifica della consegna contrattuale
   ECOM_ARRIVAL: 188,
   GDO_TENDER_CLOSE: 189, // M12-B07-B (N9): chiusura della gara e aggiudicazione // M12-B07-B (N8): consegna dell'ordine e-commerce // M12-B05-B: arrivo della consegna B2B nel distretto (diagonale P0-09), evento di terzi
+  AGENT_PROSPECT: 190, // M12-B09 (N11-A): prospect dell'agente distribuito nel periodo
+  AGENT_PERIOD_END: 191, // M12-B09 (N11-A): fine del periodo di servizio, rinnovo o cessazione
+  FAIR_OPEN: 192, // M12-B09 (N11-F): apertura dell'edizione e assegnazione dei prospect dal bacino unico
+  CONTAINER_TRANSFER_ARRIVAL: 193, // M12-B09 (T1): arrivo dei contenitori pieni e travaso a destinazione
+  CONTAINER_TRANSFER_RETURN: 194, // M12-B09 (T1): rientro dei contenitori vuoti all'origine
   B2B_AGGREGATION_CLOSE: 186,
   RETAIL_TICK: 187,
   B2B_ORDER_WINDOW: 189, // M12-B04: occasioni d'ordine dei clienti acquisiti (DEC-253, sperimentale alpha)

@@ -42,7 +42,7 @@ export async function b2bAlphaActive(q: Queryable, worldId: string): Promise<boo
   return !!r && r.b2b === '1';
 }
 
-async function crmCapacity(q: Queryable, w: WorldV3522, companyId: string, season: number) {
+export async function crmCapacity(q: Queryable, w: WorldV3522, companyId: string, season: number) {
   const sites = await many<{ office_level: number; district_id: string }>(q, `SELECT office_level, district_id FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId]);
   const cap = sites.reduce((a, s) => { const c = officeCrmCapacity(w.reg, s.office_level); return { clients: a.clients + c.clients, prospects: a.prospects + c.prospects }; }, { clients: 0, prospects: 0 });
   const used = await one<{ clients: string; prospects: string }>(q, `SELECT count(*) FILTER (WHERE stage = 'client')::text AS clients,
@@ -113,7 +113,7 @@ export async function authorizeLeadCampaign(pool: pg.Pool, i: { worldId: string;
 }
 
 // ------------------------------------------------------------------------------------------------ DEC-253 (sperimentale)
-async function scheduleOrderWindow(tx: Tx, w: WorldV3522, companyId: string, at: Date) {
+export async function scheduleOrderWindow(tx: Tx, w: WorldV3522, companyId: string, at: Date) {
   await scheduleEvent(tx, { worldId: w.id, type: 'B2B_ORDER_WINDOW', ...eventSpec('B2B_ORDER_WINDOW'), executeAt: at, payload: { companyId }, idempotencyKey: `b2b-window:${companyId}:${at.toISOString()}` });
 }
 

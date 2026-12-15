@@ -61,12 +61,12 @@ beforeAll(async () => {
 afterAll(async () => { await app?.close(); await pool?.end(); });
 
 describe('M07-S03 — OE-082 fiere e stand', () => {
-  it('fiere e stand dal registro, prospect stimati = intervallo × fattore, capienza CRM, conferma bloccata', async () => {
+  it('fiere e stand dal registro, prospect per stand con la formula F4 (M12-B09), capienza CRM, conferma bloccata', async () => {
     const f = (await get(A, '/api/v1/commercial/fairs')).json() as { fairs: Array<{ name: string; periodAnnate: number; stands: Array<{ tier: number; standEur: number; prospects: { min: number; max: number } | null }> }>; crm: { free: number }; confirm: { blocked: Array<{ message: string }> } };
     expect(f.fairs).toHaveLength(7);
     const reg = f.fairs.find((x) => x.name === 'Regionale')!;
     expect(reg.periodAnnate).toBe(1);
-    expect(reg.stands.map((s) => [s.tier, s.standEur, s.prospects])).toEqual([[1, 750, { min: 10, max: 30 }], [2, 2500, { min: 20, max: 60 }], [3, 5000, { min: 40, max: 120 }], [4, 10000, { min: 70, max: 210 }]]);
+    expect(reg.stands.map((s) => [s.tier, s.standEur, s.prospects])).toEqual([[1, 750, { min: 10, max: 10, planned: 10 }], [2, 2500, { min: 13, max: 13, planned: 13 }], [3, 5000, { min: 20, max: 20, planned: 20 }], [4, 10000, { min: 30, max: 30, planned: 30 }]]);
     expect(f.fairs.find((x) => x.name === 'Expo globale')!.stands[0]!.prospects).toBeNull();
     const pv = (await post(A, '/api/v1/commercial/fairs/preview', { fair: 'Regionale', tier: 2 }, null)).json() as { blocked: string[]; quote: { standEur: number } };
     expect(pv.quote.standEur).toBe(2500);

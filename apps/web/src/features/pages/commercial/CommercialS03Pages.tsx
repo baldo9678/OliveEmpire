@@ -5,6 +5,7 @@ import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
+import { FairsB09Panel } from './CommercialB09Pages';
 
 /**
  * M07-S03 — Fiere e stand (OE-082, dialogo dalle campagne), certificazioni BIO e DOP (OE-083), certificazioni
@@ -28,6 +29,7 @@ export function FairDialog({ onClose, returnFocusRef }: { onClose: () => void; r
     <ConfirmDialog open title="Fiere e scelta stand" object="Stand, costo e prospect stimati (non ordini garantiti)" confirmLabel="Conferma partecipazione" cancelLabel="Chiudi" onConfirm={() => undefined} onCancel={onClose} returnFocusRef={returnFocusRef}
       confirmDisabledReason={d ? d.confirm.blocked.map((b) => b.message).join(' · ') : 'Caricamento'}
       summary={!d ? <LoadingState label="Carico le fiere" /> : <div className="oe-stack">
+        <FairsB09Panel />
         <label className="oe-field">Fiera<select value={name} onChange={(e) => { setFair(e.target.value); setPv(null); }}>{d.fairs.map((x) => <option key={x.name} value={x.name}>{`${x.name} · ogni ${x.periodAnnate} annat${x.periodAnnate === 1 ? 'a' : 'e'}`}</option>)}</select></label>
         <label className="oe-field">Stand<select value={tier} onChange={(e) => { setTier(Number(e.target.value)); setPv(null); }}>{d.fairs.find((x) => x.name === name)?.stands.map((s) => <option key={s.tier} value={s.tier}>{`Stand ${s.tier} · ${fmt(s.standEur)} €`}</option>)}</select></label>
         <div><Button variant="secondary" onClick={() => void preview()}>Calcola preventivo</Button></div>

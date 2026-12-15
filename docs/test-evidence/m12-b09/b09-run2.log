@@ -1,0 +1,124 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ❯ |integration| tests/integration/m12-b09.test.ts (9 tests | 6 failed) 24752ms
+   × M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin 1101ms
+     → column "company_id" does not exist
+   ✓ M12-B09 — agenti N11-A > blocchi: tipo estero, distretto senza sede, KA GDO senza categoria; anteprima con copertura esplicita 248ms
+   × M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio 815ms
+     → new row for relation "ind_sites" violates check constraint "ind_sites_check1"
+   × M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa 11369ms
+     → Cannot read properties of undefined (reading 'filter')
+   ✓ M12-B09 — agenti N11-A > Key Account GDO: fisso 15.000 €, gara aperta da prospect convertito, nessuna duplicazione con lead GDO  7566ms
+   × M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità 234ms
+     → {"error":{"code":"ACTION_BLOCKED","message":"Limite sedi raggiunto (1/1)","details":{"reason":"SITE_LIMIT"}}}: expected 409 to be 201 // Object.is equality
+   × M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti 222ms
+     → {"error":{"code":"ACTION_BLOCKED","message":"Limite sedi raggiunto (1/1)","details":{"reason":"SITE_LIMIT"}}}: expected 409 to be 201 // Object.is equality
+   × M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero 290ms
+     → expected 'ordinaria' to be 'offerta_speciale' // Object.is equality
+   ✓ M12-B09 — E1 rischio economico delle offerte GDO > abuso: azienda con liquidità insufficiente e manipolazione del prezzo minimo fra account concorrenti  619ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin
+error: column "company_id" does not exist
+ ❯ node_modules/.pnpm/pg-pool@3.14.0_pg@8.23.1/node_modules/pg-pool/index.js:45:11
+ ❯ many packages/database/src/db.ts:91:13
+     89| 
+     90| export async function many<T>(q: Queryable, sql: string, params: unkno…
+     91|   const r = await q.query(sql, params);
+       |             ^
+     92|   return r.rows as T[];
+     93| }
+ ❯ tests/integration/m12-b09.test.ts:102:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio
+error: new row for relation "ind_sites" violates check constraint "ind_sites_check1"
+ ❯ node_modules/.pnpm/pg-pool@3.14.0_pg@8.23.1/node_modules/pg-pool/index.js:45:11
+ ❯ tests/integration/m12-b09.test.ts:148:5
+    146|     // capienza CRM: riduzione dell'ufficio (FIXTURE DI TEST) → prospe…
+    147|     const before = await one<{ office_level: number }>(pool, 'SELECT o…
+    148|     await pool.query('UPDATE ind_sites SET office_level = 0 WHERE comp…
+       |     ^
+    149|     await goTo(hOf(a.period_started_at) + 100);
+    150|     const skipped = await many<{ outcome: string }>(pool, `SELECT outc…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa
+TypeError: Cannot read properties of undefined (reading 'filter')
+ ❯ recon tests/integration/m12-b09.test.ts:28:142
+     26| const get = (p: P, url: string) => app.inject({ method: 'GET', url, he…
+     27| const acct = async (c: string, code: string) => Number((await one<{ b:…
+     28| const recon = async (p: P) => ((await get(p, '/api/v1/finance/reconcil…
+       |                                                                                                                                              ^
+     29| const TIN = 'Nocellara|IM|olio GDO|IM|PK07';
+     30| const evidence: Record<string, unknown> = {};
+ ❯ tests/integration/m12-b09.test.ts:210:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità
+AssertionError: {"error":{"code":"ACTION_BLOCKED","message":"Limite sedi raggiunto (1/1)","details":{"reason":"SITE_LIMIT"}}}: expected 409 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 409[39m
+
+ ❯ rentSite tests/integration/m12-b09.test.ts:45:124
+     43| }
+     44| async function rentSite(p: P, district: string): Promise<string> {
+     45|   const s = await post(p, '/api/v1/industry/sites/rent', { districtId:…
+       |                                                                                                                            ^
+     46|   return (s.json() as { siteId: string }).siteId;
+     47| }
+ ❯ tests/integration/m12-b09.test.ts:234:19
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti
+AssertionError: {"error":{"code":"ACTION_BLOCKED","message":"Limite sedi raggiunto (1/1)","details":{"reason":"SITE_LIMIT"}}}: expected 409 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 409[39m
+
+ ❯ rentSite tests/integration/m12-b09.test.ts:45:124
+     43| }
+     44| async function rentSite(p: P, district: string): Promise<string> {
+     45|   const s = await post(p, '/api/v1/industry/sites/rent', { districtId:…
+       |                                                                                                                            ^
+     46|   return (s.json() as { siteId: string }).siteId;
+     47| }
+ ❯ tests/integration/m12-b09.test.ts:286:19
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero
+AssertionError: expected 'ordinaria' to be 'offerta_speciale' // Object.is equality
+
+Expected: [32m"o[7mfferta_speciale[27m"[39m
+Received: [31m"o[7mrdinaria[27m"[39m
+
+ ❯ tests/integration/m12-b09.test.ts:346:34
+    344|     expect(sc.lateOver24h!).toBeLessThan(sc.perfect!); expect(sc.oneFa…
+    345|     const sp = await pvOf(Number((ref * 0.97).toFixed(4)));
+    346|     expect(sp.preview.risk.flag).toBe('offerta_speciale');
+       |                                  ^
+    347|     const sub = await pvOf(Number((C * 0.6).toFixed(4)));
+    348|     expect(sub.preview.risk.flag).toBe('sottocosto'); expect(sub.previ…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 3 passed (9)
+   Start at  12:48:21
+   Duration  28.21s (transform 2.14s, setup 0ms, collect 720ms, tests 24.75s, environment 0ms, prepare 58ms)
+

@@ -1,0 +1,12 @@
+PASS Balance del mondo nuovo: 3.5.22.15
+PASS CRM e agenti: assunzione bloccata con il motivo N11-A visibile
+PASS API assunzione agenti: 409 con chiave N11-A, nessuna spesa
+PASS fiere: preventivo dello stand calcolato
+PASS fiere: partecipazione bloccata con il motivo N11-F
+PASS commesse: nessun campo di testo libero per la referenza dell'offerta
+PASS mobile crm: nessuno scorrimento orizzontale
+PASS mobile commesse: nessuno scorrimento orizzontale
+PASS nessun errore JavaScript
+
+9/9 verifiche superate
+exit 0

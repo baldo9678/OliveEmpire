@@ -1,5 +1,5 @@
 """
-M12-B01…B08 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+M12-B01…B09 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
 Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
 aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
 Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
@@ -78,6 +78,12 @@ OVERRIDE = {
     'FC-0199': dict(backend='parziale', api='parziale', frontend='sì', giocabile='no', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B08: anteprima organico agenti attiva; assunzione bloccata da N11-A'),
     'FC-0372': dict(backend='parziale', api='parziale', frontend='sì', giocabile='no', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B08: come FC-0199 (N11-A)'),
     'FC-0396': dict(backend='parziale', api='n.a.', frontend='n.a.', giocabile='parziale', unit='sì', e2e='parziale', dec='no', tech='sì', nonimpl='no', nota='M12-B08: workflow GitHub Actions per il calcolo fuori VPS, convertitore della proposta per il Balance, prova di prontezza (trasferimento fra distretti con stub di test); matrice non calcolata in questo ambiente'),
+    # M12-B09: agenti N11-A, fiere N11-F, trasferimenti T1, rischio delle offerte E1 (sandbox b09_v1; test m12-b09 e e2e-b09)
+    'FC-0071': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: agenti A1–A7 operativi nella sandbox b09_v1 (fisso anticipato, prospect uniformi, capienza CRM, rinnovo e recesso, commissione sull’incassato); esteri bloccati; regioni non definite nel Balance'),
+    'FC-0072': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: iscrizione e pagamento prima dell’apertura, calendario sperimentale F1, prospect F4, bacino unico a turni F5, conversione F6; Internazionale ed Expo bloccate'),
+    'FC-0199': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: assunzione e recesso degli agenti dall’interfaccia (OE-027), copertura esplicita'),
+    'FC-0372': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: come FC-0199'),
+    'FC-0054': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='parziale', dec='no', tech='sì', nonimpl='no', nota='M12-B09 T1: sfuso in IBC e semilavorati in fusti fra sedi proprie nel distretto (andata, travaso, reso del vuoto); fuori distretto solo con P0-09 validata; e2e: requisito della seconda sede'),
 }
 yes = lambda c: 'sì' if c else 'no'
 def derive(x):
@@ -104,7 +110,7 @@ for x in rows:
                 '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
                 '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
                 '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
-dst = ROOT / 'docs/M12_B08_Matrice_Funzionale.csv'
+dst = ROOT / 'docs/M12_B09_Matrice_Funzionale.csv'
 with open(dst, 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 print(f'{len(out)} righe → {dst.relative_to(ROOT)}')

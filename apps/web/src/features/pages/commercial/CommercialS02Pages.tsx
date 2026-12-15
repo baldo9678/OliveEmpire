@@ -6,6 +6,7 @@ import { Link } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
 import { useApi, useSession } from '../../session';
 import { EcommerceCard, GdoPanel, SatisfactionPanel } from './CommercialB07Pages';
+import { AgentsB09Card } from './CommercialB09Pages';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), Commesse B2B e priorità (OE-028), Centro vendita diretta (OE-029).
@@ -67,6 +68,7 @@ export function CrmPage() {
           { label: 'Capienza prospect libera', quantity: fmt(pv.plan.prospectCapacityFree), unit: '' }, { label: 'Conversioni attese (stima, non ordini)', quantity: fmt(pv.plan.expectedConversions, 1), unit: '' }]} warnings={pv.blocked} /> : null}
         <LockedAction label="Assumi agenti" kind="parameter" reason={d.hire.message} />
       </Card>
+      <AgentsB09Card />
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );

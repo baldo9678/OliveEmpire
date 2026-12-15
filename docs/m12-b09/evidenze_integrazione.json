@@ -1,0 +1,3813 @@
+{
+ "generatedBy": "tests/integration/m12-b09.test.ts",
+ "balance": "3.5.22.15",
+ "scenario": "b09_v1",
+ "fairs": {
+  "regionale": {
+   "range": [
+    10,
+    30
+   ],
+   "standEur": [
+    750,
+    2500,
+    5000,
+    10000
+   ]
+  },
+  "registrations": [
+   {
+    "stand": 4,
+    "planned": 30,
+    "given": 30,
+    "clients": 1
+   },
+   {
+    "stand": 4,
+    "planned": 30,
+    "given": 30,
+    "clients": 2
+   },
+   {
+    "stand": 1,
+    "planned": 10,
+    "given": 10,
+    "clients": 3
+   }
+  ],
+  "prospects": 70
+ },
+ "agentCrmAtReducedOffice": {
+  "clients": 25,
+  "prospects": 50,
+  "usedClients": 2,
+  "usedProspects": 0,
+  "freeClients": 23,
+  "freeProspects": 50,
+  "districts": [
+   "IT-NOCELLARA-02"
+  ]
+ },
+ "agentLocale": {
+  "fixedEur": 1000,
+  "prospectsPerPeriod": 30,
+  "outcomes": {
+   "client": 9,
+   "lost": 51
+  },
+  "halfPeriodProspects": 15
+ },
+ "agentCommission": {
+  "acceptedOffers": 299,
+  "fromAgent": 9,
+  "agentClients": 3,
+  "hoursFromHire": 96,
+  "agOrders": [
+   {
+    "status": "accepted",
+    "n": "6"
+   },
+   {
+    "status": "delivered",
+    "n": "3"
+   }
+  ],
+  "draws": [
+   {
+    "outcome": "declined_price",
+    "n": "4"
+   },
+   {
+    "outcome": "no_reference",
+    "n": "25"
+   },
+   {
+    "outcome": "order",
+    "n": "9"
+   }
+  ],
+  "rejectedAgent": [],
+  "receivables": [
+   {
+    "status": "collected",
+    "amount": "269.74",
+    "agentFee": "5.39"
+   },
+   {
+    "status": "collected",
+    "amount": "269.74",
+    "agentFee": "5.39"
+   },
+   {
+    "status": "collected",
+    "amount": "269.74",
+    "agentFee": "5.39"
+   }
+  ]
+ },
+ "agentCommissionDebug": {
+  "ords": [
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 45,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 200,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-17T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 5,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 200,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 84,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 10,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 25,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 9,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 7,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 5,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 60,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 60,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 7,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 60,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 5,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 60,
+    "decided_at": "2026-12-17T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T00:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 18,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 18,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 9,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 5,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 14,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 45,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 15,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 9,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 3,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 3,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 14,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 3,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 14,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 150,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 3,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 11,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 3,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 9,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 4,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 33,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 5,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 25,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 60,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 60,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 25,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 25,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 12,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "delivered",
+    "outcome": "delivered",
+    "blocked_reason": "Consegnato",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": "2026-12-18T00:03:36.000Z",
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 33,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 25,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 63,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 19,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 25,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 14,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 25,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 9,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 20,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 12,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 18,
+    "decided_at": "2026-12-17T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-20T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 19,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 15,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 7,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 33,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 45,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 10,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 112,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T00:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T00:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 17,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 13,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 63,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 2,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 8,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 6,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 14,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 11,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 19,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 3,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 5,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 4,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 1,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   },
+   {
+    "status": "failed",
+    "outcome": "failed_seller",
+    "blocked_reason": "Fallito: nessuna partenza entro 48 h dalla scadenza (penale 10%)",
+    "units": 7,
+    "decided_at": "2026-12-18T12:03:36.000Z",
+    "ship_deadline_at": "2026-12-21T12:03:36.000Z",
+    "dispatched_at": null,
+    "reference_key": "Nocellara|IM|olio GDO|IM|PK07"
+   }
+  ],
+  "allRec": [
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": "38a2ae47-5fa0-4e6c-b0c2-62b373e92a63",
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": "38a2ae47-5fa0-4e6c-b0c2-62b373e92a63",
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": "38a2ae47-5fa0-4e6c-b0c2-62b373e92a63",
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   },
+   {
+    "agent_id": null,
+    "status": "collected",
+    "channel": "HoReCa"
+   }
+  ]
+ },
+ "agentRenewalNoCash": {
+  "status": "ended",
+  "end_reason": "Rinnovo non eseguito: liquidità propria insufficiente per il fisso di 1000.00 €",
+  "period_no": 1
+ },
+ "agentKaGdo": {
+  "outcomes": {
+   "lost": 15,
+   "skipped_audience": 25
+  },
+  "tendersFromAgent": 0
+ },
+ "t1Ibc": {
+  "liters": 1000,
+  "palletEq": 1,
+  "outboundEur": "15.00",
+  "returnEur": "15.00",
+  "unloadEur": "10.00",
+  "minutes": 2,
+  "bookValueBefore": 3025,
+  "bookValueAfter": "3065.0000",
+  "inventoryDelta": 40
+ },
+ "t1Drums": {
+  "drums": 4,
+  "kg": 600,
+  "palletEq": 1,
+  "outboundEur": "15.00"
+ },
+ "e1Reference": {
+  "cref": 51.2503,
+  "gdoRef": 56.6301,
+  "preview": {
+   "commissionRate": 0.015,
+   "crefUnitEur": 51.2503,
+   "ownUnitCostEur": 45,
+   "stockUnits": 320,
+   "unitNetEur": 55.7806,
+   "marginRefUnitEur": 4.5303,
+   "marginRefPct": 0.07999894932200359,
+   "marginOwnUnitEur": 10.7806,
+   "deliveries": 4,
+   "totalUnits": 3840,
+   "unitsToProduce": 3520,
+   "costsToIncurEur": 180401.06,
+   "commissionsEur": 3261.89,
+   "contractMarginEur": 19396.63,
+   "deliveryValueEur": 54364.9,
+   "scenarios": {
+    "perfect": 19396.63,
+    "lateOver24h": 16678.39,
+    "oneFailed": 9110.99,
+    "terminated": -10872.98,
+    "withdrawAfterFirst": -11460.31
+   },
+   "flag": "ordinaria",
+   "requiresConfirmation": false,
+   "warning": null,
+   "notes": [
+    "Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).",
+    "Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.",
+    "Stime: C_ref è un costo di riferimento, non un costo garantito."
+   ]
+  },
+  "eligible": true,
+  "reasons": []
+ },
+ "e1": {
+  "special": {
+   "commissionRate": 0.015,
+   "crefUnitEur": 51.2503,
+   "ownUnitCostEur": 45,
+   "stockUnits": 320,
+   "unitNetEur": 52.9916,
+   "marginRefUnitEur": 1.7413,
+   "marginRefPct": 0.0323674036127334,
+   "marginOwnUnitEur": 7.9916,
+   "deliveries": 4,
+   "totalUnits": 3840,
+   "unitsToProduce": 3520,
+   "costsToIncurEur": 180401.06,
+   "commissionsEur": 3098.8,
+   "contractMarginEur": 8686.77,
+   "deliveryValueEur": 51646.66,
+   "scenarios": {
+    "perfect": 8686.77,
+    "lateOver24h": 6104.44,
+    "oneFailed": 1350.41,
+    "terminated": -10329.33,
+    "withdrawAfterFirst": -13322.3
+   },
+   "flag": "offerta_speciale",
+   "requiresConfirmation": true,
+   "warning": "Offerta speciale: margine 3.2% sotto il 5% (Master §10: nessun compratore né margine garantiti). Conferma esplicita richiesta.",
+   "notes": [
+    "Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).",
+    "Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.",
+    "Stime: C_ref è un costo di riferimento, non un costo garantito."
+   ]
+  },
+  "subcost": {
+   "commissionRate": 0.015,
+   "crefUnitEur": 51.2503,
+   "ownUnitCostEur": 45,
+   "stockUnits": 320,
+   "unitNetEur": 30.2889,
+   "marginRefUnitEur": -20.9614,
+   "marginRefPct": -0.6816655826628771,
+   "marginOwnUnitEur": -14.7111,
+   "deliveries": 4,
+   "totalUnits": 3840,
+   "unitsToProduce": 3520,
+   "costsToIncurEur": 180401.06,
+   "commissionsEur": 1771.21,
+   "contractMarginEur": -78491.5,
+   "deliveryValueEur": 29520.19,
+   "scenarios": {
+    "perfect": -78491.5,
+    "lateOver24h": -79967.51,
+    "oneFailed": -61820.64,
+    "terminated": -5904.04,
+    "withdrawAfterFirst": -28478.93
+   },
+   "flag": "sottocosto",
+   "requiresConfirmation": true,
+   "warning": "Offerta sottocosto: margine -68.2% rispetto a C_ref. Perdita prevista anche con esecuzione perfetta. Conferma esplicita richiesta.",
+   "notes": [
+    "Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).",
+    "Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.",
+    "Stime: C_ref è un costo di riferimento, non un costo garantito."
+   ]
+  }
+ },
+ "e1Abuse": {
+  "subcostContract": {
+   "id": "f1ed877d-bbd6-4ed2-b90c-9c825efcd676",
+   "units_per_delivery": 960,
+   "unit_price_eur": "30.7502"
+  },
+  "withdrawPreview": {
+   "scheduledDeliveries": 4,
+   "residualValueEur": "118080.77",
+   "penaltyEur": "11808.08"
+  },
+  "finding": "Prezzo sottocosto + recesso: la penale (10% del residuo) è proporzionale a un prezzo già basso. Il punteggio di prezzo minP/prezzo premia il prezzo più basso. Nessun nuovo limite introdotto (E1): segnalato per decisione del progettista."
+ },
+ "e1Capacity": {
+  "risk": {
+   "commissionRate": 0.015,
+   "crefUnitEur": 51.2503,
+   "ownUnitCostEur": 45,
+   "stockUnits": 320,
+   "unitNetEur": 55.7806,
+   "marginRefUnitEur": 4.5303,
+   "marginRefPct": 0.07999894932200359,
+   "marginOwnUnitEur": 10.7806,
+   "deliveries": 4,
+   "totalUnits": 3840,
+   "unitsToProduce": 3520,
+   "costsToIncurEur": 180401.06,
+   "commissionsEur": 3261.89,
+   "contractMarginEur": 19396.63,
+   "deliveryValueEur": 54364.9,
+   "scenarios": {
+    "perfect": 19396.63,
+    "lateOver24h": 16678.39,
+    "oneFailed": 9110.99,
+    "terminated": -10872.98,
+    "withdrawAfterFirst": -11460.31
+   },
+   "flag": "ordinaria",
+   "requiresConfirmation": false,
+   "warning": null,
+   "notes": [
+    "Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).",
+    "Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.",
+    "Stime: C_ref è un costo di riferimento, non un costo garantito."
+   ]
+  },
+  "committedPerPeriod": 4800,
+  "eligible": true,
+  "reasons": [],
+  "units": 960,
+  "pallets": 6,
+  "annualUnits": 3840,
+  "gdoRefEur": 56.6301,
+  "quality": 90,
+  "reputation": 50,
+  "solidity": 50,
+  "capacityUnits42h": 116800,
+  "unitPriceEur": "56.6301",
+  "deliveries": 4,
+  "intervalH": 42,
+  "contractValueAnnataEur": "217459.58"
+ },
+ "e1Manipulation": {
+  "b1": 201,
+  "b2": 201,
+  "b2body": null,
+  "bids": [
+   {
+    "company_id": "321d864e-ea15-4ed1-bc24-e3cd57eaeb14",
+    "score": "59.5000",
+    "eligible": true
+   },
+   {
+    "company_id": "5ce80d96-cd50-4f73-b955-48a3d8f43c5f",
+    "score": "87.5000",
+    "eligible": true
+   }
+  ],
+  "winner": "prezzo stracciato",
+  "finding": "Con il peso prezzo 0,40 × minP/prezzo, un concorrente che offre il 30% di GDO_ref porta a 0,30 × 40 il punteggio di prezzo degli altri: segnalato, pesi invariati."
+ }
+}

@@ -333,7 +333,7 @@ export async function transitView(q: Queryable, worldId: string, companyId: stri
     outbound: ct.filter((x) => !x.buyer).map((x) => ({ id: x.id, kind: 'vendita P2P', destination: { districtId: x.district_id }, goods: goods(x), valueEur: x.goods_eur, departedAt: x.departed_at.toISOString(), eta: x.arrive_at.toISOString() })),
     blocked: [P0_BLOCKS.shipping], notes: ['La merce in transito non è utilizzabile né vendibile; i posti di destinazione sono già riservati.', 'Unica tratta oggi quotabile: olive fresche nello stesso distretto (contratti P2P).'] };
 }
-const STATUS_LABEL: Record<string, string> = { empty: 'vuoto (nuovo)', full: 'pieno', dirty: 'vuoto sporco', cleaning: 'in pulizia', clean: 'disponibile per il riutilizzo', at_counterparty: 'presso la controparte (reso previsto)', in_transit: 'in transito', ceded: 'ceduto', retired: 'dismesso' };
+const STATUS_LABEL: Record<string, string> = { empty: 'vuoto (nuovo)', full: 'pieno', dirty: 'vuoto sporco', cleaning: 'in pulizia', clean: 'disponibile per il riutilizzo', at_counterparty: 'presso la controparte (reso previsto)', in_transit: 'in transito', returning: 'vuoto sporco in rientro (T1)', ceded: 'ceduto', retired: 'dismesso' };
 export async function containersView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const cs = await many<{ id: string; serial: string; site_id: string; district_id: string; format_id: string; status: string; purchase_eur: string; book_value: string; pending_cleaning_eur: string; cycle: number; uses: number; acquired_at: Date; lot_id: string | null; lot_qty: string | null; lot_value: string | null; product: string | null; lot_unit: string | null }>(q,

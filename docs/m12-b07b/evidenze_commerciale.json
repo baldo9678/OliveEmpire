@@ -1,11 +1,13 @@
 {
  "generatedBy": "tests/integration/m12-b07b-commerciale.test.ts",
- "balance": "3.5.22.14",
+ "balance": "3.5.22.15",
  "scenario": "b07_v1",
  "onTime": {
-  "orders": 25,
-  "units": 658,
+  "orders": 27,
+  "units": 930,
   "satisfaction": [
+   100,
+   100,
    100,
    100,
    100,
@@ -35,12 +37,14 @@
  },
  "failed": {
   "orders": 25,
-  "penaltyEur": 3727.849999999999
+  "penaltyEur": 5578.26
  },
  "late": {
-  "orders": 23,
-  "penaltyEur": 899.7899999999995,
+  "orders": 25,
+  "penaltyEur": 551.2700000000001,
   "rates": [
+   0.02,
+   0.02,
    0.02,
    0.02,
    0.02,
@@ -67,8 +71,8 @@
   ]
  },
  "season": {
-  "retention": 73,
-  "kept": 50,
+  "retention": 77,
+  "kept": 52,
   "reputations": [
    {
     "company": "B",
@@ -79,19 +83,21 @@
      "punctuality": 100,
      "reliability": 100,
      "completeness": 100,
-     "satisfaction": 100
+     "satisfaction": 100,
+     "qualityExcluded": false
     }
    },
    {
     "company": "C",
     "season": 2,
-    "reputation": 9.75,
+    "reputation": 8,
     "indicators": {
-     "quality": 15,
+     "quality": null,
      "punctuality": 0,
      "reliability": 0,
      "completeness": 0,
-     "satisfaction": 15
+     "satisfaction": 15,
+     "qualityExcluded": true
     }
    },
    {
@@ -103,7 +109,8 @@
      "punctuality": 80,
      "reliability": 100,
      "completeness": 100,
-     "satisfaction": 94
+     "satisfaction": 94,
+     "qualityExcluded": false
     }
    }
   ]
@@ -113,6 +120,39 @@
   "tenders": 0
  },
  "bidPreviewB": {
+  "risk": {
+   "commissionRate": 0.015,
+   "crefUnitEur": 51.2503,
+   "ownUnitCostEur": 45,
+   "stockUnits": 5470,
+   "unitNetEur": 52.9916,
+   "marginRefUnitEur": 1.7413,
+   "marginRefPct": 0.0323674036127334,
+   "marginOwnUnitEur": 7.9916,
+   "deliveries": 4,
+   "totalUnits": 3840,
+   "unitsToProduce": 0,
+   "costsToIncurEur": 0,
+   "commissionsEur": 3098.8,
+   "contractMarginEur": 30687.82,
+   "deliveryValueEur": 51646.66,
+   "scenarios": {
+    "perfect": 30687.82,
+    "lateOver24h": 28105.49,
+    "oneFailed": 17851.2,
+    "terminated": -10329.33,
+    "withdrawAfterFirst": -7822.04
+   },
+   "flag": "offerta_speciale",
+   "requiresConfirmation": true,
+   "warning": "Offerta speciale: margine 3.2% sotto il 5% (Master §10: nessun compratore né margine garantiti). Conferma esplicita richiesta.",
+   "notes": [
+    "Scenari alternativi, mai sommati fra loro; la merce non consegnata resta in magazzino (costo non sostenuto).",
+    "Costo aziendale = valore contabile medio della scorta libera; le unità oltre la scorta sono stimate a C_ref.",
+    "Stime: C_ref è un costo di riferimento, non un costo garantito."
+   ]
+  },
+  "committedPerPeriod": 0,
   "eligible": true,
   "reasons": [],
   "units": 960,
@@ -129,15 +169,15 @@
   "contractValueAnnataEur": "206586.62"
  },
  "tenders": {
-  "awarded": "78326d4c-a882-44f9-9a13-2034be84c3f9",
-  "voidSingleIneligible": "3f468d08-acd2-4bf2-be6e-d076799ba181",
+  "awarded": "cb67925c-5c42-4c52-817f-ee20299985d6",
+  "voidSingleIneligible": "483a930a-443e-4d77-8f66-e33524eef03e",
   "reasonsE": [
    "Reputazione 50.0 sotto la minima della fascia 60.00"
   ]
  },
  "gdoPaymentRealH": 27.616438333333335,
  "contract": {
-  "id": "1156e375-895d-4d90-b3c2-111ef48dd111",
+  "id": "a03de007-4d12-49c2-9d17-b25bc9a5b506",
   "unitsPerDelivery": 960,
   "failures": 2,
   "failPenalties": [

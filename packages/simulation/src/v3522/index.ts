@@ -24,3 +24,4 @@ export * from './sandbox';
 export * from './alpha-npc';
 export * from './cref';
 export * from './b2b-pipeline';
+export * from './agents-fairs';

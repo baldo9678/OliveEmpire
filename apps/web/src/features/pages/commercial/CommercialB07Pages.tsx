@@ -101,7 +101,31 @@ interface Gdo { active: boolean; districts: string[]; now: string;
   tenders: Array<{ id: string; district: string; channel: string; category: string; annualNeed: number; tier: string; minReputation: number; durationAnnate: number; opensAt: string; closesAt: string; status: string; myBid: Bid | null }>;
   contracts: Array<{ id: string; channel: string; referenceKey: string; unitPriceEur: string; unitsPerDelivery: number; palletsPerDelivery: number; durationAnnate: number; startsAt: string; endsAt: string; status: string; failures: number; terminatedReason: string | null;
     deliveries: Array<{ seq: number; opensAt: string; deadlineAt: string; failAt: string; status: string; orderStatus: string | null; penaltyEur: string | null; satisfaction: number | null; receivable: { amountEur: string; dueAt: string; status: string } | null }> }>; rules: string[] }
-interface BidPv { preview: { eligible: boolean; reasons: string[]; units: number; pallets: number; annualUnits: number; gdoRefEur: number | null; quality: number | null; reputation: number; capacityUnits42h: number; unitPriceEur: string; contractValueAnnataEur: string } }
+interface BidPv { preview: { eligible: boolean; reasons: string[]; units: number; pallets: number; annualUnits: number; gdoRefEur: number | null; quality: number | null; reputation: number; capacityUnits42h: number; unitPriceEur: string; contractValueAnnataEur: string; committedPerPeriod?: number; risk?: Risk } }
+// E1 (M12-B09): rischio economico dell'offerta; il prezzo resta libero
+interface Risk { crefUnitEur: number | null; ownUnitCostEur: number | null; stockUnits: number; unitNetEur: number; marginRefUnitEur: number | null; marginRefPct: number | null; marginOwnUnitEur: number | null; deliveries: number; totalUnits: number; unitsToProduce: number; costsToIncurEur: number; commissionsEur: number; contractMarginEur: number; deliveryValueEur: number; commissionRate: number;
+  scenarios: { perfect: number; lateOver24h: number; oneFailed: number; terminated: number; withdrawAfterFirst: number | null }; flag: 'ordinaria' | 'offerta_speciale' | 'sottocosto'; requiresConfirmation: boolean; warning: string | null; notes: string[] }
+const eur = (v: number | null) => (v === null ? '—' : <Money value={v.toFixed(2)} />);
+function RiskBlock({ r, confirmed, onConfirm }: { r: Risk; confirmed: boolean; onConfirm: (v: boolean) => void }) {
+  return (
+    <div className="oe-stack" data-testid="bid-risk">
+      {r.warning ? <Banner tone={r.flag === 'sottocosto' ? 'danger' : 'warning'}>{r.warning}</Banner> : null}
+      <DataTable caption="Rischio economico dell’offerta (stime)" rows={[
+        { k: 'Margine unitario su C_ref', v: <>{eur(r.marginRefUnitEur)}{r.marginRefPct === null ? '' : ` (${(r.marginRefPct * 100).toFixed(1)}%)`}</> },
+        { k: 'Margine unitario sul costo aziendale', v: r.marginOwnUnitEur === null ? 'non determinabile (nessuna scorta libera)' : eur(r.marginOwnUnitEur) },
+        { k: `Costi ancora da sostenere (${r.unitsToProduce} pz da produrre)`, v: eur(r.costsToIncurEur) },
+        { k: `Commissioni (${(r.commissionRate * 100).toFixed(1)}%)`, v: eur(r.commissionsEur) },
+        { k: `Margine complessivo (${r.deliveries} consegne, ${r.totalUnits} pz)`, v: eur(r.contractMarginEur) },
+        { k: 'Scenario: ritardo oltre 24 h su una consegna', v: eur(r.scenarios.lateOver24h) },
+        { k: 'Scenario: una consegna fallita', v: eur(r.scenarios.oneFailed) },
+        { k: 'Scenario: risoluzione (due fallite)', v: eur(r.scenarios.terminated) },
+        { k: 'Scenario: recesso dopo la prima consegna', v: eur(r.scenarios.withdrawAfterFirst) }]}
+        rowId={(x) => x.k} columns={[{ key: 'k', header: 'Voce', render: (x) => x.k }, { key: 'v', header: '€', align: 'right', render: (x) => x.v }]} />
+      {r.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
+      {r.requiresConfirmation ? <label><input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} /> Confermo l’offerta {r.flag === 'sottocosto' ? 'sottocosto' : 'speciale'} e i rischi indicati</label> : null}
+    </div>
+  );
+}
 interface LeadPv { plan: { contacts: number; spendEur: string; conversion: number; expectedTenders: number; candidates: number; blocked: string | null } }
 const TSTATUS: Record<string, string> = { open: 'aperta', awarded: 'aggiudicata', void: 'deserta' };
 const KSTATUS: Record<string, string> = { active: 'attivo', terminated: 'risolto', expired: 'scaduto', renewed: 'rinnovato' };
@@ -113,7 +137,7 @@ export function GdoPanel() {
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const [lead, setLead] = useState({ district: '', customerType: 'GDO', category: 'oil', budgetEur: '500' }); const [lpv, setLpv] = useState<LeadPv['plan'] | null>(null);
-  const [bid, setBid] = useState<Record<string, { referenceKey: string; unitPriceEur: string }>>({}); const [bpv, setBpv] = useState<Record<string, BidPv['preview']>>({});
+  const [bid, setBid] = useState<Record<string, { referenceKey: string; unitPriceEur: string }>>({}); const [conf, setConf] = useState<Record<string, boolean>>({}); const [bpv, setBpv] = useState<Record<string, BidPv['preview']>>({});
   const [wpv, setWpv] = useState<Record<string, { residualValueEur: string; penaltyEur: string; scheduledDeliveries: number }>>({});
   const keys = useRef(new Map<string, string>()); const k = (id: string) => { const x = keys.current.get(id) ?? `gdo-${crypto.randomUUID()}`; keys.current.set(id, x); return x; };
   if (g.error && !g.data) return <ErrorState message={g.error.message} onRetry={g.reload} />;
@@ -154,7 +178,9 @@ export function GdoPanel() {
             <input aria-label="Prezzo offerta" placeholder="€ per confezione" inputMode="decimal" value={b.unitPriceEur} onChange={(e) => setBid({ ...bid, [t.id]: { ...b, unitPriceEur: e.target.value } })} />
             <Button variant="secondary" onClick={() => void (async () => { try { setBpv({ ...bpv, [t.id]: (await post<BidPv>(`/commercial/gdo/tenders/${t.id}/bids/preview`, { referenceKey: b.referenceKey, unitPriceEur: Number(b.unitPriceEur.replace(',', '.')) })).preview }); } catch (x) { setMsg({ tone: 'warning', text: msgOf(x, 'Verifica non disponibile') }); } })()} {...dis}>Verifica ammissibilità</Button>
             {pv ? <><p className="oe-meta">{fmt(pv.units)} confezioni per consegna ({pv.pallets} pallet completi), {fmt(pv.annualUnits)} per annata, valore <Money value={pv.contractValueAnnataEur} />; GDO_ref {pv.gdoRefEur === null ? '—' : `${fmt(pv.gdoRefEur, 2)} €`}; Q {pv.quality === null ? '—' : fmt(pv.quality, 1)}; reputazione {fmt(pv.reputation, 1)}; capacità {fmt(pv.capacityUnits42h)} pz in 42 h.</p>
-              {pv.eligible ? <Button onClick={() => void act(`bid:${t.id}`, () => post(`/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: b.referenceKey, unitPriceEur: Number(b.unitPriceEur.replace(',', '.')) }), 'Offerta presentata: verifica ripetuta alla chiusura della gara.')} {...dis}>Presenta offerta</Button>
+              {pv.risk ? <RiskBlock r={pv.risk} confirmed={!!conf[t.id]} onConfirm={(v) => setConf({ ...conf, [t.id]: v })} /> : null}
+              {pv.eligible ? (pv.risk?.requiresConfirmation && !conf[t.id] ? <LockedAction label="Presenta offerta" kind="resource" reason="Conferma esplicita richiesta per offerta speciale o sottocosto" />
+                : <Button onClick={() => void act(`bid:${t.id}`, () => post(`/commercial/gdo/tenders/${t.id}/bids`, { referenceKey: b.referenceKey, unitPriceEur: Number(b.unitPriceEur.replace(',', '.')), confirmRisk: !!conf[t.id] }), 'Offerta presentata: verifica ripetuta alla chiusura della gara.')} {...dis}>Presenta offerta</Button>)
                 : <LockedAction label="Presenta offerta" kind="resource" reason={pv.reasons.join(' · ')} />}</> : null}
           </div>; } }]} />
       {d.contracts.map((c) => (

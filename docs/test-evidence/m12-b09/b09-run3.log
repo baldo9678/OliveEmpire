@@ -1,0 +1,66 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ❯ |integration| tests/integration/m12-b09.test.ts (9 tests | 3 failed) 25324ms
+   × M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin 1316ms
+     → column p.at does not exist
+   ✓ M12-B09 — agenti N11-A > blocchi: tipo estero, distretto senza sede, KA GDO senza categoria; anteprima con copertura esplicita  349ms
+   × M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio 4092ms
+     → expected 330359.76 to be greater than or equal to 342710.8
+   × M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa 8674ms
+     → {"error":{"code":"UNAUTHENTICATED","message":"Autenticazione richiesta"}}: expected 401 to be 200 // Object.is equality
+   ✓ M12-B09 — agenti N11-A > Key Account GDO: fisso 15.000 €, gara aperta da prospect convertito, nessuna duplicazione con lead GDO  5960ms
+   ✓ M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità  435ms
+   ✓ M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti  538ms
+   ✓ M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero  423ms
+   ✓ M12-B09 — E1 rischio economico delle offerte GDO > abuso: azienda con liquidità insufficiente e manipolazione del prezzo minimo fra account concorrenti  559ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin
+error: column p.at does not exist
+ ❯ node_modules/.pnpm/pg-pool@3.14.0_pg@8.23.1/node_modules/pg-pool/index.js:45:11
+ ❯ many packages/database/src/db.ts:91:13
+     89| 
+     90| export async function many<T>(q: Queryable, sql: string, params: unkno…
+     91|   const r = await q.query(sql, params);
+       |             ^
+     92|   return r.rows as T[];
+     93| }
+ ❯ tests/integration/m12-b09.test.ts:103:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio
+AssertionError: expected 330359.76 to be greater than or equal to 342710.8
+ ❯ tests/integration/m12-b09.test.ts:173:45
+    171|     await goTo(hOf(ends2) + 0.01);
+    172|     expect((await one<{ status: string }>(pool, 'SELECT status FROM co…
+    173|     expect(await acct(L.companyId, '1000')).toBeGreaterThanOrEqual(c2 …
+       |                                             ^
+    174|     const crm = await many<{ first_channel: string; agent_id: string |…
+    175|     expect(crm.filter((x) => x.agent_id === a.id).every((x) => x.first…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa
+AssertionError: {"error":{"code":"UNAUTHENTICATED","message":"Autenticazione richiesta"}}: expected 401 to be 200 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 200[39m
+[31m+ 401[39m
+
+ ❯ recon tests/integration/m12-b09.test.ts:28:120
+
+ ❯ tests/integration/m12-b09.test.ts:210:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 6 passed (9)
+   Start at  12:49:18
+   Duration  29.24s (transform 2.49s, setup 0ms, collect 767ms, tests 25.32s, environment 0ms, prepare 58ms)
+

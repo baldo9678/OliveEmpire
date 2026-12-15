@@ -15,6 +15,8 @@ import { siteTransferArrival } from './site-transfers';
 import { b2bShipCheck } from './satisfaction';
 import { ecomArrival } from './ecommerce';
 import { closeTender, gdoDeliveryCheck, gdoDeliveryDue } from './gdo-contracts';
+import { agentPeriodEnd, agentProspect, fairOpen } from './agents-fairs';
+import { containerTransferArrival, containerTransferReturn } from './container-transfers';
 import { completePack } from './packaging';
 import { departContract, deliverContract } from './market';
 import { settleSupplierPayable } from './supplier-credit';
@@ -113,6 +115,11 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
     CONTAINER_RETURN_ARRIVAL: async ({ tx, event, logicalNow }) => { await containerReturnArrived(tx, String(event.payload.returnId), logicalNow); },
     SITE_TRANSFER_ARRIVAL: async ({ tx, event, logicalNow }) => { await siteTransferArrival(tx, String(event.payload.transferId), logicalNow); },
+    AGENT_PROSPECT: async ({ tx, event, logicalNow }) => { await agentProspect(tx, event.payload as { agentId: string; periodNo: number; idx: number }, logicalNow); },
+    AGENT_PERIOD_END: async ({ tx, event, logicalNow }) => { await agentPeriodEnd(tx, event.payload as { agentId: string; periodNo: number }, logicalNow); },
+    FAIR_OPEN: async ({ tx, event, logicalNow }) => { await fairOpen(tx, event.world_id, event.payload as { fair: string; season: number }, logicalNow); },
+    CONTAINER_TRANSFER_ARRIVAL: async ({ tx, event, logicalNow }) => { await containerTransferArrival(tx, String(event.payload.transferId), logicalNow); },
+    CONTAINER_TRANSFER_RETURN: async ({ tx, event, logicalNow }) => { await containerTransferReturn(tx, String(event.payload.transferId), logicalNow); },
     GDO_TENDER_CLOSE: async ({ tx, event, logicalNow }) => { await closeTender(tx, String(event.payload.tenderId), logicalNow); },
     GDO_DELIVERY_DUE: async ({ tx, event, logicalNow }) => { await gdoDeliveryDue(tx, String(event.payload.deliveryId), logicalNow); },
     GDO_DELIVERY_CHECK: async ({ tx, event, logicalNow }) => { await gdoDeliveryCheck(tx, event.payload as { deliveryId?: string; contractId?: string; kind: string }, logicalNow); },
@@ -139,6 +146,8 @@ export * from './site-transfers';
 export * from './satisfaction';
 export * from './ecommerce';
 export * from './gdo-contracts';
+export * from './agents-fairs';
+export * from './container-transfers';
 export * from './alpha-npc-supply';
 export * from './nrv';
 export * from './private-campaigns';

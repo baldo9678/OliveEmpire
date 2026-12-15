@@ -177,7 +177,7 @@ export function TransitPage() {
 interface Ctr { id: string; serial: string; districtId: string; formatId: string; status: string; statusLabel: string; ownership: string; purchaseEur: string; residualEur: string; pendingCleaningEur: string; uses: number; cycle: number; reusable: boolean; cleaningEur: number | null;
   content: { product: string; quantity: number; unit: string | null; valueEur: string } | null; history: Array<{ at: string; kind: string }> }
 interface Ret { id: string; containerId: string; counterparty: string; freightPayer: string; dueAt: string; slotAt: string; status: string; blockedReason: string | null; processedAt: string | null }
-const CSTATE: Record<string, 'running' | 'completed' | 'ready' | 'locked' | 'unavailable'> = { full: 'running', empty: 'completed', clean: 'completed', dirty: 'locked', cleaning: 'running', at_counterparty: 'ready', ceded: 'unavailable', retired: 'unavailable', in_transit: 'running' };
+const CSTATE: Record<string, 'running' | 'completed' | 'ready' | 'locked' | 'unavailable'> = { full: 'running', empty: 'completed', clean: 'completed', dirty: 'locked', cleaning: 'running', at_counterparty: 'ready', ceded: 'unavailable', retired: 'unavailable', in_transit: 'running', returning: 'running' };
 export function ContainersPage() {
   const c = useApi<{ containers: Ctr[]; returns: { weekday: string; utcHour: number | null; nextSlotAt: string | null; obligations: Ret[]; blocked: { message: string }; pending: string | null }; reuse: { referenceUses: number; cleaningEur: Record<string, number>; pending: string | null }; notes: string[] }>('/warehouse/containers');
   const [sel, setSel] = useState<string | null>(null); const [clean, setClean] = useState<Ctr | null>(null);
@@ -210,6 +210,7 @@ export function ContainersPage() {
         <LockedAction label="Resi con trasporto a nostro carico" kind="unlock" reason={d.returns.blocked.message} />
       </Card>
       {d.reuse.pending ? <LockedAction label="Pulizia e riuso" kind="parameter" reason={d.reuse.pending} /> : null}
+      <ContainerTransferCard onDone={c.reload} />
       <p className="oe-meta">Riuso: quota d’uso = costo d’acquisto / {d.reuse.referenceUses} usi di riferimento, più la pulizia del ciclo ({Object.entries(d.reuse.cleaningEur).map(([k, v]) => `${k} ${formatDecimal(String(v))} €`).join(', ')}).</p>
       {d.notes.map((x) => <p key={x} className="oe-meta">{x}</p>)}
       {clean ? <CleaningDialog container={clean} label={name(clean)} onClose={() => setClean(null)} onDone={c.reload} returnFocusRef={trigger} /> : null}
@@ -274,6 +275,50 @@ export function SiteTransferCard({ siteId, sites, lots, onDone }: { siteId: stri
         { key: 'a', header: 'Arrivo', render: (t) => utc(t.arriveAt) },
         { key: 'f', header: 'Trasporto', align: 'right', render: (t) => <Money value={t.freightEur} /> },
       ]} /> : null}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ M12-B09 (T1): sfuso e semilavorati in contenitori propri
+interface CtView { sites: Array<{ id: string; districtId: string }>; tanks: Array<{ id: string; type: string; siteId: string; capacity: number; used: number; content: string | null }>;
+  fullContainers: Array<{ id: string; serial: string; siteId: string; formatId: string; quantity: number; product: string; cultivar: string | null }>;
+  transfers: Array<{ id: string; statusLabel: string; status: string; departedAt: string; arriveAt: string; returnArriveAt: string | null }> }
+interface CtPv { containers: number; formatId: string | null; quantity: number; palletEq: number; freight: { available: true; outboundEur: string; returnEur: string; minutes: number } | { available: false; reason: string }; unloadEur: string; totalEur: string | null; blocked: string[]; rules: string[] }
+export function ContainerTransferCard({ onDone }: { onDone: () => void }) {
+  const v = useApi<CtView>('/industry/container-transfers'); const { refresh } = useSession();
+  const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [target, setTarget] = useState(''); const [sel, setSel] = useState<string[]>([]);
+  const [pv, setPv] = useState<CtPv | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null); const [busy, setBusy] = useState(false); const k = useRef(`ct-${crypto.randomUUID()}`);
+  const d = v.data; if (!d) return null;
+  const f = from || d.sites[0]?.id || ''; const t = to || d.sites.find((x) => x.id !== f)?.id || '';
+  const cont = d.fullContainers.filter((x) => x.siteId === f); const tanks = d.tanks.filter((x) => x.siteId === t); const tg = target || tanks[0]?.id || '';
+  const site = (id: string) => d.sites.find((x) => x.id === id)?.districtId ?? '—';
+  const body = () => ({ fromSiteId: f, toSiteId: t, containerIds: sel, targetLocationId: tg });
+  const reset = () => { setPv(null); k.current = `ct-${crypto.randomUUID()}`; };
+  return (
+    <Card title="Trasferimento di sfuso e semilavorati fra sedi (contenitori propri)">
+      {d.sites.length < 2 ? <EmptyState title="Serve una seconda sede" kind="no_data" message="Il trasferimento richiede due sedi proprie attive." /> : <>
+        <div className="oe-row">
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Da<select style={{ maxWidth: "100%" }} value={f} onChange={(e) => { setFrom(e.target.value); setSel([]); reset(); }}>{d.sites.map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>A<select style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setTo(e.target.value); setTarget(''); reset(); }}>{d.sites.filter((x) => x.id !== f).map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Serbatoio o silo di destinazione<select style={{ maxWidth: "100%" }} value={tg} onChange={(e) => { setTarget(e.target.value); reset(); }}>{tanks.map((x) => <option key={x.id} value={x.id}>{`${x.type === 'inox_tank' ? 'Serbatoio inox' : 'Silo mensa'} · ${fmt(x.used, 0)}/${fmt(x.capacity, 0)}${x.content ? ` · ${x.content}` : ' · vuoto'}`}</option>)}</select></label>
+        </div>
+        {cont.length ? <fieldset className="oe-stack"><legend>Contenitori pieni nella sede d’origine</legend>{cont.map((x) => <label key={x.id}><input type="checkbox" checked={sel.includes(x.id)} onChange={(e) => { setSel(e.target.checked ? [...sel, x.id] : sel.filter((y) => y !== x.id)); reset(); }} /> {`${x.formatId === 'PK08' ? 'IBC' : 'Fusto'} n. ${x.serial} · ${PRODUCT[x.product] ?? x.product}${x.cultivar ? ` ${x.cultivar}` : ''} · ${fmt(x.quantity, 0)}`}</label>)}</fieldset>
+          : <p className="oe-meta">Nessun contenitore pieno in {site(f)}.</p>}
+        <div><Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : !sel.length || !tg ? { disabledReason: 'Scegli contenitori e destinazione' } : {})} onClick={() => void (async () => { setMsg(null); try { setPv(await post<CtPv>('/industry/container-transfers/preview', body())); } catch (e) { setMsg({ tone: 'warning', text: e instanceof ApiError ? e.message : 'Preventivo non disponibile' }); } })()}>Preventivo trasferimento</Button></div>
+        {pv ? <>
+          <QuoteSummary state="ready" lines={[{ label: `Quantità (${pv.containers} contenitori, ${pv.palletEq} pallet-equivalenti)`, quantity: fmt(pv.quantity, 0), unit: '' },
+            ...(pv.freight.available ? [{ label: 'Trasporto d’andata', amount: pv.freight.outboundEur }, { label: 'Reso dei vuoti', amount: pv.freight.returnEur }] : []),
+            { label: 'Travaso a destinazione', amount: pv.unloadEur }, ...(pv.totalEur ? [{ label: 'Totale', amount: pv.totalEur }] : [])]} warnings={[...pv.blocked, ...(pv.freight.available ? [] : [pv.freight.reason])]} />
+          {pv.blocked.length || !pv.freight.available ? <LockedAction label="Avvia trasferimento" kind="resource" reason={[...pv.blocked, ...(pv.freight.available ? [] : [pv.freight.reason])].join(' · ')} />
+            : <Button {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void (async () => { setBusy(true); try { await post('/industry/container-transfers', { ...body(), expectedFreightEur: pv.freight.available ? pv.freight.outboundEur : undefined }, { 'idempotency-key': k.current }); setMsg({ tone: 'info', text: 'Partito: merce non disponibile fino all’arrivo, capienza di destinazione prenotata.' }); setSel([]); reset(); v.reload(); onDone(); void refresh(); } catch (e) { setMsg({ tone: 'warning', text: e instanceof ApiError ? e.message : 'Avvio non riuscito' }); } finally { setBusy(false); } })()}>Avvia trasferimento</Button>}
+          {pv.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
+        </> : null}
+        {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      </>}
+      {d.transfers.length ? <DataTable caption="Trasferimenti in contenitori" rows={d.transfers} rowId={(x) => x.id} columns={[
+        { key: 's', header: 'Stato', render: (x) => <StatusLabel state={x.status === 'returned' ? 'completed' : 'running'} label={x.statusLabel} /> },
+        { key: 'p', header: 'Partenza', render: (x) => new Date(x.departedAt).toLocaleString('it-IT') }, { key: 'a', header: 'Arrivo', render: (x) => new Date(x.arriveAt).toLocaleString('it-IT') },
+        { key: 'r', header: 'Rientro vuoti', render: (x) => (x.returnArriveAt ? new Date(x.returnArriveAt).toLocaleString('it-IT') : '—') }]} /> : null}
     </Card>
   );
 }

@@ -138,10 +138,10 @@ describe('M12-B08 — concorrenza commerciale fra aziende dello stesso distretto
       return id;
     });
     const ref = (crefFor(reg, TIN) as { gdo: { referenceEur: number } }).gdo.referenceEur;
-    const bids = await Promise.all([[B, 0.95], [C, 0.90]].map(([p, f]) => post(p as P, `/api/v1/commercial/gdo/tenders/${t}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * (f as number)).toFixed(4)) })));
+    const bids = await Promise.all([[B, 0.95], [C, 0.90]].map(([p, f]) => post(p as P, `/api/v1/commercial/gdo/tenders/${t}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * (f as number)).toFixed(4)), confirmRisk: true })));
     for (const b of bids) expect(b.statusCode, b.body).toBe(201);
     // offerta ripetuta della stessa azienda: sostituisce, non duplica
-    expect((await post(C, `/api/v1/commercial/gdo/tenders/${t}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.92).toFixed(4)) })).statusCode).toBe(201);
+    expect((await post(C, `/api/v1/commercial/gdo/tenders/${t}/bids`, { referenceKey: TIN, unitPriceEur: Number((ref * 0.92).toFixed(4)), confirmRisk: true })).statusCode).toBe(201);
     expect(Number((await one<{ n: string }>(pool, 'SELECT count(*)::text n FROM com_gdo_bids WHERE tender_id = $1', [t])).n)).toBe(2);
     await goTo(nowH + 48.2);
     const sc = await many<{ company_id: string; score: string; components: Record<string, number>; eligible: boolean }>(pool, 'SELECT company_id, score::text, components, eligible FROM com_gdo_bids WHERE tender_id = $1', [t]);

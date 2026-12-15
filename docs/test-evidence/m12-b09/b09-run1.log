@@ -1,0 +1,163 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ❯ |integration| tests/integration/m12-b09.test.ts (9 tests | 9 failed) 4666ms
+   × M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin 501ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — agenti N11-A > blocchi: tipo estero, distretto senza sede, KA GDO senza categoria; anteprima con copertura esplicita 197ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio 1ms
+     → Cannot read properties of undefined (reading 'companyId')
+   × M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa 186ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — agenti N11-A > Key Account GDO: fisso 15.000 €, gara aperta da prospect convertito, nessuna duplicazione con lead GDO 196ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità 177ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti 174ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero 170ms
+     → expected 422 to be 201 // Object.is equality
+   × M12-B09 — E1 rischio economico delle offerte GDO > abuso: azienda con liquidità insufficiente e manipolazione del prezzo minimo fra account concorrenti 188ms
+     → expected 422 to be 201 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — fiere N11-F (calendario sperimentale, bacino unico, concorrenza) > iscrizione prima dell’apertura, stand pagato, prospect all’apertura, nessun duplicato fra espositori, round-robin
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:76:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > blocchi: tipo estero, distretto senza sede, KA GDO senza categoria; anteprima con copertura esplicita
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:126:9
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > Locale: fisso anticipato, prospect uniformi nelle 168 h, capienza CRM, rinnovo automatico, recesso a fine periodo, idempotenza al riavvio
+TypeError: Cannot read properties of undefined (reading 'companyId')
+ ❯ tests/integration/m12-b09.test.ts:135:32
+    133|   it('Locale: fisso anticipato, prospect uniformi nelle 168 h, capienz…
+    134|     const row = reg.param<Array<{ type: string; fixed_eur_annate: numb…
+    135|     const cash0 = await acct(L.companyId, '1000'); const exp0 = await …
+       |                                ^
+    136|     const key = randomUUID();
+    137|     const h1 = await post(L, '/api/v1/commercial/agents/hire', { type:…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > commissione sul valore incassato, una sola volta, senza doppia fee di canale HoReCa
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:183:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — agenti N11-A > Key Account GDO: fisso 15.000 €, gara aperta da prospect convertito, nessuna duplicazione con lead GDO
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:214:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — trasferimenti T1 in contenitori propri > olio sfuso in IBC fra due sedi dello stesso distretto: prenotazione, viaggio, travaso, reso del vuoto, contabilità
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:233:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — trasferimenti T1 in contenitori propri > semilavorati in fusti (PK04) fra due sedi: travaso nel silo compatibile e reso dei fusti
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:285:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — E1 rischio economico delle offerte GDO > anteprima: margini, costi da sostenere, commissioni, scenari separati; conferma esplicita per speciale e sottocosto; prezzo libero
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:328:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/9]⎯
+
+ FAIL  |integration| tests/integration/m12-b09.test.ts > M12-B09 — E1 rischio economico delle offerte GDO > abuso: azienda con liquidità insufficiente e manipolazione del prezzo minimo fra account concorrenti
+AssertionError: expected 422 to be 201 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 201[39m
+[31m+ 422[39m
+
+ ❯ player tests/integration/m12-b09.test.ts:35:189
+
+ ❯ tests/integration/m12-b09.test.ts:375:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/9]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  9 failed (9)
+   Start at  12:48:00
+   Duration  8.44s (transform 2.19s, setup 0ms, collect 673ms, tests 4.67s, environment 0ms, prepare 61ms)
+

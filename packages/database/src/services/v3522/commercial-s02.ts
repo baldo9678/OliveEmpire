@@ -6,6 +6,7 @@ import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { COMMERCIAL_BLOCKS } from './commercial';
+import { alphaMarketParams } from './alpha-npc';
 import { reserveLot } from './reservations';
 import { RETAIL_REFERENCE_BLOCK, alphaCrefActive, retailBuildPreview, retailCenterView } from './retail';
 import { crefFor } from '@olive/simulation/v3522';
@@ -48,7 +49,11 @@ export async function crmView(q: Queryable, worldId: string, companyId: string) 
     offices, capacity: cap, used,
     entries: entries.map((e) => ({ id: e.id, stage: e.stage, channel: e.first_channel, district: e.district_id, type: e.customer_type, size: e.size_class, satisfaction: e.satisfaction === null ? null : Number(e.satisfaction), loyal: e.seasons_with_purchases >= 2, lastPurchaseSeason: e.last_purchase_season_no })),
     agents: agentTypes(w.reg).map((a) => ({ type: a.type, fixedEurAnnata: a.fixed_eur_annate, commission: a.commission, prospectsAnnata: a.prospects_annate, conversion: a.conversion })),
-    hire: { blocked: COMMERCIAL_BLOCKS.agents, message: COMMERCIAL_BLOCKS.agents.message },
+    hire: await (async () => {
+      // M12-B09: nei mondi b09_v1 l'assunzione è individuale (N11-A) nella sezione «Agenti in servizio»; il piano d'organico resta una stima
+      let b09 = false; try { b09 = Number(((await alphaMarketParams(q, worldId)) as unknown as Record<string, unknown>).agents ?? 0) === 1; } catch { b09 = false; }
+      return b09 ? { blocked: null, message: 'Piano d’organico indicativo: l’assunzione avviene un agente alla volta nella sezione «Agenti in servizio (N11-A)».' } : { blocked: COMMERCIAL_BLOCKS.agents, message: COMMERCIAL_BLOCKS.agents.message };
+    })(),
     rules: ['Un solo CRM aziendale: lo stesso cliente non si duplica tra canali, agenti e campagne.', 'Capienza CRM = somma degli uffici delle sedi attive (HQ coordina); agenti e campagne non la superano.',
       'Le commissioni degli agenti si applicano al valore incassato, senza duplicarsi con la commissione di canale.', 'Cliente fidelizzato se acquista in annate differenti.'],
   };

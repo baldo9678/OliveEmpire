@@ -3,24 +3,13 @@
  "balance": "3.5.22.15",
  "scenario": "b07_v1",
  "horecaOffers": {
-  "A": 30,
-  "B": 15,
+  "A": 19,
+  "B": 30,
   "C": 22
  },
- "horecaSharedCustomers": 4,
- "horecaConservationRows": 118,
+ "horecaSharedCustomers": 6,
+ "horecaConservationRows": 129,
  "gdoTender": [
-  {
-   "company": "B",
-   "score": 92.2368,
-   "components": {
-    "price": 96.84211113300347,
-    "quality": 100,
-    "capacity": 100,
-    "solidity": 50,
-    "reputation": 80
-   }
-  },
   {
    "company": "C",
    "score": 91.5,
@@ -30,6 +19,17 @@
     "capacity": 100,
     "solidity": 50,
     "reputation": 70
+   }
+  },
+  {
+   "company": "B",
+   "score": 92.2368,
+   "components": {
+    "price": 96.84211113300347,
+    "quality": 100,
+    "capacity": 100,
+    "solidity": 50,
+    "reputation": 80
    }
   }
  ],
