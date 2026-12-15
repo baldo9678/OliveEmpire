@@ -1,0 +1,40 @@
+PASS desktop OE-006 CRM, commesse e vendita diretta raggiungibili
+PASS desktop OE-027 nessuna sede: capienza nulla e motivo
+PASS desktop OE-027 CRM vuoto con motivo (acquisizione non implementata)
+PASS desktop OE-027 organico: costo 2.000 €, 60 prospect, oltre capienza
+PASS desktop OE-027 assunzione bloccata (N11-A, M12-B08)
+PASS desktop OE-027 senza overflow
+shot desktop-11-crm
+PASS desktop OE-028 coda vuota e partenza bloccata da P0-09
+ empire/scripts/m04/e2e-fixture-pipeline.ts:163:59)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object.transformer (/home/claude/oliveempire/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2188)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:335:3)
+    at ModuleWrap.<anonymous> (node:internal/modules/esm/translators:235:7)
+FAIL desktop fixture lotto confezionato e offerte (FIXTURE DI TEST)
+shot desktop-ERRORE
+FAIL desktop flusso completato senza eccezioni — Page.wait_for_selector: Timeout 30000ms exceeded.
+PASS mobile OE-006 CRM, commesse e vendita diretta raggiungibili
+PASS mobile OE-027 nessuna sede: capienza nulla e motivo
+PASS mobile OE-027 CRM vuoto con motivo (acquisizione non implementata)
+PASS mobile OE-027 organico: costo 2.000 €, 60 prospect, oltre capienza
+PASS mobile OE-027 assunzione bloccata (N11-A, M12-B08)
+PASS mobile OE-027 senza overflow
+shot mobile-11-crm
+PASS mobile OE-028 coda vuota e partenza bloccata da P0-09
+ empire/scripts/m04/e2e-fixture-pipeline.ts:163:59)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object.transformer (/home/claude/oliveempire/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2188)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:335:3)
+    at ModuleWrap.<anonymous> (node:internal/modules/esm/translators:235:7)
+FAIL mobile fixture lotto confezionato e offerte (FIXTURE DI TEST)
+shot mobile-ERRORE
+FAIL mobile flusso completato senza eccezioni — Page.wait_for_selector: Timeout 30000ms exceeded.
+RISULTATO 14/18
+exit 1

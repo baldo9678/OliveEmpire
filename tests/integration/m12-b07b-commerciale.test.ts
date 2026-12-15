@@ -170,6 +170,10 @@ describe('M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10
     const rb = reps.find((r) => r.company_id === B.companyId)!; const rc = reps.find((r) => r.company_id === C.companyId)!;
     const i = rb.indicators; expect(Number(rb.reputation)).toBeCloseTo(0.40 * i.satisfaction! + 0.25 * i.quality! + 0.20 * i.punctuality! + 0.10 * i.completeness! + 0.05 * i.reliability!, 3);
     expect(Number(rb.reputation)).toBeGreaterThan(Number(rc.reputation));
+    // M12-B08: C ha solo ordini falliti → qualità non misurabile, esclusa; pesi residui rinormalizzati su 0,75
+    const ic = rc.indicators as Record<string, number | null | boolean>;
+    expect(ic.quality).toBeNull(); expect(ic.qualityExcluded).toBe(true);
+    expect(Number(rc.reputation)).toBeCloseTo((0.40 * (ic.satisfaction as number) + 0.20 * (ic.punctuality as number) + 0.10 * (ic.completeness as number) + 0.05 * (ic.reliability as number)) / 0.75, 3);
     // idempotenza: la chiusura rieseguita non duplica né ri-estrae
     for (const s of [...new Set(ret.map((r) => r.season_no))]) await withTx(pool, (tx) => v3522.seasonCommercialClose(tx, worldId, s, clock.now()));
     expect(Number((await one<{ n: string }>(pool, 'SELECT count(*)::text n FROM com_retention_events WHERE world_id = $1', [worldId])).n)).toBe(ret.length);

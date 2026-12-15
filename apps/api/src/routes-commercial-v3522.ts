@@ -62,7 +62,7 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   app.post('/api/v1/commercial/agents/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.agentsPreview(pool, worldId, companyId, AgentsBody.parse(req.body).staff); });
   app.post('/api/v1/commercial/agents', async (req) => {
     await d.requireOnboarded(req);
-    throw new DomainError('ACTION_BLOCKED', v3522.COMMERCIAL_BLOCKS.acquisition.message, { reason: v3522.COMMERCIAL_BLOCKS.acquisition.reason, key: v3522.COMMERCIAL_BLOCKS.acquisition.key });
+    throw new DomainError('ACTION_BLOCKED', v3522.COMMERCIAL_BLOCKS.agents.message, { reason: v3522.COMMERCIAL_BLOCKS.agents.reason, key: v3522.COMMERCIAL_BLOCKS.agents.key });
   });
   app.get('/api/v1/commercial/b2b', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.b2bView(pool, worldId, companyId, clock.now()); });
   const Id = z.string().uuid();

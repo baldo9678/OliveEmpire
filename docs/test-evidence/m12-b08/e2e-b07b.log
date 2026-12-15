@@ -1,0 +1,26 @@
+PASS sandbox con scenario b07_v1 (fasce attive)
+PASS investimento machines
+PASS investimento tanks
+PASS investimento tanks
+PASS preventivo fascia Selezione: qualità del lotto nota prima, nella fascia 85–94
+PASS limite individuale e residuo del distretto visibili
+PASS il preventivo non consuma il tetto del distretto
+PASS acquisto: tetto consumato solo ora, fascia registrata
+PASS fascia Premium: preventivo o causa di blocco visibile
+PASS pannello soddisfazione: reputazione iniziale 50 visibile
+PASS anteprima campagna lead GDO: contatti e spesa (100 €/contatto)
+PASS campagna GDO registrata con spesa reale
+PASS centro vendita avviato
+PASS confezionamento avviato
+PASS bottiglie trasferite al centro
+PASS e-commerce attivato e prezzo online salvato dall'interfaccia
+PASS campagna privati
+PASS ordini online generati sul bacino dei privati acquisiti
+PASS ordini online visibili nella scheda
+PASS mobile mercato: nessuno scorrimento orizzontale della pagina
+PASS mobile commesse: nessuno scorrimento orizzontale della pagina
+PASS mobile retail: nessuno scorrimento orizzontale della pagina
+PASS nessun errore JavaScript nelle pagine
+
+23/23 verifiche superate
+exit 0

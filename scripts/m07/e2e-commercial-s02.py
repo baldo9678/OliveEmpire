@@ -67,7 +67,7 @@ def run(tag, ctx_kwargs):
             check(f"{tag} OE-027 CRM vuoto con motivo (acquisizione non implementata)", page.get_by_text("CRM vuoto").count() == 1 and page.get_by_text(re.compile("acquisizione dei prospect")).count() >= 1)
             page.get_by_label("Numero di agenti Locale").fill("2"); page.get_by_role("button", name="Verifica organico").click(); page.wait_for_selector("text=Costo fisso per annata")
             check(f"{tag} OE-027 organico: costo 2.000 €, 60 prospect, oltre capienza", page.get_by_text(re.compile(r"2\.000,00")).count() >= 1 and page.get_by_text(re.compile("oltre la capienza")).count() == 1)
-            check(f"{tag} OE-027 assunzione bloccata (acquisizione)", page.get_by_text(re.compile("Assunzione bloccata")).count() >= 1)
+            check(f"{tag} OE-027 assunzione bloccata (N11-A, M12-B08)", page.get_by_text(re.compile("Assunzione degli agenti non attivabile")).count() >= 1)
             check(f"{tag} OE-027 senza overflow", overflow(page) <= 0, str(overflow(page)))
             shot(page, tag, "11-crm")
             nav_h1(page, "/commerciale/commesse", "Commesse B2B e priorità")

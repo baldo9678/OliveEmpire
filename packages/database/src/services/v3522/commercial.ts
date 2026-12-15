@@ -22,6 +22,8 @@ export const COMMERCIAL_BLOCKS = {
   acquisition: { reason: 'MODULE', key: 'commercial.acquisition', message: 'Acquisizione di prospect e clienti (campagne, agenti, fiere) non ancora implementata: nessuna spesa senza effetti, nessun cliente o offerta inventati' },
   freight: { reason: 'PARAMETER_PENDING', key: 'logistics.distance_matrix_km', message: 'Spedizioni B2B fuori distretto senza matrice delle distanze (P0-09)' },
   // M12-B04: l'acquisizione HoReCa (campagne lead) è attiva; le occasioni d'ordine dei clienti acquisiti no (DEC-253)
+  // M12-B08: l'acquisizione esiste (campagne lead HoReCa/GDO/PL, privati); per gli agenti mancano solo le regole di flusso N11-A
+  agents: { reason: 'DECISION_PENDING', key: 'N11-A (agenti: clienti raggiunti, cadenza dei prospect, addebito del fisso, attribuzione della commissione, durata e recesso)', message: 'Assunzione degli agenti non attivabile: tabella approvata (costo fisso, commissione sul valore incassato, prospect, conversione), ma mancano le regole di flusso N11-A (quali clienti raggiunge ogni tipo, cadenza dei prospect nell’annata, addebito del fisso, attribuzione della commissione, durata e recesso). Nessuna spesa senza effetti.' },
   orders: { reason: 'DECISION_PENDING', key: 'DEC-253', message: 'Occasioni d’ordine dei clienti acquisiti (frequenza, quantità, accettazione del prezzo) non approvate (DEC-253): attive solo nell’alpha che le abilita' },
 } as const;
 

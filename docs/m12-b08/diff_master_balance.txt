@@ -1,0 +1,31 @@
+diff --git a/docs/Olive_Empire_Balance_v3.5.22.json b/docs/Olive_Empire_Balance_v3.5.22.json
+index 5cca016..aabd198 100644
+--- a/docs/Olive_Empire_Balance_v3.5.22.json
++++ b/docs/Olive_Empire_Balance_v3.5.22.json
+@@ -2,3 +2,3 @@
+   "meta": {
+-    "version": "3.5.22.14",
++    "version": "3.5.22.15",
+     "schema_version": 1,
+@@ -27,3 +27,4 @@
+       "3.5.22.13 (2026-12-08, owner approvals M11-S01: DEC-203 succession vote, councillor activity, revolving saturation plan, consortium contract feasibility): consortium.succession_vote_rules set (48 real hours = candidacy 24 h then voting 24 h; electorate = active member companies at opening still active when voting, one secret and immutable vote per company; candidates = active non-councillor members of the electorate; quorum 50% of the electorate rounded up; relative majority; tie-break: longest consortium membership (admission instant), then earliest candidacy; no candidates or no quorum = seat stays vacant, a new vote can be requested; one vote per vacant seat, a company elected in one vote is no longer eligible in the others (no duplicate councillors); mandate from the close); new consortium.board_inactivity_activity (only an effective authenticated access by a user of the company counts; scheduler events, automatic processing, token refresh, background polling and automatic economic activity do not); new finance.revolving_saturation_plan_terms (trigger at finance.saturated_plan_annate consecutive saturated reviews; principal = revolving used at conversion; duration within finance.restructure_annate; fixed rate finance.restructure_rate; French amortization; no new liquidity; no new revolving use while the plan is open; atomic conversion without duplicating the exposure; accrued interest stays due on the revolving, not capitalized; automatic repayment from collections unchanged) and finance.revolving_saturation_plan_duration_choice null (pending: who chooses the duration and what happens without a choice); new consortium.contract_feasibility_rule (generation only from existing, available, compatible, unreserved stock not committed to other contracts, physically in the consortium district and valid in quality and residual life at the deadline; no future capacity, expected harvests, undelivered orders or hypothetical goods; simultaneous generation allocates each unit once). P0-12 and P0-09 still block generation and departure. No other coefficient changed. Release 3.5.22.12 archived in docs/balance-history.",
++      "3.5.22.15 (2026-12-15, owner approval M12-B08): new commercial.gdo_withdrawal_penalty = 0.10, the voluntary withdrawal penalty of a GDO/private label contract as a fraction of the residual contract value (deliveries not yet dispatched); it is a key of its own, distinct from commercial.b2b_failure_penalty (single failed delivery, unchanged at 0.10). No other value changed. Release 3.5.22.14 archived in docs/balance-history."
+     ],
+@@ -7864,2 +7865,3 @@
+     "b2b_failure_penalty": 0.1,
++    "gdo_withdrawal_penalty": 0.1,
+     "campaign_types": {
+diff --git a/docs/Olive_Empire_Master_v3.5.22.md b/docs/Olive_Empire_Master_v3.5.22.md
+index 4c79ed3..0b0e10e 100644
+--- a/docs/Olive_Empire_Master_v3.5.22.md
++++ b/docs/Olive_Empire_Master_v3.5.22.md
+@@ -4,3 +4,3 @@ Specifiche consolidate del motore · documento per implementazione
+ 
+-Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.14).
++Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.15).
+ 
+@@ -38,2 +38,4 @@ Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla
+ 
++**Revisione 3.5.22.15 (2026-12-15, approvazione del proprietario M12-B08).** Il recesso volontario da un contratto GDO o private label costa `commercial.gdo_withdrawal_penalty` (10%) del valore residuo del contratto (consegne non ancora partite); chiave distinta dalla penale della singola consegna fallita (`commercial.b2b_failure_penalty`, invariata). Nessun'altra regola è cambiata. La release 3.5.22.14 è archiviata in `docs/balance-history`.
++
+ ## 1. Contratto di configurazione e obiettivo

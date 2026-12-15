@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { drainDue, many, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { loadBalance } from '@olive/balance/v3522';
 import { alphaPbase, cultivarHarvestWindows, freshQualityMultiplier, methodCfg, tableSemiPrice } from '@olive/simulation/v3522';
-import { VirtualClock } from '@olive/simulation';
+import { D, VirtualClock } from '@olive/simulation';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
@@ -163,6 +163,25 @@ describe('M12-B06 — regole già approvate', () => {
     const view = (await get(A, '/api/v1/industry/site-transfers')).json() as { transfers: Array<{ id: string; status: string }> };
     expect(view.transfers.find((x) => x.id === t.transferId)?.status).toBe('delivered');
     evidence.n12Transfer = { preview: pv, arriveAt: t.arriveAt, freightCapitalized: true };
+    expect(await recon(A)).toEqual([]);
+  });
+
+  it('M12-B08 P0-09 (prontezza): con un preventivo di trasporto disponibile il trasferimento fra distretti segue la stessa via (STUB DI TEST, nessuna distanza)', async () => {
+    // FIXTURE dichiarate come nel test precedente; lo stub di trasporto è ammesso solo sotto vitest e simula la presenza di una
+    // matrice approvata: verifica che nessun altro blocco codificato impedisca il trasferimento fra distretti.
+    const A = await player('IT-NOCELLARA-03', 'Nocellara', [], 20000, { playerLevel: 20, siteLevel: 3 });
+    const far = await rentSite(A, 'IT-NOCELLARA-04');
+    const lot = await packagedFixture(A, A.siteId, 600);
+    v3522.setFreightStubForTests((_w, r) => (r.fromDistrict === r.toDistrict ? { ok: false, key: 'stub', reason: 'stub solo fra distretti' } : { ok: true, eur: D(37.5), minutes: 30, basis: 'STUB DI TEST (nessuna distanza)' }));
+    try {
+      const pv = (await post(A, '/api/v1/industry/site-transfers/preview', { fromSiteId: A.siteId, toSiteId: far, lotId: lot, units: 600 })).json() as { blocked: unknown[]; freight: { available: boolean; eur: string; minutes: number } };
+      expect(pv.blocked).toEqual([]); expect(pv.freight).toMatchObject({ available: true, eur: '37.50', minutes: 30 });
+      const r = await post(A, '/api/v1/industry/site-transfers', { fromSiteId: A.siteId, toSiteId: far, lotId: lot, units: 600, expectedFreightEur: pv.freight.eur });
+      expect(r.statusCode, r.body).toBe(201);
+      const t = r.json() as { arriveAt: string };
+      expect(new Date(t.arriveAt).getTime() - clock.now().getTime()).toBe(30 * 60_000);
+      evidence.p009Readiness = { transfer: 'fra distretti con stub di trasporto', freight: pv.freight };
+    } finally { v3522.setFreightStubForTests(null); }
     expect(await recon(A)).toEqual([]);
   });
 

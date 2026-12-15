@@ -16,7 +16,7 @@ import { COMMERCIAL_BLOCKS } from './commercial';
  * Le conferme restano bloccate con motivo (nessuna spesa senza effetti, nessuna certificazione inventata).
  */
 export const S03_BLOCKS = {
-  fairs: { reason: 'PARAMETER_MISSING', key: 'commercial.fairs (calendario, territorio, estrazione dei prospect)', message: 'Calendario delle fiere, territorio e tipi di cliente raggiunti ed estrazione dei prospect non definiti dal registro (MIG-DISC-28)' },
+  fairs: { reason: 'DECISION_PENDING', key: 'N11-F (fiere: calendario, sede, clienti raggiunti, prospect per stand, conversione, concorrenza)', message: 'Iscrizione alle fiere non attivabile: costi degli stand e periodicità approvati, ma mancano calendario nell’annata, sede (con P0-09 per le fiere fuori distretto), tipi di cliente raggiunti, regola prospect per stand ed estrazione condivisa fra espositori (N11-F, MIG-DISC-28)' },
   bio: { reason: 'PARAMETER_MISSING', key: 'commercial.certifications.bio (input e processi ammessi)', message: 'Input e processi ammessi per la conformità BIO non definiti dal registro (MIG-DISC-29): nessuna conversione senza verifica' },
   dop: { reason: 'PARAMETER_MISSING', key: 'commercial.certifications.dop (specifica cultivar/territorio)', message: 'Specifica DOP ammissibile (cultivar per territorio) e storico Q dell’olio per origine non definiti (MIG-DISC-30)' },
 } as const;
@@ -30,7 +30,7 @@ export async function fairsView(q: Queryable, worldId: string, companyId: string
     season: seasonPosition(w.clock, w.epoch, now).season,
     fairs: fairs(w.reg).map((f) => ({ name: f.name, periodAnnate: f.period_annate, prospectRange: f.prospect_range, stands: f.stand_eur.map((_, k) => fairQuote(w.reg, f.name, k + 1)) })),
     crm: { prospectCapacity, prospectsInCrm: inCrm, free: Math.max(0, prospectCapacity - inCrm) },
-    confirm: { blocked: [S03_BLOCKS.fairs, COMMERCIAL_BLOCKS.acquisition] },
+    confirm: { blocked: [S03_BLOCKS.fairs] },
     rules: ['Prospect stimati = intervallo della fiera × fattore dello stand: lead potenziali, non ordini garantiti.', 'Lo stand migliora la conversione relativa dei prospect; nessun aumento della qualità chimica.',
       'I prospect non superano la capienza prospect del CRM (uffici delle sedi).'],
   };

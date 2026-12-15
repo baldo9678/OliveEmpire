@@ -1,0 +1,75 @@
+# P0-09 — calcolo della matrice delle distanze fra i 48 distretti FUORI dalla VPS di gioco, su un runner GitHub.
+# Avvio manuale dalla scheda Actions → «P0-09 matrice distanze» → Run workflow. Nessuna installazione sul PC del proprietario.
+# Metodo approvato in M12-B05-A (decisione 15): OSRM v5.27.1 profilo car.lua su estratti Geofabrik datati, minor tempo,
+# km marittimi equiparati ai km stradali per la fascia, diagonale = fascia 1, tolleranza triangolare 10%.
+# Il risultato è un ARTEFATTO da validare: nessun valore entra nel Balance senza approvazione del proprietario.
+name: P0-09 matrice distanze
+on:
+  workflow_dispatch:
+    inputs:
+      verificato_da:
+        description: Nome di chi avvia e verificherà il calcolo
+        required: true
+      filtro_strade:
+        description: "principale = solo strade fino alla terziaria e traghetti (entra nella memoria del runner); completo = rete intera (serve un runner con ≥ 32 GB)"
+        type: choice
+        options: [principale, completo]
+        default: principale
+permissions:
+  contents: read
+jobs:
+  matrice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - name: Estratti Geofabrik (data e SHA-256 annotati)
+        run: |
+          mkdir -p osm && cd osm
+          # Italia, Spagna, Grecia e il corridoio terrestre del sud della Francia fra Spagna e Italia
+          for r in europe/italy europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco; do
+            f=$(basename $r).osm.pbf
+            curl -sSfL -o $f https://download.geofabrik.de/$r-latest.osm.pbf
+            curl -sSfL -o $f.md5 https://download.geofabrik.de/$r-latest.osm.pbf.md5
+            echo "$(cut -d' ' -f1 $f.md5)  $f" | md5sum -c -
+            echo "$r $(date -u -r $f +%F) sha256 $(sha256sum $f | cut -c1-64)" >> ../estratti.txt
+          done
+          cat ../estratti.txt
+      - name: Filtro e unione
+        run: |
+          cd osm
+          for f in *.osm.pbf; do
+            if [ "${{ inputs.filtro_strade }}" = "principale" ]; then
+              osmium tags-filter -o f-$f $f w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link w/route=ferry r/route=ferry
+            else cp $f f-$f; fi
+            rm $f
+          done
+          osmium merge -o ../europe.osm.pbf f-*.osm.pbf && rm f-*.osm.pbf
+          ls -lh ..
+      - name: OSRM v5.27.1 (car.lua)
+        run: |
+          IMG=ghcr.io/project-osrm/osrm-backend:v5.27.1
+          docker run -t -v $PWD:/data $IMG osrm-extract -p /opt/car.lua /data/europe.osm.pbf
+          docker run -t -v $PWD:/data $IMG osrm-partition /data/europe.osrm
+          docker run -t -v $PWD:/data $IMG osrm-customize /data/europe.osrm
+          docker run -d -p 5000:5000 -v $PWD:/data --name osrm $IMG osrm-routed --algorithm mld /data/europe.osrm
+          for i in $(seq 1 60); do curl -s "http://localhost:5000/route/v1/driving/13.36,38.11;13.58,37.31?overview=false" | grep -q '"Ok"' && break; sleep 5; done
+      - name: Calcolo (geocodifica Nominatim, 2.304 righe)
+        run: |
+          mkdir -p out
+          FONTE="OSM Geofabrik $(tr '\n' ';' < estratti.txt) filtro ${{ inputs.filtro_strade }}; OSRM v5.27.1 car.lua"
+          python3 scripts/m12/p0-09-osrm.py --osrm http://localhost:5000 --out out/P0-09_matrice_osrm.csv --raw out/osrm-raw \
+            --verificato-da "${{ inputs.verificato_da }}" --regola tempo --diagonale-fascia1 --fonte "$FONTE"
+      - name: Validazione (tolleranza approvata 10%)
+        run: |
+          python3 scripts/m12/validate-distance-matrix.py out/P0-09_matrice_osrm.csv --tolleranza 0.10 | tee out/validazione.txt
+          python3 scripts/m12/p0-09-to-balance.py out/P0-09_matrice_osrm.csv --out out/P0-09_proposta_balance.json | tee -a out/validazione.txt
+          cp estratti.txt out/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: P0-09-matrice
+          path: out/
+          retention-days: 90

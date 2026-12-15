@@ -22,7 +22,7 @@ import { releaseLotReservation } from './reservations';
  * Retention a fine annata: scaglioni DISCRETI `commercial.retention` (Master §10 «a scaglioni»: il valore dello scaglione più
  * alto con soglia ≤ S medio, nessuna interpolazione); estrazione deterministica; clienti senza ordini valutati: nessuna
  * valutazione (né positiva né negativa).
- * Reputazione d'annata (N1-bis), pesi `commercial.rep_weights`: 0,40 soddisfazione media, 0,25 qualità media venduta (Q 0–100),
+ * Reputazione d'annata (N1-bis), pesi `commercial.rep_weights`: 0,40 soddisfazione media, 0,25 qualità media venduta (Q 0–100; esclusa con rinormalizzazione se nell'annata non c'è merce consegnata),
  * 0,20 puntualità media, 0,10 completezza media, 0,05 affidabilità media; reputazione = media delle ultime
  * `rep_rolling_annate` annate con ordini valutati, altrimenti `rep_initial`; limiti 0–100. Contano solo ordini reali di
  * clienti del mondo (`origin = 'crm'`/contratti, clienti `world_seed`): nessun ordine fittizio, annullato o P2P.
@@ -166,8 +166,11 @@ export async function seasonCommercialClose(tx: Tx, worldId: string, seasonNo: n
      FROM com_b2b_orders WHERE world_id = $1 AND eval_season = $2 AND satisfaction IS NOT NULL AND reputation_eligible GROUP BY 1`, [worldId, seasonNo]);
   const wt = w.reg.param<number[]>('commercial.rep_weights');
   for (const r of reps) {
-    const ind = { satisfaction: Number(r.sat), quality: r.q === null ? Number(r.sat) : Number(r.q), punctuality: Number(r.p), completeness: Number(r.c), reliability: Number(r.a) };
-    const rep = clamp(wt[0]! * clamp(ind.satisfaction) + wt[1]! * clamp(ind.quality) + wt[2]! * clamp(ind.punctuality) + wt[3]! * clamp(ind.completeness) + wt[4]! * clamp(ind.reliability));
+    // M12-B08 (approvazione del proprietario): senza vendite consegnate la qualità non è misurabile → fattore escluso e pesi residui
+    // rinormalizzati (0,40/0,75 · 0,20/0,75 · 0,10/0,75 · 0,05/0,75); la soddisfazione non sostituisce la qualità.
+    const ind = { satisfaction: Number(r.sat), quality: r.q === null ? null : Number(r.q), punctuality: Number(r.p), completeness: Number(r.c), reliability: Number(r.a), qualityExcluded: r.q === null };
+    const rest = wt[0]! * clamp(ind.satisfaction) + wt[2]! * clamp(ind.punctuality) + wt[3]! * clamp(ind.completeness) + wt[4]! * clamp(ind.reliability);
+    const rep = clamp(ind.quality === null ? rest / (wt[0]! + wt[2]! + wt[3]! + wt[4]!) : rest + wt[1]! * clamp(ind.quality));
     await tx.query(`INSERT INTO com_reputation_seasons(world_id, company_id, season_no, orders, indicators, reputation, at) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (company_id, season_no) DO NOTHING`,
       [worldId, r.company_id, seasonNo, Number(r.n), JSON.stringify(ind), rep.toFixed(4), at]);
   }

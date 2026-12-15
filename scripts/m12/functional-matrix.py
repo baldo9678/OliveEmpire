@@ -1,5 +1,5 @@
 """
-M12-B01…B07-B — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+M12-B01…B08 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
 Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
 aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
 Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
@@ -73,6 +73,11 @@ OVERRIDE = {
     'FC-0071': dict(backend='parziale', api='parziale', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B07-B: campagna lead GDO/PL (N9) e e-commerce dalle campagne privati (N8); agenti e fiere restano N11 (M12-B08)'),
     'FC-0074': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B07-B N8: e-commerce del centro, quota fissa 30% sul bacino unico, paniere da AOV, preparazione e commissione; e2e-b07b'),
     'FC-0076': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B07-B N8: ordini online con partenza, arrivo e incasso immediato; canale registrato nelle vendite'),
+    # M12-B08: N11 bloccati con motivo aggiornato (decisioni N11-A/N11-F); P0-09 con workflow fuori VPS e prova di prontezza; multiplayer
+    'FC-0072': dict(backend='parziale', api='parziale', frontend='sì', giocabile='no', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B08: anteprima fiera/stand attiva; iscrizione bloccata da N11-F (calendario, sede, clienti, prospect per stand, concorrenza)'),
+    'FC-0199': dict(backend='parziale', api='parziale', frontend='sì', giocabile='no', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B08: anteprima organico agenti attiva; assunzione bloccata da N11-A'),
+    'FC-0372': dict(backend='parziale', api='parziale', frontend='sì', giocabile='no', unit='sì', e2e='no', dec='sì', nonimpl='no', nota='M12-B08: come FC-0199 (N11-A)'),
+    'FC-0396': dict(backend='parziale', api='n.a.', frontend='n.a.', giocabile='parziale', unit='sì', e2e='parziale', dec='no', tech='sì', nonimpl='no', nota='M12-B08: workflow GitHub Actions per il calcolo fuori VPS, convertitore della proposta per il Balance, prova di prontezza (trasferimento fra distretti con stub di test); matrice non calcolata in questo ambiente'),
 }
 yes = lambda c: 'sì' if c else 'no'
 def derive(x):
@@ -99,7 +104,7 @@ for x in rows:
                 '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
                 '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
                 '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
-dst = ROOT / 'docs/M12_B07B_Matrice_Funzionale.csv'
+dst = ROOT / 'docs/M12_B08_Matrice_Funzionale.csv'
 with open(dst, 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 print(f'{len(out)} righe → {dst.relative_to(ROOT)}')

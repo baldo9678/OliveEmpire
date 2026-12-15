@@ -163,7 +163,7 @@ export async function closeTender(tx: Tx, tenderId: string, at: Date): Promise<s
   const wv = Array.isArray(wts) ? wts : [wts.price ?? wts.prezzo ?? 0.4, wts.quality ?? wts.qualita ?? 0.25, wts.reputation ?? 0.2, wts.capacity ?? 0.1, wts.solidity ?? 0.05];
   let best: { id: string; score: number } | null = null;
   for (const x of assessed) {
-    const comp = x.a.eligible ? { price: 100 * minP / Number(x.b.unit_price_eur), quality: maxQ > 0 ? 100 * (x.a.quality ?? 0) / maxQ : 0, reputation: x.a.reputation, capacity: 100, solidity: x.a.solidity } : null;
+    const comp = x.a.eligible ? { price: Math.min(100, 100 * minP / Number(x.b.unit_price_eur)), quality: maxQ > 0 ? Math.min(100, 100 * (x.a.quality ?? 0) / maxQ) : 0, reputation: x.a.reputation, capacity: 100, solidity: x.a.solidity } : null;
     const score = comp ? wv[0]! * comp.price + wv[1]! * comp.quality + wv[2]! * comp.reputation + wv[3]! * comp.capacity + wv[4]! * comp.solidity : null;
     await tx.query('UPDATE com_gdo_bids SET eligible = $2, reasons = $3, score = $4, components = $5 WHERE id = $1', [x.b.id, x.a.eligible, JSON.stringify(x.a.reasons), score === null ? null : score.toFixed(4), comp ? JSON.stringify(comp) : null]);
     if (score !== null && (!best || score > best.score)) best = { id: x.b.id, score };
@@ -269,7 +269,10 @@ export async function withdrawContract(pool: pg.Pool, i: { worldId: string; comp
     const w = await loadWorldV3522(tx, i.worldId);
     const n = Number((await one<{ n: string }>(tx, `SELECT count(*)::text AS n FROM com_gdo_deliveries d LEFT JOIN com_b2b_orders o ON o.id = d.order_id
       WHERE d.contract_id = $1 AND (d.status = 'scheduled' OR (d.status = 'open' AND o.status IN ('accepted','covered')))`, [k.id])).n);
-    const residual = D(k.unit_price_eur).times(k.units_per_delivery).times(n); const pen = residual.times(w.reg.param<number>('commercial.b2b_failure_penalty')).toDecimalPlaces(2);
+    const residual = D(k.unit_price_eur).times(k.units_per_delivery).times(n); let rate: number;
+    try { rate = w.reg.param<number>('commercial.gdo_withdrawal_penalty'); } // M12-B08: chiave propria (Balance 3.5.22.15)
+    catch { throw blocked('PARAMETER_NOT_IN_SNAPSHOT', 'Recesso non disponibile: la penale di recesso (commercial.gdo_withdrawal_penalty) non è nello snapshot del Balance di questo mondo (precedente alla 3.5.22.15)'); }
+    const pen = residual.times(rate).toDecimalPlaces(2);
     const preview = { scheduledDeliveries: n, residualValueEur: toMoneyString(residual), penaltyEur: toMoneyString(pen) };
     if (!i.commit) return { preview };
     await tx.query(`UPDATE com_gdo_contracts SET status = 'terminated', closed_at = $2, terminated_reason = 'Recesso volontario dell''azienda (10% del valore residuo)' WHERE id = $1`, [k.id, i.now]);

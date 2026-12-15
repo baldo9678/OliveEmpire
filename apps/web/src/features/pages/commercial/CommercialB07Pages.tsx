@@ -17,7 +17,7 @@ const OUTCOME: Record<string, string> = { delivered: 'consegnato', failed_seller
 
 // ------------------------------------------------------------------------------------- N1, N1-bis, N10
 interface Sat { active: boolean; reputation: number; reputationInitial: number; rollingAnnate: number;
-  seasons: Array<{ season: number; orders: number; indicators: Record<string, number>; reputation: number }>;
+  seasons: Array<{ season: number; orders: number; indicators: Record<string, number | boolean | null>; reputation: number }>;
   orders: Array<{ id: string; channel: string; referenceKey: string; units: number; status: string; outcome: string | null; satisfaction: number | null; factors: Record<string, number> | null; penaltyEur: string | null; lateH: number | null; shipDeadlineAt: string | null; dispatchedAt: string | null }>;
   retention: Array<{ customerId: string; season: number; satisfactionAvg: number; probability: number; kept: boolean }>; rules: string[] }
 export function SatisfactionPanel() {
@@ -45,7 +45,7 @@ export function SatisfactionPanel() {
         { key: 'f', header: 'Puntualità · conformità · completezza · prezzo · affidabilità', render: (o) => (o.factors ? ['punctuality', 'conformity', 'completeness', 'price', 'reliability'].map((k) => fmt(o.factors![k] ?? 0)).join(' · ') : '—') }]} />
       <DataTable caption="Reputazione per annata (indicatori)" rows={d.seasons} rowId={(x) => String(x.season)} emptyMessage="Nessuna annata chiusa con ordini valutati" columns={[
         { key: 's', header: 'Annata', align: 'right', render: (x) => String(x.season) }, { key: 'n', header: 'Ordini', align: 'right', render: (x) => String(x.orders) },
-        { key: 'i', header: 'Soddisfazione · qualità · puntualità · completezza · affidabilità', render: (x) => ['satisfaction', 'quality', 'punctuality', 'completeness', 'reliability'].map((k) => fmt(x.indicators[k] ?? 0, 1)).join(' · ') },
+        { key: 'i', header: 'Soddisfazione · qualità · puntualità · completezza · affidabilità', render: (x) => ['satisfaction', 'quality', 'punctuality', 'completeness', 'reliability'].map((k) => (k === 'quality' && (x.indicators[k] === null || x.indicators[k] === undefined) ? 'esclusa (nessuna merce consegnata)' : fmt(Number(x.indicators[k] ?? 0), 1))).join(' · ') },
         { key: 'r', header: 'Reputazione', align: 'right', render: (x) => fmt(x.reputation, 1) }]} />
       <DataTable caption="Retention dei clienti (estrazione a scaglioni)" rows={d.retention} rowId={(x) => `${x.customerId}:${x.season}`} emptyMessage="Nessuna chiusura d’annata con clienti valutati" columns={[
         { key: 's', header: 'Annata', align: 'right', render: (x) => String(x.season) }, { key: 'v', header: 'Soddisfazione media', align: 'right', render: (x) => fmt(x.satisfactionAvg, 1) },
@@ -106,8 +106,10 @@ interface LeadPv { plan: { contacts: number; spendEur: string; conversion: numbe
 const TSTATUS: Record<string, string> = { open: 'aperta', awarded: 'aggiudicata', void: 'deserta' };
 const KSTATUS: Record<string, string> = { active: 'attivo', terminated: 'risolto', expired: 'scaduto', renewed: 'rinnovato' };
 const DSTATUS: Record<string, string> = { scheduled: 'programmata', open: 'in corso', delivered: 'consegnata', failed: 'fallita', cancelled: 'annullata' };
+interface CatRef { key: string; oil: boolean; allowedChannels: Array<{ id: string }>; stock: { freeUnits: number; bestQ: number } | null }
 export function GdoPanel() {
   const g = useApi<Gdo>('/commercial/gdo');
+  const cat = useApi<{ references: CatRef[] }>('/commercial/catalog?onlyReal=1');
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const [lead, setLead] = useState({ district: '', customerType: 'GDO', category: 'oil', budgetEur: '500' }); const [lpv, setLpv] = useState<LeadPv['plan'] | null>(null);
@@ -145,7 +147,10 @@ export function GdoPanel() {
           if (t.status !== 'open') return '—';
           const b = bid[t.id] ?? { referenceKey: '', unitPriceEur: '' }; const pv = bpv[t.id];
           return <div className="oe-stack">
-            <input aria-label="Referenza offerta" placeholder="Referenza (cultivar|linea|…|formato)" value={b.referenceKey} onChange={(e) => setBid({ ...bid, [t.id]: { ...b, referenceKey: e.target.value } })} />
+            {(() => { const opts = (cat.data?.references ?? []).filter((r) => r.oil === (t.category === 'oil') && r.allowedChannels.some((c) => c.id === t.channel) && r.stock);
+              return opts.length ? <select aria-label="Referenza offerta" value={b.referenceKey} onChange={(e) => { setBid({ ...bid, [t.id]: { ...b, referenceKey: e.target.value } }); setBpv({ ...bpv, [t.id]: undefined as unknown as BidPv['preview'] }); }}>
+                <option value="">Scegli una referenza in magazzino…</option>{opts.map((r) => <option key={r.key} value={r.key}>{refLabel(r.key)} · {fmt(r.stock!.freeUnits)} pz liberi · Q{fmt(r.stock!.bestQ, 1)}</option>)}</select>
+                : <span className="oe-meta">Nessuna referenza in magazzino ammessa al canale {t.channel === 'GDO' ? 'GDO' : 'private label'} per questa categoria.</span>; })()}
             <input aria-label="Prezzo offerta" placeholder="€ per confezione" inputMode="decimal" value={b.unitPriceEur} onChange={(e) => setBid({ ...bid, [t.id]: { ...b, unitPriceEur: e.target.value } })} />
             <Button variant="secondary" onClick={() => void (async () => { try { setBpv({ ...bpv, [t.id]: (await post<BidPv>(`/commercial/gdo/tenders/${t.id}/bids/preview`, { referenceKey: b.referenceKey, unitPriceEur: Number(b.unitPriceEur.replace(',', '.')) })).preview }); } catch (x) { setMsg({ tone: 'warning', text: msgOf(x, 'Verifica non disponibile') }); } })()} {...dis}>Verifica ammissibilità</Button>
             {pv ? <><p className="oe-meta">{fmt(pv.units)} confezioni per consegna ({pv.pallets} pallet completi), {fmt(pv.annualUnits)} per annata, valore <Money value={pv.contractValueAnnataEur} />; GDO_ref {pv.gdoRefEur === null ? '—' : `${fmt(pv.gdoRefEur, 2)} €`}; Q {pv.quality === null ? '—' : fmt(pv.quality, 1)}; reputazione {fmt(pv.reputation, 1)}; capacità {fmt(pv.capacityUnits42h)} pz in 42 h.</p>

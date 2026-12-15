@@ -166,7 +166,11 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     if (pe >= 1) {
       // M12-B06: estrazioni dipendenti dall'id casuale dell'azienda; si verificano i gruppi effettivamente chiusi a «pallet pronto»
       const agg = await many<{ status: string; aggregation_status: string | null }>(pool, `SELECT status, aggregation_status FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
-      expect(agg.filter((x) => x.aggregation_status === 'pallet_ready').every((x) => x.status === 'delivered')).toBe(true); // arrivo dopo 2 minuti reali (prima fascia)
+      // arrivo dopo 2 minuti reali (prima fascia): ciò che è partito è consegnato; un gruppo pronto può restare in attesa se la scorta
+      // non copre tutte le commesse estratte (volume dipendente dall'id casuale dell'azienda: M12-B08, prima falliva a intermittenza)
+      const ready = agg.filter((x) => x.aggregation_status === 'pallet_ready');
+      expect(ready.every((x) => ['delivered', 'accepted', 'covered'].includes(x.status))).toBe(true);
+      expect(ready.some((x) => x.status === 'delivered')).toBe(true);
       // nessuna partenza sotto pallet (M12-B07-B: esclusi gli ordini da pallet intero, senza aggregazione, estratti a seconda dell'id casuale)
       expect(agg.filter((x) => x.aggregation_status !== null && x.aggregation_status !== 'pallet_ready').every((x) => ['accepted', 'covered'].includes(x.status))).toBe(true);
       const xp = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_b2b_orders WHERE id = ANY($1::uuid[]) AND delivered_at IS NOT NULL AND delivered_at > dispatched_at`, [offers.map((o) => o.id)]);

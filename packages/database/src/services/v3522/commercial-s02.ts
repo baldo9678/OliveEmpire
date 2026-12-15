@@ -48,7 +48,7 @@ export async function crmView(q: Queryable, worldId: string, companyId: string) 
     offices, capacity: cap, used,
     entries: entries.map((e) => ({ id: e.id, stage: e.stage, channel: e.first_channel, district: e.district_id, type: e.customer_type, size: e.size_class, satisfaction: e.satisfaction === null ? null : Number(e.satisfaction), loyal: e.seasons_with_purchases >= 2, lastPurchaseSeason: e.last_purchase_season_no })),
     agents: agentTypes(w.reg).map((a) => ({ type: a.type, fixedEurAnnata: a.fixed_eur_annate, commission: a.commission, prospectsAnnata: a.prospects_annate, conversion: a.conversion })),
-    hire: { blocked: COMMERCIAL_BLOCKS.acquisition, message: 'Assunzione bloccata: la generazione dei prospect degli agenti (acquisizione) non è ancora implementata. Nessun costo fisso senza effetti.' },
+    hire: { blocked: COMMERCIAL_BLOCKS.agents, message: COMMERCIAL_BLOCKS.agents.message },
     rules: ['Un solo CRM aziendale: lo stesso cliente non si duplica tra canali, agenti e campagne.', 'Capienza CRM = somma degli uffici delle sedi attive (HQ coordina); agenti e campagne non la superano.',
       'Le commissioni degli agenti si applicano al valore incassato, senza duplicarsi con la commissione di canale.', 'Cliente fidelizzato se acquista in annate differenti.'],
   };
@@ -62,7 +62,7 @@ export async function agentsPreview(q: Queryable, worldId: string, companyId: st
   const blocked: string[] = [];
   if (!v.offices.length) blocked.push('Nessuna sede attiva con ufficio: capienza CRM nulla');
   if (!plan.withinCapacity) blocked.push(`Prospect per annata (${plan.prospectsAnnata}) oltre la capienza libera del CRM (${plan.prospectCapacityFree})`);
-  return { plan, blocked, confirm: { blocked: COMMERCIAL_BLOCKS.acquisition, message: v.hire.message } };
+  return { plan, blocked, confirm: { blocked: COMMERCIAL_BLOCKS.agents, message: v.hire.message } };
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
@@ -240,12 +240,12 @@ export async function retailView(q: Queryable, worldId: string, companyId: strin
 
 /**
  * M12-B03: stato della vendita al tick. Registro ufficiale: bloccata (MIG-DISC-27). Alpha sandbox: riferimento al consumo
- * sperimentale (DEC-251) con scomposizione di C_ref per ogni referenza in stock o a listino; mensa e patè restano bloccati.
+ * sperimentale (DEC-251, approvata) con scomposizione di C_ref per ogni referenza in stock o a listino (tutte le famiglie, `consumerAllFamilies`).
  */
 async function retailSalesState(q: Queryable, w: Awaited<ReturnType<typeof loadWorldV3522>>, worldId: string, centers: Awaited<ReturnType<typeof retailCenterView>>) {
   if (!(await alphaCrefActive(q, worldId))) return { blocked: RETAIL_REFERENCE_BLOCK, message: RETAIL_REFERENCE_BLOCK.message, experimental: false, references: [] };
   const keys = [...new Set(centers.flatMap((c) => [...c.stock.map((x) => x.referenceKey), ...c.prices.map((x) => x.referenceKey)]))].sort();
   return { blocked: null, experimental: true,
-    message: 'SPERIMENTALE (solo alpha, DEC-251 da approvare): riferimento al consumo = C_ref/(1 − margine di riferimento diretta), C_ref = contenuto all’ancora Q90 + imballi + lavorazione di riferimento. Solo olio monocultivar; mensa e patè bloccati.',
+    message: 'SPERIMENTALE (solo sandbox, DEC-251 approvata in M12-B05-A): riferimento al consumo = C_ref/(1 − margine di riferimento diretta), C_ref = contenuto all’ancora Q90 + imballi + lavorazione di riferimento; margini del blend applicati anche a olio monocultivar, mensa e patè.',
     references: keys.map((k) => { const r = crefFor(w.reg, k, { consumerAllFamilies: true }); return 'blocked' in r ? { key: k, blocked: r.blocked } : { key: k, contentEur: r.contentEur, bomEur: r.bomEur, processEur: r.processEur, crefEur: r.cref.diretta, consumerEur: r.consumer.diretta, blocked: r.consumer.diretta === null ? r.consumer.basis : null }; }) };
 }

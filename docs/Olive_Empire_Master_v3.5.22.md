@@ -2,7 +2,7 @@
 
 Specifiche consolidate del motore · documento per implementazione
 
-Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.14).
+Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla `meta.version` 3.5.22.15).
 
 **Revisione 3.5.22.1 (2026-11-30, approvazioni del proprietario).** Recepisce DEC-012 (età iniziale dello starter), MIG-DISC-07 (concessione starter registro per Arbequina S e Koroneiki S) e P0-02 (durata di installazione dell'impianto irriguo) in §3 e §4; nessun'altra regola è cambiata. La release 3.5.22 precedente resta archiviata in `docs/balance-history/` con il suo hash e non viene riscritta.
 
@@ -35,6 +35,8 @@ Registro numerico normativo: `Olive_Empire_Balance_v3.5.22.json` (contenuto alla
 **Revisione documentale (2026-12-14, autorizzazione esplicita del proprietario M12-B05-B, conflitto §9–§10).** Corregge in §9 la frase sul bacino commerciale privato, in contrasto con §10 e con l'approvazione P0-15 recepita nella Revisione 3.5.22.9 («bacino unico finito e condiviso, nessun riporto»). Testo precedente: «Il bacino commerciale privato è persistente e indipendente per azienda, non si sottrae pubblico agli altri giocatori.» Nessun coefficiente cambiato, Balance invariato (3.5.22.14); nessun'altra decisione cumulativa approvata.
 
 **Revisione documentale (2026-12-14, autorizzazione esplicita del proprietario M12-B07-B, conflitto §9–§10 sul pagamento GDO).** In §9 la frase «GDO paga dopo `market.gdo_payment_real_h` dalla partenza, altre vendite secondo contratto.» (72 h reali) contrastava con §10, che fissa GDO e private label a 60 giorni simulati (`commercial.payment_terms_sim_days`, circa 27,6 h reali). Mantenuta la regola dei 60 giorni simulati; il testo di §9 è sostituito di conseguenza. La chiave `market.gdo_payment_real_h` resta nel Balance senza uso (nessuna modifica al Balance). Nessun altro testo o coefficiente è cambiato.
+
+**Revisione 3.5.22.15 (2026-12-15, approvazione del proprietario M12-B08).** Il recesso volontario da un contratto GDO o private label costa `commercial.gdo_withdrawal_penalty` (10%) del valore residuo del contratto (consegne non ancora partite); chiave distinta dalla penale della singola consegna fallita (`commercial.b2b_failure_penalty`, invariata). Nessun'altra regola è cambiata. La release 3.5.22.14 è archiviata in `docs/balance-history`.
 
 ## 1. Contratto di configurazione e obiettivo
 
