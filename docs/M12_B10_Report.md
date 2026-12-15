@@ -127,7 +127,9 @@ Nell'ultimo caso la stessa merce non è contata due volte.
 | 49547112881 | Completata, dati incompleti | Con l'Italia in 5 sottoregioni la Sicilia risultava isolata. Gli artifact non sono scaricabili da questo ambiente (blob Azure non consentito) → estratto nazionale, `osmium check-refs`, codici d'errore OSRM, riepilogo per coppie di paesi, pubblicazione dei risultati sul ramo dedicato `p0-09-calcolo` |
 | 49556602369 | Completata, dati incompleti | **0 nodi mancanti** (rete integra). Rotte complete per IT↔IT 132, ES↔ES 240, IT↔ES 384 (via Francia), GR↔GR 132. **1.344 NoRoute** verso e da Sicilia, Creta e Grecia continentale↔IT/ES: i traghetti c'erano, ma gli approdi si collegano con strade di servizio escluse dal filtro «principale». Inoltre GR-CHALKIDIKI-01 era geocodificato su un omonimo → strade carrabili entro circa 5 km da ogni approdo e geocodifica con controllo di distanza |
 | 49583792234 | Annullata prima del calcolo | Ripartenza con la correzione della geocodifica |
-| 49584155993 | **vedi §6.1** | — |
+| 49584155993 | Fallita al filtro | Esaurimento della memoria: 200 estratti per passata, una bitmap per estratto → un solo poligono portuale per paese |
+| 49599592750 | **Completata, matrice completa** | Pubblicazione rifiutata (risposte grezze 162 MB oltre il limite di 100 MB) → archivio diviso in parti da 90 MB |
+| 49617699693 | **Completata e pubblicata** | vedi §6.1 |
 
 **Verifiche richieste**
 
@@ -142,9 +144,39 @@ Nell'ultimo caso la stessa merce non è contata due volte.
 
 Nessuna distanza è stata stimata o inventata, nulla è stato importato nel Balance. I risultati parziali delle esecuzioni sono in `docs/m12-b10/p0-09/`.
 
-### 6.1 Esito dell'esecuzione 49584155993
+### 6.1 Esito: matrice calcolata, da validare (esecuzione 49617699693)
 
-(compilato a chiusura sessione)
+I risultati sono pubblicati sul ramo `p0-09-calcolo` (`risultati/run-49617699693/`) e copiati in `docs/m12-b10/p0-09/run-49617699693/`. Le risposte grezze OSRM sono in due parti: per ricomporle, `cat osrm-raw.tgz.part-* > osrm-raw.tgz`.
+
+**Contenuto**
+
+| Voce | Valore |
+|---|---|
+| Coppie orientate | 2.256 su 2.256, nessuna mancante; 48 diagonali lasciate alla decisione del proprietario |
+| Modalità | 912 solo strada, 1.344 strada + traghetto |
+| Distanze | da 4,1 a 3.480,8 km |
+| Validazione (tolleranza 10%) | 0 errori, 80 violazioni triangolari diagnostiche, 94 asimmetrie oltre il 5% (strade a senso unico e traghetti) |
+| Proposta per il Balance | `P0-09_proposta_balance.json`, CSV sha256 `73ff8bf0e73c37bc…` |
+| Fonti | estratti Geofabrik datati 14-12-2026 con byte e SHA-256 (`estratti.txt`); OSRM v5.27.1 `car.lua`; filtro principale + strade carrabili negli approdi |
+| Rete | `check-refs`: 0 nodi mancanti |
+
+**Esempi**
+
+| Tratta | Distanza | Di cui in traghetto |
+|---|---|---|
+| Castelvetrano → Corato | 811,9 km | 6,5 km (Stretto) |
+| Palermo → Sitia | 1.227,5 km | 592,2 km |
+| Martos → Corato | 2.577,1 km | solo strada, via Francia |
+| Corato → Kalamata | 672,7 km | 257,5 km |
+
+**Da validare prima di qualsiasi importazione.** La matrice è nella proposta, non nel Balance.
+
+1. Coordinate: tutte entro 60 km dal punto del Balance.
+   - **GR-TSOUNATI-02 (Anogeia, Rethymno)** è finito su «Vasilika Anogeia» (comune di Gortyna, Heraklion), a 32 km: è un omonimo da correggere prima dell'approvazione.
+   - GR-CHALKIDIKI-01 ora è Polygyros in Calcidica: corretto.
+2. Asimmetrie e violazioni triangolari: liste in `validazione.txt`.
+3. Diagonali (stesso distretto): decisione del proprietario (fascia 1 se approvata).
+4. Il filtro «principale» è stato esteso alle strade carrabili entro circa 5 km dagli approdi. È una deviazione dal filtro inizialmente indicato, necessaria perché i traghetti si colleghino alla rete: da confermare.
 
 ## 7. Decisioni P1 da ratificare
 
