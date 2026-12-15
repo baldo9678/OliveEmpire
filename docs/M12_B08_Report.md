@@ -1,6 +1,6 @@
 # M12-B08 — Agenti e fiere, P0-09, collaudo multiplayer ed economico, audit M13
 
-Ramo `migration-v3.5.22`. Baseline c0c9b4a / c0ee639 (M12-B07-B). Balance **3.5.22.15**. Nessuna migrazione SQL nuova (resta la 0066).
+Ramo `migration-v3.5.22`, commit di codice `445818d`. Baseline c0c9b4a / c0ee639 (M12-B07-B). Balance **3.5.22.15**. Nessuna migrazione SQL nuova (resta la 0066).
 Autorizzazione del proprietario del 2026-12-15. Il «prompt completo M12-B08» citato nell’autorizzazione non è arrivato in questa sessione. Ho seguito il perimetro elencato nel messaggio (punti 1–5) e la proposta B08 del report B07-B.
 
 ## 1. Deliberazioni attuate
