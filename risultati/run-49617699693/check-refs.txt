@@ -1,0 +1,2 @@
+There are 39042101 nodes, 4263225 ways, and 482 relations in this file.
+Nodes in ways missing: 0

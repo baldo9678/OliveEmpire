@@ -1,0 +1,26 @@
+   Creta → Creta    ok   12  mancanti    0
+   Creta → ES       ok   64  mancanti    0
+   Creta → GR       ok   48  mancanti    0
+   Creta → IT       ok   48  mancanti    0
+   Creta → Sicilia  ok   16  mancanti    0
+      ES → Creta    ok   64  mancanti    0
+      ES → ES       ok  240  mancanti    0
+      ES → GR       ok  192  mancanti    0
+      ES → IT       ok  192  mancanti    0
+      ES → Sicilia  ok   64  mancanti    0
+      GR → Creta    ok   48  mancanti    0
+      GR → ES       ok  192  mancanti    0
+      GR → GR       ok  132  mancanti    0
+      GR → IT       ok  144  mancanti    0
+      GR → Sicilia  ok   48  mancanti    0
+      IT → Creta    ok   48  mancanti    0
+      IT → ES       ok  192  mancanti    0
+      IT → GR       ok  144  mancanti    0
+      IT → IT       ok  132  mancanti    0
+      IT → Sicilia  ok   48  mancanti    0
+ Sicilia → Creta    ok   16  mancanti    0
+ Sicilia → ES       ok   64  mancanti    0
+ Sicilia → GR       ok   48  mancanti    0
+ Sicilia → IT       ok   48  mancanti    0
+ Sicilia → Sicilia  ok   12  mancanti    0
+errori: {}

@@ -1,0 +1,6 @@
+europe/italy https://download.geofabrik.de/europe/italy-261214.osm.pbf 2026-12-15 bytes 2261985257 sha256 5c3552d759a1bb7c314e903b69fa07719755089de72551318741d7b5c22d8c2d
+europe/spain https://download.geofabrik.de/europe/spain-261214.osm.pbf 2026-12-15 bytes 1511988638 sha256 efb91b2a2f27a6f58d720511b28426b79c851de2031810a623d0260fbb19da58
+europe/greece https://download.geofabrik.de/europe/greece-261214.osm.pbf 2026-12-15 bytes 343940590 sha256 a81cab147b1bd1ff91e06b7c2967f41b75cc7323ca4823888e77dd6d342d57ab
+europe/france/languedoc-roussillon https://download.geofabrik.de/europe/france/languedoc-roussillon-261214.osm.pbf 2026-12-15 bytes 272025663 sha256 3f748aa9eaecb59cef48dec220e7b999ac24978e48b9f0899cc654d72b14e942
+europe/france/provence-alpes-cote-d-azur https://download.geofabrik.de/europe/france/provence-alpes-cote-d-azur-261214.osm.pbf 2026-12-15 bytes 393305899 sha256 5c4e922caef29d55d8d551d784a13b2a8cfa41ccf5eff3f36a33b69fbe701b8e
+europe/monaco https://download.geofabrik.de/europe/monaco-261214.osm.pbf 2026-12-15 bytes 708678 sha256 6ea7853af78a4c308ee921d1594b9cfd014a2dcfb520cc3c0f1ec08cc5b5dad0

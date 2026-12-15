@@ -1,0 +1,2 @@
+{"file": "out/P0-09_matrice_osrm.csv", "coppie": 2304, "attese": 2304, "errori": 0, "violazioni_triangolari_diagnostiche": 80, "asimmetrie_oltre_5pct": 94}
+Proposta: 2256 coppie orientate, sha256 del CSV 73ff8bf0e73c37bc… — da approvare prima di una nuova versione del Balance
