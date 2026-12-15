@@ -43,7 +43,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: osm-cache
-          key: p0-09-osm-${{ steps.settimana.outputs.k }}
+          key: p0-09-osm-naz-${{ steps.settimana.outputs.k }}
       - name: Estratti OSM datati (parallelo, riprendibili, md5 e SHA-256 annotati)
         timeout-minutes: 150
         run: |
@@ -75,6 +75,7 @@ jobs:
             cp $f osm/$n.osm.pbf; done
           cat estratti.txt; du -sh osm-cache; df -h . ; free -g; nproc
       - name: Filtro e unione
+        timeout-minutes: 120
         run: |
           cd osm
           # M12-B10 — esecuzione 49556602369: rete stradale integra (0 nodi mancanti) ma 1.344 NoRoute verso e da Sicilia, Creta e
@@ -88,7 +89,9 @@ jobs:
               osmium export -f geojsonseq -o ferry-$f.geojsonseq ferry-$f
               python3 - "$f" <<'PY'
           import json, sys
-          f = sys.argv[1]; boxes = set(); d = 0.05
+          f = sys.argv[1]; cells = set(); g0 = 0.05
+          # esecuzione 49584155993: 200 estratti per passata esaurivano la memoria (una bitmap per estratto). Ora un solo
+          # poligono per paese: celle di 0,05° attorno a ogni approdo (3×3 celle, circa ±5 km), celle adiacenti senza sovrapposizioni.
           for ln in open(f"ferry-{f}.geojsonseq", encoding="utf-8"):
               ln = ln.strip().lstrip(chr(30))
               if not ln: continue
@@ -96,20 +99,30 @@ jobs:
               cs = g.get("coordinates") or []
               if g.get("type") == "MultiLineString": cs = [c for part in cs for c in part]
               if g.get("type") not in ("LineString", "MultiLineString") or len(cs) < 2: continue
-              for lon, lat in (cs[0], cs[-1]): boxes.add((round(lon, 3), round(lat, 3)))
-          ex = [{"output": f"porto-{i}-{f}", "bbox": [lo - d, la - d, lo + d, la + d]} for i, (lo, la) in enumerate(sorted(boxes))]
-          for k in range(0, len(ex), 200):  # osmium extract: lotti da 200 riquadri per passata
-              json.dump({"directory": "porti", "extracts": ex[k:k + 200]}, open(f"porti-{f}-{k // 200}.json", "w"))
-          print(f, "approdi:", len(ex))
+              for lon, lat in (cs[0], cs[-1]):
+                  i, j = int(lon // g0), int(lat // g0)
+                  for di in (-1, 0, 1):
+                      for dj in (-1, 0, 1): cells.add((i + di, j + dj))
+          runs = []  # celle contigue sulla stessa riga unite in un solo rettangolo (meno lati da verificare)
+          for j in sorted({c[1] for c in cells}):
+              row = sorted(c[0] for c in cells if c[1] == j); st = pr = row[0]
+              for i in row[1:] + [None]:
+                  if i is not None and i == pr + 1: pr = i; continue
+                  runs.append((st, pr, j))
+                  if i is not None: st = pr = i
+          polys = [[[[a * g0, j * g0], [(b + 1) * g0, j * g0], [(b + 1) * g0, (j + 1) * g0], [a * g0, (j + 1) * g0], [a * g0, j * g0]]] for a, b, j in runs]
+          if polys: json.dump({"type": "Feature", "properties": {}, "geometry": {"type": "MultiPolygon", "coordinates": polys}}, open(f"porti-{f}.geojson", "w"))
+          print(f, "celle portuali:", len(polys))
           PY
-              mkdir -p porti
-              for c in porti-$f-*.json; do [ -f "$c" ] && osmium extract -c $c -s complete_ways --overwrite $f; done
-              for p in porti/porto-*-$f; do [ -f "$p" ] && osmium tags-filter -o f-$(basename $p .osm.pbf).porto.pbf $p w/highway && rm $p; done
-              rm -f ferry-$f ferry-$f.geojsonseq porti-$f-*.json
+              if [ -s porti-$f.geojson ]; then
+                osmium extract -p porti-$f.geojson -s complete_ways --overwrite -o porti-$f $f
+                osmium tags-filter -o f-porti-$f porti-$f w/highway && rm porti-$f
+              fi
+              rm -f ferry-$f ferry-$f.geojsonseq porti-$f.geojson
             else cp $f f-$f; fi
             rm $f
           done
-          echo "riquadri portuali: $(ls f-*.porto.pbf 2>/dev/null | wc -l)" | tee ../porti.txt
+          echo "file portuali: $(ls f-porti-*.pbf 2>/dev/null | wc -l)" | tee ../porti.txt
           osmium merge -o ../europe.osm.pbf f-*.pbf && rm f-*.pbf
           mkdir -p ../out; cp ../porti.txt ../out/ 2>/dev/null || true
           # vie con nodi mancanti (estratti tagliati ai confini): se presenti, la rete può risultare spezzata
