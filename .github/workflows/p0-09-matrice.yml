@@ -37,8 +37,8 @@ jobs:
           # Italia, Spagna, Grecia e il corridoio terrestre del sud della Francia fra Spagna e Italia
           for r in europe/italy europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco; do
             f=$(basename $r).osm.pbf
-            curl -sSfL -o $f https://download.geofabrik.de/$r-latest.osm.pbf
-            curl -sSfL -o $f.md5 https://download.geofabrik.de/$r-latest.osm.pbf.md5
+            curl -sSfL --retry 8 --retry-all-errors --retry-delay 30 --connect-timeout 30 -o $f https://download.geofabrik.de/$r-latest.osm.pbf
+            curl -sSfL --retry 8 --retry-all-errors --retry-delay 30 --connect-timeout 30 -o $f.md5 https://download.geofabrik.de/$r-latest.osm.pbf.md5
             echo "$(cut -d' ' -f1 $f.md5)  $f" | md5sum -c -
             echo "$r $(date -u -r $f +%F) sha256 $(sha256sum $f | cut -c1-64)" >> ../estratti.txt
           done
