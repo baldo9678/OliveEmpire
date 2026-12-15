@@ -19,7 +19,7 @@ on:
         options: [principale, completo]
         default: principale
 permissions:
-  contents: read
+  contents: write  # M12-B10: solo per pubblicare i risultati sul ramo dedicato p0-09-calcolo (mai main)
 env:
   VERIFICATO_DA: ${{ inputs.verificato_da || github.actor }}
   FILTRO: ${{ inputs.filtro_strade || 'principale' }}
@@ -33,8 +33,10 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
       # M12-B10 — causa del ritardo (esecuzione 49531317678): Geofabrik limita la banda per connessione; italy-latest (circa 2 GB)
       # ha richiesto 56 minuti e i sei file erano scaricati uno dopo l'altro. Correzioni: estratti datati (riprendibili, come
-      # raccomanda Geofabrik), Italia nelle 5 sottoregioni, download in parallelo, ripresa con -C - e interruzione sotto 20 kB/s,
-      # mirror openstreetmap.fr solo come riserva, cache settimanale per non riscaricare a ogni prova (≤ 20 richieste per avvio).
+      # raccomanda Geofabrik), download in parallelo, ripresa con -C - e interruzione sotto 20 kB/s, mirror openstreetmap.fr solo
+      # come riserva, cache settimanale (≤ 12 richieste per avvio). Esecuzione 49547112881: con l'Italia in 5 sottoregioni la
+      # Sicilia risultava isolata (OSRM 400 per tutte le coppie Sicilia–continente): si torna all'estratto nazionale intero e si
+      # verificano i riferimenti mancanti dopo l'unione (osmium check-refs).
       - name: Chiave della cache degli estratti
         id: settimana
         run: echo "k=$(date -u +%G-%V)" >> $GITHUB_OUTPUT
@@ -46,7 +48,7 @@ jobs:
         timeout-minutes: 150
         run: |
           mkdir -p osm-cache osm
-          REG="europe/italy/nord-ovest europe/italy/nord-est europe/italy/centro europe/italy/sud europe/italy/isole europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco"
+          REG="europe/italy europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco"
           C="curl -fL --retry 10 --retry-all-errors --retry-delay 20 --connect-timeout 30 --speed-limit 20000 --speed-time 300"
           scarica() {
             r=$1; n=$(basename $r); out=osm-cache/$n.osm.pbf
@@ -82,6 +84,9 @@ jobs:
             rm $f
           done
           osmium merge -o ../europe.osm.pbf f-*.osm.pbf && rm f-*.osm.pbf
+          mkdir -p ../out
+          # vie con nodi mancanti (estratti tagliati ai confini): se presenti, la rete può risultare spezzata
+          osmium check-refs ../europe.osm.pbf 2>&1 | tee ../out/check-refs.txt || true
           ls -lh ..
           df -h . ; free -g
       - name: OSRM v5.27.1 (car.lua)
@@ -103,9 +108,35 @@ jobs:
           python3 scripts/m12/validate-distance-matrix.py out/P0-09_matrice_osrm.csv --tolleranza 0.10 | tee out/validazione.txt
           python3 scripts/m12/p0-09-to-balance.py out/P0-09_matrice_osrm.csv --out out/P0-09_proposta_balance.json | tee -a out/validazione.txt
           cp estratti.txt out/
+      - name: Riepilogo per coppia di paesi e codici di errore OSRM
+        if: always()
+        run: |
+          python3 - <<'PY' | tee out/riepilogo.txt
+          import csv, collections
+          try: rows = list(csv.reader(open("out/P0-09_matrice_osrm.csv", encoding="utf-8")))
+          except FileNotFoundError: print("matrice assente"); raise SystemExit
+          h = rows[0]; ok = collections.Counter(); ko = collections.Counter(); err = collections.Counter()
+          isola = lambda d: "Sicilia" if d.startswith("IT-NOCELLARA") else ("Creta" if d in ("GR-KORONEIKI-02","GR-KORONEIKI-03","GR-TSOUNATI-01","GR-TSOUNATI-02") else d[:2])
+          for r in rows[1:]:
+              if r[0] == r[1]: continue
+              k = (isola(r[0]), isola(r[1]))
+              if r[2].strip(): ok[k] += 1
+              else: ko[k] += 1; err[r[-1].split(":")[1].strip() if ":" in r[-1] else r[-1]] += 1
+          for k in sorted(set(ok) | set(ko)): print(f"{k[0]:>8} → {k[1]:<8} ok {ok[k]:4d}  mancanti {ko[k]:4d}")
+          print("errori:", dict(err))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: P0-09-matrice
           path: out/
           retention-days: 90
+      # Pubblicazione dei risultati sul solo ramo dedicato (gli artifact non sono scaricabili da tutti gli ambienti di verifica).
+      - name: Pubblicazione dei risultati sul ramo p0-09-calcolo
+        if: always() && github.ref == 'refs/heads/p0-09-calcolo'
+        run: |
+          d=risultati/run-${{ github.run_id }}
+          mkdir -p $d && cp -r out/* $d/ 2>/dev/null || true
+          [ -d out/osrm-raw ] && tar czf $d/osrm-raw.tgz -C out osrm-raw && rm -rf $d/osrm-raw
+          git config user.name "p0-09-bot"; git config user.email "actions@users.noreply.github.com"
+          git add $d && git commit -m "P0-09: risultati dell'esecuzione ${{ github.run_id }} (da validare, non importati nel Balance)" && git push origin HEAD:p0-09-calcolo || echo "nessun risultato da pubblicare" 

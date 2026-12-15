@@ -22,7 +22,7 @@ Uso:
   python3 scripts/m12/p0-09-osrm.py --osrm http://localhost:5000 --out docs/m12/P0-09_matrice_osrm.csv \
      --raw docs/m12/osrm-raw --verificato-da "Nome" [--coords coordinate.csv] [--regola tempo] [--nominatim URL]
 """
-import argparse, csv, datetime, hashlib, json, pathlib, sys, time, urllib.parse, urllib.request
+import argparse, csv, datetime, hashlib, json, pathlib, sys, time, urllib.parse, urllib.request, urllib.error
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--osrm", required=True, help="URL di un server OSRM (versione e estratto OSM da annotare in --fonte)")
@@ -72,6 +72,12 @@ def route(p, q, exclude_ferry):
     (la1, lo1, _), (la2, lo2, _) = coords[p], coords[q]
     url = f"{a.osrm}/route/v1/driving/{lo1},{la1};{lo2},{la2}?overview=false&steps=true" + ("&exclude=ferry" if exclude_ferry else "")
     try: body = get(url)
+    except urllib.error.HTTPError as e:  # M12-B10: OSRM risponde 400 con un codice (NoRoute, NoSegment...): lo si registra
+        b = e.read()
+        try: code = json.loads(b).get("code"); msg = json.loads(b).get("message", "")
+        except Exception: code, msg = None, ""
+        (raw / f"{p}__{q}{'__noferry' if exclude_ferry else ''}.error.json").write_bytes(b or b"{}")
+        return None, None, f"{code or e.code}: {msg}"[:160]
     except Exception as e: return None, None, str(e)
     js = json.loads(body)
     if js.get("code") != "Ok" or not js.get("routes"): return None, body, js.get("code")
