@@ -31,18 +31,47 @@ jobs:
       - uses: actions/checkout@v4
       - name: Strumenti
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
-      - name: Estratti Geofabrik (data e SHA-256 annotati)
+      # M12-B10 — causa del ritardo (esecuzione 49531317678): Geofabrik limita la banda per connessione; italy-latest (circa 2 GB)
+      # ha richiesto 56 minuti e i sei file erano scaricati uno dopo l'altro. Correzioni: estratti datati (riprendibili, come
+      # raccomanda Geofabrik), Italia nelle 5 sottoregioni, download in parallelo, ripresa con -C - e interruzione sotto 20 kB/s,
+      # mirror openstreetmap.fr solo come riserva, cache settimanale per non riscaricare a ogni prova (≤ 20 richieste per avvio).
+      - name: Chiave della cache degli estratti
+        id: settimana
+        run: echo "k=$(date -u +%G-%V)" >> $GITHUB_OUTPUT
+      - uses: actions/cache@v4
+        with:
+          path: osm-cache
+          key: p0-09-osm-${{ steps.settimana.outputs.k }}
+      - name: Estratti OSM datati (parallelo, riprendibili, md5 e SHA-256 annotati)
+        timeout-minutes: 150
         run: |
-          mkdir -p osm && cd osm
-          # Italia, Spagna, Grecia e il corridoio terrestre del sud della Francia fra Spagna e Italia
-          for r in europe/italy europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco; do
-            f=$(basename $r).osm.pbf
-            curl -sSfL --retry 8 --retry-all-errors --retry-delay 30 --connect-timeout 30 -o $f https://download.geofabrik.de/$r-latest.osm.pbf
-            curl -sSfL --retry 8 --retry-all-errors --retry-delay 30 --connect-timeout 30 -o $f.md5 https://download.geofabrik.de/$r-latest.osm.pbf.md5
-            echo "$(cut -d' ' -f1 $f.md5)  $f" | md5sum -c -
-            echo "$r $(date -u -r $f +%F) sha256 $(sha256sum $f | cut -c1-64)" >> ../estratti.txt
-          done
-          cat ../estratti.txt
+          mkdir -p osm-cache osm
+          REG="europe/italy/nord-ovest europe/italy/nord-est europe/italy/centro europe/italy/sud europe/italy/isole europe/spain europe/greece europe/france/languedoc-roussillon europe/france/provence-alpes-cote-d-azur europe/monaco"
+          C="curl -fL --retry 10 --retry-all-errors --retry-delay 20 --connect-timeout 30 --speed-limit 20000 --speed-time 300"
+          scarica() {
+            r=$1; n=$(basename $r); out=osm-cache/$n.osm.pbf
+            if [ -s $out ] && [ -s $out.md5 ] && [ "$(md5sum < $out | cut -d' ' -f1)" = "$(cut -d' ' -f1 $out.md5)" ]; then echo "$r cache"; echo "$r $(cat $out.src)" > osm-cache/$n.log; return 0; fi
+            for d in 1 2 3; do  # estratto datato più recente disponibile (ieri, l'altro ieri, ...)
+              t=$(date -u -d "$d day ago" +%y%m%d); u=https://download.geofabrik.de/$r-$t.osm.pbf
+              if $C -sS -o $out.md5 $u.md5; then
+                for k in 1 2 3 4 5; do $C -sS -C - -o $out $u && break; sleep 30; done
+                if [ "$(md5sum < $out | cut -d' ' -f1)" = "$(cut -d' ' -f1 $out.md5)" ]; then echo "$u" > $out.src; echo "$r $u" > osm-cache/$n.log; return 0; fi
+                rm -f $out
+              fi
+            done
+            # riserva: mirror openstreetmap.fr (stessa fonte OSM; usato solo se Geofabrik non risponde), md5 obbligatorio
+            u=https://download.openstreetmap.fr/extracts/$r-latest.osm.pbf
+            $C -sS -o $out.md5 $u.md5 && $C -sS -o $out $u && [ "$(md5sum < $out | cut -d' ' -f1)" = "$(cut -d' ' -f1 $out.md5)" ] && { echo "$u" > $out.src; echo "$r $u" > osm-cache/$n.log; return 0; }
+            echo "ERRORE $r"; return 1
+          }
+          pids=""; for r in $REG; do scarica $r & pids="$pids $!"; done
+          ok=1; for p in $pids; do wait $p || ok=0; done
+          [ $ok = 1 ] || { echo "Download non completo: nessuna distanza calcolata"; exit 1; }
+          : > estratti.txt
+          for r in $REG; do n=$(basename $r); f=osm-cache/$n.osm.pbf
+            echo "$(cat osm-cache/$n.log) $(date -u -r $f +%F) bytes $(stat -c %s $f) sha256 $(sha256sum $f | cut -c1-64)" >> estratti.txt
+            cp $f osm/$n.osm.pbf; done
+          cat estratti.txt; du -sh osm-cache; df -h . ; free -g; nproc
       - name: Filtro e unione
         run: |
           cd osm
@@ -66,7 +95,7 @@ jobs:
       - name: Calcolo (geocodifica Nominatim, 2.304 righe)
         run: |
           mkdir -p out
-          FONTE="OSM Geofabrik $(tr '\n' ';' < estratti.txt) filtro $FILTRO; OSRM v5.27.1 car.lua"
+          FONTE="OSM $(tr '\n' ';' < estratti.txt) filtro $FILTRO; OSRM v5.27.1 car.lua"
           python3 scripts/m12/p0-09-osrm.py --osrm http://localhost:5000 --out out/P0-09_matrice_osrm.csv --raw out/osrm-raw \
             --verificato-da "$VERIFICATO_DA" --regola tempo --diagonale-fascia1 --fonte "$FONTE"
       - name: Validazione (tolleranza approvata 10%)
