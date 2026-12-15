@@ -47,15 +47,24 @@ if a.coords:
     for r in csv.DictReader(open(a.coords, newline="", encoding="utf-8")):
         coords[r["district_id"]] = (float(r["lat"]), float(r["lon"]), r.get("osm_id", ""))
 else:
+    # M12-B09: ricerca strutturata per paese (codice ISO) e, per le località «Area (Comune)», sul comune tra parentesi;
+    # il nome trovato è registrato per la validazione umana. Nessuna coordinata ripiegata o stimata: se manca, il calcolo si ferma.
+    CC = {"Italia": "it", "Spagna": "es", "Grecia": "gr"}
+    names = {}
     for d in districts:
-        q = urllib.parse.urlencode({"q": f'{d["localita_rappresentativa"]}, {d["paese"]}', "format": "json", "limit": 1})
-        res = json.loads(get(f"{a.nominatim}/search?{q}"))
-        if not res: sys.exit(f"Località non trovata: {d['district_id']} {d['localita_rappresentativa']}")
+        loc = d["localita_rappresentativa"]
+        town = loc[loc.index("(") + 1:loc.rindex(")")].strip() if "(" in loc and ")" in loc else loc
+        res = []
+        for qtxt in [town, loc] if town != loc else [town]:
+            q = urllib.parse.urlencode({"q": qtxt, "countrycodes": CC[d["paese"]], "format": "json", "limit": 1, "accept-language": "it"})
+            res = json.loads(get(f"{a.nominatim}/search?{q}")); time.sleep(1.1)
+            if res: break
+        if not res: sys.exit(f"Località non trovata: {d['district_id']} {loc}")
         coords[d["district_id"]] = (float(res[0]["lat"]), float(res[0]["lon"]), f'{res[0].get("osm_type", "")}/{res[0].get("osm_id", "")}')
-        time.sleep(1.1)
+        names[d["district_id"]] = (loc, res[0].get("display_name", ""))
     with open(pathlib.Path(a.out).with_suffix(".coordinate.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f); w.writerow(["district_id", "lat", "lon", "osm_id"])
-        for k, (la, lo, oid) in coords.items(): w.writerow([k, la, lo, oid])
+        w = csv.writer(f); w.writerow(["district_id", "lat", "lon", "osm_id", "localita_richiesta", "nome_trovato"])
+        for k, (la, lo, oid) in coords.items(): w.writerow([k, la, lo, oid, names[k][0], names[k][1]])
     print("Coordinate salvate: validarle (località, centro abitato) prima di usare la matrice")
 
 raw = pathlib.Path(a.raw); raw.mkdir(parents=True, exist_ok=True)
