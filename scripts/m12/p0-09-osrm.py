@@ -50,21 +50,37 @@ else:
     # M12-B09: ricerca strutturata per paese (codice ISO) e, per le località «Area (Comune)», sul comune tra parentesi;
     # il nome trovato è registrato per la validazione umana. Nessuna coordinata ripiegata o stimata: se manca, il calcolo si ferma.
     CC = {"Italia": "it", "Spagna": "es", "Grecia": "gr"}
-    names = {}
+    # M12-B10: il geocoder aveva scelto un omonimo (Polygyros in Epiro invece che in Calcidica). Ora: query «comune, provincia»
+    # dalla classificazione amministrativa del Balance 3.5.22.16, poi il solo comune; un risultato è accettato solo se dista
+    # al più 60 km dal punto del distretto nel Balance (seme climatico), altrimenti si passa al successivo; nessuna stima.
+    import math
+    bal = {x["district_id"]: x for x in json.load(open("docs/Olive_Empire_Balance_v3.5.22.json", encoding="utf-8"))["land"]["districts"]}
+    def km(la1, lo1, la2, lo2):
+        r = math.pi / 180; x = math.sin((la2 - la1) * r / 2) ** 2 + math.cos(la1 * r) * math.cos(la2 * r) * math.sin((lo2 - lo1) * r / 2) ** 2
+        return 12742 * math.asin(math.sqrt(x))
+    names = {}; dist0 = {}
     for d in districts:
         loc = d["localita_rappresentativa"]
         town = loc[loc.index("(") + 1:loc.rindex(")")].strip() if "(" in loc and ")" in loc else loc
-        res = []
-        for qtxt in [town, loc] if town != loc else [town]:
-            q = urllib.parse.urlencode({"q": qtxt, "countrycodes": CC[d["paese"]], "format": "json", "limit": 1, "accept-language": "it"})
+        b = bal.get(d["district_id"], {}); com = (b.get("comune") or town).split(" (")[0]; prov = (b.get("provincia") or "").split(" (")[0]
+        queries = [x for x in [f"{com}, {prov}" if prov else None, com, town, loc] if x]
+        seen = set(); best = None
+        for qtxt in queries:
+            if qtxt in seen: continue
+            seen.add(qtxt)
+            q = urllib.parse.urlencode({"q": qtxt, "countrycodes": CC[d["paese"]], "format": "json", "limit": 5, "accept-language": "it"})
             res = json.loads(get(f"{a.nominatim}/search?{q}")); time.sleep(1.1)
-            if res: break
-        if not res: sys.exit(f"Località non trovata: {d['district_id']} {loc}")
-        coords[d["district_id"]] = (float(res[0]["lat"]), float(res[0]["lon"]), f'{res[0].get("osm_type", "")}/{res[0].get("osm_id", "")}')
-        names[d["district_id"]] = (loc, res[0].get("display_name", ""))
+            for r0 in res:
+                dd = km(float(d["lat_balance"]), float(d["lon_balance"]), float(r0["lat"]), float(r0["lon"]))
+                if dd <= 60: best = (r0, dd, qtxt); break
+            if best: break
+        if not best: sys.exit(f"Località non trovata entro 60 km dal punto del Balance: {d['district_id']} {loc} (query {queries})")
+        r0, dd, qtxt = best
+        coords[d["district_id"]] = (float(r0["lat"]), float(r0["lon"]), f'{r0.get("osm_type", "")}/{r0.get("osm_id", "")}')
+        names[d["district_id"]] = (f"{loc} [query: {qtxt}]", r0.get("display_name", "")); dist0[d["district_id"]] = round(dd, 1)
     with open(pathlib.Path(a.out).with_suffix(".coordinate.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f); w.writerow(["district_id", "lat", "lon", "osm_id", "localita_richiesta", "nome_trovato"])
-        for k, (la, lo, oid) in coords.items(): w.writerow([k, la, lo, oid, names[k][0], names[k][1]])
+        w = csv.writer(f); w.writerow(["district_id", "lat", "lon", "osm_id", "localita_richiesta", "nome_trovato", "km_dal_punto_balance"])
+        for k, (la, lo, oid) in coords.items(): w.writerow([k, la, lo, oid, names[k][0], names[k][1], dist0[k]])
     print("Coordinate salvate: validarle (località, centro abitato) prima di usare la matrice")
 
 raw = pathlib.Path(a.raw); raw.mkdir(parents=True, exist_ok=True)
