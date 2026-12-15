@@ -77,14 +77,41 @@ jobs:
       - name: Filtro e unione
         run: |
           cd osm
+          # M12-B10 — esecuzione 49556602369: rete stradale integra (0 nodi mancanti) ma 1.344 NoRoute verso e da Sicilia, Creta e
+          # Grecia: i traghetti c'erano, ma i loro approdi si collegano alla rete con strade di servizio/locali escluse dal filtro
+          # «principale». Correzione: rete principale + TUTTE le strade carrabili entro circa 5 km da ogni approdo dei traghetti
+          # (riquadri attorno agli estremi delle linee route=ferry), così il porto si collega senza caricare l'intera rete locale.
           for f in *.osm.pbf; do
             if [ "$FILTRO" = "principale" ]; then
               osmium tags-filter -o f-$f $f w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link w/route=ferry r/route=ferry
+              osmium tags-filter -o ferry-$f $f w/route=ferry
+              osmium export -f geojsonseq -o ferry-$f.geojsonseq ferry-$f
+              python3 - "$f" <<'PY'
+          import json, sys
+          f = sys.argv[1]; boxes = set(); d = 0.05
+          for ln in open(f"ferry-{f}.geojsonseq", encoding="utf-8"):
+              ln = ln.strip().lstrip(chr(30))
+              if not ln: continue
+              g = json.loads(ln).get("geometry") or {}
+              cs = g.get("coordinates") or []
+              if g.get("type") == "MultiLineString": cs = [c for part in cs for c in part]
+              if g.get("type") not in ("LineString", "MultiLineString") or len(cs) < 2: continue
+              for lon, lat in (cs[0], cs[-1]): boxes.add((round(lon, 3), round(lat, 3)))
+          ex = [{"output": f"porto-{i}-{f}", "bbox": [lo - d, la - d, lo + d, la + d]} for i, (lo, la) in enumerate(sorted(boxes))]
+          for k in range(0, len(ex), 200):  # osmium extract: lotti da 200 riquadri per passata
+              json.dump({"directory": "porti", "extracts": ex[k:k + 200]}, open(f"porti-{f}-{k // 200}.json", "w"))
+          print(f, "approdi:", len(ex))
+          PY
+              mkdir -p porti
+              for c in porti-$f-*.json; do [ -f "$c" ] && osmium extract -c $c -s complete_ways --overwrite $f; done
+              for p in porti/porto-*-$f; do [ -f "$p" ] && osmium tags-filter -o f-$(basename $p .osm.pbf).porto.pbf $p w/highway && rm $p; done
+              rm -f ferry-$f ferry-$f.geojsonseq porti-$f-*.json
             else cp $f f-$f; fi
             rm $f
           done
-          osmium merge -o ../europe.osm.pbf f-*.osm.pbf && rm f-*.osm.pbf
-          mkdir -p ../out
+          echo "riquadri portuali: $(ls f-*.porto.pbf 2>/dev/null | wc -l)" | tee ../porti.txt
+          osmium merge -o ../europe.osm.pbf f-*.pbf && rm f-*.pbf
+          mkdir -p ../out; cp ../porti.txt ../out/ 2>/dev/null || true
           # vie con nodi mancanti (estratti tagliati ai confini): se presenti, la rete può risultare spezzata
           osmium check-refs ../europe.osm.pbf 2>&1 | tee ../out/check-refs.txt || true
           ls -lh ..
