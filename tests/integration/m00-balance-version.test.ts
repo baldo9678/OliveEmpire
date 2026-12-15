@@ -39,8 +39,10 @@ function stripV352211(d: any) {
   d.meta.pending_notes['research.center_area_m2'] = 'Research center space unresolved.'; d.meta.pending_notes['research.retrofit_prices'] = 'Physical activation costs other than IN incremental percentages missing.';
 }
 
+/** 3.5.22.16 (M12-B10): classificazione amministrativa dei distretti e fonti. */
+function stripV352216(d: any) { for (const x of d.land.districts) { delete x.comune; delete x.provincia; delete x.regione; } delete d.meta.region_sources; }
 /** 3.5.22.15 (M12-B08): penale di recesso GDO/PL come chiave propria. */
-function stripV352215(d: any) { delete d.commercial.gdo_withdrawal_penalty; }
+function stripV352215(d: any) { stripV352216(d); delete d.commercial.gdo_withdrawal_penalty; }
 
 /** 3.5.22.14 (M11-S02): regole della vacanza, dell'inattività, attivazione Premium, scelta della durata del piano. */
 function stripV352214(d: any) {
@@ -84,12 +86,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(a.created).toBe(true);
     expect(b).toEqual({ id: a.id, created: false });
     const row = await one<{ version: string; config_hash: string }>(pool, 'SELECT version, config_hash FROM balance_versions WHERE id = $1', [a.id]);
-    expect(row).toEqual({ version: '3.5.22.15', config_hash: reg.hash });
+    expect(row).toEqual({ version: '3.5.22.16', config_hash: reg.hash });
     await assertBalanceSnapshot(pool, reg);
   });
 
   it('lo snapshot salvato in jsonb ricostruisce lo stesso registro (stesso hash)', async () => {
-    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.15'`);
+    const row = await one<{ config: unknown }>(pool, `SELECT config FROM balance_versions WHERE version = '3.5.22.16'`);
     expect(createRegistry(row.config).hash).toBe(reg.hash);
   });
 
@@ -99,12 +101,12 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     const altered = createRegistry(d);
     await expect(registerBalanceVersion(pool, altered)).rejects.toThrow(/hash diverso/);
     await expect(assertBalanceSnapshot(pool, altered)).rejects.toThrow(/diverso/);
-    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.15'`);
+    const n = await many(pool, `SELECT 1 FROM balance_versions WHERE version = '3.5.22.16'`);
     expect(n.length).toBe(1);
   });
 
   it('registrazioni concorrenti producono una sola riga', async () => {
-    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.15'`);
+    await pool.query(`DELETE FROM balance_versions WHERE version = '3.5.22.16'`);
     const r = await Promise.all([registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg), registerBalanceVersion(pool, reg)]);
     expect(r.filter((x) => x.created).length).toBe(1);
     expect(new Set(r.map((x) => x.id)).size).toBe(1);
@@ -127,8 +129,8 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     await pool.query('DELETE FROM balance_versions WHERE version = $1', ['3.5.22']);
     await pool.query(`INSERT INTO balance_versions(version, effective_season, config_hash, config, changelog) VALUES ('3.5.22', 1, $1, $2::jsonb, 'archivio')`, [old.hash, JSON.stringify(raw)]);
     const current = await registerBalanceVersion(pool, reg);
-    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.15') ORDER BY version`);
-    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.15', config_hash: reg.hash }]);
+    const rows = await many<{ version: string; config_hash: string }>(pool, `SELECT version, config_hash FROM balance_versions WHERE version IN ('3.5.22','3.5.22.16') ORDER BY version`);
+    expect(rows).toEqual([{ version: '3.5.22', config_hash: old.hash }, { version: '3.5.22.16', config_hash: reg.hash }]);
     expect(old.hash).not.toBe(reg.hash);
     expect(current.id).toBeTruthy();
   });
@@ -205,7 +207,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('d7da0bd39da6bced0b48c461507bb1c8522ae58235fc1aeddbc013277e022bcd');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.5', 14, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.5', 14, '3.5.22.16', 8]);
     expect(old.isPending('market.supplier_credit_cap')).toBe(true);
     expect(reg.isPending('market.supplier_credit_cap')).toBe(false);
     expect(reg.param('market.supplier_credit_cap')).toEqual({ prudential_equity_fraction: 0.2 });
@@ -224,7 +226,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('b93c60cce49098a4b800de1ebd6a27be646c2fb39f4d990634bc4e57484b7253');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.6', 13, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.6', 13, '3.5.22.16', 8]);
     const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
     for (const d of [raw, cur]) { delete d.meta.version; delete d.meta.release_notes; stripV35229(d); }
     expect(cur).toEqual(raw);
@@ -238,7 +240,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('9fc62b4e68a465260a2869f69069744398b9b0932ee22ddbc1084d9ab455d519');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.7', 13, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.7', 13, '3.5.22.16', 8]);
     const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
     expect(cur.meta.release_notes.slice(0, raw.meta.release_notes.length)).toEqual(raw.meta.release_notes);
     for (const d of [raw, cur]) { delete d.meta.version; delete d.meta.release_notes; stripV35229(d); }
@@ -253,7 +255,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('36e76034fe7eb422a95daea36cb778c80998285c571610642d41d87d61b4555d');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.8', 13, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.8', 13, '3.5.22.16', 8]);
     expect(reg.param('commercial.b2b_aggregation_min_window_h')).toBe(24);
     expect(reg.param('commercial.retail.build_real_h')).toBe(12);
     expect(reg.param('commercial.retail.rental_site_permission')).toBe(true);
@@ -271,7 +273,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('4aa9cc6c712f6234901052e1429a695243524d5e0d4ddd577c25b01834959143');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.9', 10, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.9', 10, '3.5.22.16', 8]);
     expect(old.isPending('finance.rating_function_normalization')).toBe(true);
     expect(reg.isPending('finance.rating_function_normalization')).toBe(false);
     expect(reg.param('finance.rating_function_normalization.dscr_points')).toEqual([[0.8, 0], [1, 25], [1.3, 60], [2, 85], [3, 100]]);
@@ -294,7 +296,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('0bcb71e2f53b2f975c8f5536ac2d11c507da11789fa33fd24d8e4f965f3773d3');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.10', 9, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.10', 9, '3.5.22.16', 8]);
     expect(old.isPending('research.center_area_m2')).toBe(true);
     expect(reg.isPending('research.center_area_m2')).toBe(false);
     expect(reg.param('research.center_area_m2')).toEqual([25, 60, 150, 350, 750]);
@@ -319,7 +321,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe('c8af2e9428c9287f746a3436c7b0aea74055e1dde7ba53d5c05b8aa5bf12c4f5');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.11', 9, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.11', 9, '3.5.22.16', 8]);
     expect(old.isPending('consortium.contract_deadline_rules')).toBe(true);
     expect(old.isPending('finance.revolving_saturation_threshold')).toBe(true);
     expect(reg.param('consortium.contract_deadline_rules.fresh_h')).toBe(12);
@@ -343,7 +345,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex').slice(0, 8)).toBe('2bbd5ef6');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.12', 9, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.12', 9, '3.5.22.16', 8]);
     expect(old.isPending('consortium.succession_vote_rules')).toBe(true);
     expect(old.isPending('finance.revolving_saturation_plan_terms')).toBe(true);
     expect(reg.isPending('consortium.succession_vote_rules')).toBe(false);
@@ -366,7 +368,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex').slice(0, 8)).toBe('73642ef9');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.13', 8, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.13', 8, '3.5.22.16', 8]);
     expect(old.isPending('finance.revolving_saturation_plan_duration_choice')).toBe(true);
     expect(reg.param('finance.revolving_saturation_plan_duration_choice')).toMatchObject({ choice_window_h: 24, default_annate: 12, chooser: 'company' });
     expect(reg.isPending('account.inactive_liquidation_rules')).toBe(true);
@@ -388,7 +390,7 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(bytes).digest('hex').slice(0, 8)).toBe('f7db45ab');
     const raw = JSON.parse(bytes.toString('utf8'));
     const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
-    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.14', 8, '3.5.22.15', 8]);
+    expect([old.version, old.pending.length, reg.version, reg.pending.length]).toEqual(['3.5.22.14', 8, '3.5.22.16', 8]);
     expect(() => old.param('commercial.gdo_withdrawal_penalty')).toThrow(/inesistente/);
     expect([reg.param('commercial.gdo_withdrawal_penalty'), reg.param('commercial.b2b_failure_penalty')]).toEqual([0.1, 0.1]);
     const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
@@ -400,12 +402,31 @@ describe('M00: snapshot del Balance v3.5.22', () => {
     expect(createHash('sha256').update(master).digest('hex').slice(0, 8)).toBe('c79a241d');
   });
 
+  it('la release 3.5.22.15 archiviata resta immutabile; la 3.5.22.16 aggiunge solo comune, provincia e regione dei distretti (M12-B10)', async () => {
+    const file = join(dirname(DEFAULT_BALANCE_PATH), 'balance-history', 'Olive_Empire_Balance_v3.5.22.15.sha256-ca74c974.json');
+    const bytes = readFileSync(file);
+    expect(createHash('sha256').update(bytes).digest('hex').slice(0, 8)).toBe('ca74c974');
+    const raw = JSON.parse(bytes.toString('utf8'));
+    const old = createRegistry(structuredClone(raw), 'archivio', '', { allowHistorical: true });
+    expect([old.version, reg.version]).toEqual(['3.5.22.15', '3.5.22.16']);
+    const ds = reg.param<Array<{ district_id: string; regione?: string }>>('land.districts');
+    expect(ds.length).toBe(48); expect(ds.every((x) => typeof x.regione === 'string' && x.regione.length > 0)).toBe(true);
+    expect(old.param<Array<{ regione?: string }>>('land.districts').every((x) => x.regione === undefined)).toBe(true);
+    const cur = JSON.parse(readFileSync(DEFAULT_BALANCE_PATH, 'utf8'));
+    expect(cur.meta.release_notes.slice(0, raw.meta.release_notes.length)).toEqual(raw.meta.release_notes);
+    for (const d of [raw, cur]) { delete d.meta.version; delete d.meta.release_notes; }
+    stripV352216(cur);
+    expect(cur).toEqual(raw);
+    const master = readFileSync(join(dirname(DEFAULT_BALANCE_PATH), 'balance-history', 'Olive_Empire_Master_v3.5.22.15.sha256-4c016037.md'));
+    expect(createHash('sha256').update(master).digest('hex').slice(0, 8)).toBe('4c016037');
+  });
+
   it('i mondi legacy restano sul proprio catalogo e in quadratura', async () => {
     await assertWorldsOnCurrentBalance(pool);
     const w = await one<{ version: string; engine_version: string }>(pool,
       'SELECT b.version, w.engine_version FROM worlds w JOIN balance_versions b ON b.id = w.balance_version_id WHERE w.id = $1', [worldId]);
     expect(w.engine_version).toBe('legacy');
-    expect(w.version).not.toBe('3.5.22.15');
+    expect(w.version).not.toBe('3.5.22.16');
     const companies = await many<{ id: string }>(pool, 'SELECT id FROM companies WHERE world_id = $1', [worldId]);
     for (const c of companies) expect((await reconcile(pool, c.id)).ok).toBe(true);
   });

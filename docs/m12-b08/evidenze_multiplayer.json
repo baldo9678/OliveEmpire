@@ -1,26 +1,15 @@
 {
  "generatedBy": "tests/integration/m12-b08-multiplayer.test.ts",
- "balance": "3.5.22.15",
+ "balance": "3.5.22.16",
  "scenario": "b07_v1",
  "horecaOffers": {
-  "A": 19,
-  "B": 30,
-  "C": 22
+  "A": 27,
+  "B": 28,
+  "C": 17
  },
- "horecaSharedCustomers": 6,
- "horecaConservationRows": 129,
+ "horecaSharedCustomers": 2,
+ "horecaConservationRows": 136,
  "gdoTender": [
-  {
-   "company": "C",
-   "score": 91.5,
-   "components": {
-    "price": 100,
-    "quality": 100,
-    "capacity": 100,
-    "solidity": 50,
-    "reputation": 70
-   }
-  },
   {
    "company": "B",
    "score": 92.2368,
@@ -29,7 +18,22 @@
     "quality": 100,
     "capacity": 100,
     "solidity": 50,
-    "reputation": 80
+    "priceRule": "prezzo_minimo / prezzo",
+    "reputation": 80,
+    "priceRefEur": null
+   }
+  },
+  {
+   "company": "C",
+   "score": 91.5,
+   "components": {
+    "price": 100,
+    "quality": 100,
+    "capacity": 100,
+    "solidity": 50,
+    "priceRule": "prezzo_minimo / prezzo",
+    "reputation": 70,
+    "priceRefEur": null
    }
   }
  ],

@@ -185,7 +185,7 @@ describe('M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10
   describe('N9 — gare e contratti GDO/PL', () => {
     const tenderFor = async (district: string, channel: 'GDO' | 'private_label', exclude: string[] = []) => withTx(pool, async (tx) => {
       const w = await v3522.loadWorldV3522(tx, worldId);
-      const c = await one<{ id: string; size_class: string }>(tx, `SELECT id, size_class FROM com_customers WHERE world_id = $1 AND district_id = $2 AND customer_type = $3 AND size_class = 'small' AND NOT (id = ANY($4::uuid[])) ORDER BY id LIMIT 1`, [worldId, district, channel === 'GDO' ? 'GDO' : 'Private label', exclude]);
+      const c = await one<{ id: string; size_class: string }>(tx, `SELECT id, size_class FROM com_customers WHERE world_id = $1 AND district_id = $2 AND customer_type = $3 AND size_class = 'small' AND NOT (id = ANY($4::uuid[])) AND NOT EXISTS (SELECT 1 FROM com_gdo_tenders t WHERE t.customer_id = com_customers.id AND t.status = 'open') ORDER BY id LIMIT 1`, [worldId, district, channel === 'GDO' ? 'GDO' : 'Private label', exclude]);
       return { id: await v3522.openTender(tx, w, { tenderH: 48 }, { customerId: c.id, size: c.size_class, district, channel, category: 'oil', origin: 'test_fixture', companyId: null, at: clock.now() }), customer: c.id };
     });
     let E: P; let F: P;

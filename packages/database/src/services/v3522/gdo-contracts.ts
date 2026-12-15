@@ -9,7 +9,7 @@ import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { alphaMarketParams } from './alpha-npc';
+import { alphaMarketParams, b10Flags } from './alpha-npc';
 import { consumeDemand, ensureDistrictPool, seasonRow } from './customers';
 import { cancelOrderNoFault, companyReputation, evaluateOrder, PENALTY_ACCOUNT, retentionStep } from './satisfaction';
 import { reallocateB2B } from './commercial-s02';
@@ -45,6 +45,12 @@ export async function gdoParams(q: Queryable, worldId: string) {
   try { const p = await alphaMarketParams(q, worldId); if (Number(p.gdoContracts ?? 0) !== 1) return null; return { deliveries: Number(p.gdoDeliveries ?? 4), intervalH: Number(p.gdoDeliveryIntervalH ?? 42), tenderH: 48 }; } catch { return null; }
 }
 const blocked = (reason: string, message: string) => new DomainError('ACTION_BLOCKED', message, { reason });
+/** M12-B10: riferimento di prezzo specifico del canale — GDO: GDO_ref; private label: prezzo PL del registro (= tetto 0,99 × GDO_ref). */
+export function channelReference(w: WorldV3522, channel: string, referenceKey: string): number | null {
+  const cr = crefFor(w.reg, referenceKey, { consumerAllFamilies: true });
+  if ('blocked' in cr) return null;
+  return channel === 'private_label' ? (cr.privateLabel?.priceEur ?? null) : cr.gdo.referenceEur;
+}
 function tierOf(w: WorldV3522, size: string) { const t = w.reg.param<Array<{ type: string; duration_annate: [number, number]; min_reputation: number }>>('commercial.gdo_client_tiers'); return t[Math.max(0, SIZES.indexOf(size))]!; }
 function durationOf(w: WorldV3522, channel: string, size: string) {
   if (channel === 'private_label') { const d = w.reg.param<number[]>('commercial.private_contract_duration_annate'); return d[Math.min(d.length - 1, Math.max(0, SIZES.indexOf(size)))]!; }
@@ -94,6 +100,47 @@ export async function openTender(tx: Tx, w: WorldV3522, gp: { tenderH: number },
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, [w.id, t.district, t.customerId, t.channel, t.category, need.toFixed(3), tier.type, tier.min_reputation, durationOf(w, t.channel, t.size), t.at, new Date(t.at.getTime() + gp.tenderH * H), season, t.origin, t.companyId]);
   await scheduleEvent(tx, { worldId: w.id, type: 'GDO_TENDER_CLOSE', ...eventSpec('GDO_TENDER_CLOSE'), executeAt: new Date(t.at.getTime() + gp.tenderH * H), payload: { tenderId: r.id }, idempotencyKey: `gdo-tender-close:${r.id}` });
   return r.id;
+}
+
+/**
+ * M12-B10 — capacità commerciale effettiva per una consegna (periodo di `intervalH` ore), ratificata dal progettista.
+ * Ogni risorsa è contata una sola volta:
+ * - scorta libera della referenza (quantità non riservata: la merce già riservata a ordini o consegne è esclusa una volta);
+ * - confezionamento possibile nel periodo = min(linee attive della famiglia × ore, sfuso compatibile libero nelle sedi del
+ *   distretto): i macchinari senza sfuso non contano (nessuna equiparazione macchine = capacità);
+ * - impegni: consegne contrattuali programmate nel periodo senza ordine aperto (la consegna aperta è già un ordine) e quota non
+ *   ancora riservata degli ordini B2B accettati non partiti, della stessa famiglia nel distretto.
+ * Gli impegni della stessa referenza consumano prima la scorta, gli altri il confezionamento. Nessun credito per forniture future:
+ * un confezionatore o distributore senza linee può offrire con la sola scorta acquistata (anche P2P).
+ */
+async function commercialCapacity(q: Queryable, w: WorldV3522, gp: { intervalH: number }, c: { companyId: string; district: string; referenceKey: string; family: string; netto: number; rateLh: number }) {
+  // scorta della referenza nelle sedi del distretto (la partenza locale richiede merce nel distretto del cliente)
+  const free = await one<{ l: string }>(q, `SELECT coalesce(sum(l.quantity - l.reserved_quantity),0)::text AS l FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id JOIN ind_sites s ON s.id = st.site_ref
+    WHERE l.company_id = $1 AND s.district_id = $3 AND l.attributes->>'reference' = $2 AND l.status = 'available' AND l.quantity > l.reserved_quantity`, [c.companyId, c.referenceKey, c.district]);
+  const product = c.family === 'IM' ? 'OIL' : 'TABLE_OLIVES'; const tank = c.family === 'IM' ? 'inox_tank' : 'mensa_silo';
+  const bulk = await one<{ l: string }>(q, `SELECT coalesce(sum(l.quantity - l.reserved_quantity),0)::text AS l FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id
+      JOIN ind_assets a ON a.id = st.asset_ref JOIN ind_sites s ON s.id = a.site_id
+     WHERE l.company_id = $1 AND s.district_id = $2 AND st.type = $3 AND l.product_code = $4 AND l.status = 'available' AND l.quantity > l.reserved_quantity
+       AND (l.attributes->>'pack') IS NULL AND (l.attributes->>'wip') IS NULL`, [c.companyId, c.district, tank, product]);
+  const packCap = c.rateLh * gp.intervalH; const packable = Math.min(packCap, Number(bulk.l));
+  const sameFam = (ref: string) => (ref.split('|')[3] === 'IM' ? 'IM' : 'CF') === c.family;
+  const nettoOf = (ref: string) => packFormat(w.reg, ref.split('|')[4] ?? '')?.netto ?? 0;
+  // consegne contrattuali senza ordine aperto (una per contratto attivo: la prossima programmata)
+  const sched = await many<{ reference_key: string; units: number }>(q, `SELECT k.reference_key, k.units_per_delivery AS units FROM com_gdo_contracts k JOIN com_customers cu ON cu.id = k.customer_id
+     WHERE k.company_id = $1 AND k.status = 'active' AND cu.district_id = $2 AND EXISTS (SELECT 1 FROM com_gdo_deliveries d WHERE d.contract_id = k.id AND d.status = 'scheduled')
+       AND NOT EXISTS (SELECT 1 FROM com_gdo_deliveries d WHERE d.contract_id = k.id AND d.status = 'open')`, [c.companyId, c.district]);
+  // ordini accettati non partiti: solo la quota non ancora riservata (la quota riservata è già fuori dalla scorta libera)
+  const acc = await many<{ reference_key: string; units: number; reserved: string }>(q, `SELECT o.reference_key, o.units, coalesce((SELECT sum(r.quantity) FROM inventory_reservations r WHERE r.company_id = o.company_id AND r.source_type = 'b2b_order' AND r.state = 'active' AND split_part(r.source_id, '#', 1) = o.id::text),0)::text AS reserved
+       FROM com_b2b_orders o JOIN com_customers cu ON cu.id = o.customer_id WHERE o.company_id = $1 AND cu.district_id = $2 AND o.status IN ('accepted','covered')`, [c.companyId, c.district]);
+  let sameL = 0; let otherL = 0;
+  for (const x of sched) if (sameFam(x.reference_key)) { const l = x.units * nettoOf(x.reference_key); if (x.reference_key === c.referenceKey) sameL += l; else otherL += l; }
+  for (const x of acc) if (sameFam(x.reference_key)) { const l = Math.max(0, x.units * nettoOf(x.reference_key) - Number(x.reserved)); if (x.reference_key === c.referenceKey) sameL += l; else otherL += l; }
+  const freeL = Number(free.l);
+  const fromStock = Math.max(0, freeL - sameL); const spill = Math.max(0, sameL - freeL);
+  const packLeft = Math.max(0, packable - spill - otherL);
+  return { freeStockL: freeL, packagingL: packCap, bulkFreeL: Number(bulk.l), packableL: packable, contractsScheduledL: sched.reduce((a, x) => a + (sameFam(x.reference_key) ? x.units * nettoOf(x.reference_key) : 0), 0),
+    acceptedUncoveredL: acc.reduce((a, x) => a + (sameFam(x.reference_key) ? Math.max(0, x.units * nettoOf(x.reference_key) - Number(x.reserved)) : 0), 0), commitmentsL: sameL + otherL, availableL: fromStock + packLeft,
+    basis: 'scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta' };
 }
 
 /**
@@ -174,15 +221,24 @@ async function assessBid(q: Queryable, w: WorldV3522, gp: { deliveries: number; 
     const kp = k.reference_key.split('|'); if ((kp[3] === 'IM' ? 'IM' : 'CF') !== family) continue;
     committed += k.units_per_delivery * (packFormat(w.reg, kp[4] ?? '')?.netto ?? 0);
   }
-  const capOk = rate * gp.intervalH - committed >= units * f.netto - 1e-6;
-  if (!capOk) reasons.push(`Capacità di confezionamento nel distretto insufficiente: ${Math.max(0, Math.floor((rate * gp.intervalH - committed) / f.netto))} confezioni libere in ${gp.intervalH} h (già impegnate dai contratti attivi: ${Math.round(committed)}) contro ${units}`);
+  const flags = await b10Flags(q, w.id);
+  let capacity: Record<string, number | string> | null = null; let capOk: boolean;
+  if (flags.commercialCapacity) {
+    // M12-B10 (ratificata): capacità commerciale effettiva per periodo di consegna, ogni risorsa contata una sola volta.
+    capacity = await commercialCapacity(q, w, gp, { companyId, district: tender.district_id, referenceKey, family, netto: f.netto, rateLh: rate });
+    capOk = Number(capacity.availableL) >= units * f.netto - 1e-6;
+    if (!capOk) reasons.push(`Capacità commerciale insufficiente: ${Math.floor(Number(capacity.availableL) / f.netto)} confezioni disponibili per consegna (scorta libera della referenza ${Math.floor(Number(capacity.freeStockL) / f.netto)}, confezionabili da sfuso libero ${Math.floor(Number(capacity.packableL) / f.netto)}, impegni ${Math.round(Number(capacity.commitmentsL))} L/kg) contro ${units}`);
+  } else {
+    capOk = rate * gp.intervalH - committed >= units * f.netto - 1e-6;
+    if (!capOk) reasons.push(`Capacità di confezionamento nel distretto insufficiente: ${Math.max(0, Math.floor((rate * gp.intervalH - committed) / f.netto))} confezioni libere in ${gp.intervalH} h (già impegnate dai contratti attivi: ${Math.round(committed)}) contro ${units}`);
+  }
   const rating = await maybeOne<{ score: string; class: string }>(q, 'SELECT score::text, class FROM fin_ratings WHERE company_id = $1 ORDER BY computed_at DESC LIMIT 1', [companyId]).catch(() => null);
   const order = ratingOrder(w.reg); const solid = rating ? Math.max(0, Math.min(100, Number(rating.score))) : 50;
   if (rating && rating.class === order[order.length - 1]) reasons.push(`Solidità insufficiente (rating ${rating.class})`);
   const rep = await companyReputation(q, w, companyId);
   if (rep < tender.min_reputation) reasons.push(`Reputazione ${rep.toFixed(1)} sotto la minima della fascia ${tender.min_reputation}`);
   const risk = await bidRisk(q, w, gp, tender, companyId, referenceKey, price, units, 'blocked' in cr ? null : cr.contentEur + cr.bomEur + cr.processEur, f.netto);
-  return { risk, committedPerPeriod: Math.round(committed), eligible: reasons.length === 0, reasons, units, pallets: perPallet > 0 ? units / perPallet : 0, annualUnits: units * gp.deliveries, gdoRefEur: gdoRef, quality, reputation: rep, solidity: solid, capacityUnits42h: Math.floor(rate * gp.intervalH / f.netto) };
+  return { risk, capacity, committedPerPeriod: Math.round(committed), eligible: reasons.length === 0, reasons, units, pallets: perPallet > 0 ? units / perPallet : 0, annualUnits: units * gp.deliveries, gdoRefEur: gdoRef, quality, reputation: rep, solidity: solid, capacityUnits42h: Math.floor(rate * gp.intervalH / f.netto) };
 }
 
 export async function gdoBid(pool: pg.Pool, i: { worldId: string; companyId: string; tenderId: string; referenceKey: string; unitPriceEur: number; now: Date; commit: boolean; confirmRisk?: boolean }) {
@@ -215,12 +271,15 @@ export async function closeTender(tx: Tx, tenderId: string, at: Date): Promise<s
   const assessed = [];
   for (const b of bids) { const a = await assessBid(tx, w, gp, t, b.company_id, b.reference_key, Number(b.unit_price_eur)); assessed.push({ b, a }); }
   const ok = assessed.filter((x) => x.a.eligible);
+  const flags = await b10Flags(tx, t.world_id);
   const minP = Math.min(...ok.map((x) => Number(x.b.unit_price_eur))); const maxQ = Math.max(...ok.map((x) => x.a.quality ?? 0));
   const wts = w.reg.param<number[] | Record<string, number>>('commercial.gdo_private_score_weights');
   const wv = Array.isArray(wts) ? wts : [wts.price ?? wts.prezzo ?? 0.4, wts.quality ?? wts.qualita ?? 0.25, wts.reputation ?? 0.2, wts.capacity ?? 0.1, wts.solidity ?? 0.05];
   let best: { id: string; score: number } | null = null;
   for (const x of assessed) {
-    const comp = x.a.eligible ? { price: Math.min(100, 100 * minP / Number(x.b.unit_price_eur)), quality: maxQ > 0 ? Math.min(100, 100 * (x.a.quality ?? 0) / maxQ) : 0, reputation: x.a.reputation, capacity: 100, solidity: x.a.solidity } : null;
+    const refP = flags.tenderPriceRef ? channelReference(w, t.channel, x.b.reference_key) : null;
+    const priceComp = flags.tenderPriceRef ? (refP === null ? 0 : 100 * Math.min(1, refP / Number(x.b.unit_price_eur))) : Math.min(100, 100 * minP / Number(x.b.unit_price_eur));
+    const comp = x.a.eligible ? { price: priceComp, priceRule: flags.tenderPriceRef ? 'min(1, riferimento_canale / prezzo)' : 'prezzo_minimo / prezzo', priceRefEur: refP, quality: maxQ > 0 ? Math.min(100, 100 * (x.a.quality ?? 0) / maxQ) : 0, reputation: x.a.reputation, capacity: 100, solidity: x.a.solidity } : null;
     const score = comp ? wv[0]! * comp.price + wv[1]! * comp.quality + wv[2]! * comp.reputation + wv[3]! * comp.capacity + wv[4]! * comp.solidity : null;
     await tx.query('UPDATE com_gdo_bids SET eligible = $2, reasons = $3, score = $4, components = $5 WHERE id = $1', [x.b.id, x.a.eligible, JSON.stringify(x.a.reasons), score === null ? null : score.toFixed(4), comp ? JSON.stringify(comp) : null]);
     if (score !== null && (!best || score > best.score)) best = { id: x.b.id, score };
@@ -352,7 +411,7 @@ export async function gdoView(q: Queryable, worldId: string, companyId: string, 
     `SELECT d.contract_id, d.seq, d.opens_at, d.deadline_at, d.fail_at, d.status, o.status AS order_status, o.penalty_eur::text, o.satisfaction::text, r.due_at AS receivable_due, r.status AS receivable_status, r.amount_eur::text AS amount
        FROM com_gdo_deliveries d JOIN com_gdo_contracts k ON k.id = d.contract_id LEFT JOIN com_b2b_orders o ON o.id = d.order_id LEFT JOIN com_receivables r ON r.order_id = d.order_id WHERE k.company_id = $1 ORDER BY d.contract_id, d.seq`, [companyId]);
   return { active: gp !== null, params: gp, districts, now: now.toISOString(),
-    tenders: tenders.map((t) => ({ id: t.id, district: t.district_id, channel: t.channel, category: t.category, annualNeed: Number(t.annual_need), tier: t.tier, minReputation: t.min_reputation, durationAnnate: t.duration_annate, opensAt: t.opens_at.toISOString(), closesAt: t.closes_at.toISOString(), status: t.status,
+    tenders: tenders.map((t) => ({ id: t.id, district: t.district_id, channel: t.channel, category: t.category, annualNeed: Number(t.annual_need), tier: t.tier, minReputation: Number(t.min_reputation), durationAnnate: t.duration_annate, opensAt: t.opens_at.toISOString(), closesAt: t.closes_at.toISOString(), status: t.status,
       myBid: bids.find((b) => b.tender_id === t.id) ?? null })),
     contracts: contracts.map((k) => ({ id: k.id, channel: k.channel, referenceKey: k.reference_key, unitPriceEur: k.unit_price_eur, unitsPerDelivery: k.units_per_delivery, palletsPerDelivery: k.pallets_per_delivery, durationAnnate: k.duration_annate, startsAt: k.starts_at.toISOString(), endsAt: k.ends_at.toISOString(), status: k.status, failures: k.failures, terminatedReason: k.terminated_reason,
       deliveries: deliveries.filter((d) => d.contract_id === k.id).map((d) => ({ seq: d.seq, opensAt: d.opens_at.toISOString(), deadlineAt: d.deadline_at.toISOString(), failAt: d.fail_at.toISOString(), status: d.status, orderStatus: d.order_status, penaltyEur: d.penalty_eur, satisfaction: d.satisfaction === null ? null : Number(d.satisfaction), receivable: d.amount === null ? null : { amountEur: d.amount, dueAt: d.receivable_due!.toISOString(), status: d.receivable_status } })) })),

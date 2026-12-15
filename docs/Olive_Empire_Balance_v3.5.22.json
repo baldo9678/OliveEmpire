@@ -1,6 +1,6 @@
 {
   "meta": {
-    "version": "3.5.22.15",
+    "version": "3.5.22.16",
     "schema_version": 1,
     "currency": "EUR",
     "fraction_convention": "0.15 = 15%; legacy token suffix explicit; legacy table percent cells fractions",
@@ -26,8 +26,10 @@
     "3.5.22.12 (2026-12-08, owner approvals P0-24 and revolving saturation): consortium.contract_deadline_rules = delivery deadline from the award in real hours (fresh 12, bulk 48, packaged 72; no further time compression), fresh contracts only within the harvest window, contributions only of lots unexpired and at or above the minimum quality at the deadline (transport time added once logistics.distance_matrix_km is approved; P0-09 still blocks departures, P0-12 still blocks generation); new consortium.board_mandate indefinite, consortium.board_inactivity_h 168 (a councillor without authenticated activity for 168 real hours loses the seat), consortium.succession_vote_h 48 (succession only by extraordinary vote within 48 real hours, no seniority succession); consortium.succession_vote_rules null (pending: vote not activatable until approved). finance.revolving_saturation_threshold 0.80 (saturation = used / granted; reaching it is not an immediate block; persistence counted on finance.saturated_block_increase_annate 2 and finance.saturated_plan_annate 4 unchanged); finance.revolving_saturation_plan_terms pending. Pending 9 (deadline rules and saturation threshold closed, vote rules and plan terms added). No other value changed. Release 3.5.22.11 archived in docs/balance-history.",
       "3.5.22.13 (2026-12-08, owner approvals M11-S01: DEC-203 succession vote, councillor activity, revolving saturation plan, consortium contract feasibility): consortium.succession_vote_rules set (48 real hours = candidacy 24 h then voting 24 h; electorate = active member companies at opening still active when voting, one secret and immutable vote per company; candidates = active non-councillor members of the electorate; quorum 50% of the electorate rounded up; relative majority; tie-break: longest consortium membership (admission instant), then earliest candidacy; no candidates or no quorum = seat stays vacant, a new vote can be requested; one vote per vacant seat, a company elected in one vote is no longer eligible in the others (no duplicate councillors); mandate from the close); new consortium.board_inactivity_activity (only an effective authenticated access by a user of the company counts; scheduler events, automatic processing, token refresh, background polling and automatic economic activity do not); new finance.revolving_saturation_plan_terms (trigger at finance.saturated_plan_annate consecutive saturated reviews; principal = revolving used at conversion; duration within finance.restructure_annate; fixed rate finance.restructure_rate; French amortization; no new liquidity; no new revolving use while the plan is open; atomic conversion without duplicating the exposure; accrued interest stays due on the revolving, not capitalized; automatic repayment from collections unchanged) and finance.revolving_saturation_plan_duration_choice null (pending: who chooses the duration and what happens without a choice); new consortium.contract_feasibility_rule (generation only from existing, available, compatible, unreserved stock not committed to other contracts, physically in the consortium district and valid in quality and residual life at the deadline; no future capacity, expected harvests, undelivered orders or hypothetical goods; simultaneous generation allocates each unit once). P0-12 and P0-09 still block generation and departure. No other coefficient changed. Release 3.5.22.12 archived in docs/balance-history.",
       "3.5.22.14 (2026-12-08, owner approvals M11-S02): new account.vacation_rules (suspension of the company's internal events only; obligations and collections towards third parties keep their original deadlines and keep being booked, consortium dues stay due, financial and commercial obligations are neither cancelled nor postponed; internal activities that can be suspended are suspended and rescheduled at the return by the actual duration; the world clock is never suspended; no production or harvest outside the normative biological windows; no growth, production, XP or benefit for activities not carried out; food stocks written off at historical cost at the return as in Master section 17; no new crop-loss rule); budget counted in actual real hours, rolling UTC window, no rounding of day fractions (limits unchanged: account.vacation_max_days 14 = 336 h consecutive, account.vacation_budget_rolling_days 28 = 672 h per account.vacation_budget_period_days 365); councillors: no exception, the 168 h keep running during the vacation; new account.inactivity_rules (same effective authenticated access as councillors; in-app notices at account.inactive_notice_days, idempotent per inactivity period, a new effective access resets the period; no irreversible deletion) and account.inactive_liquidation_rules null (pending); new account.premium_activation (administrative activation for tests only, no payment, no provider, no user self-activation, no exposed admin privilege, no competitive economic advantage); finance.revolving_saturation_plan_duration_choice set (24 real hours from the trigger to choose 4-12 annate, otherwise automatic conversion in 12 annate; repayments received in the meantime reduce the principal). No other coefficient changed. Release 3.5.22.13 archived in docs/balance-history.",
-      "3.5.22.15 (2026-12-15, owner approval M12-B08): new commercial.gdo_withdrawal_penalty = 0.10, the voluntary withdrawal penalty of a GDO/private label contract as a fraction of the residual contract value (deliveries not yet dispatched); it is a key of its own, distinct from commercial.b2b_failure_penalty (single failed delivery, unchanged at 0.10). No other value changed. Release 3.5.22.14 archived in docs/balance-history."
+      "3.5.22.15 (2026-12-15, owner approval M12-B08): new commercial.gdo_withdrawal_penalty = 0.10, the voluntary withdrawal penalty of a GDO/private label contract as a fraction of the residual contract value (deliveries not yet dispatched); it is a key of its own, distinct from commercial.b2b_failure_penalty (single failed delivery, unchanged at 0.10). No other value changed. Release 3.5.22.14 archived in docs/balance-history.",
+      "3.5.22.16 (2026-12-15, owner approval M12-B10): land.districts gain comune, provincia and regione (real administrative regions; sources in meta.region_sources) for the approved agent hierarchy (Locale and Key Account GDO = district, Regionale = administrative region, Nazionale and Direttore grandi clienti = country, Export manager = other available countries, International Key Account = several countries). No new districts, land or commercial pools; no economic parameter changed. The experimental M12-B10 rules (tender price score capped at the channel reference, total commission = max(channel, agent), extended commercial capacity) are documented in the Master and active only in sandbox scenario b10_v1."
     ],
+    "region_sources": {"IT": "ISTAT, Codici dei comuni, delle province e delle regioni (elenco al 21-02-2026) — https://www.istat.it/classificazione/codici-dei-comuni-delle-province-e-delle-regioni/", "ES": "INE, Relación de municipios y sus códigos por provincias (1-1-2026) e Relación de provincias por comunidades autónomas — https://ine.es/dynt3/metadatos/es/RespuestaDatos.html?oper=185 ; https://ine.es/daco/daco42/codmun/cod_ccaa_provincia.htm", "GR": "Legge 3852/2010 (Kallikratis), ΦΕΚ Α 87/2010: 13 periferie, unità regionali e comuni (Kleisthenis I del 2019 non ha modificato le periferie)"},
     "pending_policy": "Only affected action unavailable in prototype if missing required seed. Whole world public launch gated on completion. No missing value silently treated as zero.",
     "pending_notes": {
       "agriculture.climate.historical_daily_data": "Observed/reanalysis climate not fetched; synthetic seed usable in tests only.",
@@ -924,289 +926,433 @@
         "district_id": "IT-NOCELLARA-01",
         "localita": "Castelvetrano",
         "cultivar": "Nocellara",
-        "ha_totali": 117150
+        "ha_totali": 117150,
+        "comune": "Castelvetrano",
+        "provincia": "Trapani (libero consorzio)",
+        "regione": "Sicilia"
       },
       {
         "district_id": "IT-NOCELLARA-02",
         "localita": "Palermo",
         "cultivar": "Nocellara",
-        "ha_totali": 46900
+        "ha_totali": 46900,
+        "comune": "Palermo",
+        "provincia": "Palermo (città metropolitana)",
+        "regione": "Sicilia"
       },
       {
         "district_id": "IT-NOCELLARA-03",
         "localita": "Agrigento",
         "cultivar": "Nocellara",
-        "ha_totali": 46900
+        "ha_totali": 46900,
+        "comune": "Agrigento",
+        "provincia": "Agrigento (libero consorzio)",
+        "regione": "Sicilia"
       },
       {
         "district_id": "IT-NOCELLARA-04",
         "localita": "Catania",
         "cultivar": "Nocellara",
-        "ha_totali": 23450
+        "ha_totali": 23450,
+        "comune": "Catania",
+        "provincia": "Catania (città metropolitana)",
+        "regione": "Sicilia"
       },
       {
         "district_id": "IT-CERIGNOLA-01",
         "localita": "Cerignola",
         "cultivar": "Cerignola",
-        "ha_totali": 28900
+        "ha_totali": 28900,
+        "comune": "Cerignola",
+        "provincia": "Foggia",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CERIGNOLA-02",
         "localita": "Stornara",
         "cultivar": "Cerignola",
-        "ha_totali": 20650
+        "ha_totali": 20650,
+        "comune": "Stornara",
+        "provincia": "Foggia",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CERIGNOLA-03",
         "localita": "Orta Nova",
         "cultivar": "Cerignola",
-        "ha_totali": 18200
+        "ha_totali": 18200,
+        "comune": "Orta Nova",
+        "provincia": "Foggia",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CERIGNOLA-04",
         "localita": "Trinitapoli",
         "cultivar": "Cerignola",
-        "ha_totali": 14900
+        "ha_totali": 14900,
+        "comune": "Trinitapoli",
+        "provincia": "Barletta-Andria-Trani",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CORATINA-01",
         "localita": "Corato",
         "cultivar": "Coratina",
-        "ha_totali": 145600
+        "ha_totali": 145600,
+        "comune": "Corato",
+        "provincia": "Bari (città metropolitana)",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CORATINA-02",
         "localita": "Andria",
         "cultivar": "Coratina",
-        "ha_totali": 104050
+        "ha_totali": 104050,
+        "comune": "Andria",
+        "provincia": "Barletta-Andria-Trani",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CORATINA-03",
         "localita": "Canosa di Puglia",
         "cultivar": "Coratina",
-        "ha_totali": 91550
+        "ha_totali": 91550,
+        "comune": "Canosa di Puglia",
+        "provincia": "Barletta-Andria-Trani",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-CORATINA-04",
         "localita": "Ruvo di Puglia",
         "cultivar": "Coratina",
-        "ha_totali": 74900
+        "ha_totali": 74900,
+        "comune": "Ruvo di Puglia",
+        "provincia": "Bari (città metropolitana)",
+        "regione": "Puglia"
       },
       {
         "district_id": "IT-LECCINO-01",
         "localita": "Greve in Chianti",
         "cultivar": "Leccino",
-        "ha_totali": 160750
+        "ha_totali": 160750,
+        "comune": "Greve in Chianti",
+        "provincia": "Firenze (città metropolitana)",
+        "regione": "Toscana"
       },
       {
         "district_id": "IT-LECCINO-02",
         "localita": "Spoleto",
         "cultivar": "Leccino",
-        "ha_totali": 114850
+        "ha_totali": 114850,
+        "comune": "Spoleto",
+        "provincia": "Perugia",
+        "regione": "Umbria"
       },
       {
         "district_id": "IT-LECCINO-03",
         "localita": "Loreto Aprutino",
         "cultivar": "Leccino",
-        "ha_totali": 101050
+        "ha_totali": 101050,
+        "comune": "Loreto Aprutino",
+        "provincia": "Pescara",
+        "regione": "Abruzzo"
       },
       {
         "district_id": "IT-LECCINO-04",
         "localita": "Jesi",
         "cultivar": "Leccino",
-        "ha_totali": 82700
+        "ha_totali": 82700,
+        "comune": "Jesi",
+        "provincia": "Ancona",
+        "regione": "Marche"
       },
       {
         "district_id": "ES-PICUAL-01",
         "localita": "Martos",
         "cultivar": "Picual",
-        "ha_totali": 180250
+        "ha_totali": 180250,
+        "comune": "Martos",
+        "provincia": "Jaén",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-PICUAL-02",
         "localita": "Baeza",
         "cultivar": "Picual",
-        "ha_totali": 128750
+        "ha_totali": 128750,
+        "comune": "Baeza",
+        "provincia": "Jaén",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-PICUAL-03",
         "localita": "Úbeda",
         "cultivar": "Picual",
-        "ha_totali": 113300
+        "ha_totali": 113300,
+        "comune": "Úbeda",
+        "provincia": "Jaén",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-PICUAL-04",
         "localita": "Villacarrillo",
         "cultivar": "Picual",
-        "ha_totali": 92700
+        "ha_totali": 92700,
+        "comune": "Villacarrillo",
+        "provincia": "Jaén",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-ARBEQUINA-01",
         "localita": "Les Garrigues (Arbeca)",
         "cultivar": "Arbequina",
-        "ha_totali": 148400
+        "ha_totali": 148400,
+        "comune": "Arbeca",
+        "provincia": "Lleida",
+        "regione": "Cataluña"
       },
       {
         "district_id": "ES-ARBEQUINA-02",
         "localita": "Siurana (Riudoms)",
         "cultivar": "Arbequina",
-        "ha_totali": 106050
+        "ha_totali": 106050,
+        "comune": "Riudoms",
+        "provincia": "Tarragona",
+        "regione": "Cataluña"
       },
       {
         "district_id": "ES-ARBEQUINA-03",
         "localita": "Bajo Aragón (Alcañiz)",
         "cultivar": "Arbequina",
-        "ha_totali": 93300
+        "ha_totali": 93300,
+        "comune": "Alcañiz",
+        "provincia": "Teruel",
+        "regione": "Aragón"
       },
       {
         "district_id": "ES-ARBEQUINA-04",
         "localita": "Campo de Níjar (Níjar)",
         "cultivar": "Arbequina",
-        "ha_totali": 76350
+        "ha_totali": 76350,
+        "comune": "Níjar",
+        "provincia": "Almería",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-HOJIBLANCA-01",
         "localita": "Lucena",
         "cultivar": "Hojiblanca",
-        "ha_totali": 182000
+        "ha_totali": 182000,
+        "comune": "Lucena",
+        "provincia": "Córdoba",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-HOJIBLANCA-02",
         "localita": "Antequera",
         "cultivar": "Hojiblanca",
-        "ha_totali": 130000
+        "ha_totali": 130000,
+        "comune": "Antequera",
+        "provincia": "Málaga",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-HOJIBLANCA-03",
         "localita": "Estepa",
         "cultivar": "Hojiblanca",
-        "ha_totali": 114400
+        "ha_totali": 114400,
+        "comune": "Estepa",
+        "provincia": "Sevilla",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-HOJIBLANCA-04",
         "localita": "Loja",
         "cultivar": "Hojiblanca",
-        "ha_totali": 93600
+        "ha_totali": 93600,
+        "comune": "Loja",
+        "provincia": "Granada",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-MANZANILLA-01",
         "localita": "Utrera",
         "cultivar": "Manzanilla",
-        "ha_totali": 43350
+        "ha_totali": 43350,
+        "comune": "Utrera",
+        "provincia": "Sevilla",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-MANZANILLA-02",
         "localita": "Arahal",
         "cultivar": "Manzanilla",
-        "ha_totali": 31000
+        "ha_totali": 31000,
+        "comune": "Arahal",
+        "provincia": "Sevilla",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-MANZANILLA-03",
         "localita": "Mairena del Alcor",
         "cultivar": "Manzanilla",
-        "ha_totali": 27250
+        "ha_totali": 27250,
+        "comune": "Mairena del Alcor",
+        "provincia": "Sevilla",
+        "regione": "Andalucía"
       },
       {
         "district_id": "ES-MANZANILLA-04",
         "localita": "Morón de la Frontera",
         "cultivar": "Manzanilla",
-        "ha_totali": 22300
+        "ha_totali": 22300,
+        "comune": "Morón de la Frontera",
+        "provincia": "Sevilla",
+        "regione": "Andalucía"
       },
       {
         "district_id": "GR-KORONEIKI-01",
         "localita": "Koroni",
         "cultivar": "Koroneiki",
-        "ha_totali": 161250
+        "ha_totali": 161250,
+        "comune": "Koroni (comune di Pylos-Nestor)",
+        "provincia": "Messinia",
+        "regione": "Peloponneso"
       },
       {
         "district_id": "GR-KORONEIKI-02",
         "localita": "Sitia",
         "cultivar": "Koroneiki",
-        "ha_totali": 115200
+        "ha_totali": 115200,
+        "comune": "Sitia",
+        "provincia": "Lasithi",
+        "regione": "Creta"
       },
       {
         "district_id": "GR-KORONEIKI-03",
         "localita": "Kissamos",
         "cultivar": "Koroneiki",
-        "ha_totali": 101350
+        "ha_totali": 101350,
+        "comune": "Kissamos",
+        "provincia": "Chania",
+        "regione": "Creta"
       },
       {
         "district_id": "GR-KORONEIKI-04",
         "localita": "Pyrgos",
         "cultivar": "Koroneiki",
-        "ha_totali": 82950
+        "ha_totali": 82950,
+        "comune": "Pyrgos",
+        "provincia": "Ilia (Elide)",
+        "regione": "Grecia Occidentale"
       },
       {
         "district_id": "GR-TSOUNATI-01",
         "localita": "Kandanos",
         "cultivar": "Tsounati",
-        "ha_totali": 78900
+        "ha_totali": 78900,
+        "comune": "Kandanos (comune di Kantanos-Selino)",
+        "provincia": "Chania",
+        "regione": "Creta"
       },
       {
         "district_id": "GR-TSOUNATI-02",
         "localita": "Anogeia",
         "cultivar": "Tsounati",
-        "ha_totali": 56400
+        "ha_totali": 56400,
+        "comune": "Anogeia",
+        "provincia": "Rethymno",
+        "regione": "Creta"
       },
       {
         "district_id": "GR-TSOUNATI-03",
         "localita": "Sparta",
         "cultivar": "Tsounati",
-        "ha_totali": 49600
+        "ha_totali": 49600,
+        "comune": "Sparta",
+        "provincia": "Laconia",
+        "regione": "Peloponneso"
       },
       {
         "district_id": "GR-TSOUNATI-04",
         "localita": "Tripoli",
         "cultivar": "Tsounati",
-        "ha_totali": 40600
+        "ha_totali": 40600,
+        "comune": "Tripoli",
+        "provincia": "Arcadia",
+        "regione": "Peloponneso"
       },
       {
         "district_id": "GR-KALAMON-01",
         "localita": "Kalamata",
         "cultivar": "Kalamon",
-        "ha_totali": 41750
+        "ha_totali": 41750,
+        "comune": "Kalamata",
+        "provincia": "Messinia",
+        "regione": "Peloponneso"
       },
       {
         "district_id": "GR-KALAMON-02",
         "localita": "Gytheio",
         "cultivar": "Kalamon",
-        "ha_totali": 29800
+        "ha_totali": 29800,
+        "comune": "Gytheio (comune di Mani Orientale)",
+        "provincia": "Laconia",
+        "regione": "Peloponneso"
       },
       {
         "district_id": "GR-KALAMON-03",
         "localita": "Agrinio",
         "cultivar": "Kalamon",
-        "ha_totali": 26250
+        "ha_totali": 26250,
+        "comune": "Agrinio",
+        "provincia": "Etolia-Acarnania",
+        "regione": "Grecia Occidentale"
       },
       {
         "district_id": "GR-KALAMON-04",
         "localita": "Stylida",
         "cultivar": "Kalamon",
-        "ha_totali": 21500
+        "ha_totali": 21500,
+        "comune": "Stylida",
+        "provincia": "Ftiotide",
+        "regione": "Grecia Centrale"
       },
       {
         "district_id": "GR-CHALKIDIKI-01",
         "localita": "Polygyros",
         "cultivar": "Chalkidiki",
-        "ha_totali": 38800
+        "ha_totali": 38800,
+        "comune": "Polygyros",
+        "provincia": "Calcidica",
+        "regione": "Macedonia Centrale"
       },
       {
         "district_id": "GR-CHALKIDIKI-02",
         "localita": "Ormylia",
         "cultivar": "Chalkidiki",
-        "ha_totali": 27700
+        "ha_totali": 27700,
+        "comune": "Ormylia (comune di Polygyros)",
+        "provincia": "Calcidica",
+        "regione": "Macedonia Centrale"
       },
       {
         "district_id": "GR-CHALKIDIKI-03",
         "localita": "Olynthos",
         "cultivar": "Chalkidiki",
-        "ha_totali": 24400
+        "ha_totali": 24400,
+        "comune": "Olynthos (comune di Polygyros)",
+        "provincia": "Calcidica",
+        "regione": "Macedonia Centrale"
       },
       {
         "district_id": "GR-CHALKIDIKI-04",
         "localita": "Nea Moudania",
         "cultivar": "Chalkidiki",
-        "ha_totali": 20000
+        "ha_totali": 20000,
+        "comune": "Nea Moudania (comune di Nea Propontida)",
+        "provincia": "Calcidica",
+        "regione": "Macedonia Centrale"
       }
     ],
     "renewal_eur_ha": {

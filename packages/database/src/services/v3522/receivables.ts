@@ -30,6 +30,10 @@ import { consumeReservedLot } from './reservations';
 const money = (d: Decimal) => toMoneyString(d);
 const H = 3_600_000;
 /** M12-B09: agente che ha acquisito il cliente, se in servizio all'istante (attivo, in preavviso, o cessato dopo l'istante). */
+async function commissionMaxActive(tx: Tx, worldId: string): Promise<boolean> {
+  const r = await maybeOne<{ v: string | null }>(tx, `SELECT params->>'commissionMax' AS v FROM alpha_market_worlds WHERE world_id = $1`, [worldId]);
+  return Number(r?.v ?? 0) === 1;
+}
 async function agentOf(tx: Tx, companyId: string, customerId: string, at: Date): Promise<{ id: string; commission: number } | null> {
   const r = await maybeOne<{ id: string; commission: string; status: string; ended_at: Date | null }>(tx, `SELECT a.id, a.commission::text, a.status, a.ended_at FROM com_crm_entries e JOIN com_agents a ON a.id = e.agent_id WHERE e.company_id = $1 AND e.customer_id = $2`, [companyId, customerId]);
   if (!r || (r.status === 'ended' && (!r.ended_at || r.ended_at.getTime() <= at.getTime()))) return null;
@@ -68,8 +72,11 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   const dueAt = new Date(at.getTime() + Math.round(paymentTermRealH(w.reg, termKey) * H));
   // M12-B09 A5: cliente acquisito da un agente in servizio → commissione dell'agente sull'incasso; per l'HoReCa sostituisce la
   // commissione d'agente di canale (`HoReCa_agent`), così la fee non si duplica (Master §10). GDO/PL: la commissione di canale resta.
+  // M12-B10 (approvata): commissione totale = max(commissione di canale, commissione dell'agente); la commissione di canale resta
+  // per competenza alla fatturazione, all'incasso si aggiunge solo l'eccedenza dell'agente sul canale (nessun secondo addebito).
   const ag = await agentOf(tx, o.company_id, o.customer_id, at);
-  const rate = ag && o.channel === 'HoReCa' ? 0 : channelCommissionRate(w.reg, o.channel);
+  const cmax = await commissionMaxActive(tx, w.id);
+  const rate = ag && o.channel === 'HoReCa' && !cmax ? 0 : channelCommissionRate(w.reg, o.channel);
   const commission = revenue.times(rate).toDecimalPlaces(2);
   const rec = await one<{ id: string }>(tx, `INSERT INTO com_receivables(world_id, company_id, order_id, customer_id, channel, amount_eur, issued_at, due_at, commission_rate, commission_eur, commission_accrued_at, agent_id, agent_commission_rate)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7,$11,$12) RETURNING id`, [w.id, o.company_id, o.id, o.customer_id, o.channel, money(revenue), at, dueAt, rate, money(commission), ag?.id ?? null, ag?.commission ?? null]);
@@ -111,8 +118,8 @@ export async function confirmB2BDelivery(tx: Tx, orderId: string, at: Date): Pro
  * - credito anteriore a DEC-124 (commissione non fissata): aliquota dallo snapshot Balance del mondo, persistita.
  */
 export async function collectReceivable(tx: Tx, receivableId: string, at: Date): Promise<boolean> {
-  const r = await maybeOne<{ id: string; world_id: string; company_id: string; channel: string; amount_eur: string; status: string; commission_eur: string | null; accrued: boolean }>(tx,
-    'SELECT id, world_id, company_id, channel, amount_eur::text, status, commission_eur::text, commission_accrued_at IS NOT NULL AS accrued FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
+  const r = await maybeOne<{ id: string; world_id: string; company_id: string; channel: string; amount_eur: string; status: string; commission_eur: string | null; accrued: boolean; crate: string | null }>(tx,
+    'SELECT id, world_id, company_id, channel, amount_eur::text, status, commission_eur::text, commission_accrued_at IS NOT NULL AS accrued, commission_rate::text AS crate FROM com_receivables WHERE id = $1 FOR UPDATE', [receivableId]);
   if (!r || r.status !== 'open') return false;
   let commission = r.commission_eur === null ? null : D(r.commission_eur);
   if (commission === null) {
@@ -129,7 +136,10 @@ export async function collectReceivable(tx: Tx, receivableId: string, at: Date):
   const ag = await maybeOne<{ agent_id: string | null; rate: string | null; done: string | null; customer_id: string }>(tx, 'SELECT agent_id, agent_commission_rate::text AS rate, agent_commission_eur::text AS done, customer_id FROM com_receivables WHERE id = $1', [r.id]);
   if (ag?.agent_id && ag.rate !== null && ag.done === null) {
     const live = await agentOf(tx, r.company_id, ag.customer_id, at);
-    const fee = live && live.id === ag.agent_id ? D(r.amount_eur).times(ag.rate).toDecimalPlaces(2) : D(0);
+    // M12-B10: con la regola del massimo l'agente riceve solo l'eccedenza sulla commissione di canale già rilevata
+    const chRate = Number(r.crate ?? 0);
+    const agRate = (await commissionMaxActive(tx, r.world_id)) ? Math.max(0, Number(ag.rate) - chRate) : Number(ag.rate);
+    const fee = live && live.id === ag.agent_id ? D(r.amount_eur).times(agRate).toDecimalPlaces(2) : D(0);
     await tx.query('UPDATE com_receivables SET agent_commission_eur = $2 WHERE id = $1', [r.id, money(fee)]);
     if (fee.gt(0)) await postEntry(tx, { companyId: r.company_id, eventId: `receivable-agent:${r.id}`, postingKey: 'agent_commission', effectiveAt: at, description: `Commissione dell’agente sul valore incassato (${(Number(ag.rate) * 100).toLocaleString('it-IT')}%)`,
       lines: [{ accountCode: COMMISSION_ACCOUNT, debit: money(fee) }, { accountCode: ACCOUNT.CASH, credit: money(fee) }] });

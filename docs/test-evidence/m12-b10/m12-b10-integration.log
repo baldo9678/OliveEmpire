@@ -1,0 +1,32 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ❯ |integration| tests/integration/m12-b10.test.ts (6 tests | 1 failed) 54663ms
+   ✓ M12-B10 — punteggio delle gare: S_prezzo = 40 × min(1, riferimento / prezzo) > formula implementata prima della modifica (b09: minP/prezzo) e dopo (b10: tetto sul riferimento di canale); offerte al 30%, 90%, 100%, 110%  1387ms
+   ✓ M12-B10 — punteggio delle gare: S_prezzo = 40 × min(1, riferimento / prezzo) > più concorrenti con qualità diversa: decide la qualità, non il ribasso; offerente unico aggiudica  721ms
+   ✓ M12-B10 — capacità commerciale effettiva (ratificata) > scorta P2P senza linee: ammessa; linee senza sfuso né scorta: non ammessa; linee con sfuso: ammessa; impegni sottratti una volta  975ms
+   × M12-B10 — commissione totale = max(canale, agente) > HoReCa con agente Locale (3%) e canale 2,5%: canale per competenza, all’incasso solo lo 0,5%; nessun secondo addebito al riavvio 48761ms
+     → expected 0 to be greater than 0
+   ✓ M12-B10 — gerarchia geografica e regioni amministrative > Regionale = regione (Sicilia), non il paese; KA GDO = distretto; Direttore = paese; Export: copertura altri paesi ma assunzione bloccata  410ms
+   ✓ M12-B10 — distributori: solo componenti normate > parametri normati esposti, lacune dichiarate, nessun ordine generato 245ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |integration| tests/integration/m12-b10.test.ts > M12-B10 — commissione totale = max(canale, agente) > HoReCa con agente Locale (3%) e canale 2,5%: canale per competenza, all’incasso solo lo 0,5%; nessun secondo addebito al riavvio
+AssertionError: expected 0 to be greater than 0
+ ❯ tests/integration/m12-b10.test.ts:198:23
+    196|       if (fromAgent > 0 && s >= 3) break;
+    197|     }
+    198|     expect(fromAgent).toBeGreaterThan(0);
+       |                       ^
+    199|     await goTo(nowH + 400);
+    200|     const ch = reg.param<Record<string, number>>('packaging.commission…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  14:20:52
+   Duration  59.11s (transform 2.80s, setup 0ms, collect 890ms, tests 54.66s, environment 0ms, prepare 70ms)
+

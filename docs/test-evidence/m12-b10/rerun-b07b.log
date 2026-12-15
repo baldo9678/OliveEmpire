@@ -1,0 +1,17 @@
+
+ RUN  v3.2.7 /home/claude/oliveempire
+
+ ✓ |integration| tests/integration/m12-b07b-commerciale.test.ts (9 tests) 16855ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N10: ordine puntuale → consegnato, penale 0, soddisfazione calcolata con i pesi N1  1996ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N10: nessuna scorta → fallimento a scadenza + 48 h, penale 10% su 5460, ordine annullato e domanda restituita al bacino  2355ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N10: partenza oltre 6 h dalla scadenza → penale 2% sul credito, non cumulata  2355ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N1/N1-bis: chiusura d’annata → retention a scaglioni con estrazione deterministica, reputazione dagli indicatori  1828ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N9 — gare e contratti GDO/PL > gara con più aziende: verifica di ammissibilità per tutte, aggiudicazione al punteggio; gara con unico offerente non ammissibile deserta  989ms
+   ✓ M12-B07-B — soddisfazione, scadenze e penali HoReCa (N1, N1-bis, N10) > N9 — gare e contratti GDO/PL > contratto: consegne periodiche 42 h, prezzo fisso, pallet completi, penali, due fallimenti → risoluzione, incasso a 60 giorni simulati  2181ms
+   ✓ M12-B07-B — N8 e-commerce sul bacino condiviso > fisico ed e-commerce sullo stesso bacino (70/30 fisso), paniere da AOV, preparazione, commissione, partenza, arrivo, incasso, nessun duplicato  3261ms
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  18:02:08
+   Duration  20.15s (transform 2.06s, setup 0ms, collect 650ms, tests 16.85s, environment 0ms, prepare 54ms)
+

@@ -50,6 +50,8 @@ export interface AlphaNpcParams {
   gdoContracts?: number; gdoDeliveries?: number; gdoDeliveryIntervalH?: number;
   /** M12-B09 N11-A/N11-F: agenti e fiere (1 = attivi) e calendario sperimentale delle fiere (ore dall'inizio dell'annata). */
   agents?: number; fairs?: number; fairWindows?: Record<string, [number, number]>;
+  /** M12-B10: punteggio prezzo con tetto sul riferimento di canale, commissione max(canale, agente), regioni amministrative, capacità commerciale estesa. */
+  tenderPriceRef?: number; commissionMax?: number; regions?: number; commercialCapacity?: number;
 }
 /** Valori approvati per l'alpha privata (2026-12-08) e scenari alternativi documentati (A01/A02). */
 export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
@@ -68,6 +70,8 @@ export const ALPHA_NPC_SCENARIOS: Record<string, AlphaNpcParams> = {
     bulkBands: 1, bandStandard: 0.40, bandSelezione: 0.45, bandPremium: 0.15, ecommerceShare: 0.30, satisfaction: 1, b2bShipDeadlineH: 72, b2bFailureAfterH: 48, gdoContracts: 1, gdoDeliveries: 4, gdoDeliveryIntervalH: 42,
     agents: 1, fairs: 1, fairWindows: { Regionale: [12, 36], HoReCa: [36, 60], 'Agroalimentare nazionale': [60, 84], 'Salone EVO': [84, 108], 'Private Label': [108, 132], Internazionale: [132, 156], 'Expo globale': [132, 156] }, scenario: 'b09_v1' },
 };
+/** M12-B10: b09_v1 + deliberazioni B10 (gare, commissioni, regioni, capacità commerciale); solo sandbox. */
+ALPHA_NPC_SCENARIOS.b10_v1 = { ...ALPHA_NPC_SCENARIOS.b09_v1!, tenderPriceRef: 1, commissionMax: 1, regions: 1, commercialCapacity: 1 };
 export type AlphaNpcProduct = 'fresh_oil' | 'fresh_table' | 'bulk_oil' | 'table_semi' | 'lampante_nf';
 /**
  * Segmento d'elasticità (DEC-243, solo segmenti già nel registro `market.elasticity`): materia prima da olio = industria,

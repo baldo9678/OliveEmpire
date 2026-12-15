@@ -1,13 +1,11 @@
 {
  "generatedBy": "tests/integration/m12-b07b-commerciale.test.ts",
- "balance": "3.5.22.15",
+ "balance": "3.5.22.16",
  "scenario": "b07_v1",
  "onTime": {
-  "orders": 27,
-  "units": 930,
+  "orders": 25,
+  "units": 398,
   "satisfaction": [
-   100,
-   100,
    100,
    100,
    100,
@@ -36,23 +34,13 @@
   ]
  },
  "failed": {
-  "orders": 25,
-  "penaltyEur": 5578.26
+  "orders": 20,
+  "penaltyEur": 5853.379999999998
  },
  "late": {
-  "orders": 25,
-  "penaltyEur": 551.2700000000001,
+  "orders": 15,
+  "penaltyEur": 454.20000000000005,
   "rates": [
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
    0.02,
    0.02,
    0.02,
@@ -71,8 +59,8 @@
   ]
  },
  "season": {
-  "retention": 77,
-  "kept": 52,
+  "retention": 60,
+  "kept": 39,
   "reputations": [
    {
     "company": "B",
@@ -124,7 +112,7 @@
    "commissionRate": 0.015,
    "crefUnitEur": 51.2503,
    "ownUnitCostEur": 45,
-   "stockUnits": 5470,
+   "stockUnits": 6002,
    "unitNetEur": 52.9916,
    "marginRefUnitEur": 1.7413,
    "marginRefPct": 0.0323674036127334,
@@ -152,6 +140,7 @@
     "Stime: C_ref è un costo di riferimento, non un costo garantito."
    ]
   },
+  "capacity": null,
   "committedPerPeriod": 0,
   "eligible": true,
   "reasons": [],
@@ -169,15 +158,15 @@
   "contractValueAnnataEur": "206586.62"
  },
  "tenders": {
-  "awarded": "cb67925c-5c42-4c52-817f-ee20299985d6",
-  "voidSingleIneligible": "483a930a-443e-4d77-8f66-e33524eef03e",
+  "awarded": "f2294cd9-29d5-45f4-b4ac-74ac14dc30e9",
+  "voidSingleIneligible": "f740e819-fde0-4643-a567-d5a618b4ff32",
   "reasonsE": [
    "Reputazione 50.0 sotto la minima della fascia 60.00"
   ]
  },
  "gdoPaymentRealH": 27.616438333333335,
  "contract": {
-  "id": "a03de007-4d12-49c2-9d17-b25bc9a5b506",
+  "id": "1b061190-1c28-4c5f-ad60-a8000f93d250",
   "unitsPerDelivery": 960,
   "failures": 2,
   "failPenalties": [

@@ -1,0 +1,273 @@
+{
+ "generatedBy": "tests/integration/m12-b10.test.ts",
+ "balance": "3.5.22.16",
+ "scenario": "b10_v1",
+ "score": {
+  "reference": 56.6301,
+  "offers": [
+   0.3,
+   0.9,
+   1,
+   1.1
+  ],
+  "httpSubmit": [
+   201,
+   201,
+   201,
+   409
+  ],
+  "scores": [
+   87.5,
+   87.5,
+   87.5
+  ],
+  "winner": "prima offerta nell’ordine (istante, poi id): spareggio invariato; offerte nello stesso istante → decide l’id",
+  "note": "Con il tetto contrattuale (prezzo ≤ GDO_ref) la componente prezzo vale sempre 40: il prezzo non incide sull’aggiudicazione fra offerte ammesse."
+ },
+ "scoreCompetition": {
+  "bids": [
+   {
+    "price": "56.6301",
+    "score": "87.5000",
+    "components": {
+     "price": 100,
+     "quality": 100,
+     "capacity": 100,
+     "solidity": 50,
+     "priceRule": "min(1, riferimento_canale / prezzo)",
+     "reputation": 50,
+     "priceRefEur": 56.6301
+    }
+   },
+   {
+    "price": "16.9890",
+    "score": "81.5217",
+    "components": {
+     "price": 100,
+     "quality": 76.08695652173913,
+     "capacity": 100,
+     "solidity": 50,
+     "priceRule": "min(1, riferimento_canale / prezzo)",
+     "reputation": 50,
+     "priceRefEur": 56.6301
+    }
+   }
+  ],
+  "privateLabel": {
+   "reference": 56.0638,
+   "bid": {
+    "company_id": "fefe150a-b398-4964-abcf-10fbfd62c0b7",
+    "unit_price_eur": "50.4574",
+    "eligible": true,
+    "score": "87.5000",
+    "components": {
+     "price": 100,
+     "quality": 100,
+     "capacity": 100,
+     "solidity": 50,
+     "priceRule": "min(1, riferimento_canale / prezzo)",
+     "reputation": 50,
+     "priceRefEur": 56.0638
+    },
+    "reasons": []
+   }
+  }
+ },
+ "capacity": {
+  "p2pBefore": {
+   "freeStockL": 0,
+   "packagingL": 0,
+   "bulkFreeL": 0,
+   "packableL": 0,
+   "contractsScheduledL": 0,
+   "acceptedUncoveredL": 0,
+   "commitmentsL": 0,
+   "availableL": 0,
+   "basis": "scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta"
+  },
+  "p2pWithStock": {
+   "freeStockL": 4850,
+   "packagingL": 0,
+   "bulkFreeL": 0,
+   "packableL": 0,
+   "contractsScheduledL": 0,
+   "acceptedUncoveredL": 0,
+   "commitmentsL": 0,
+   "availableL": 4850,
+   "basis": "scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta"
+  },
+  "machinesNoBulk": {
+   "freeStockL": 5,
+   "packagingL": 584000,
+   "bulkFreeL": 0,
+   "packableL": 0,
+   "contractsScheduledL": 0,
+   "acceptedUncoveredL": 0,
+   "commitmentsL": 0,
+   "availableL": 5,
+   "basis": "scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta"
+  },
+  "machinesWithBulk": {
+   "freeStockL": 5,
+   "packagingL": 584000,
+   "bulkFreeL": 9000,
+   "packableL": 9000,
+   "contractsScheduledL": 0,
+   "acceptedUncoveredL": 0,
+   "commitmentsL": 0,
+   "availableL": 9005,
+   "basis": "scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta"
+  },
+  "p2pAfterContract": {
+   "freeStockL": 4850,
+   "packagingL": 0,
+   "bulkFreeL": 0,
+   "packableL": 0,
+   "contractsScheduledL": 4800,
+   "acceptedUncoveredL": 0,
+   "commitmentsL": 4800,
+   "availableL": 50,
+   "basis": "scorta libera della referenza + min(linee × ore, sfuso libero) − impegni (consegne programmate senza ordine aperto, quota non riservata degli ordini accettati); risorse contate una volta"
+  },
+  "p2pAfterEligible": false
+ },
+ "commission": {
+  "channelRate": 0.025,
+  "receivables": [
+   {
+    "agentRate": 0.02,
+    "amount": "1348.69",
+    "channel": "33.72",
+    "agentExtra": "0.00"
+   },
+   {
+    "agentRate": 0.02,
+    "amount": "971.06",
+    "channel": "24.28",
+    "agentExtra": "0.00"
+   }
+  ],
+  "gdoPl": {
+   "GDO": {
+    "channel": 0.015,
+    "keyAccount": 0.015,
+    "direttore": 0.01
+   },
+   "private_label": {
+    "channel": 0.03
+   },
+   "note": "Per GDO e PL le aliquote degli agenti abilitati (0,015 e 0,01) non superano quelle di canale: eccedenza nulla, totale = canale."
+  }
+ },
+ "regions": {
+  "counts": {
+   "Sicilia": 4,
+   "Puglia": 8,
+   "Toscana": 1,
+   "Umbria": 1,
+   "Abruzzo": 1,
+   "Marche": 1,
+   "Andalucía": 13,
+   "Cataluña": 2,
+   "Aragón": 1,
+   "Peloponneso": 5,
+   "Creta": 4,
+   "Grecia Occidentale": 2,
+   "Grecia Centrale": 1,
+   "Macedonia Centrale": 4
+  },
+  "coverage": {
+   "Regionale": {
+    "districts": [
+     "IT-NOCELLARA-01"
+    ],
+    "level": "regione",
+    "missing": null,
+    "note": "Livello regione (Sicilia): 1 distretto con sede attiva. Fuori dai distretti con sede non c’è copertura (sedi, bacini e logistica esistenti)."
+   },
+   "Nazionale": [
+    "IT-CORATINA-01",
+    "IT-NOCELLARA-01"
+   ],
+   "KA": [
+    "IT-NOCELLARA-01"
+   ],
+   "Direttore": [
+    "IT-CORATINA-01",
+    "IT-NOCELLARA-01"
+   ],
+   "Export": [
+    "ES-PICUAL-01"
+   ],
+   "International": [
+    "ES-PICUAL-01",
+    "IT-CORATINA-01",
+    "IT-NOCELLARA-01"
+   ]
+  }
+ },
+ "distributors": {
+  "normed": [
+   {
+    "type": "Grossista",
+    "poolPerDistrict": 30,
+    "sizeShares": [
+     0.4,
+     0.4,
+     0.2
+    ],
+    "oilLAnnual": [
+     5000,
+     25000,
+     150000
+    ],
+    "tableKgAnnual": [
+     5000,
+     25000,
+     100000
+    ],
+    "paymentTermsSimDays": 45,
+    "commission": null
+   },
+   {
+    "type": "Distributore",
+    "poolPerDistrict": 15,
+    "sizeShares": [
+     0.4,
+     0.4,
+     0.2
+    ],
+    "oilLAnnual": [
+     10000,
+     100000,
+     500000
+    ],
+    "tableKgAnnual": [
+     10000,
+     50000,
+     250000
+    ],
+    "paymentTermsSimDays": 45,
+    "commission": 0.02
+   }
+  ],
+  "referencePrice": "Distributore: prezzo consigliato C_ref / (1 − commissione − margine obiettivo) con tetto relativo alla GDO (Master §10, `cref.distributore`); grossista: nessun prezzo di riferimento",
+  "generalRules": [
+   "Penali B2B di ritardo e fallimento (`commercial.b2b_penalty`, `b2b_failure_penalty`)",
+   "Referenze ammesse al canale `distributore` da `packaging.allowed_channels_by_reference`",
+   "Orientamento approvato: ordini periodici in pallet completi, fabbisogno finito e condiviso"
+  ],
+  "missing": [
+   "Frequenza degli ordini (finestre per annata)",
+   "Quantità per ordine e minimo in pallet completi",
+   "Curva di accettazione / WTP del canale (assente in `commercial.channel_WTP`)",
+   "Prezzo di riferimento del grossista",
+   "Conversione d’acquisizione dedicata (oggi solo via agenti)"
+  ],
+  "crm": [],
+  "orders": {
+   "active": false,
+   "reason": "Ordini dei distributori non attivabili: frequenza, quantità, WTP e prezzo del grossista non normati (proposta in M12_B10_Report §5). Nessun ordine artificiale."
+  }
+ }
+}

@@ -373,3 +373,11 @@ export async function npcMarketView(pool: pg.Pool, worldId: string, companyId: s
       'Vendita: ritiro presso il venditore, prezzo ≤ Pbase e decrescente col consumo della domanda condivisa del distretto; merce NPC non trasformata non rivendibile.',
       'Sfuso: ancora seed_bulk_Q90 della cultivar + pass-through, qualità una volta (DEC-242); vergine con segmento vergine; lampante non vendibile. Domanda dello sfuso e dei semilavorati dal potenziale NPC del distretto (λ sperimentale).', 'Riserve e domanda annuali, senza riporto.'] };
 }
+
+/** M12-B10: deliberazioni sperimentali attive nel mondo (scenario b10_v1); mondi precedenti invariati. */
+export async function b10Flags(q: Queryable, worldId: string): Promise<{ tenderPriceRef: boolean; commissionMax: boolean; regions: boolean; commercialCapacity: boolean }> {
+  try {
+    const p = await alphaMarketParams(q, worldId) as unknown as Record<string, unknown>;
+    return { tenderPriceRef: Number(p.tenderPriceRef ?? 0) === 1, commissionMax: Number(p.commissionMax ?? 0) === 1, regions: Number(p.regions ?? 0) === 1, commercialCapacity: Number(p.commercialCapacity ?? 0) === 1 };
+  } catch { return { tenderPriceRef: false, commissionMax: false, regions: false, commercialCapacity: false }; }
+}

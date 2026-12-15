@@ -1,0 +1,123 @@
+{
+ "notes": [
+  "liquidità iniziale dell’azienda commerciale: 237061.56 €",
+  "ordini HoReCa accettati: 62; reputazione per annata: 1:8.0",
+  "campagna lead GDO reale (A): 201 gare aperte 1",
+  "campagna lead Private label reale (A): 201 gare aperte 1",
+  "campagna lead GDO reale (B): 201 gare aperte 0",
+  "campagna lead Private label reale (B): 201 gare aperte 1",
+  "gara aperta per l’anteprima: c546cc10-9b17-4863-9d02-39c1b8869c17 (origine campaign)",
+  "gare viste per E1: 6; motivi di non invio: ['agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 24960; Reputazione 50.0 sotto', 'agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 4960; Reputazione 50.0 sotto ', 'agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 4960; Reputazione 50.0 sotto ', 'campaign: Capacità commerciale insufficiente: 3672 confezioni disponibili per consegna (scorta libera della referenza 3672, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 12480; Reputazione 8.0 sotto ', 'campaign: Reputazione 8.0 sotto la minima della fascia 60.00', 'campaign: Reputazione 8.0 sotto la minima della fascia 60.00']",
+  "crediti incassati dei clienti degli agenti e commissioni (eccedenza sul canale): 0|0"
+ ],
+ "results": [
+  [
+   "due sedi proprie nel distretto (sede HQ di livello 2 in affitto, livello giocatore da fixture dichiarata)",
+   true
+  ],
+  [
+   "semilavorati acquistati dagli NPC (servizio reale, 4 fusti)",
+   true
+  ],
+  [
+   "IBC riempito (travaso reale)",
+   true
+  ],
+  [
+   "fusti riempiti con semilavorato (almeno uno)",
+   true
+  ],
+  [
+   "T1 nel browser: IBC di olio avviato verso la seconda sede",
+   true
+  ],
+  [
+   "T1 nel browser: fusti di semilavorato avviati verso la seconda sede",
+   true
+  ],
+  [
+   "trasferimenti in viaggio (merce non disponibile fino all’arrivo)",
+   true
+  ],
+  [
+   "arrivo e travaso nella seconda sede",
+   true
+  ],
+  [
+   "reso dei contenitori: vuoti sporchi rientrati alla sede d’origine",
+   true
+  ],
+  [
+   "tabella dei trasferimenti: «vuoti rientrati» visibile",
+   true
+  ],
+  [
+   "Locale e Key Account GDO assunti dall’interfaccia",
+   true
+  ],
+  [
+   "rinnovo annuale automatico del Key Account (periodo 2, secondo fisso)",
+   true
+  ],
+  [
+   "gara GDO generata da un prospect del Key Account (origine agent)",
+   true
+  ],
+  [
+   "E1 nel browser: anteprima con blocco rischio su una gara reale",
+   true
+  ],
+  [
+   "E1 nel browser: avviso «Offerta sottocosto» e scenari",
+   true
+  ],
+  [
+   "capacità commerciale nell’anteprima (M12-B10)",
+   true
+  ],
+  [
+   "E1: casella di conferma esplicita presente e nessun invio senza conferma",
+   true
+  ],
+  [
+   "E1: offerta sottocosto confermata e registrata con il rischio",
+   false
+  ],
+  [
+   "commissioni degli agenti: crediti incassati dei clienti acquisiti dagli agenti",
+   false
+  ],
+  [
+   "recesso dall’interfaccia: stato «in recesso (fine periodo)»",
+   true
+  ],
+  [
+   "cessazione a fine periodo, senza nuovo fisso",
+   true
+  ],
+  [
+   "tabella agenti: «concluso» visibile",
+   true
+  ],
+  [
+   "Direttore grandi clienti assunto dall’interfaccia (fisso 50.000 €)",
+   true
+  ],
+  [
+   "mobile 390: commesse senza scorrimento orizzontale",
+   true
+  ],
+  [
+   "mobile 390: crm senza scorrimento orizzontale",
+   true
+  ],
+  [
+   "mobile 390: contenitori con due sedi senza scorrimento orizzontale",
+   true
+  ],
+  [
+   "nessun errore JavaScript nelle pagine",
+   true
+  ]
+ ]
+}

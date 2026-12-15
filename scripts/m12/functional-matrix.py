@@ -1,5 +1,5 @@
 """
-M12-B01…B09 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
+M12-B01…B10 — Matrice funzionale a dieci stati derivata da docs/Functional_Coverage.csv (418 righe) e dal censimento dei segnaposto.
 Derivazione meccanica e riproducibile dai campi del registro (implementazione, test, gate_balance, note, screen_ids) più gli
 aggiornamenti verificati in M12-B01 (OVERRIDE). Non è una verifica riga per riga: ogni stato riporta la sua base.
 Stati: sì / parziale / no / n.a.   Uso: python3 scripts/m12/functional-matrix.py
@@ -84,6 +84,12 @@ OVERRIDE = {
     'FC-0199': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: assunzione e recesso degli agenti dall’interfaccia (OE-027), copertura esplicita'),
     'FC-0372': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B09: come FC-0199'),
     'FC-0054': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='parziale', dec='no', tech='sì', nonimpl='no', nota='M12-B09 T1: sfuso in IBC e semilavorati in fusti fra sedi proprie nel distretto (andata, travaso, reso del vuoto); fuori distretto solo con P0-09 validata; e2e: requisito della seconda sede'),
+    # M12-B10 (sandbox b10_v1; test m12-b10 integrazione e e2e-b10 browser)
+    'FC-0071': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='parziale', dec='sì', nonimpl='no', nota='M12-B10: gerarchia geografica approvata con regioni amministrative (Balance 3.5.22.16); commissione totale = max(canale, agente); gare GDO/PL con S_prezzo = 40 × min(1, rif/prezzo) e capacità commerciale effettiva; Direttore assunto dall’interfaccia; gara da Key Account e conferma E1 nel browser dipendono dalle estrazioni (vedi report); Export e International bloccati (segmento non normato)'),
+    'FC-0070': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='sì', nonimpl='no', nota='M12-B10: CRM con copertura per distretto, regione, paese; distributori e grossisti esposti con parametri normati, ordini non attivi (frequenza, quantità, WTP non normate)'),
+    'FC-0077': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='parziale', dec='sì', nonimpl='no', nota='M12-B10 (collaudo): ordini HoReCa sotto pallet che non completano il gruppo nella finestra falliscono; in una prova browser 185 falliti su 226 e reputazione 8 → decisione da prendere (report §8)'),
+    'FC-0054': dict(backend='sì', api='sì', frontend='sì', giocabile='parziale', unit='sì', e2e='sì', dec='no', tech='sì', nonimpl='no', nota='M12-B10: T1 nel browser con due sedi (IBC di olio e fusti di semilavorato), travaso, reso dei vuoti; fuori distretto solo con P0-09 approvata'),
+    'FC-0068': dict(backend='sì', api='sì', frontend='sì', giocabile='sì', unit='sì', e2e='sì', nota='M12-B10: reso dei contenitori T1 verificato nel browser («vuoti rientrati»)'),
 }
 yes = lambda c: 'sì' if c else 'no'
 def derive(x):
@@ -110,7 +116,7 @@ for x in rows:
                 '1_normativa': d['normativa'], '2_backend': d['backend'], '3_api': d['api'], '4_frontend': d['frontend'], '5_accessibile_in_gioco': d['giocabile'],
                 '6_test_unitari_integrazione': d['unit'], '7_test_e2e': d['e2e'], '8_bloccata_da_decisione': d['dec'], '9_bloccata_da_dipendenza_tecnica': d['tech'],
                 '10_non_implementata': d['nonimpl'], 'segnaposto_ui': d['segnaposto'], 'nota_m12_b01': d['nota'], 'base': 'override verificato M12-B01' if x['id'] in OVERRIDE else 'derivata dal registro'})
-dst = ROOT / 'docs/M12_B09_Matrice_Funzionale.csv'
+dst = ROOT / 'docs/M12_B10_Matrice_Funzionale.csv'
 with open(dst, 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 print(f'{len(out)} righe → {dst.relative_to(ROOT)}')

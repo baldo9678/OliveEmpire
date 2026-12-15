@@ -1,0 +1,39 @@
+PASS due sedi proprie nel distretto (sede HQ di livello 2 in affitto, livello giocatore da fixture dichiarata)
+PASS semilavorati acquistati dagli NPC (servizio reale, 4 fusti)
+PASS IBC riempito (travaso reale)
+PASS fusti riempiti con semilavorato (almeno uno)
+PASS T1 nel browser: IBC di olio avviato verso la seconda sede
+PASS T1 nel browser: fusti di semilavorato avviati verso la seconda sede
+PASS trasferimenti in viaggio (merce non disponibile fino all’arrivo)
+PASS arrivo e travaso nella seconda sede
+PASS reso dei contenitori: vuoti sporchi rientrati alla sede d’origine
+PASS tabella dei trasferimenti: «vuoti rientrati» visibile
+NOTE liquidità iniziale dell’azienda commerciale: 237061.56 €
+PASS Locale e Key Account GDO assunti dall’interfaccia
+NOTE ordini HoReCa accettati: 62; reputazione per annata: 1:8.0
+PASS rinnovo annuale automatico del Key Account (periodo 2, secondo fisso)
+NOTE campagna lead GDO reale (A): 201 gare aperte 1
+NOTE campagna lead Private label reale (A): 201 gare aperte 1
+NOTE campagna lead GDO reale (B): 201 gare aperte 0
+NOTE campagna lead Private label reale (B): 201 gare aperte 1
+NOTE gara aperta per l’anteprima: c546cc10-9b17-4863-9d02-39c1b8869c17 (origine campaign)
+PASS gara GDO generata da un prospect del Key Account (origine agent)
+NOTE gare viste per E1: 6; motivi di non invio: ['agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 24960; Reputazione 50.0 sotto', 'agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 4960; Reputazione 50.0 sotto ', 'agent: Capacità commerciale insufficiente: 3935 confezioni disponibili per consegna (scorta libera della referenza 3935, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 4960; Reputazione 50.0 sotto ', 'campaign: Capacità commerciale insufficiente: 3672 confezioni disponibili per consegna (scorta libera della referenza 3672, confezionabili da sfuso libero 0, impegni 0 L/kg) contro 12480; Reputazione 8.0 sotto ', 'campaign: Reputazione 8.0 sotto la minima della fascia 60.00', 'campaign: Reputazione 8.0 sotto la minima della fascia 60.00']
+PASS E1 nel browser: anteprima con blocco rischio su una gara reale
+PASS E1 nel browser: avviso «Offerta sottocosto» e scenari
+PASS capacità commerciale nell’anteprima (M12-B10)
+PASS E1: casella di conferma esplicita presente e nessun invio senza conferma
+FAIL E1: offerta sottocosto confermata e registrata con il rischio — None — ['campaign: Reputazione 8.0 sotto la minima della fascia 60.00']
+NOTE crediti incassati dei clienti degli agenti e commissioni (eccedenza sul canale): 0|0
+FAIL commissioni degli agenti: crediti incassati dei clienti acquisiti dagli agenti — 0|0
+PASS recesso dall’interfaccia: stato «in recesso (fine periodo)»
+PASS cessazione a fine periodo, senza nuovo fisso
+PASS tabella agenti: «concluso» visibile
+PASS Direttore grandi clienti assunto dall’interfaccia (fisso 50.000 €)
+PASS mobile 390: commesse senza scorrimento orizzontale
+PASS mobile 390: crm senza scorrimento orizzontale
+PASS mobile 390: contenitori con due sedi senza scorrimento orizzontale
+PASS nessun errore JavaScript nelle pagine
+
+RISULTATO 25/27
+exit 1

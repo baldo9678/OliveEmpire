@@ -148,6 +148,7 @@ export * from './ecommerce';
 export * from './gdo-contracts';
 export * from './agents-fairs';
 export * from './container-transfers';
+export * from './distributors';
 export * from './alpha-npc-supply';
 export * from './nrv';
 export * from './private-campaigns';

@@ -11,7 +11,7 @@ import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { writeOutbox } from '../outbox';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { alphaMarketParams } from './alpha-npc';
+import { alphaMarketParams, b10Flags } from './alpha-npc';
 import { b2bAlphaActive, crmCapacity, MARKETING_ACCOUNT, scheduleOrderWindow } from './b2b-pipeline';
 import { ensureDistrictPool } from './customers';
 import { companyReputation } from './satisfaction';
@@ -35,12 +35,34 @@ async function worldSeed(q: Queryable, worldId: string) { return (await one<{ se
 async function activeDistricts(q: Queryable, companyId: string): Promise<string[]> {
   return (await many<{ d: string }>(q, `SELECT DISTINCT district_id AS d FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY 1`, [companyId])).map((r) => r.d);
 }
-/** A2: distretti effettivamente coperti (sede attiva); Locale = distretto di riferimento, Regionale/Nazionale = stesso paese. */
-async function coverage(q: Queryable, companyId: string, type: string, home: string) {
+/** Regione amministrativa del distretto dallo snapshot del Balance del mondo (3.5.22.16, M12-B10); null se assente. */
+function regionOf(w: WorldV3522, district: string): string | null {
+  try { return w.reg.param<Array<{ district_id: string; regione?: string }>>('land.districts').find((d) => d.district_id === district)?.regione ?? null; } catch { return null; }
+}
+/**
+ * A2: distretti effettivamente coperti (solo con sede attiva). Mondi b09_v1: Locale = distretto, gli altri = stesso paese.
+ * Mondi b10_v1 (gerarchia approvata in M12-B10): Locale e Key Account GDO = distretto; Regionale = regione amministrativa;
+ * Nazionale e Direttore grandi clienti = paese; Export manager = altri paesi disponibili; International Key Account = più paesi.
+ * Nessun distretto, bacino o mercato nuovo: solo i distretti del gioco con sede attiva dell'azienda.
+ */
+async function coverage(q: Queryable, w: WorldV3522, companyId: string, type: string, home: string) {
   const seg = agentSegment(type); const act = await activeDistricts(q, companyId);
-  const districts = seg.scope === 'district' ? act.filter((d) => d === home) : act.filter((d) => districtCountry(d) === districtCountry(home));
-  return { districts, note: seg.scope === 'district' ? 'Distretto di riferimento con sede attiva.'
-    : `Copertura effettiva: ${districts.length} distrett${districts.length === 1 ? 'o' : 'i'} con sede attiva (${districtCountry(home)}). Il Balance non definisce regioni e mancano le distanze (P0-09): nessuna copertura oltre i distretti con sede.` };
+  const fl = await b10Flags(q, w.id);
+  if (!fl.regions) {
+    const districts = seg.scope === 'district' ? act.filter((d) => d === home) : act.filter((d) => districtCountry(d) === districtCountry(home));
+    return { districts, level: seg.scope === 'district' ? 'distretto' : 'paese', missing: null as string | null, note: seg.scope === 'district' ? 'Distretto di riferimento con sede attiva.'
+      : `Copertura effettiva: ${districts.length} distrett${districts.length === 1 ? 'o' : 'i'} con sede attiva (${districtCountry(home)}). Il Balance non definisce regioni e mancano le distanze (P0-09): nessuna copertura oltre i distretti con sede.` };
+  }
+  const country = districtCountry(home); const region = regionOf(w, home);
+  const lvl: Record<string, string> = { Locale: 'distretto', 'Key Account GDO': 'distretto', Regionale: 'regione', Nazionale: 'paese', 'Direttore grandi clienti': 'paese', 'Export manager': 'altri paesi', 'International Key Account': 'più paesi' };
+  const level = lvl[type] ?? 'distretto'; let missing: string | null = null; let districts: string[];
+  if (level === 'distretto') districts = act.filter((d) => d === home);
+  else if (level === 'regione') { if (region === null) { missing = 'Regioni assenti nello snapshot del Balance di questo mondo'; districts = []; } else districts = act.filter((d) => regionOf(w, d) === region); }
+  else if (level === 'paese') districts = act.filter((d) => districtCountry(d) === country);
+  else if (level === 'altri paesi') districts = act.filter((d) => districtCountry(d) !== country);
+  else districts = act;
+  const where = level === 'regione' ? (region ?? '—') : level === 'distretto' ? home : level === 'paese' ? country : [...new Set(districts.map(districtCountry))].join(', ') || '—';
+  return { districts, level, missing, note: `Livello ${level} (${where}): ${districts.length} distrett${districts.length === 1 ? 'o' : 'i'} con sede attiva. Fuori dai distretti con sede non c’è copertura (sedi, bacini e logistica esistenti).` };
 }
 
 /** Acquisizione di un prospect per un'azienda (agente o fiera): voce CRM con provenienza, estrazione unica, eventuale gara GDO/PL. */
@@ -73,7 +95,7 @@ export async function agentsView(q: Queryable, worldId: string, companyId: strin
   const comm = await many<{ agent_id: string; s: string }>(q, `SELECT agent_id, coalesce(sum(agent_commission_eur),0)::text s FROM com_receivables WHERE company_id = $1 AND agent_id IS NOT NULL GROUP BY 1`, [companyId]);
   const out = [];
   for (const a of agents) {
-    const cov = await coverage(q, companyId, a.agent_type, a.home_district);
+    const cov = await coverage(q, w, companyId, a.agent_type, a.home_district);
     const st = Object.fromEntries(stats.filter((x) => x.agent_id === a.id).map((x) => [x.outcome, Number(x.n)]));
     out.push({ id: a.id, type: a.agent_type, homeDistrict: a.home_district, category: a.category, status: a.status, fixedEur: a.fixed_eur, commission: Number(a.commission), prospectsAnnata: a.prospects_annata, conversion: Number(a.conversion),
       periodNo: a.period_no, periodStartedAt: a.period_started_at.toISOString(), periodEndsAt: a.period_ends_at.toISOString(), hiredAt: a.hired_at.toISOString(), endedAt: a.ended_at?.toISOString() ?? null, endReason: a.end_reason,
@@ -83,14 +105,16 @@ export async function agentsView(q: Queryable, worldId: string, companyId: strin
     types: w.reg.param<Array<{ type: string; fixed_eur_annate: number; commission: number; prospects_annate: number; conversion: number }>>('commercial.agents').map((t) => {
       const seg = agentSegment(t.type);
       return { ...t, segment: seg.kind, customerTypes: seg.customerTypes, scope: seg.scope, expectedConversion: repConversion(w.reg, t.conversion, rep),
-        blocked: !f.agents ? 'Agenti attivi solo nella sandbox b09_v1 (N11-A)' : seg.kind === 'foreign' ? 'Clienti esteri: mercato estero non disponibile (bloccato)' : null };
+        blocked: !f.agents ? 'Agenti attivi solo nelle sandbox b09_v1 e b10_v1 (N11-A)' : seg.kind === 'foreign' ? 'Export e International Key Account: segmento clienti non normato, mercati esteri non definiti (bloccato)' : null };
     }),
     agents: out,
     rules: ['Specializzazione (A1): Locale, Regionale e Nazionale → HoReCa e distributori; Key Account GDO e Direttore grandi clienti → GDO e private label; Export e International → esteri, bloccati.',
-      'Operatività (A2) solo nei distretti con sede attiva; il Balance non definisce regioni: Regionale e Nazionale coprono i distretti con sede dello stesso paese.',
+      (await b10Flags(q, worldId)).regions ? 'Copertura (M12-B10): Locale e Key Account GDO il distretto, Regionale la regione amministrativa, Nazionale e Direttore il paese, Export gli altri paesi, International più paesi; sempre e solo nei distretti con sede attiva.'
+        : 'Operatività (A2) solo nei distretti con sede attiva; il Balance non definisce regioni: Regionale e Nazionale coprono i distretti con sede dello stesso paese.',
       'Prospect (A3) distribuiti uniformemente nelle 168 h del periodo; nessuna generazione anticipata; oltre la capienza CRM non si generano né si accodano (A7).',
       'Fisso (A4) addebitato all’inizio di ogni periodo, senza rimborso; rinnovo automatico (A6) solo con liquidità propria sufficiente; recesso efficace alla fine del periodo.',
-      'Commissione (A5) sul valore incassato dai clienti acquisiti dall’agente durante il servizio, una sola volta; per l’HoReCa sostituisce la commissione d’agente di canale (nessuna doppia fee).',
+      (await b10Flags(q, worldId)).commissionMax ? 'Commissione (M12-B10) sul valore incassato: totale = max(commissione di canale, commissione dell’agente); all’agente va solo l’eccedenza sul canale, una sola volta.'
+        : 'Commissione (A5) sul valore incassato dai clienti acquisiti dall’agente durante il servizio, una sola volta; per l’HoReCa sostituisce la commissione d’agente di canale (nessuna doppia fee).',
       'Distributori: acquisibili come clienti, ma il flusso d’ordine dei distributori non è ancora normato (nessun ordine).', 'Nessun cliente o ricavo garantito.'] };
 }
 
@@ -101,9 +125,10 @@ export async function hireAgent(pool: pg.Pool, i: { worldId: string; companyId: 
     if (prev) return { created: false, agentId: prev.id };
     let row; try { row = agentRow(w.reg, i.type); } catch (e) { throw new DomainError('VALIDATION_ERROR', (e as Error).message); }
     const seg = agentSegment(i.type); const reasons: string[] = [];
-    if (!f.agents) reasons.push('Agenti attivi solo nella sandbox b09_v1 (N11-A)');
-    if (seg.kind === 'foreign') reasons.push('Clienti esteri: mercato estero non disponibile');
-    const cov = await coverage(tx, i.companyId, i.type, i.homeDistrict);
+    if (!f.agents) reasons.push('Agenti attivi solo nelle sandbox b09_v1 e b10_v1 (N11-A)');
+    if (seg.kind === 'foreign') reasons.push('Export e International Key Account: segmento clienti non normato (mercati esteri non definiti); copertura calcolata ma assunzione bloccata');
+    const cov = await coverage(tx, w, i.companyId, i.type, i.homeDistrict);
+    if (cov.missing) reasons.push(cov.missing);
     if (!(await activeDistricts(tx, i.companyId)).includes(i.homeDistrict)) reasons.push('Il distretto di riferimento deve avere una sede attiva');
     if (seg.kind === 'gdo_pl') { if (!(await gdoParams(tx, i.worldId))) reasons.push('Gare GDO/PL non attive in questo mondo'); if (!i.category) reasons.push('Indicare la categoria delle gare (olio o mensa)'); }
     const notice = await maybeOne(tx, `SELECT 1 FROM com_agents WHERE company_id = $1 AND agent_type = $2 AND home_district = $3 AND status = 'notice'`, [i.companyId, i.type, i.homeDistrict]);
@@ -143,7 +168,7 @@ export async function agentProspect(tx: Tx, p: { agentId: string; periodNo: numb
   const w = await loadWorldV3522(tx, a.world_id); const f = await flags(tx, a.world_id);
   await tx.query('SELECT id FROM com_crm_entries WHERE company_id = $1 FOR UPDATE', [a.company_id]);
   const season = seasonPosition(w.clock, w.epoch, at).season; const cap = await crmCapacity(tx, w, a.company_id, season);
-  const seg = agentSegment(a.agent_type); const cov = await coverage(tx, a.company_id, a.agent_type, a.home_district);
+  const seg = agentSegment(a.agent_type); const cov = await coverage(tx, w, a.company_id, a.agent_type, a.home_district);
   const rec = (outcome: string, customerId: string | null = null, pr: number | null = null, u: number | null = null) =>
     tx.query('INSERT INTO com_agent_prospects(agent_id, period_no, idx, at, customer_id, outcome, probability, draw) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [a.id, p.periodNo, p.idx, at, customerId, outcome, pr?.toFixed(8) ?? null, u?.toFixed(16) ?? null]);
   if (cap.freeProspects <= 0) await rec('skipped_crm');
@@ -222,7 +247,7 @@ export async function fairsB09View(q: Queryable, worldId: string, companyId: str
   return { active: f.fairs, reputation: rep,
     fairs: fairRows(w).map((fr) => {
       const seg = FAIR_SEGMENTS[fr.name]; const ed = f.windows ? edition(w, f.windows, fr, now) : null;
-      const reason = !f.fairs ? 'Fiere attive solo nella sandbox b09_v1 (N11-F)' : !seg || seg.base === 'foreign' ? 'Clienti esteri: mercato estero e relativi parametri non disponibili' : !fr.prospect_range ? 'Intervallo di prospect non definito dal registro' : null;
+      const reason = !f.fairs ? 'Fiere attive solo nelle sandbox b09_v1 e b10_v1 (N11-F)' : !seg || seg.base === 'foreign' ? 'Clienti esteri: mercato estero e relativi parametri non disponibili' : !fr.prospect_range ? 'Intervallo di prospect non definito dal registro' : null;
       return { name: fr.name, periodAnnate: fr.period_annate, window: f.windows?.[fr.name] ?? null, next: ed ? { season: ed.season, opensAt: ed.opens.toISOString(), closesAt: ed.closes.toISOString() } : null,
         customerTypes: seg?.customerTypes ?? [], segmentNote: seg?.note ?? null, blocked: reason,
         stands: fr.stand_eur.map((eur, k) => ({ stand: k + 1, eur, prospects: fr.prospect_range ? fairProspects(fr.prospect_range, factor[k]!) : null,
@@ -243,7 +268,7 @@ export async function registerFair(pool: pg.Pool, i: { worldId: string; companyI
     const fr = fairRows(w).find((x) => x.name === i.fair); if (!fr) throw new DomainError('VALIDATION_ERROR', 'Fiera inesistente');
     if (!Number.isInteger(i.stand) || i.stand < 1 || i.stand > fr.stand_eur.length) throw new DomainError('VALIDATION_ERROR', 'Stand fuori da 1…4');
     const seg = FAIR_SEGMENTS[fr.name]; const reasons: string[] = [];
-    if (!f.fairs || !f.windows) reasons.push('Fiere attive solo nella sandbox b09_v1 (N11-F)');
+    if (!f.fairs || !f.windows) reasons.push('Fiere attive solo nelle sandbox b09_v1 e b10_v1 (N11-F)');
     if (!seg || seg.base === 'foreign') reasons.push('Clienti esteri: mercato estero e relativi parametri non disponibili');
     if (!fr.prospect_range) reasons.push('Intervallo di prospect non definito dal registro');
     if (seg?.base === 'gdo' && !i.category) reasons.push('Indicare la categoria delle gare (olio o mensa)');

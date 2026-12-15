@@ -8,7 +8,7 @@ const reg = loadBalance(); const pb = D(1);
 describe('Mercato NPC sperimentale (alpha)', () => {
   it('scenari: base approvato e alternativi documentati', () => {
     expect(ALPHA_NPC_SCENARIOS.base).toEqual({ k: 1, f: 0.1, m: 1, lambda: 1, lambdaSemi: 1, scenario: 'base' });
-    expect(Object.keys(ALPHA_NPC_SCENARIOS)).toEqual(['base', 'offerta_bassa', 'offerta_alta', 'domanda_bassa', 'domanda_alta', 'b05_v1', 'b07_v1', 'b09_v1']);
+    expect(Object.keys(ALPHA_NPC_SCENARIOS)).toEqual(['base', 'offerta_bassa', 'offerta_alta', 'domanda_bassa', 'domanda_alta', 'b05_v1', 'b07_v1', 'b09_v1', 'b10_v1']);
   });
   it('Pbase dal registro: fresco con nodi di qualità (1 a Q85), sfuso = ancora seed_bulk_Q90 della cultivar (DEC-242, M12-B02)', () => {
     expect(freshQualityMultiplier(reg, 85)).toBeCloseTo(1, 9);

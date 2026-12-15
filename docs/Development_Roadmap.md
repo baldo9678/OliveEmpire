@@ -205,6 +205,7 @@ Filtrare Functional_Coverage.csv per capitolo e OE-ID; aggiungere le righe backe
 - M12-B07: A deliberazione (completata, 4ed2a35); B attuazione N1, N1-bis, N3, N4, N5, N6, N8, N9, N10 in sandbox `b07_v1` (completata, `docs/M12_B07B_Report.md`).
 - M12-B08: completata 2026-12-15 (`docs/M12_B08_Report.md`): CA confermata, reputazione senza qualità, recesso 3.5.22.15, N11 isolato in decisioni, pacchetto P0-09 su GitHub Actions, collaudo multiplayer ed economico, audit M13, mockup, classificazione decisioni.
 - M12-B09: completata 2026-12-15 (`docs/M12_B09_Report.md`): agenti N11-A, fiere N11-F, trasferimenti T1, rischio E1; P0-09 su ramo `p0-09-calcolo` (artifact non ancora prodotti); registro P1 e indice mockup.
+- M12-B10: completata 2026-12-15 (`docs/M12_B10_Report.md`): gare, capacità commerciale, commissioni, regioni amministrative (3.5.22.16), distributori (ricognizione), P0-09 corretto, collaudo browser dei percorsi B09, checklist della seconda demo.
 - M13 (proposta): `docs/M12_B08_Audit_M13.md` §5.
 - M12-B06 (proposta): decisioni N1–N12, soddisfazione/retention, penalità, e-commerce, contratti GDO/PL, matrice P0-09 interdistrettuale, collaudo multiplayer.
 - M12-B03 (proposta): calibrazione P0-12 dello squilibrio, C_ref e acquisizione M07 per i confezionati, decisioni aperte.

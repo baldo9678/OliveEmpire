@@ -45,9 +45,9 @@ export function AgentsB09Card() {
         { key: 'a', header: 'Azioni', render: (x) => (x.status === 'active' ? <Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void run(() => post(`/commercial/agents/${x.id}/dismiss`, {}), 'Recesso registrato: efficace alla fine del periodo, nessun rimborso del fisso.')}>Recedi</Button> : '—') }]} />
         : <EmptyState title="Nessun agente" kind="no_data" message="Gli agenti operano solo nei distretti con sede attiva." />}
       <div className="oe-row">
-        <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Tipo<select style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setType(e.target.value); setPv(null); }}>{d.types.map((x) => <option key={x.type} value={x.type} disabled={!!x.blocked}>{`${x.type} · ${fmt(x.fixed_eur_annate)} €/annata${x.blocked ? ' (bloccato)' : ''}`}</option>)}</select></label>
-        <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Distretto di riferimento<select style={{ maxWidth: "100%" }} value={h} onChange={(e) => { setHome(e.target.value); setPv(null); }}>{d.activeDistricts.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
-        {gdo ? <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Categoria<select style={{ maxWidth: "100%" }} value={cat} onChange={(e) => { setCat(e.target.value as 'oil' | 'table'); setPv(null); }}><option value="oil">Olio</option><option value="table">Olive da mensa</option></select></label> : null}
+        <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Tipo<select aria-label="Tipo di agente" style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setType(e.target.value); setPv(null); }}>{d.types.map((x) => <option key={x.type} value={x.type} disabled={!!x.blocked}>{`${x.type} · ${fmt(x.fixed_eur_annate)} €/annata${x.blocked ? ' (bloccato)' : ''}`}</option>)}</select></label>
+        <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Distretto di riferimento<select aria-label="Distretto di riferimento" style={{ maxWidth: "100%" }} value={h} onChange={(e) => { setHome(e.target.value); setPv(null); }}>{d.activeDistricts.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        {gdo ? <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Categoria<select aria-label="Categoria delle gare" style={{ maxWidth: "100%" }} value={cat} onChange={(e) => { setCat(e.target.value as 'oil' | 'table'); setPv(null); }}><option value="oil">Olio</option><option value="table">Olive da mensa</option></select></label> : null}
       </div>
       {sel ? <p className="oe-meta">{sel.customerTypes.join(', ') || 'esteri'} · commissione {pct(sel.commission)} sull’incassato · {fmt(sel.prospects_annate)} prospect per annata · conversione attesa {pct(sel.expectedConversion)}</p> : null}
       <div><Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : !t || !h ? { disabledReason: 'Scegli tipo e distretto' } : {})} onClick={() => void (async () => { setMsg(null); try { setPv(await post<HirePv>('/commercial/agents/hire/preview', body())); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Anteprima non disponibile') }); } })()}>Anteprima incarico</Button></div>
@@ -106,5 +106,27 @@ export function FairsB09Panel() {
         { key: 'e', header: 'Stand', align: 'right', render: (x) => <Money value={x.standEur} /> }]} /> : null}
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
+  );
+}
+
+interface DistV { normed: Array<{ type: string; poolPerDistrict: number | null; sizeShares: number[] | null; oilLAnnual: number[]; tableKgAnnual: number[]; paymentTermsSimDays: number | null; commission: number | null }>;
+  referencePrice: string; generalRules: string[]; missing: string[]; crm: Array<{ type: string; stage: string; n: number }>; orders: { active: boolean; reason: string } }
+/** M12-B10 — canale distributori e grossisti: componenti normate e lacune; nessun ordine generato finché mancano le regole. */
+export function DistributorsCard() {
+  const v = useApi<DistV>('/commercial/distributors'); const d = v.data; if (!d) return null;
+  return (
+    <Card title="Distributori e grossisti">
+      <DataTable caption="Parametri normati (Balance)" rows={d.normed} rowId={(x) => x.type} columns={[
+        { key: 't', header: 'Tipo', render: (x) => x.type }, { key: 'p', header: 'Clienti per distretto', align: 'right', render: (x) => (x.poolPerDistrict === null ? '—' : fmt(x.poolPerDistrict)) },
+        { key: 's', header: 'Taglie P/M/G', render: (x) => (x.sizeShares ? x.sizeShares.map((y) => pct(y, 0)).join(' / ') : '—') },
+        { key: 'o', header: 'Olio L/annata P/M/G', render: (x) => x.oilLAnnual.map((y) => fmt(y)).join(' / ') }, { key: 'm', header: 'Mensa kg/annata P/M/G', render: (x) => x.tableKgAnnual.map((y) => fmt(y)).join(' / ') },
+        { key: 'g', header: 'Incasso (giorni simulati)', align: 'right', render: (x) => (x.paymentTermsSimDays === null ? '—' : fmt(x.paymentTermsSimDays)) },
+        { key: 'c', header: 'Commissione', align: 'right', render: (x) => (x.commission === null ? '—' : pct(x.commission)) }]} />
+      <p className="oe-meta">{d.referencePrice}</p>
+      {d.crm.length ? <p className="oe-meta">Nel tuo CRM: {d.crm.map((x) => `${x.type} ${x.stage} ${x.n}`).join(' · ')}</p> : null}
+      <LockedAction label="Ordini dei distributori" kind="parameter" reason={d.orders.reason} />
+      <p className="oe-meta">Mancano: {d.missing.join('; ')}.</p>
+      {d.generalRules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
+    </Card>
   );
 }

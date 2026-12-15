@@ -6,7 +6,7 @@ import { Link } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
 import { useApi, useSession } from '../../session';
 import { EcommerceCard, GdoPanel, SatisfactionPanel } from './CommercialB07Pages';
-import { AgentsB09Card } from './CommercialB09Pages';
+import { AgentsB09Card, DistributorsCard } from './CommercialB09Pages';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), Commesse B2B e priorità (OE-028), Centro vendita diretta (OE-029).
@@ -147,6 +147,7 @@ export function B2BPage() {
       </Card>
       <SatisfactionPanel />
       <GdoPanel />
+      <DistributorsCard />
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );
