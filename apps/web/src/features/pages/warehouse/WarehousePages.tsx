@@ -44,6 +44,8 @@ export function WarehousePage() {
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Magazzino</h1><p className="oe-meta">Inventario fisico per sede: disponibile, riservato, in lavorazione, in transito.</p></div>
         <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}><Link to="/magazzino/transito">Merce in transito</Link><Link to="/magazzino/contenitori">Fusti e IBC</Link></div></div>
+      <details open data-testid="central-details"><summary><strong>Magazzino centralizzato — tutte le sedi e i depositi agricoli</strong></summary><CentralStock key={ver} /></details>
+      <h2>Dettaglio per sede</h2>
       <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
         <label className="oe-field">Sede<select value={siteId} onChange={(e) => setSel(e.target.value)}>{sites.data.sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
         <label className="oe-field">Merce<select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Tutta</option>{Object.entries(PRODUCT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -76,6 +78,65 @@ export function WarehousePage() {
       {siteId ? <PackJobsCard siteId={siteId} version={ver} /> : null}
       {siteId && d ? <SiteTransferCard siteId={siteId} sites={sites.data.sites} lots={d.lots.filter((l) => l.location.type === 'site_warehouse' && !!l.formatId && (l.packUnits ?? 0) > 0 && l.available > 0)} onDone={inv.reload} /> : null}
       {fill && siteId ? <FillDialog siteId={siteId} lotId={fill.lotId} formatId={fill.formatId} onClose={() => setFill(null)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
+    </div>
+  );
+}
+
+
+// ------------------------------------------------------------------------------------------------ M13 P1 magazzino centralizzato
+interface Central { sites: Array<{ siteId: string; districtId: string; lots: Inv['lots'] }>; materials: Array<{ districtId: string; sku: string; quantityKg: number; reservedKg: number; availableKg: number; bookValueEur: number }>; materialOrders: Array<{ id: string; districtId: string; sku: string; qtyKg: string; deliverAt: string; status: string }> }
+const MAT_NAME: Record<string, string> = { CO01: 'Concime organico CO01', CO02: 'Concime minerale CO02', CO03: 'Concime di fioritura CO03', CO04: 'Concime di accrescimento CO04', FT01: 'Fitofarmaco FT01', FT02: 'Fitofarmaco FT02', FT03: 'Fitofarmaco FT03' };
+const GROUPS: Array<{ key: string; title: string; test: (l: Inv['lots'][number]) => boolean }> = [
+  { key: 'fresh', title: 'Olive fresche', test: (l) => l.product === 'FRESH_OLIVES' },
+  { key: 'bulk', title: 'Olio sfuso', test: (l) => l.product === 'OIL' && !l.formatId },
+  { key: 'semi', title: 'Semilavorati (olive da mensa)', test: (l) => l.product === 'TABLE_OLIVES' && !l.formatId },
+  { key: 'pack', title: 'Confezionati', test: (l) => !!l.formatId && l.location.type === 'site_warehouse' && l.product !== 'PACKAGING' && l.product !== 'CONTAINER' },
+  { key: 'pkg', title: 'Packaging', test: (l) => l.product === 'PACKAGING' },
+  { key: 'cont', title: 'Contenitori', test: (l) => l.product === 'CONTAINER' || l.location.type === 'container' },
+];
+function CentralStock() {
+  const c = useApi<Central>('/warehouse/central');
+  if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
+  if (!c.data) return <LoadingState label="Carico il magazzino centralizzato" />;
+  const lots = c.data.sites.flatMap((s) => s.lots.map((l) => ({ ...l, siteDistrict: s.districtId, siteId: s.siteId })));
+  type Row = (typeof lots)[number];
+  const seen = new Set<string>(); const sections = GROUPS.map((g) => { const rows = lots.filter((l) => { if (seen.has(l.id)) return false; if (g.test(l)) { seen.add(l.id); return true; } return false; }); return { ...g, rows }; });
+  const other = lots.filter((l) => !seen.has(l.id));
+  const merge = (rows: Row[]) => { // raggruppamento visivo dei lotti compatibili (stessa merce, sede e categoria); i lotti restano tracciabili nel dettaglio
+    const m = new Map<string, { key: string; first: Row; ids: string[]; quantity: number; available: number; reserved: number; inProcess: number; value: number; q: number; qW: number; expires: string | null }>();
+    for (const l of rows) { const k = `${l.siteId}|${l.product}|${l.category}|${l.cultivar ?? ''}|${l.formatId ?? ''}|${l.location.type}`; const e = m.get(k) ?? { key: k, first: l, ids: [], quantity: 0, available: 0, reserved: 0, inProcess: 0, value: 0, q: 0, qW: 0, expires: null };
+      e.ids.push(l.id); e.quantity += l.quantity; e.available += l.available; e.reserved += l.reserved; e.inProcess += l.inProcess; e.value += Number(l.bookValueEur); e.q += l.q * l.quantity; e.qW += l.quantity; if (l.expiresAt && (!e.expires || l.expiresAt < e.expires)) e.expires = l.expiresAt; m.set(k, e); }
+    return [...m.values()];
+  };
+  const empty = !lots.length && !c.data.materials.length;
+  return (
+    <div className="oe-stack" data-testid="central-stock">
+      <section className="oe-grid oe-grid--kpi">
+        <KPI label="Sedi" value={{ status: 'available', value: String(c.data.sites.length) }} period="magazzini industriali" />
+        <KPI label="Lotti" value={{ status: 'available', value: String(lots.length) }} period="tutte le sedi" />
+        <KPI label="Materiali agricoli" value={{ status: 'available', value: String(c.data.materials.length) }} period="concimi e fitofarmaci nei depositi" />
+      </section>
+      {empty ? <EmptyState title="Magazzino vuoto" kind="no_data" message="Dopo il primo acquisto o raccolto le scorte compaiono qui." cta={{ label: 'Uliveti', href: '/uliveti' }} /> : null}
+      {c.data.materials.length ? <DataTable caption="Concimi e fitofarmaci (depositi agricoli)" rows={c.data.materials} rowId={(m) => `${m.districtId}|${m.sku}`} columns={[
+        { key: 'n', header: 'Materiale', render: (m) => MAT_NAME[m.sku] ?? m.sku }, { key: 'd', header: 'Distretto', render: (m) => m.districtId },
+        { key: 'a', header: 'Disponibile · impegnato', align: 'right', render: (m) => `${fmt(m.availableKg, 0)} · ${fmt(m.reservedKg, 0)} kg` },
+        { key: 'v', header: 'Valore', align: 'right', render: (m) => <Money value={m.bookValueEur.toFixed(2)} /> },
+        { key: 'x', header: 'Azioni', render: () => <Link to="/uliveti">Acquista o usa in Uliveti</Link> }]} /> : null}
+      {c.data.materialOrders.length ? <p className="oe-meta">In consegna: {c.data.materialOrders.map((o) => `${MAT_NAME[o.sku] ?? o.sku} ${fmt(Number(o.qtyKg), 0)} kg (${utc(o.deliverAt)})`).join(' · ')}</p> : null}
+      {[...sections, { key: 'other', title: 'Altro', rows: other }].filter((g) => g.rows.length).map((g) => (
+        <DataTable key={g.key} caption={g.title} rows={merge(g.rows)} rowId={(r) => r.key} columns={[
+          { key: 'n', header: 'Merce', render: (r) => `${PRODUCT[r.first.product] ?? r.first.product} · ${r.first.category}${r.first.cultivar ? ` · ${r.first.cultivar}` : ''}${r.first.formatId ? ` · ${r.first.formatId}` : ''}${r.ids.length > 1 ? ` (${r.ids.length} lotti)` : ''}` },
+          { key: 's', header: 'Sede', render: (r) => `${r.first.siteDistrict} · ${LOC[r.first.location.type] ?? r.first.location.type}` },
+          { key: 'q', header: 'Disponibile · impegnato', align: 'right', render: (r) => `${fmt(r.available, r.first.unit === 'unit' ? 0 : 1)} · ${fmt(r.reserved + r.inProcess, r.first.unit === 'unit' ? 0 : 1)} ${unitLabel(r.first.unit)}` },
+          { key: 'ql', header: 'Qualità', align: 'right', render: (r) => (r.first.product === 'PACKAGING' || r.first.product === 'CONTAINER' ? '—' : r.qW > 0 ? fmt(r.q / r.qW, 1) : '—') },
+          { key: 'e', header: 'Scadenza', render: (r) => (r.expires ? utc(r.expires) : '—') },
+          { key: 'v', header: 'Valore storico', align: 'right', render: (r) => <Money value={r.value.toFixed(2)} /> },
+          { key: 'a', header: 'Azioni', render: (r) => <span className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {r.ids.length === 1 && ['TABLE_OLIVES', 'OIL'].includes(r.first.product) ? <Link to={`/magazzino/lotti/${r.ids[0]}/scadenze`}>Scadenze</Link> : null}
+            {r.first.product === 'FRESH_OLIVES' || (r.first.product === 'OIL' && !r.first.formatId) ? <Link to="/stabilimenti">Lavora</Link> : null}
+            {r.first.formatId && r.first.location.type === 'site_warehouse' ? <Link to="/commerciale">Vendi</Link> : null}
+            <Link to="/magazzino/transito">Transito</Link></span> },
+        ]} />))}
     </div>
   );
 }

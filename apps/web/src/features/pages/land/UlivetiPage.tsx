@@ -6,12 +6,14 @@ import { Link } from '../../../routes/router';
 import { plotLabel, type PlotDto, type PlotsResponse } from '../../land-api';
 import { useApi } from '../../session';
 import { PlotLink, TECH_LABEL, pct, purchasePath } from './shared';
+import { AgronomyAssistant } from './AgronomyAssistant';
 
 /** OE-002 — Uliveti. Elenco reale dei terreni dell'azienda: stato agronomico persistente e potenziale teorico (non una previsione). */
 export function UlivetiPage() {
   const { data, error, loading, reload } = useApi<PlotsResponse>('/land/plots');
   const [district, setDistrict] = useState('all');
   const [cultivar, setCultivar] = useState('all');
+  const [assist, setAssist] = useState('');
   const plots = data?.plots ?? [];
   const filtered = useMemo(() => plots.filter((p) => (district === 'all' || p.districtId === district) && (cultivar === 'all' || p.cultivar === cultivar)), [plots, district, cultivar]);
   if (error && !data) return <ErrorState message={error.message} onRetry={reload} />;
@@ -40,6 +42,11 @@ export function UlivetiPage() {
       {plots.length === 0 ? (
         <EmptyState title="Nessun terreno" kind="no_data" message="L’azienda non possiede ancora terreni. Scegli un distretto e acquista il primo appezzamento dal catalogo." cta={{ label: 'Apri la mappa dei distretti', href: '/uliveti/mappa' }} />
       ) : (
+        <>
+        <div className="oe-stack">
+          <label className="oe-field">Assistente agronomico per il terreno<select value={assist || plots[0]?.id || ''} onChange={(e) => setAssist(e.target.value)}>{plots.map((p) => <option key={p.id} value={p.id}>{plotLabel(p)}</option>)}</select></label>
+          {(() => { const sel = plots.find((p) => p.id === (assist || plots[0]?.id)); return sel ? <AgronomyAssistant plot={sel} /> : null; })()}
+        </div>
         <Card title="Terreni">
           <div className="oe-stack">
             <FilterBar filters={[
@@ -62,6 +69,7 @@ export function UlivetiPage() {
             <p className="oe-meta"><StatusLabel state="ready" label="Dati dal server" /> Salute, fertilità e riserva sono lo stato conservato; le dinamiche stagionali dipendono dal clima, non ancora disponibile.</p>
           </div>
         </Card>
+        </>
       )}
     </div>
   );

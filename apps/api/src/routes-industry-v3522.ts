@@ -258,6 +258,8 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     return v3522.siteInventory(pool, worldId, companyId, req.params.id, clock.now());
   });
+  app.get('/api/v1/industry/assistant', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.industrialAssistant(pool, worldId, companyId, clock.now()); });
+  app.get('/api/v1/warehouse/central', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.centralWarehouse(pool, worldId, companyId, clock.now()); });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/packaging/preview', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     return v3522.pkgOrderPreview(pool, worldId, companyId, { siteId: req.params.id, ...PkgBody.parse(req.body) });

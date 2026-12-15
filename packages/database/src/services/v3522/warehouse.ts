@@ -11,7 +11,7 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
-import { DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT } from './agri-assets';
+import { DIRECT_COST_ACCOUNT, INVENTORY_ACCOUNT, materialStock } from './agri-assets';
 import { blockedError, siteFor } from './industry';
 import { closeWarehouseReservation, reserveWarehousePlaces, warehouseState } from './industry-lifecycle';
 import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
@@ -256,6 +256,17 @@ export async function siteInventory(q: Queryable, worldId: string, companyId: st
     inTransit: transit.map((t) => ({ orderId: t.id, sku: t.sku, units: t.units, valueEur: t.total_eur, eta: t.deliver_at.toISOString(), reservedPlaces: t.places })),
     totals: { available: rows.reduce((a, r) => a + (r.available > 0 ? 1 : 0), 0), inProcess: rows.filter((r) => r.inProcess > 0).length, inTransit: transit.length },
     notes: ['Ordine FIFO per data d’ingresso; il consumo del packaging segue lo stesso ordine.', 'In lavorazione: lotti impegnati da un lavoro in corso, vasche in maturazione e Californiana prima della sterilizzazione.', 'Fusti e IBC stanno all’esterno implicito: nessun posto pallet.'] };
+}
+/**
+ * M13 P1 — Magazzino centralizzato: sola lettura che riunisce `siteInventory` (tutte le sedi attive) e `materialStock`
+ * (depositi agricoli dei distretti). Nessun secondo sistema di inventario né scritture.
+ */
+export async function centralWarehouse(q: Queryable, worldId: string, companyId: string, now: Date) {
+  const sites = await many<{ id: string }>(q, `SELECT id FROM ind_sites WHERE company_id = $1 AND status = 'active' ORDER BY created_at, id`, [companyId]);
+  const inv = [];
+  for (const s of sites) inv.push(await siteInventory(q, worldId, companyId, s.id, now));
+  const mat = await materialStock(q, companyId);
+  return { sites: inv.map((i) => ({ siteId: i.siteId, districtId: i.districtId, lots: i.lots, warehouse: i.warehouse, inTransit: i.inTransit })), materials: mat.stock, materialOrders: mat.orders.filter((o) => o.status !== 'delivered') };
 }
 /** Costo storico FIFO dei materiali per una distinta (OE-069), senza scaricare: disponibilità reale e mancanze. */
 export async function bomHistoricalCost(q: Queryable, siteId: string, needs: Record<string, number>) {

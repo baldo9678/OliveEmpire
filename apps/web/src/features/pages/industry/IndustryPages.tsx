@@ -1,3 +1,4 @@
+import { IndustrialAssistant } from './IndustrialAssistant';
 import { useRef, useState } from 'react';
 import { FinancingField, type Financing, type FinancingTarget } from '../finance/FinancingField';
 import { CapacityMeter, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
@@ -75,6 +76,7 @@ export function SitesPage() {
           </div>
         </Card>
       ))}
+      {d.sites.length ? <IndustrialAssistant /> : null}
       {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       {pack ? <PackagingDialog siteId={pack} onClose={() => setPack(null)} returnFocusRef={trigger} /> : null}
     </div>

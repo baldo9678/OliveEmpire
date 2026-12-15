@@ -21,9 +21,9 @@ const newKey = (p: string): string => `${p}-${crypto.randomUUID()}`;
 
 export interface OwnedMachine { id: string; machineId: string; asset: string; tier: string | null; districtId: string; capexEur: string; bookValueEur: string; depreciatedEur: string; lifeAnnate: number }
 interface PlannedPass { key: string; plotId: string; passId: string; kind: string; sku: string | null; materialKg: number; workH: number; durationH: number; costEur: string; status: 'planned' | 'excluded'; reason: string | null; segments: Array<{ from: string; to: string }>; detail: Record<string, unknown> }
-interface OperationQuote { kind: string; passes: PlannedPass[]; totalCostEur: string; materials: Array<{ sku: string; requiredKg: number; availableKg: number; ok: boolean }>; warnings: string[]; blocked: { code: string; reason: string } | null; quoteToken: string }
+export interface OperationQuote { kind: string; passes: PlannedPass[]; totalCostEur: string; materials: Array<{ sku: string; requiredKg: number; availableKg: number; ok: boolean }>; warnings: string[]; blocked: { code: string; reason: string } | null; quoteToken: string }
 
-const PASS_LABEL: Record<string, string> = { CO01: 'CO01 organico', CO02_A: 'CO02 minerale (1° passaggio)', CO02_B: 'CO02 minerale (2°)', CO03: 'CO03 fioritura', CO04_A: 'CO04 accrescimento (1°)', CO04_B: 'CO04 accrescimento (2°)',
+export const PASS_LABEL: Record<string, string> = { CO01: 'CO01 organico', CO02_A: 'CO02 minerale (1° passaggio)', CO02_B: 'CO02 minerale (2°)', CO03: 'CO03 fioritura', CO04_A: 'CO04 accrescimento (1°)', CO04_B: 'CO04 accrescimento (2°)',
   FT_1: 'Fitosanitario 1', FT_2: 'Fitosanitario 2', FT_3: 'Fitosanitario 3', TR_1: 'Trinciatura 1', TR_2: 'Trinciatura 2', PRUNE: 'Potatura', HARVEST_TABLE: 'Raccolta mensa', HARVEST_OIL: 'Raccolta olio' };
 
 interface ExpectedSplit { tableLarge: number; tableMedium: number; tableSmall: number; oil: number; reject: number; qTable: number | null; qOil: number; minTableWeightG: number }

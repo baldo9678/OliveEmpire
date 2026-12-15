@@ -50,6 +50,7 @@ export * from './land';
 export * from './agronomy';
 export * from './irrigation';
 export * from './agri-assets';
+export * from './industrial-assistant';
 export * from './supplier-credit';
 export * from './auctions';
 export * from './agri-ops';
