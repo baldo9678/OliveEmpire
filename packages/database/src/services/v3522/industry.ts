@@ -152,7 +152,7 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
   }
   for (let L = 1; L <= reg.param<number>('property.rental_max_level'); L++) {
     const r = rentQuote(reg, L);
-    const b = levelGate(L) ?? siteGate ?? (avail.lt(r.upfrontEur) ? block('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente per canone anticipato e deposito') : null);
+    const b = (L <= 2 ? null : levelGate(L)) ?? siteGate ?? (avail.lt(r.upfrontEur) ? block('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente per canone anticipato e deposito') : null);
     rental.push({ level: L, valueEur: money(r.valueEur), rentEurSeason: money(r.rentEurSeason), depositEur: money(r.depositEur), upfrontEur: money(r.upfrontEur), minAnnate: r.minAnnate, noticeAnnate: r.noticeAnnate,
       buildings: BUILDING_KINDS.map((k) => buildingDto(w, k, L)), blocked: b });
   }
@@ -225,7 +225,7 @@ export async function rentSite(pool: pg.Pool, i: { worldId: string; companyId: s
     const w = await loadWorldV3522(tx, i.worldId); await requireDistrict(w, i.districtId);
     const pl = await playerLevel(tx, i.companyId); const unl = unlockedLevels(w.reg, pl);
     if (!Number.isInteger(i.level) || i.level < 1 || i.level > w.reg.param<number>('property.rental_max_level')) throw new DomainError('VALIDATION_ERROR', 'Livello non disponibile in affitto');
-    if (i.level > Math.min(unl.production, unl.warehouse, unl.office)) throw blockedError('LEVEL_LOCKED', `Livello ${i.level} non sbloccato al livello giocatore ${pl}`);
+    if (i.level > Math.max(2, Math.min(unl.production, unl.warehouse, unl.office))) throw blockedError('LEVEL_LOCKED', `Livello ${i.level} non sbloccato al livello giocatore ${pl}`);
     const lim = await siteLimit(tx, w, i.companyId, pl);
     if (lim.count >= lim.max) throw blockedError('SITE_LIMIT', `Limite sedi raggiunto (${lim.count}/${lim.max})`);
     const r = rentQuote(w.reg, i.level);
