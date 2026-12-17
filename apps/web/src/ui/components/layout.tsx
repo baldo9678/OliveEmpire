@@ -144,6 +144,8 @@ export interface MobileDrawerProps { open: boolean; onClose: () => void; title: 
 export function MobileDrawer({ open, onClose, title, children, returnFocusRef }: MobileDrawerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -151,7 +153,7 @@ export function MobileDrawer({ open, onClose, title, children, returnFocusRef }:
     const sheet = ref.current;
     sheet?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key === 'Escape') { e.stopPropagation(); latestClose.current(); return; }
       if (e.key !== 'Tab' || !sheet) return;
       const f = [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (f.length === 0) return;
@@ -165,7 +167,7 @@ export function MobileDrawer({ open, onClose, title, children, returnFocusRef }:
       document.body.style.overflow = prevOverflow;
       returnFocusRef?.current?.focus();
     };
-  }, [open, onClose, returnFocusRef]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="oe-drawer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
