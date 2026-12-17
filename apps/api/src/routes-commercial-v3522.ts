@@ -86,6 +86,22 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
       return reply.code(r.created ? 201 : 200).send(r);
     });
   }
+  // Patch 7 D: pianificazione HoReCa, preventivo senza effetti e autorizzazione esplicita.
+  const ProductionBody = z.object({ siteId: Id, units: z.number().int().min(1).max(10_000_000) });
+  app.get<{ Params: { id: string } }>('/api/v1/commercial/b2b/orders/:id/production', async req => {
+    const { companyId } = await d.requireOnboarded(req);
+    return v3522.orderProductionView(pool, worldId, companyId, Id.parse(req.params.id), clock.now());
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/b2b/orders/:id/production/preview', async req => {
+    const { companyId, user } = await d.requireOnboarded(req); const b = ProductionBody.parse(req.body);
+    return v3522.orderProduction(pool, { ...b, worldId, companyId, userId:user.id, orderId:Id.parse(req.params.id), now:clock.now(), idempotencyKey:'preview' }, false);
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/b2b/orders/:id/production', async (req,reply) => {
+    const { companyId, user } = await d.requireOnboarded(req);
+    const { expectedToken,...b } = ProductionBody.extend({ expectedToken:z.string().regex(/^[0-9a-f]{64}$/) }).parse(req.body);
+    const result = await v3522.orderProduction(pool,{ ...b,worldId,companyId,userId:user.id,orderId:Id.parse(req.params.id),now:clock.now(),idempotencyKey:d.idem(req) },true,expectedToken);
+    return reply.code(result.created?201:200).send(result);
+  });
   const ReorderBody = z.object({ orderIds: z.array(Id).max(500), expectedVersion: z.number().int().min(1) });
   app.put('/api/v1/commercial/b2b/queue', async (req) => { const { companyId } = await d.requireOnboarded(req); const b = ReorderBody.parse(req.body); return v3522.reorderB2BQueue(pool, { worldId, companyId, orderIds: b.orderIds, expectedVersion: b.expectedVersion }); });
   app.get('/api/v1/commercial/retail', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.retailView(pool, worldId, companyId, clock.now()); });

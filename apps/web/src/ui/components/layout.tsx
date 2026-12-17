@@ -61,7 +61,7 @@ export function Header(p: HeaderProps) {
 }
 
 /* ------------------------------------------------------------------ Sidebar */
-export interface SidebarItem { id: string; label: string; icon: string; href: string }
+export interface SidebarItem { id: string; label: string; icon: string; href: string; group?: string }
 export function Sidebar({ items, activeId, secondary }: { items: SidebarItem[]; activeId: string | null; secondary?: SidebarItem[] }) {
   const render = (i: SidebarItem) => (
     <li key={i.id}>
@@ -70,9 +70,19 @@ export function Sidebar({ items, activeId, secondary }: { items: SidebarItem[]; 
       </Link>
     </li>
   );
+  const groups: { label: string; items: SidebarItem[] }[] = [];
+  for (const item of items) {
+    const label = item.group ?? '';
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.items.push(item);
+    else groups.push({ label, items: [item] });
+  }
   return (
     <nav aria-label="Sezioni">
-      <ul className="oe-nav">{items.map(render)}</ul>
+      {groups.map((group, index) => <div key={`${group.label}-${index}`} className="oe-nav-group">
+        {group.label ? <div className="oe-nav-group__label">{group.label}</div> : null}
+        <ul className="oe-nav" aria-label={group.label || undefined}>{group.items.map(render)}</ul>
+      </div>)}
       {secondary?.length ? <><div className="oe-nav__sep" role="separator" /><ul className="oe-nav">{secondary.map(render)}</ul></> : null}
     </nav>
   );

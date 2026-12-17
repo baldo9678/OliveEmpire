@@ -1,3 +1,4 @@
+import { campaignConsolidationKey, operationalGroups } from './operational-groups';
 import { DomainError } from '@olive/shared';
 import { D, Decimal, toMoneyString } from '@olive/simulation';
 import {
@@ -106,7 +107,7 @@ export async function releaseEmptiedSiloTanks(tx: Tx, siteId: string) {
       AND NOT EXISTS (SELECT 1 FROM inventory_lots l WHERE l.location_id = t.location_id AND l.status = 'available' AND l.quantity > 0)
       AND NOT EXISTS (SELECT 1 FROM ind_space_reservations r WHERE r.location_id = t.location_id AND r.state = 'active')`, [siteId]);
 }
-async function assignTanks(tx: Tx, siteId: string, jobId: string, need: Decimal, key: { cultivar: string; calibre: string; maturity: string }, seasonNo: number) {
+async function assignTanks(tx: Tx, siteId: string, jobId: string, need: Decimal, key: { cultivar: string; calibre: string; maturity: string; harvestSeason: number; tech?: string }, seasonNo: number) {
   await releaseEmptiedSiloTanks(tx, siteId);
   const tanks = await siloTanks(tx, siteId, true);
   const ok = (t: Tank) => t.asset_status === 'active' && t.status === 'filling' && t.cultivar === key.cultivar && t.calibre === key.calibre && t.maturity === key.maturity && (t.campaign_season ?? 0) < seasonNo;
@@ -114,6 +115,13 @@ async function assignTanks(tx: Tx, siteId: string, jobId: string, need: Decimal,
   for (const pass of [ok, (t: Tank) => t.asset_status === 'active' && t.status === 'empty']) {
     for (const t of tanks) {
       if (rest.lte(0) || !pass(t)) continue;
+      // Anche le prenotazioni ancora in coda devono rispettare annata e tecnologia.
+      const incompatible = await one<{ n: string }>(tx, `SELECT count(*)::text AS n FROM (
+        SELECT l.harvest_season, l.attributes FROM inventory_lots l WHERE l.location_id=$1 AND l.status='available' AND l.quantity>0
+        UNION ALL
+        SELECT src.harvest_season, src.attributes FROM ind_space_reservations r LEFT JOIN ind_jobs j ON j.id=r.job_id LEFT JOIN inventory_lots src ON src.id=j.input_lot_id WHERE r.location_id=$1 AND r.state='active'
+      ) x WHERE x.harvest_season IS DISTINCT FROM $2::integer OR (x.attributes->>'tech') IS DISTINCT FROM $3::text`, [t.location_id, key.harvestSeason, key.tech ?? null]);
+      if (Number(incompatible.n) > 0) continue;
       const free = await freeCapacity(tx, t.location_id);
       if (free.lte(1e-6)) continue;
       const kg = free.lt(rest) ? free : rest;
@@ -134,7 +142,7 @@ async function assignInox(tx: Tx, siteId: string, jobId: string, liters: Decimal
   const tanks = await many<InoxRow & { foreign: string; same: string; busy: string }>(tx, `SELECT s.id AS location_id, s.capacity::text,
       (SELECT count(*) FROM inventory_lots l WHERE l.location_id = s.id AND l.status = 'available' AND l.quantity > 0 AND (l.cultivar_code IS DISTINCT FROM $2 OR l.harvest_season IS DISTINCT FROM $3 OR coalesce((l.attributes->>'blend')::boolean, false)))::text AS foreign,
       (SELECT count(*) FROM inventory_lots l WHERE l.location_id = s.id AND l.status = 'available' AND l.quantity > 0)::text AS same,
-      (SELECT count(*) FROM ind_blend_jobs b WHERE b.target_location_id = s.id AND b.status = 'running')::text AS busy
+      ((SELECT count(*) FROM ind_blend_jobs b WHERE b.target_location_id = s.id AND b.status = 'running') + (SELECT count(*) FROM ind_space_reservations res JOIN ind_jobs j ON j.id=res.job_id LEFT JOIN inventory_lots src ON src.id=j.input_lot_id WHERE res.location_id=s.id AND res.state='active' AND (src.id IS NULL OR src.cultivar_code IS DISTINCT FROM $2 OR src.harvest_season IS DISTINCT FROM $3 OR j.kind <> 'fr')))::text AS busy
     FROM storage_locations s JOIN ind_assets a ON a.id = s.asset_ref WHERE a.site_id = $1 AND s.type = 'inox_tank' AND a.status = 'active' ORDER BY a.acquired_at, a.id FOR UPDATE OF s`, [siteId, cultivar, seasonNo]);
   const plan: Array<{ loc: string; l: Decimal }> = []; let rest = liters;
   for (const pass of [(t: typeof tanks[number]) => t.same !== '0', (t: typeof tanks[number]) => t.same === '0']) {
@@ -170,7 +178,7 @@ export async function enqueueFreshLot(tx: Tx, w: WorldV3522, s: SiteRow, lotId: 
   const season = seasonPosition(w.clock, w.epoch, at).season;
   const job = await one<{ id: string }>(tx, `INSERT INTO ind_jobs(world_id, company_id, site_id, kind, family, input_lot_id, quantity, queued_at, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
     [s.world_id, s.company_id, s.id, kind, kind.toUpperCase(), l.id, l.quantity, at, JSON.stringify({ cultivar: l.cultivar_code, category: l.category_code })]);
-  if (kind === 'cr') await assignTanks(tx, s.id, job.id, D(l.quantity), { cultivar: l.cultivar_code, calibre: calibreGroup(l.category_code)!, maturity: l.attributes.maturity.table }, season);
+  if (kind === 'cr') await assignTanks(tx, s.id, job.id, D(l.quantity), { cultivar: l.cultivar_code, calibre: calibreGroup(l.category_code)!, maturity: l.attributes.maturity.table, harvestSeason: l.harvest_season, tech: l.attributes.tech }, season);
   else await assignInox(tx, s.id, job.id, oilYield(w.reg, l.cultivar_code, l.attributes.maturity.oil, l.quantity).liters, l.cultivar_code, l.harvest_season);
   await reserveLot(tx, { worldId: s.world_id, companyId: s.company_id, lotId: l.id, sourceType: 'ind_job', sourceId: job.id, quantity: l.quantity });
   await pumpQueue(tx, w, s.id, kind.toUpperCase(), at);
@@ -350,14 +358,21 @@ export async function queueView(q: Queryable, worldId: string, companyId: string
   const s = await site(q, worldId, companyId, siteId); const w = await loadWorldV3522(q, worldId);
   const fam = async (f: string) => { const ms = await machines(q, s.id, f); return { family: f, machines: ms.length, ratePerRealH: familyRate(w, ms).toNumber() }; };
   const families = [await fam('CR'), await fam('FR')];
-  const jobs = await many<{ id: string; kind: string; family: string; quantity: string; status: string; queued_at: Date; start_at: Date | null; end_at: Date | null; cost_eur: string; blocked_reason: string | null; detail: Record<string, unknown> }>(q,
-    `SELECT id, kind, family, quantity::text, status, queued_at, start_at, end_at, cost_eur::text, blocked_reason, detail FROM ind_jobs WHERE site_id = $1 AND kind IN ('cr','fr') AND (status <> 'completed' OR end_at > $2::timestamptz - interval '48 hours') ORDER BY seq DESC LIMIT 100`, [s.id, now]);
+  const jobs = await many<{ id: string; kind: string; family: string; quantity: string; status: string; queued_at: Date; start_at: Date | null; end_at: Date | null; cost_eur: string; blocked_reason: string | null; detail: Record<string, unknown>; harvest_season: number | null; origin_region_id: string | null; expires_at: Date | null; attributes: { maturity?: unknown; tech?: string; method?: string; origin?: unknown; districtId?: string } | null }>(q,
+    `SELECT j.id, j.kind, j.family, j.quantity::text, j.status, j.queued_at, j.start_at, j.end_at, j.cost_eur::text, j.blocked_reason, j.detail, l.harvest_season, l.origin_region_id, l.expires_at, l.attributes
+       FROM ind_jobs j LEFT JOIN inventory_lots l ON l.id=j.input_lot_id
+       WHERE j.site_id=$1 AND j.kind IN ('cr','fr') AND (j.status <> 'completed' OR j.id IN (
+         SELECT x.id FROM ind_jobs x WHERE x.site_id=$1 AND x.kind IN ('cr','fr') AND x.status='completed' AND x.end_at > $2::timestamptz - interval '48 hours' ORDER BY x.seq DESC LIMIT 100
+       )) ORDER BY j.seq DESC`, [s.id, now]);
+  const activeGroups = operationalGroups(jobs.filter(j => j.status !== 'completed').map(j => ({ id: j.id,
+    key: [j.family, j.status, j.blocked_reason, j.detail.cultivar, j.detail.category, j.harvest_season ?? j.id, j.attributes?.maturity ?? j.id, j.attributes?.tech ?? j.id, j.attributes?.method ?? null, j.origin_region_id, j.expires_at, j.attributes?.origin ?? null, j.attributes?.districtId ?? null], quantity: j.quantity, available: '0', value: j.cost_eur })));
   const backlog = (f: string) => jobs.filter((j) => j.family === f && j.status !== 'completed').reduce((a, j) => a + Number(j.quantity), 0);
   return {
     siteId: s.id, districtId: s.district_id, intakePolicy: s.intake_policy, oilFilter: s.oil_filter,
     families: families.map((f) => ({ ...f, backlogKg: backlog(f.family), backlogRealH: f.ratePerRealH > 0 ? backlog(f.family) / f.ratePerRealH : null })),
+    activeGroups,
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, family: j.family, kg: Number(j.quantity), status: j.status, queuedAt: j.queued_at.toISOString(), startAt: j.start_at?.toISOString() ?? null, endAt: j.end_at?.toISOString() ?? null,
-      costEur: j.cost_eur, blockedReason: j.blocked_reason, cultivar: j.detail.cultivar ?? null, category: j.detail.category ?? null, outputs: j.detail.outputs ?? null })),
+      costEur: j.cost_eur, harvestSeason: j.harvest_season, maturity: j.attributes?.maturity ?? null, blockedReason: j.blocked_reason, cultivar: j.detail.cultivar ?? null, category: j.detail.category ?? null, outputs: j.detail.outputs ?? null })),
     notes: ['Le olive conferite entrano in coda automaticamente secondo la politica della sede: mensa → crivellatrice e vasche, olio → frantoio e inox.', 'La capienza d’uscita è prenotata all’ingresso: nessun deposito fresco implicito.'],
   };
 }
@@ -367,14 +382,14 @@ registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoi
   availability: async (q, companyId, districtId, lot) => {
     const sites = await many<SiteRow & { cr: string; fr: string }>(q, `SELECT s.id, s.world_id, s.company_id, s.district_id, s.tenure, s.status, s.production_level, s.intake_policy, s.oil_filter,
         (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status <> 'retired')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'FR' AND a.status <> 'retired')::text AS fr
-      FROM ind_sites s WHERE s.company_id = $1 AND s.status = 'active' ORDER BY s.is_hq DESC, s.acquired_at`, [companyId]);
+      FROM ind_sites s WHERE s.company_id = $1 AND s.status = 'active' ORDER BY s.is_hq DESC, s.acquired_at, s.id`, [companyId]);
     if (!sites.length) return { status: 'unavailable', reason: 'Nessuno stabilimento attivo: acquista, affitta o costruisci una sede (OE-016)' };
     const local = sites.filter((s) => s.district_id === districtId);
     if (!local.length) return { status: 'unavailable', reason: 'Stabilimento in un altro distretto: trasporto non quotabile senza matrice delle distanze (logistics.distance_matrix_km)' };
     const cat = lot?.category;
-    const fit = local.find((s) => (cat ? routeOf(s, cat) === 'cr' ? s.cr !== '0' : routeOf(s, cat) === 'fr' ? s.fr !== '0' : false : s.cr !== '0' || s.fr !== '0'));
-    if (!fit) return { status: 'unavailable', reason: cat && calibreGroup(cat) ? 'Serve una crivellatrice (CR) nella sede e la politica d’ingresso mensa' : 'Serve un frantoio (FR) nella sede e la politica d’ingresso olio' };
-    return { status: 'available', reason: null, locationId: await intakeLocation(q, fit), siteId: fit.id };
+    const eligible = local.filter((s) => !lot?.excludeSiteIds?.includes(s.id) && (!lot?.preferredSiteId || lot.preferredSiteId===s.id) && (cat ? routeOf(s, cat) === 'cr' ? s.cr !== '0' : routeOf(s, cat) === 'fr' ? s.fr !== '0' : false : s.cr !== '0' || s.fr !== '0'));
+    for (const fit of eligible) {const locationId=await intakeLocation(q,fit);if(locationId)return {status:'available',reason:null,locationId,siteId:fit.id};}
+    return { status: 'unavailable', reason: cat && calibreGroup(cat) ? 'Serve una crivellatrice (CR) nella sede e la politica d’ingresso mensa' : 'Serve un frantoio (FR) nella sede e la politica d’ingresso olio' };
   },
   onDelivered: async (tx, lotId, at, av) => {
     const s = await one<SiteRow>(tx, 'SELECT id, world_id, company_id, district_id, tenure, status, production_level, intake_policy, oil_filter FROM ind_sites WHERE id = $1', [av.siteId]);
@@ -383,7 +398,13 @@ registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoi
 
 // ------------------------------------------------------------------------------------------------ OE-062 / OE-063 vasche e campagne
 async function tankLots(q: Queryable, loc: string) {
-  return many<FreshLot & { product_code: string }>(q, `SELECT ${FRESH_COLS}, product_code FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 ORDER BY produced_at, id`, [loc]);
+  return many<FreshLot & { product_code: string; expires_at: Date | null }>(q, `SELECT ${FRESH_COLS}, product_code, expires_at FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 ORDER BY produced_at, id`, [loc]);
+}
+// A campaign may only select tanks whose entire contents are compatible and unreserved.
+function tankCampaignMethods(w: WorldV3522, t: Tank, lots: Awaited<ReturnType<typeof tankLots>>, season: number, pendingKg: number) {
+  if (t.asset_status !== 'active' || t.status !== 'filling' || !t.cultivar || !t.maturity || pendingKg > 0 || (t.campaign_season ?? 0) >= season || !lots.length) return [];
+  if (lots.some(l => l.product_code !== 'FRESH_OLIVES' || D(l.reserved_quantity).gt(0))) return [];
+  return TABLE_METHODS.filter(method => lots.every(l => campaignBlock(w.reg, { method, cultivar: t.cultivar!, maturity: t.maturity as TableMaturity, tech: l.attributes.tech }) === null));
 }
 export async function siloMatrix(q: Queryable, worldId: string, companyId: string, siteId: string, now: Date) {
   const s = await site(q, worldId, companyId, siteId); const w = await loadWorldV3522(q, worldId);
@@ -398,10 +419,15 @@ export async function siloMatrix(q: Queryable, worldId: string, companyId: strin
     const lots = await tankLots(q, t.location_id);
     const pending = await one<{ r: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS r FROM ind_space_reservations WHERE location_id = $1 AND state = 'active'`, [t.location_id]);
     const kg = lots.reduce((a, l) => a + Number(l.quantity), 0);
+    const availableKg = t.status === 'maturing' ? 0 : lots.reduce((a, l) => a + (l.attributes.wip || (l.expires_at && l.expires_at <= now) ? 0 : Math.max(0, Number(l.quantity) - Number(l.reserved_quantity))), 0);
+    const compatibleMethods = tankCampaignMethods(w, t, lots, season, Number(pending.r));
     const state = t.asset_status === 'end_of_life' ? 'fine vita (solo travaso)' : t.status === 'empty' ? 'vuoto' : t.status === 'maturing' ? 'in maturazione' : t.status === 'mature' ? 'maturo' : Number(pending.r) > 0 ? 'in riempimento · fresche, decadimento attivo' : (t.campaign_season ?? 0) >= season ? 'campagna già svolta' : 'crivellate in attesa · decadimento attivo fino all’avvio';
-    out.push({ locationId: t.location_id, ord: t.ord, cultivar: t.cultivar, calibre: t.calibre, maturity: t.maturity, status: t.status, state, capacityKg: Number(t.capacity), kg, pendingKg: Number(pending.r), campaignSeason: t.campaign_season,
-      lots: lots.map((l) => ({ id: l.id, product: l.product_code, category: l.category_code, kg: Number(l.quantity), bookValueEur: D(l.book_value).toFixed(2), q: l.product_code === TABLE_PRODUCT ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.last_quality_at.getTime()) / H_MS) : decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now),
-        method: l.product_code === TABLE_PRODUCT ? (l.attributes.method ?? null) : null, product_name: l.attributes.product ?? null, wip: !!l.attributes.wip, expiresAt: (l as unknown as { expires_at?: Date }).expires_at ?? null })) });
+    const quality = (l: typeof lots[number]) => l.product_code === TABLE_PRODUCT ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.last_quality_at.getTime()) / H_MS) : decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now);
+    const groups = operationalGroups(lots.map(l => ({ id: l.id, key: [t.location_id, l.product_code, l.category_code, l.cultivar_code, l.harvest_season ?? l.id, l.attributes.calibre ?? t.calibre, l.attributes.maturity ?? l.id, l.attributes.tech ?? l.id, l.attributes.method ?? null, l.attributes.product ?? null, l.attributes.districtId ?? null, l.attributes.treatedAt ?? null, l.attributes.origin ?? null, l.decay_per_hour, !!l.attributes.wip, l.expires_at, D(l.reserved_quantity).gt(0)], quantity: l.quantity,
+      available: t.status === 'maturing' || l.attributes.wip || (l.expires_at && l.expires_at <= now) ? '0' : D(l.quantity).minus(l.reserved_quantity).toFixed(6), value: l.book_value, quality: quality(l) })));
+    out.push({ groups, locationId: t.location_id, ord: t.ord, cultivar: t.cultivar, calibre: t.calibre, maturity: t.maturity, status: t.status, state, capacityKg: Number(t.capacity), kg, availableKg, compatibleMethods, pendingKg: Number(pending.r), campaignSeason: t.campaign_season,
+      lots: lots.map((l) => ({ id: l.id, product: l.product_code, category: l.category_code, kg: Number(l.quantity), availableKg: t.status === 'maturing' || l.attributes.wip || (l.expires_at && l.expires_at <= now) ? 0 : Math.max(0, Number(l.quantity) - Number(l.reserved_quantity)), bookValueEur: D(l.book_value).toFixed(2), q: l.product_code === TABLE_PRODUCT ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - l.last_quality_at.getTime()) / H_MS) : decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now),
+        method: l.product_code === TABLE_PRODUCT ? (l.attributes.method ?? null) : null, product_name: l.attributes.product ?? null, wip: !!l.attributes.wip, expiresAt: l.expires_at?.toISOString() ?? null, harvestSeason: l.harvest_season })) });
   }
   return { siteId: s.id, seasonNo: season, tanks: out, methods: TABLE_METHODS.map((m) => ({ method: m, ...methodCfg(w.reg, m) })), recipePaths: w.reg.param<Record<string, Record<string, string[]>>>('mensa.recipe_paths') };
 }
@@ -410,17 +436,26 @@ async function campaignPlan(q: Queryable, w: WorldV3522, s: SiteRow, r: Campaign
   const season = seasonPosition(w.clock, w.epoch, now).season;
   const tanks = (await siloTanks(q, s.id, lock)).filter((t) => t.asset_status === 'active' && t.status === 'filling' && t.cultivar === r.cultivar && t.calibre === r.calibre && (t.campaign_season ?? 0) < season);
   const ready = [];
+  const incompatibleReasons = new Set<string>();
   for (const t of tanks) {
     const pend = await one<{ r: string }>(q, `SELECT coalesce(sum(quantity),0)::text AS r FROM ind_space_reservations WHERE location_id = $1 AND state = 'active'`, [t.location_id]);
     if (Number(pend.r) > 0) continue; // ancora in riempimento: coda CR non esaurita per questa vasca
     const lots = await tankLots(q, t.location_id);
     const kg = lots.reduce((a, l) => a.plus(l.quantity), D(0));
-    if (kg.gt(0)) ready.push({ t, lots, kg });
+    if (!kg.gt(0)) continue;
+    if (tankCampaignMethods(w, t, lots, season, Number(pend.r)).some(m => m === r.method)) {
+      ready.push({ t, lots, kg });
+    } else if (t.cultivar && t.maturity && lots.every(l => l.product_code === 'FRESH_OLIVES' && D(l.reserved_quantity).eq(0))) {
+      // Vasca pronta, ma metodo incompatibile: mostra il motivo del motore, senza allentare alcuna guardia.
+      for (const l of lots) {
+        const reason = campaignBlock(w.reg, { method: r.method, cultivar: t.cultivar, maturity: t.maturity as TableMaturity, tech: l.attributes.tech });
+        if (reason) incompatibleReasons.add(reason);
+      }
+    }
   }
   const chosen = ready.slice(0, Math.max(0, Math.floor(r.tankCount)));
   const maturity = (chosen[0]?.t.maturity ?? tanks[0]?.maturity ?? 'green') as TableMaturity;
-  const blocked = campaignBlock(w.reg, { method: r.method, cultivar: r.cultivar, maturity, tech: chosen[0]?.lots[0]?.attributes.tech })
-    ?? (chosen.length === 0 ? 'Nessuna vasca compatibile pronta (piena, senza riempimenti in corso, senza campagna nell’annata)' : chosen.length < r.tankCount ? `Solo ${chosen.length} vasche compatibili pronte` : null);
+  const blocked = chosen.length === 0 ? ([...incompatibleReasons].join('; ') || 'Nessuna vasca pronta e compatibile con il metodo scelto (maturazione, cultivar, tecnologia e riserve)') : chosen.length < r.tankCount ? `Solo ${chosen.length} vasche compatibili pronte` : null;
   const kg = chosen.reduce((a, c) => a.plus(c.kg), D(0));
   return { season, chosen, available: ready.length, maturity, blocked, quote: kg.gt(0) ? campaignQuote(w.reg, r.method, kg) : null };
 }
@@ -467,21 +502,47 @@ export async function completeCampaign(tx: Tx, campaignId: string, at: Date): Pr
   await consumeCashReservation(tx, c.company_id, 'ind_campaign', c.id, c.cost_eur);
   await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'process', effectiveAt: at, description: `Campagna di maturazione ${c.method} (capitalizzata)`, lines: [{ accountCode: INVENTORY_ACCOUNT, debit: c.cost_eur }, { accountCode: ACCOUNT.CASH, credit: c.cost_eur }] });
   const expires = new Date(at.getTime() + cfg.expiry_month * w.clock.monthRealH.toNumber() * H_MS);
-  for (const loc of c.tank_ids) {
-    for (const l of await many<FreshLot>(tx, `SELECT ${FRESH_COLS} FROM inventory_lots l WHERE location_id = $1 AND status = 'available' AND quantity > 0 AND EXISTS (SELECT 1 FROM inventory_reservations r WHERE r.lot_id = l.id AND r.source_id = $2 AND r.state = 'active') ORDER BY id`, [loc, c.id])) {
-      const r = await consumeReservedLot(tx, { companyId: c.company_id, lotId: l.id, sourceType: 'ind_campaign', sourceId: c.id, quantity: l.quantity, eventId: ev, at });
-      const share = D(l.quantity).div(c.kg);
-      const value = D(r.value).plus(D(c.cost_eur).times(share)).toDecimalPlaces(4);
-      const outKg = D(l.quantity).times(cfg.yield);
-      const q0 = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, c.started_at);
-      const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes)
-        VALUES ($1,$2,$3,'${TABLE_PRODUCT}',$4,'kg',$5,$6,$7,$8,0,$8,$9,$10,$11,$12) RETURNING id`,
-        [c.world_id, c.company_id, loc, c.method, outKg.toFixed(6), value.toString(), q0.toFixed(4), at, expires, l.cultivar_code, l.harvest_season,
-          JSON.stringify({ method: c.method, product: 'intere', calibre: l.attributes.calibre, maturity: l.attributes.maturity, qSnapshot: q0, treatedAt: at.toISOString(), wip: c.method === 'CA', campaignId: c.id, wasteKg: D(l.quantity).minus(outKg).toNumber() })]);
-      await produced(tx, c, lot.id, outKg.toFixed(6), value, q0, ev, at, l.id, 'kg');
-    }
-    await tx.query(`UPDATE ind_silo_tanks SET status = 'mature' WHERE location_id = $1`, [loc]);
+  // Prepare all inputs before changing stock, and distribute the cost exactly to 4 decimal places.
+  const inputs = await many<FreshLot & { origin_region_id: string | null; ext_cost_eur: string; ext_unit_eur: string }>(tx,
+    `SELECT ${FRESH_COLS}, origin_region_id, ext_cost_eur::text, ext_unit_eur::text FROM inventory_lots l
+     WHERE location_id = ANY($1::uuid[]) AND company_id = $2 AND status = 'available' AND quantity > 0
+       AND EXISTS (SELECT 1 FROM inventory_reservations r WHERE r.lot_id = l.id AND r.source_id = $3 AND r.state = 'active')
+     ORDER BY location_id,id FOR UPDATE OF l`, [c.tank_ids, c.company_id, c.id]);
+  if (!inputs.length || !inputs.reduce((sum,l)=>sum.plus(l.quantity),D(0)).eq(c.kg)) throw new Error('Campagna: riserve non quadrate');
+  type Component = { l: typeof inputs[number]; kg: Decimal; value: Decimal; q0: number; waste: Decimal };
+  const groups = new Map<string, Component[]>();
+  let allocated = D(0); let cumulativeKg = D(0); let allocatedOutput = D(0);
+  for (const [index,l] of inputs.entries()) {
+    const r = await consumeReservedLot(tx, { companyId: c.company_id, lotId: l.id, sourceType: 'ind_campaign', sourceId: c.id, quantity: l.quantity, eventId: ev, at });
+    // Ripartizione cumulativa: anche migliaia di lotti non generano differenze di arrotondamento.
+    cumulativeKg = cumulativeKg.plus(l.quantity);
+    const cumulative = index === inputs.length - 1 ? D(c.cost_eur) : D(c.cost_eur).times(cumulativeKg).div(c.kg).toDecimalPlaces(4);
+    const value = D(r.value).plus(cumulative.minus(allocated)); allocated = cumulative;
+    const cumulativeOutput = cumulativeKg.times(cfg.yield).toDecimalPlaces(6);
+    const kg = cumulativeOutput.minus(allocatedOutput); allocatedOutput = cumulativeOutput;
+    const q0 = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, c.started_at);
+    if (kg.lte(0)) throw new Error('Campagna: output inferiore alla precisione del magazzino');
+    // Accorpamento fisico limitato alle nuove produzioni realmente equivalenti. Per merci esterne o metadati incompleti resta il percorso precedente.
+    const key = campaignConsolidationKey({lotId:l.id,locationId:l.location_id,cultivar:l.cultivar_code,harvestSeason:l.harvest_season,category:l.category_code,originRegionId:l.origin_region_id,method:c.method,qSnapshot:q0,extCost:l.ext_cost_eur,extUnitCost:l.ext_unit_eur,attributes:l.attributes});
+    const members = groups.get(key) ?? []; members.push({l,kg,value,q0,waste:D(l.quantity).minus(kg)}); groups.set(key,members);
   }
+  for (const members of groups.values()) {
+    const first = members[0]!; const l=first.l; const kg=members.reduce((sum,m)=>sum.plus(m.kg),D(0)); const value=members.reduce((sum,m)=>sum.plus(m.value),D(0));
+    const waste=members.reduce((sum,m)=>sum.plus(m.waste),D(0));
+    const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes, origin_region_id)
+      VALUES ($1,$2,$3,'${TABLE_PRODUCT}',$4,'kg',$5,$6,$7,$8,0,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [c.world_id,c.company_id,l.location_id,c.method,kg.toFixed(6),value.toFixed(4),first.q0.toFixed(4),at,expires,l.cultivar_code,l.harvest_season,
+        JSON.stringify({method:c.method, product:'intere',calibre:l.attributes.calibre,maturity:l.attributes.maturity,tech:l.attributes.tech,districtId:l.attributes.districtId,qSnapshot:first.q0,treatedAt:at.toISOString(),wip:c.method==='CA',campaignId:c.id,wasteKg:waste.toNumber(),...(members.length>1 ? {consolidated:true,componentCount:members.length,campaignComponents:members.map(m=>({lotId:m.l.id,inputKg:m.l.quantity,outputKg:m.kg.toFixed(6),bookValueEur:m.value.toFixed(4)}))} : {})}),l.origin_region_id]);
+    if (members.length === 1) {
+      await produced(tx,c,lot.id,kg.toFixed(6),value,first.q0,ev,at,l.id,'kg');
+    } else {
+      // Una sola produzione contabile. Conserva la convenzione di lineage delle trasformazioni: quota di output per genitore; la massa di input effettiva è nei componenti.
+      await tx.query(`INSERT INTO stock_movements(world_id,company_id,event_id,lot_id,movement_type,quantity,value,quality_at,created_at)
+        VALUES ($1,$2,$3,$4,'produce',$5,$6,$7,$8)`,[c.world_id,c.company_id,ev,lot.id,kg.toFixed(6),value.toFixed(4),first.q0.toFixed(4),at]);
+      for (const m of members) await tx.query(`INSERT INTO lot_lineage(parent_lot_id,child_lot_id,consumed_quantity,unit) VALUES ($1,$2,$3,'kg')`,[m.l.id,lot.id,m.kg.toFixed(6)]);
+    }
+  }
+  for (const loc of c.tank_ids) await tx.query(`UPDATE ind_silo_tanks SET status = 'mature' WHERE location_id = $1`, [loc]);
   await tx.query(`UPDATE ind_campaigns SET status = 'completed' WHERE id = $1`, [c.id]);
   return true;
 }

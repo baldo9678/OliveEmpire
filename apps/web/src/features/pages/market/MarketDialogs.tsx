@@ -1,7 +1,9 @@
+import { addSelection } from '../../../ui/operational-selection';
 import { useRef, useState } from 'react';
 import { AssetCard, ConfirmDialog, LoadingState, LockedAction, LotDetail, Money, ProgressTimer, QuoteSummary } from '../../../ui/components';
 import { Banner, Button } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
+import { maxStepQuantity } from '../../../ui/operational-quantity';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 
@@ -34,40 +36,61 @@ export function NpcOlivesDialog({ onClose, returnFocusRef }: { onClose: () => vo
 }
 
 // ------------------------------------------------------------------------------------------------ OE-075
-interface SellableLot { id: string; product: string; cultivar: string | null; harvestSeason: number | null; unit: string; formatLabel: string | null; method: string | null; district: string | null; free: number; q: number; cls: string | null; unitKind: string; step: number; maxQty: number; unitLabel: string; stepLabel: string; bookValueEur: string }
+interface SellableLot { id: string; category:string;productKind:string|null;formatId:string|null;product: string; cultivar: string | null; harvestSeason: number | null; unit: string; formatLabel: string | null; method: string | null; district: string | null; free: number; q: number; cls: string | null; unitKind: string; step: number; maxQty: number; unitLabel: string; stepLabel: string; bookValueEur: string }
 interface ListingPv { lot: { id: string; quantity: number; free: number; q: number; cls: string | null; unit: string }; unit: { kind: string; step: number; maxQty: number; unitLabel: string; stepLabel: string } | null; value: { goodsEur: string; feeRate: number; feeEur: string } | null; blocked: string[]; rules: string[] }
 const lotLabel = (l: SellableLot) => `${PRODUCT[l.product] ?? l.product}${l.cultivar ? ` ${l.cultivar}` : ''}${l.cls ? ` ${l.cls}` : ''}${l.method ? ` ${l.method}` : ''}${l.formatLabel ? ` · ${l.formatLabel}` : ''} · ${fmt(l.free, 0)} ${unitOf(l.unit)}`;
-export function PublishListingDialog({ onClose, onDone, returnFocusRef }: { onClose: () => void; onDone: () => void; returnFocusRef: FocusRef }) {
+export function PublishListingDialog({ onClose, onDone, returnFocusRef, initialLotId }: { initialLotId?: string; onClose: () => void; onDone: () => void; returnFocusRef: FocusRef }) {
   const lots = useApi<{ lots: SellableLot[] }>('/market/p2p/sellable-lots');
-  const [lotId, setLotId] = useState(''); const [qty, setQty] = useState(''); const [price, setPrice] = useState(''); const [terms, setTerms] = useState<'ceded' | 'returnable'>('returnable');
+  const [lotId, setLotId] = useState(initialLotId ?? ''); const [qty, setQty] = useState(''); const [price, setPrice] = useState(''); const [terms, setTerms] = useState<'ceded' | 'returnable'>('returnable');
   const [pv, setPv] = useState<ListingPv | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [done, setDone] = useState<string | null>(null);
   const keyFor = useIntentKey('listing');
+  const [quoting,setQuoting]=useState(false); const quoteLock=useRef(false);
+  const [groupIds,setGroupIds]=useState<string[]>([]);
+  const [batchPv,setBatchPv]=useState<{quote:{token:string;goodsEur:string;feeEur:string;netEur:string;rows:Array<{lotId:string;quantity:number;unit:string}>}}|null>(null);
+  const quoteRevision=useRef(0);
   const lot = lots.data?.lots.find((l) => l.id === lotId) ?? null;
   const body = () => ({ lotId, quantity: Number(qty), unitPriceEur: Number(price).toFixed(4), ...(lot?.unitKind === 'bulk_container' ? { containerTerms: terms } : {}) });
-  const reset = () => { setPv(null); setDone(null); };
-  async function preview() { setErr(null); try { setPv(await post<ListingPv>('/market/p2p/listings/preview', body())); } catch (e) { setErr(msgOf(e, 'Anteprima non disponibile')); } }
+  const candidates=(lots.data?.lots??[]).filter(l=>lot && l.id!==lot.id && l.product===lot.product && l.category===lot.category && l.productKind===lot.productKind && l.formatId===lot.formatId && l.cultivar===lot.cultivar && l.harvestSeason===lot.harvestSeason && l.unitKind===lot.unitKind && l.unit===lot.unit && l.cls===lot.cls && l.method===lot.method && l.formatLabel===lot.formatLabel && l.district===lot.district && l.maxQty>0);
+  const requests=(quantity=qty)=>{const selected=candidates.filter(l=>groupIds.includes(l.id));if(selected.length!==groupIds.length)throw new Error('Selezione cambiata: aggiorna i lotti');return [{...body(),quantity:Number(quantity)},...selected.map(l=>({lotId:l.id,quantity:l.maxQty,unitPriceEur:Number(price).toFixed(4),...(l.unitKind==='bulk_container'?{containerTerms:terms}:{})}))];};
+  const reset = () => { quoteRevision.current++;setPv(null);setBatchPv(null);setDone(null);setErr(null); };
+  async function preview(quantity=qty) { if(quoteLock.current||busy||done)return;quoteLock.current=true;setQuoting(true);const rev=++quoteRevision.current;setErr(null);setPv(null);setBatchPv(null);try {
+    if(groupIds.length){const q=await post<NonNullable<typeof batchPv>>('/market/p2p/listings/batch/preview',{requests:requests(quantity)});if(rev===quoteRevision.current)setBatchPv(q);}
+    else{const q=await post<ListingPv>('/market/p2p/listings/preview',{...body(),quantity:Number(quantity)});if(rev===quoteRevision.current)setPv(q);}
+  } catch (e) { if(rev===quoteRevision.current)setErr(msgOf(e, 'Anteprima non disponibile')); } finally {quoteLock.current=false;setQuoting(false);} }
+  const maxQty=lot?maxStepQuantity(Math.min(lot.free,lot.maxQty),lot.step):'0';
+  function useMaximum(){if(busy||quoting||done||!(Number(maxQty)>0))return;setQty(maxQty);reset();if(Number(price)>0)void preview(maxQty);}
   async function publish() {
+    if (busy || quoting || quoteLock.current || done || (groupIds.length ? !batchPv : !pv || pv.blocked.length)) return;
     setBusy(true); setErr(null);
-    try { await post('/market/p2p/listings', body(), { 'Idempotency-Key': keyFor(JSON.stringify(body())) }); setDone('Inserzione pubblicata: la quantità resta riservata nel deposito fino a vendita o ritiro.'); onDone(); }
+    try { if(groupIds.length){if(!batchPv)return;const req={requests:requests(),expectedToken:batchPv.quote.token};await post('/market/p2p/listings/batch',req,{'Idempotency-Key':keyFor(JSON.stringify(req))});setDone('Inserzioni pubblicate insieme; le quantità restano riservate nei rispettivi lotti.');}
+    else{await post('/market/p2p/listings', body(), { 'Idempotency-Key': keyFor(JSON.stringify(body())) });setDone('Inserzione pubblicata: la quantità resta riservata nel deposito fino a vendita o ritiro.');}onDone(); }
     catch (e) { setErr(msgOf(e, 'Pubblicazione non riuscita')); } finally { setBusy(false); }
   }
   return (
     <ConfirmDialog open title="Pubblica inserzione P2P" object="Lotto, quantità e prezzo unitario libero" confirmLabel={done ? 'Pubblicata' : 'Pubblica'} cancelLabel="Chiudi" submitting={busy} onConfirm={() => void publish()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={done ? done : !pv ? 'Calcola l’anteprima' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
+      confirmDisabledReason={done ? done : quoting ? 'Anteprima in corso' : groupIds.length ? (!batchPv?'Calcola l’anteprima cumulativa':undefined) : !pv ? 'Calcola l’anteprima' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
       summary={<div className="oe-stack">
         {!lots.data ? <LoadingState label="Carico i lotti vendibili" /> : !lots.data.lots.length
           ? <Banner tone="info">Nessun lotto vendibile: olive fresche nel deposito di campo, olio in fusti/IBC pieni, confezionato su pallet interi o packaging.</Banner>
-          : <label className="oe-field">Lotto<select value={lotId} onChange={(e) => { setLotId(e.target.value); const l = lots.data!.lots.find((x) => x.id === e.target.value); setQty(l ? String(l.unitKind === 'fresh' || l.unitKind === 'packaging' ? Math.min(l.free, 1000) : l.step) : ''); reset(); }}>
+          : <label className="oe-field">Lotto<select disabled={busy||quoting||!!done} value={lotId} onChange={(e) => { setLotId(e.target.value); setGroupIds([]); const l = lots.data!.lots.find((x) => x.id === e.target.value); setQty(l ? String(l.unitKind === 'fresh' || l.unitKind === 'packaging' ? Math.min(l.free, 1000) : l.step) : ''); reset(); }}>
               <option value="">Scegli un lotto</option>{lots.data.lots.map((l) => <option key={l.id} value={l.id}>{lotLabel(l)}</option>)}</select></label>}
+        {initialLotId && lotId===initialLotId && lots.data && !lot ? <Banner tone="warning">Il lotto indicato non risulta vendibile. Nessuna sostituzione automatica: scegli esplicitamente un altro lotto.</Banner>:null}
         {lot ? <>
           <LotDetail lot={{ sku: lotLabel(lot), quantity: String(lot.free), unit: lot.unit === 'unit' ? 'pz' : lot.unit, costHistorical: lot.bookValueEur, season: lot.harvestSeason, location: lot.district }} />
           <p className="oe-meta">Unità vendibile: {lot.stepLabel}; qualità attuale {fmt(lot.q, 1)} (dal lotto, non modificabile).</p>
-          <label className="oe-field">Quantità ({unitOf(lot.unit)})<input type="number" min={lot.step} step={lot.unitKind === 'fresh' || lot.unitKind === 'packaging' ? 1 : lot.step} value={qty} onChange={(e) => { setQty(e.target.value); reset(); }} /></label>
-          <label className="oe-field">Prezzo unitario (€/{unitOf(lot.unit)})<input type="number" min={0.0001} step={0.0001} value={price} onChange={(e) => { setPrice(e.target.value); reset(); }} /></label>
-          {lot.unitKind === 'bulk_container' ? <label className="oe-field">Contenitore<select value={terms} onChange={(e) => { setTerms(e.target.value as 'ceded' | 'returnable'); reset(); }}><option value="returnable">a rendere (resta tuo)</option><option value="ceded">ceduto con la merce</option></select></label> : null}
-          <div><Button variant="secondary" onClick={() => void preview()} {...(!price ? { disabledReason: 'Indica il prezzo' } : {})}>Calcola anteprima</Button></div>
+          <label className="oe-field">Quantità ({unitOf(lot.unit)})<input type="number" disabled={busy||quoting||!!done} min={lot.step} step={lot.unitKind === 'fresh' || lot.unitKind === 'packaging' ? 1 : lot.step} value={qty} onChange={(e) => { setQty(e.target.value); reset(); }} /></label>
+          <Button variant="secondary" onClick={useMaximum} disabledReason={busy||quoting||done||!(Number(maxQty)>0)?"MAX non disponibile":undefined}>MAX scorte</Button>
+          <label className="oe-field">Prezzo unitario (€/{unitOf(lot.unit)})<input type="number" disabled={busy||quoting||!!done} min={0.0001} step={0.0001} value={price} onChange={(e) => { setPrice(e.target.value); reset(); }} /></label>
+          {lot.unitKind === 'bulk_container' ? <label className="oe-field">Contenitore<select disabled={busy||quoting||!!done} value={terms} onChange={(e) => { setTerms(e.target.value as 'ceded' | 'returnable'); reset(); }}><option value="returnable">a rendere (resta tuo)</option><option value="ceded">ceduto con la merce</option></select></label> : null}
+          {candidates.length?<details><summary>Pubblica altri lotti insieme ({groupIds.length} selezionati)</summary>
+            <p className="oe-meta">Ogni lotto aggiuntivo viene offerto al massimo vendibile e allo stesso prezzo unitario. Le inserzioni restano distinte.</p>
+            <Button variant="secondary" {...(busy||quoting||done?{disabledReason:"Operazione in corso"}:{})} onClick={()=>{setGroupIds(old=>addSelection(old,candidates.map(l=>l.id),199));reset();}}>Seleziona fino a 199</Button><Button variant="secondary" disabledReason={busy||quoting||done?"Operazione non disponibile":undefined} onClick={()=>{setGroupIds([]);reset();}}>Deseleziona tutti</Button>
+            {candidates.map(l=><label key={l.id} className="oe-field"><span><input type="checkbox" disabled={busy||quoting||!!done||(!groupIds.includes(l.id)&&groupIds.length>=199)} checked={groupIds.includes(l.id)} onChange={e=>{setGroupIds(old=>e.target.checked?addSelection(old,[l.id],199):old.filter(id=>id!==l.id));reset();}}/> {lotLabel(l)} · MAX {fmt(l.maxQty,2)}</span></label>)}
+          </details>:null}
+          <div><Button variant="secondary" onClick={() => void preview()} {...(!(Number(price)>0)||!(Number(qty)>0)||busy||quoting||done ? { disabledReason: 'Indica il prezzo o attendi la conferma' } : {})}>Calcola anteprima</Button></div>
         </> : null}
         {err ? <Banner tone="warning">{err}</Banner> : null}
+        {batchPv?<QuoteSummary state="ready" lines={[{label:'Inserzioni',quantity:String(batchPv.quote.rows.length),unit:'lotti'},{label:'Valore lordo',amount:batchPv.quote.goodsEur},{label:'Commissione',amount:batchPv.quote.feeEur},{label:'Netto potenziale',amount:batchPv.quote.netEur}]} warnings={['Non è un ricavo già realizzato: le offerte restano distinte e la merce riservata.']} />:null}
         {pv?.value ? <QuoteSummary state="ready" lines={[{ label: 'Valore dell’offerta', amount: pv.value.goodsEur }, { label: `Commissione merci ${fmt(pv.value.feeRate * 100, 1)}%`, amount: pv.value.feeEur }]} warnings={pv.rules} /> : null}
         {pv?.blocked.length ? <Banner tone="warning">{pv.blocked.join(' · ')}</Banner> : null}
         {done ? <Banner tone="info">{done}</Banner> : null}
@@ -82,22 +105,36 @@ export function BuyListingDialog({ l, sites, onClose, onDone, returnFocusRef }: 
   const [qty, setQty] = useState(String(l.kind === 'fresh' || l.kind === 'packaging' ? Math.min(l.remainingQty, 1000) : l.stepQty)); const [site, setSite] = useState(sites[0]?.id ?? '');
   const [q, setQ] = useState<Quote | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [done, setDone] = useState<string | null>(null);
   const { refresh } = useSession(); const keyFor = useIntentKey('buy');
+  const [quoting, setQuoting] = useState(false); const quoteLock = useRef(false);
+  const maxQty = maxStepQuantity(l.remainingQty, l.stepQty);
   const body = () => ({ quantity: Number(qty), destSiteId: site });
-  async function quote() { setErr(null); setDone(null); try { setQ(await post<Quote>(`/market/p2p/listings/${l.id}/quote`, body())); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
+  async function quote(quantity = qty) {
+    if (quoteLock.current || busy || done || !site) return;
+    quoteLock.current = true; setQuoting(true); setErr(null); setQ(null);
+    try { setQ(await post<Quote>(`/market/p2p/listings/${l.id}/quote`, { ...body(), quantity: Number(quantity) })); }
+    catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); }
+    finally { quoteLock.current = false; setQuoting(false); }
+  }
+  function useMaximum() {
+    if (busy || quoting || done || !(Number(maxQty) > 0)) return;
+    setQty(maxQty); setQ(null); setErr(null);
+    if (site) void quote(maxQty);
+  }
   async function buy() {
-    if (!q?.totalEur) return; setBusy(true); setErr(null);
+    if (busy || quoting || done || !q?.totalEur || !q.freight.available || q.blocked.length) return; setBusy(true); setErr(null);
     try { await post(`/market/p2p/listings/${l.id}/buy`, { ...body(), expectedTotalEur: q.totalEur }, { 'Idempotency-Key': keyFor(JSON.stringify(body()) + q.totalEur) }); await refresh(); setDone('Acquisto confermato: merce, liquidità e spazio riservati; spedizione automatica.'); onDone(); }
     catch (e) { setErr(msgOf(e, 'Acquisto non riuscito')); if (e instanceof ApiError && e.code === 'QUOTE_EXPIRED') setQ(null); } finally { setBusy(false); }
   }
   const ready = q && q.freight.available && q.totalEur && !q.blocked.length;
   return (
     <ConfirmDialog open title="Conferma acquisto P2P" object={`${l.label} · venditore ${l.seller}`} confirmLabel={done ? 'Confermato' : 'Conferma acquisto'} cancelLabel="Chiudi" submitting={busy} onConfirm={() => void buy()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={done ? done : !q ? 'Calcola il preventivo' : !ready ? (q.freight.reason ?? q.blocked.map((b) => b.message).join('; ')) || 'Preventivo non disponibile' : undefined}
+      confirmDisabledReason={done ? done : quoting ? 'Preventivo in corso' : !q ? 'Calcola il preventivo' : !ready ? (q.freight.reason ?? q.blocked.map((b) => b.message).join('; ')) || 'Preventivo non disponibile' : undefined}
       summary={<div className="oe-stack">
         <p className="oe-meta">Residuo {fmt(l.remainingQty, 0)} {unitOf(l.unit)} · {formatDecimal(l.unitPriceEur)} €/{unitOf(l.unit)}{l.kind !== 'fresh' && l.kind !== 'packaging' ? ` · multipli di ${fmt(l.stepQty, 0)} ${unitOf(l.unit)}` : ''}</p>
-        <label className="oe-field">Quantità ({unitOf(l.unit)})<input type="number" min={l.stepQty} step={l.kind === 'fresh' || l.kind === 'packaging' ? 1 : l.stepQty} value={qty} onChange={(e) => { setQty(e.target.value); setQ(null); }} /></label>
-        <label className="oe-field">Sede di destinazione<select value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.length ? sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>) : <option value="">Nessuna sede</option>}</select></label>
-        <div><Button variant="secondary" onClick={() => void quote()} {...(!site ? { disabledReason: 'Serve una sede di destinazione' } : {})}>Calcola preventivo</Button></div>
+        <label className="oe-field">Quantità ({unitOf(l.unit)})<input disabled={busy || quoting || !!done} type="number" min={l.stepQty} step={l.kind === 'fresh' || l.kind === 'packaging' ? 1 : l.stepQty} value={qty} onChange={(e) => { setQty(e.target.value); setQ(null); }} /></label>
+        <div className="oe-row"><Button variant="secondary" onClick={useMaximum} disabledReason={busy || quoting || done || !(Number(maxQty) > 0) ? 'Nessuna quantità selezionabile o operazione in corso' : undefined}>MAX offerta</Button><span className="oe-meta">Disponibilità del venditore; il preventivo verifica spazio, trasporto e liquidità.</span></div>
+        <label className="oe-field">Sede di destinazione<select disabled={busy || quoting || !!done} value={site} onChange={(e) => { setSite(e.target.value); setQ(null); }}>{sites.length ? sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>) : <option value="">Nessuna sede</option>}</select></label>
+        <div><Button variant="secondary" onClick={() => void quote()} {...(!site || busy || quoting || done || !(Number(qty) > 0) ? { disabledReason: 'Indica sede e quantità, oppure attendi' } : {})}>Calcola preventivo</Button></div>
         {err ? <Banner tone="warning">{err}</Banner> : null}
         {q ? (q.freight.available && q.totalEur
           ? <QuoteSummary state="ready" lines={[{ label: 'Costo merce', amount: q.goodsEur }, { label: `Trasporto (${q.freight.basis ?? ''})`, amount: q.freight.eur ?? null }, { label: 'Totale', amount: q.totalEur }, { label: 'Residuo del venditore dopo l’acquisto', quantity: String(q.remainingAfter), unit: unitOf(l.unit) }]} warnings={q.rules} />

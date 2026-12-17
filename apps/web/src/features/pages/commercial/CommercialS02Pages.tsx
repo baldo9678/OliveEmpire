@@ -75,17 +75,108 @@ export function CrmPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
-interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null; freightEur?: string | null; freightNote?: string | null }
+interface Order { id: string; status: string; priority: number | null; customerType: string; district: string; channel: string; referenceKey: string; units: number; reservedUnits: number; plannedUnits:number; unplannedUnits:number; unitPriceEur: string; valueEur: string; qMin: number | null; dueAt: string; penaltyFractionNow: number; blockedReason: string | null; aggregationStatus: string | null; windowEndsAt: string | null; freightEur?: string | null; freightNote?: string | null }
 interface B2B { aggregation: { windowH: number }; receivables: { openEur: string; openCommissionEur: string; openNetExpectedEur: string; rows: Array<{ id: string; channel: string; amountEur: string; commissionRate: number | null; commissionEur: string | null; netExpectedEur: string | null; netCollectedEur: string | null; issuedAt: string; dueAt: string; status: string }> }; offers: Order[]; queue: Order[]; closed: Order[]; queueVersion: number; penalties: { tiers: Array<{ after_h: number; fraction: number }>; failure: number }; blocks: { offers: Block[]; dispatch: Block }; rules: string[] }
 const refLabel = (k: string) => k.split('|').join(' · ');
+
+// Patch 7 D: dalla commessa al preventivo industriale (nessuna produzione senza conferma).
+interface ProductionView {
+  status:string; requiredUnits:number; reservedUnits:number; plannedUnits:number; uncoveredUnits:number; unplannedUnits:number;
+  requiredNet:number; unit:string; deadlineAt:string; previewable:boolean; authorizable:boolean; higherPriorityUncovered:number; notes:string[];
+  candidates:Array<{siteId:string;district:string;hq:boolean;stockUnits:number;lotCount:number}>;
+  jobs:Array<{id:string;siteId:string;status:string;units:number;endAt:string|null;blockedReason:string|null}>;
+}
+interface ProductionQuote {
+  orderId:string;siteId:string;units:number;materials:Record<string,number>;contentEur:string;packagingEur:string;cashEur:string;totalEur:string;
+  grossOrderValueEur:string;contributionBeforeCommercialEur:string;estimatedReadyAt:string;deadlineAt:string;token:string;
+  rows:Array<{lotId:string;units:number;netQty:number;estimatedQ:number;queueH:number;durationH:number}>;notes:string[];
+}
+interface ProductionResult {created:boolean;quote:ProductionQuote;jobIds:string[]}
+function OrderProductionPanel({order,onDone,onClose}:{order:Order;onDone:()=>void;onClose:()=>void}) {
+  const path=`/commercial/b2b/orders/${order.id}/production`;
+  const v=useApi<ProductionView>(path);
+  const [selected,setSelected]=useState('');const [quantity,setQuantity]=useState<string|null>(null);
+  const [quote,setQuote]=useState<ProductionQuote|null>(null);const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState<{tone:'info'|'warning';text:string}|null>(null);
+  const key=useRef('');const inFlight=useRef(false);
+  if(!v.data) return <Card title="Produzione su commessa">{v.error?<ErrorState message={v.error.message} onRetry={v.reload}/>:<LoadingState label="Verifico il fabbisogno produttivo"/>}<Button variant="secondary" onClick={onClose}>Chiudi</Button></Card>;
+  const d=v.data;
+  const site=d.candidates.find(s=>s.siteId===selected)??d.candidates.find(s=>s.stockUnits>0)??d.candidates[0];
+  const units=Number(quantity??Math.min(d.unplannedUnits,site?.stockUnits??0));
+  const valid=!!site&&Number.isSafeInteger(units)&&units>0&&units<=Math.min(d.unplannedUnits,site.stockUnits);
+  const canCommit=!!quote&&quote.siteId===site?.siteId&&quote.units===units&&d.authorizable;
+  const invalidate=()=>{setQuote(null);key.current='';setMessage(null);};
+  async function preview() {
+    if(inFlight.current||!site||!valid||!d.previewable)return;
+    inFlight.current=true;setBusy(true);invalidate();
+    try {const r=await post<ProductionResult>(`${path}/preview`,{siteId:site.siteId,units});setQuote(r.quote);key.current=`order-production-${crypto.randomUUID()}`;}
+    catch(e){setMessage({tone:'warning',text:msgOf(e,'Preventivo non disponibile')});}finally{inFlight.current=false;setBusy(false);}
+  }
+  async function commit() {
+    if(inFlight.current||!canCommit||!quote||!key.current)return;
+    inFlight.current=true;setBusy(true);setMessage(null);
+    try {const r=await post<ProductionResult>(path,{siteId:quote.siteId,units:quote.units,expectedToken:quote.token},{'Idempotency-Key':key.current});setMessage({tone:'info',text:`${r.jobIds.length} lavori autorizzati (${r.quote.units} confezioni); l’output sarà assegnato dalla coda B2B.`});setQuote(null);key.current='';setQuantity(null);v.reload();onDone();}
+    catch(e){setMessage({tone:'warning',text:msgOf(e,'Autorizzazione non confermata: riprova con lo stesso preventivo o ricalcola')});}finally{inFlight.current=false;setBusy(false);}
+  }
+  return <Card title={`Produzione su commessa · ${refLabel(order.referenceKey)}`} actions={<Button variant="secondary" onClick={onClose} loading={busy}>Chiudi</Button>}>
+    <p className="oe-meta">Cliente: {order.customerType} · {order.district} · termine {when(d.deadlineAt)}</p>
+    <section className="oe-grid oe-grid--kpi">
+      <KPI label="Richiesto" value={{status:'available',value:`${fmt(d.requiredUnits)} pz`}}/>
+      <KPI label="Merce riservata" value={{status:'available',value:`${fmt(d.reservedUnits)} pz`}}/>
+      <KPI label="Lavori pianificati" value={{status:'available',value:`${fmt(d.plannedUnits)} pz`}}/>
+      <KPI label="Da pianificare" value={{status:'available',value:`${fmt(d.unplannedUnits)} pz`}}/>
+    </section>
+    <p>Fabbisogno netto ancora da pianificare: <strong>{fmt(d.requiredNet,2)} {d.unit}</strong>. Il pianificato non è scorta disponibile.</p>
+    {d.higherPriorityUncovered>0?<Banner tone="warning">Ordini precedenti della stessa referenza: {fmt(d.higherPriorityUncovered)} confezioni ancora non riservate. Il nuovo output potrebbe servire prima questi clienti.</Banner>:null}
+    {d.status==='offered'?<Banner tone="info">Puoi verificare la fattibilità prima di accettare. Per autorizzare la produzione devi accettare l’offerta e ricalcolare il preventivo.</Banner>:null}
+    {!d.candidates.length?<Banner tone="warning">Nessuna sede attiva nel distretto del cliente. Trasporto fuori distretto non definito (P0-09).</Banner>:<>
+      <div className="oe-row" style={{gap:12,flexWrap:'wrap'}}>
+        <label>Sede <select value={site?.siteId??''} disabled={busy} onChange={e=>{setSelected(e.target.value);setQuantity(null);invalidate();}}>{d.candidates.map(s=><option key={s.siteId} value={s.siteId}>{s.district}{s.hq?' · HQ':''} · {s.siteId.slice(0,8)} · {fmt(s.stockUnits)} pz da sfuso</option>)}</select></label>
+        <label>Confezioni <input type="number" min={1} max={Math.min(d.unplannedUnits,site?.stockUnits??0)} step={1} disabled={busy} value={quantity??String(Math.min(d.unplannedUnits,site?.stockUnits??0))} onChange={e=>{setQuantity(e.target.value);invalidate();}}/></label>
+        <Button variant="secondary" onClick={()=>void preview()} loading={busy} disabledReason={!d.previewable?'Nessun fabbisogno pianificabile o commessa scaduta':!valid?'Quantità non valida o sfuso compatibile insufficiente':undefined}>Verifica produzione</Button>
+      </div>
+      <p className="oe-meta">Disponibilità teorica da sfuso: {fmt(site?.stockUnits??0)} confezioni, {site?.lotCount??0} lotti. Il preventivo verifica linee, materiali, spazio, cassa, qualità e tempo.</p>
+    </>}
+    {v.error?<Banner tone="warning">{v.error.message}</Banner>:null}
+    {message?<Banner tone={message.tone}>{message.text}</Banner>:null}
+    {quote?<>
+      <QuoteSummary state="ready" lines={[
+        {label:'Valore lordo potenziale delle confezioni',amount:quote.grossOrderValueEur},
+        {label:'Valore storico dello sfuso',amount:quote.contentEur},
+        {label:'Packaging e materiali (scorte reali)',amount:quote.packagingEur},
+        {label:'Liquidità da riservare al processo',amount:quote.cashEur},
+        {label:'Costo industriale totale stimato',amount:quote.totalEur},
+        {label:'Margine prima dei costi commerciali',amount:quote.contributionBeforeCommercialEur},
+        {label:'Fine produzione stimata',quantity:when(quote.estimatedReadyAt),unit:''},
+        {label:'Termine commessa',quantity:when(quote.deadlineAt),unit:''},
+        ...Object.entries(quote.materials).map(([sku,n])=>({label:`Fabbisogno ${sku}`,quantity:fmt(n),unit:'pz'}))
+      ]} warnings={quote.units<d.unplannedUnits?['Preventivo parziale: non dimostra la fattibilità dell’intera commessa.']:[]}/>
+      <DataTable caption="Lavori previsti, senza miscelazione" rows={quote.rows} rowId={r=>r.lotId} columns={[
+        {key:'l',header:'Lotto',render:r=>r.lotId.slice(0,8)},{key:'n',header:'Confezioni',align:'right',render:r=>fmt(r.units)},
+        {key:'q',header:'Q stimata',render:r=>fmt(r.estimatedQ,1)},{key:'h',header:'Coda + lavoro (h reali)',render:r=>fmt(r.queueH+r.durationH,2)}]}/>
+      <Button onClick={()=>void commit()} loading={busy} disabledReason={!canCommit?'Accetta la commessa e ricalcola il preventivo':undefined}>Autorizza produzione</Button>
+    </>:null}
+    {d.jobs.length?<DataTable caption="Lavori già autorizzati (non ancora scorta)" rows={d.jobs} rowId={j=>j.id} columns={[
+      {key:'i',header:'Lavoro',render:j=>j.id.slice(0,8)},{key:'n',header:'Confezioni',render:j=>fmt(j.units)},
+      {key:'s',header:'Stato',render:j=>`${j.status}${j.blockedReason?` · ${j.blockedReason}`:''}`},{key:'t',header:'Fine',render:j=>j.endAt?when(j.endAt):'In coda'}]}/>:null}
+    {d.notes.map(n=><p className="oe-meta" key={n}>{n}</p>)}
+  </Card>;
+}
+
+function OrderCard({o,actions}:{o:Order;actions:React.ReactNode}) {
+ const covered=o.units>0?Math.max(0,Math.min(1,o.reservedUnits/o.units)):0;
+ return <article className="oe-trade-card"><h3>{refLabel(o.referenceKey)}</h3><span>{o.customerType} · {o.district} · {o.channel}</span><strong className="oe-trade-price"><Money value={o.valueEur}/></strong><span>Valore ordine, non margine</span>{o.priority!==null?<span>Priorità {o.priority}</span>:null}<span>{o.status==='covered'?'Coperto, partenza bloccata':o.status==='accepted'?'In copertura':o.status==='offered'?'Offerta':o.status}</span><label>Copertura reale: {fmt(o.reservedUnits)} / {fmt(o.units)} pz<progress className="oe-trade-progress" max={1} value={covered}/></label><span>Non riservati {fmt(Math.max(0,o.units-o.reservedUnits))} pz</span>{o.channel==='HoReCa'?<span>Pianificati {fmt(o.plannedUnits)} · da pianificare {fmt(o.unplannedUnits)} pz</span>:null}<span>Consegna {when(o.dueAt)}{o.freightNote?` · ${o.freightNote}`:''}</span>{o.penaltyFractionNow>0?<p>Ritardo · penalità {pct(o.penaltyFractionNow,0)}</p>:null}{o.blockedReason?<p>{o.blockedReason}</p>:null}{actions}</article>;
+}
 export function B2BPage() {
   const b = useApi<B2B>('/commercial/b2b');
   const [tab, setTab] = useState<'offers' | 'queue'>('queue');
   const [busy, setBusy] = useState<string | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const keys = useRef(new Map<string, string>());
+  const [productionOrderId,setProductionOrderId]=useState<string|null>(null);
   if (b.error && !b.data) return <ErrorState message={b.error.message} onRetry={b.reload} />;
   if (!b.data) return <LoadingState label="Carico le commesse" />;
   const d = b.data;
+  const productionOrder=[...d.offers,...d.queue].find(o=>o.id===productionOrderId);
   async function decide(o: Order, what: 'accept' | 'reject') {
     const id = `${o.id}:${what}`; const k = keys.current.get(id) ?? `b2b-${what}-${crypto.randomUUID()}`; keys.current.set(id, k);
     setBusy(id); setMsg(null);
@@ -99,10 +190,20 @@ export function B2BPage() {
     try { await request('PUT', '/commercial/b2b/queue', { orderIds: ids, expectedVersion: d.queueVersion }); b.reload(); setMsg({ tone: 'info', text: 'Coda riordinata: riserve non spedite riallocate.' }); }
     catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Riordino non riuscito') }); b.reload(); } finally { setBusy(null); }
   }
+  const offerActions = (o: Order) => <div className="oe-row" style={{ gap: 6 }}>
+          <Button onClick={() => void decide(o, 'accept')} {...(busy ? { disabledReason: 'Operazione in corso' } : {})}>Accetta</Button>
+          {o.channel==='HoReCa'?<Button variant="secondary" onClick={()=>setProductionOrderId(o.id)}>Verifica produzione</Button>:null}
+          <Button variant="secondary" onClick={() => void decide(o, 'reject')} {...(busy ? { disabledReason: 'Operazione in corso' } : {})}>Rifiuta</Button></div>;
+  const queueActions = (o: Order, i: number) => <div className="oe-row" style={{ gap: 6 }}>
+          {o.channel==='HoReCa'?<Button variant="secondary" onClick={()=>setProductionOrderId(o.id)}>Produzione</Button>:null}
+          <Button variant="secondary" onClick={() => void move(i, -1)} {...(i === 0 || busy ? { disabledReason: i === 0 ? 'Già in testa' : 'Operazione in corso' } : {})}>Su</Button>
+          <Button variant="secondary" onClick={() => void move(i, 1)} {...(i === d.queue.length - 1 || busy ? { disabledReason: i === d.queue.length - 1 ? 'Già in coda' : 'Operazione in corso' } : {})}>Giù</Button></div>;
   const cols = (actions: (o: Order, i: number) => React.ReactNode) => [
     { key: 'p', header: 'Priorità', align: 'right' as const, render: (o: Order) => (o.priority === null ? '—' : String(o.priority)) },
     { key: 'c', header: 'Cliente', render: (o: Order) => `${o.customerType} · ${o.district}` }, { key: 'r', header: 'Referenza', render: (o: Order) => refLabel(o.referenceKey) },
     { key: 'q', header: 'Richiesto · riservato', align: 'right' as const, render: (o: Order) => `${fmt(o.units)} · ${fmt(o.reservedUnits)} pz` },
+    { key:'missing',header:'Non riservato',align:'right' as const,render:(o:Order)=>`${fmt(Math.max(0,o.units-o.reservedUnits))} pz` },
+    { key:'production',header:'Produzione pianificata',align:'right' as const,render:(o:Order)=>o.channel==='HoReCa'?`${fmt(o.plannedUnits)} pz · da pianificare ${fmt(o.unplannedUnits)}`:'—' },
     { key: 'v', header: 'Valore', align: 'right' as const, render: (o: Order) => <Money value={o.valueEur} /> }, { key: 'm', header: 'Qmin', align: 'right' as const, render: (o: Order) => (o.qMin === null ? '—' : fmt(o.qMin, 1)) },
     { key: 'd', header: 'Consegna', render: (o: Order) => `${when(o.dueAt)}${o.freightNote ? ` · ${o.freightNote}` : ''}${o.penaltyFractionNow > 0 ? ` · ritardo, penalità ${pct(o.penaltyFractionNow, 0)}` : ''}` },
     { key: 'g', header: 'Aggregazione', render: (o: Order) => (o.aggregationStatus === null ? '—' : o.aggregationStatus === 'open' ? `finestra fino a ${when(o.windowEndsAt!)}` : o.aggregationStatus === 'pallet_ready' ? 'pallet pronto' : o.aggregationStatus === 'partial_ready' ? 'parte incompleto (tariffa minima)' : 'sotto pallet, in attesa') },
@@ -124,18 +225,15 @@ export function B2BPage() {
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
       {tab === 'offers' ? <Card title="Offerte ricevute">
         {d.blocks.offers.map((x) => <LockedAction key={x.message} label="Nuove offerte" kind="parameter" reason={x.message} />)}
-        {d.offers.length ? <DataTable caption="Offerte" rows={d.offers} rowId={(o) => o.id} columns={cols((o) => <div className="oe-row" style={{ gap: 6 }}>
-          <Button onClick={() => void decide(o, 'accept')} {...(busy ? { disabledReason: 'Operazione in corso' } : {})}>Accetta</Button>
-          <Button variant="secondary" onClick={() => void decide(o, 'reject')} {...(busy ? { disabledReason: 'Operazione in corso' } : {})}>Rifiuta</Button></div>)} />
+        {d.offers.length ? <><div className="oe-trade-grid">{d.offers.map(o=><OrderCard key={o.id} o={o} actions={offerActions(o)}/>)}</div><details><summary>Tabella tecnica offerte</summary><DataTable caption="Offerte" rows={d.offers} rowId={o=>o.id} columns={cols(offerActions)}/></details></>
           : <EmptyState title="Nessuna offerta" kind="no_data" message="Le offerte B2B nascono dai clienti del CRM e dall’aggregazione: nessuna offerta inventata." />}
       </Card> : <Card title="Coda di priorità">
         <LockedAction label="Partenza automatica degli ordini coperti" kind="parameter" reason={d.blocks.dispatch.message} />
-        {d.queue.length ? <DataTable caption="Ordini accettati" rows={d.queue} rowId={(o) => o.id} columns={cols((o, i) => <div className="oe-row" style={{ gap: 6 }}>
-          <Button variant="secondary" onClick={() => void move(i, -1)} {...(i === 0 || busy ? { disabledReason: i === 0 ? 'Già in testa' : 'Operazione in corso' } : {})}>Su</Button>
-          <Button variant="secondary" onClick={() => void move(i, 1)} {...(i === d.queue.length - 1 || busy ? { disabledReason: i === d.queue.length - 1 ? 'Già in coda' : 'Operazione in corso' } : {})}>Giù</Button></div>)} />
+        {d.queue.length ? <><div className="oe-trade-grid">{d.queue.map((o,i)=><OrderCard key={o.id} o={o} actions={queueActions(o,i)}/>)}</div><details><summary>Tabella tecnica ordini</summary><DataTable caption="Ordini accettati" rows={d.queue} rowId={o=>o.id} columns={cols(queueActions)}/></details></>
           : <EmptyState title="Coda vuota" kind="no_data" message="Nessun ordine accettato." />}
         <p className="oe-meta">Penalità di ritardo: {d.penalties.tiers.map((t) => `${pct(t.fraction, 0)} dopo ${t.after_h} h`).join(', ')} (scaglione più alto, non sommato); fallimento {pct(d.penalties.failure, 0)}.</p>
       </Card>}
+      {productionOrder?<OrderProductionPanel key={`${productionOrder.id}:${productionOrder.status}`} order={productionOrder} onDone={b.reload} onClose={()=>setProductionOrderId(null)}/>:null}
       <Card title="Crediti verso clienti">
         <p className="oe-meta">Aperti (lordo): <Money value={d.receivables.openEur} /> · commissioni di canale <Money value={d.receivables.openCommissionEur} /> (costo commerciale, conto 5450) · incasso netto previsto <Money value={d.receivables.openNetExpectedEur} />. Incasso automatico alla scadenza del termine del canale (HoReCa 30, grossisti e distributori 45, GDO e private label 60 giorni simulati); aggregazione sotto pallet in finestre di {d.aggregation.windowH} ore reali.</p>
         {d.receivables.rows.length ? <DataTable caption="Crediti (conto 1100)" rows={d.receivables.rows} rowId={(x) => x.id} columns={[

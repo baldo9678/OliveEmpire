@@ -1,8 +1,10 @@
 import { DomainError } from '@olive/shared';
+import { randomUUID } from 'node:crypto';
+import { runIdempotent, requestHash } from '../idempotency';
 import { coverWithRevolving } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  ACCOUNT, ageOil, containerCleaningEur, containerUseCharge, eventSpec, palletEquivalents, finishedPlaces, fifoCost, isContainerFormat, nextEmptyReturnAt, oilQuality, packFormat, packagedOilMode, pkgOrderQuote, pkgPlaces,
+  ACCOUNT, ageOil, containerCleaningEur, containerUseCharge, eventSpec, palletEquivalents, finishedPlaces, fifoCost, isContainerFormat, nextEmptyReturnAt, oilQuality, packFormat, packReference, packagedOilMode, pkgOrderQuote, pkgPlaces,
   pkgPlacesDelta, seasonPosition, tableExpiry, tableQualityNow, transferProcessCost, warehouseNeed, type OilAnalysis,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -16,6 +18,7 @@ import { blockedError, siteFor } from './industry';
 import { closeWarehouseReservation, reserveWarehousePlaces, warehouseState } from './industry-lifecycle';
 import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
 import { decayedQuality } from './agri-planning';
+import { inventoryOutflowCents } from './agri-ops';
 import { freightQuote } from './freight';
 import { invoiceSupplierCredit, paymentDto, reserveSupplierCredit, SUPPLIER_PAYABLE, supplierPaymentPlan } from './supplier-credit';
 import type pg from 'pg';
@@ -154,7 +157,13 @@ export async function deliverPackaging(tx: Tx, orderId: string, at: Date): Promi
 }
 
 // ------------------------------------------------------------------------------------------------ fusti e IBC: riempimento
-export interface FillRequest { siteId: string; sourceLotId: string; formatId: 'PK04' | 'PK08' }
+export interface FillRequest { siteId: string; sourceLotId: string; formatId: 'PK04' | 'PK08'; count?: number }
+const MAX_FILL_BATCH = 200;
+function fillCount(r: FillRequest): number {
+  const n = r.count ?? 1;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_FILL_BATCH) throw new DomainError('VALIDATION_ERROR', 'Indica da 1 a 200 contenitori');
+  return n;
+}
 interface SrcLot { id: string; location_id: string; product_code: string; category_code: string; unit: string; quantity: string; reserved_quantity: string; book_value: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null; attributes: Record<string, unknown>; status: string; loc_type: string; site_id: string | null }
 async function fillPlan(q: Queryable, w: WorldV3522, companyId: string, r: FillRequest, now: Date, lock: boolean) {
   const s = await siteFor(q, w.id, companyId, r.siteId, lock);
@@ -162,7 +171,7 @@ async function fillPlan(q: Queryable, w: WorldV3522, companyId: string, r: FillR
   const blocked: string[] = [];
   if (!f || f.unita_pallet !== 0) return { blocked: ['Solo fusti (PK04) e IBC (PK08)'], l: null, f: null, container: null, cost: D(0), qty: 0, s, useEur: D(0) };
   const l = await maybeOne<SrcLot>(q, `SELECT l.id, l.location_id, l.product_code, l.category_code, l.unit::text AS unit, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.decay_per_hour::text, l.produced_at, l.expires_at,
-      l.cultivar_code, l.harvest_season, l.attributes, l.status::text AS status, st.type AS loc_type, a.site_id FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id LEFT JOIN ind_assets a ON a.id = st.asset_ref
+      l.cultivar_code, l.harvest_season, l.attributes, l.status::text AS status, st.type AS loc_type, coalesce(a.site_id, st.site_ref, (SELECT t.site_id FROM ind_silo_tanks t WHERE t.location_id = st.id)) AS site_id FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id LEFT JOIN ind_assets a ON a.id = st.asset_ref
      WHERE l.id = $1 AND l.company_id = $2 ${lock ? 'FOR UPDATE OF l' : ''}`, [r.sourceLotId, companyId]);
   if (!l || l.status !== 'available') return { blocked: ['Lotto inesistente o non disponibile'], l: null, f, container: null, cost: D(0), qty: 0, s, useEur: D(0) };
   if (l.site_id !== s.id) blocked.push('Il lotto non è in un serbatoio di questa sede (trasferimenti tra sedi bloccati: P0-09)');
@@ -170,6 +179,8 @@ async function fillPlan(q: Queryable, w: WorldV3522, companyId: string, r: FillR
   if (r.formatId === 'PK08' && !(l.product_code === 'OIL' && l.loc_type === 'inox_tank')) blocked.push('IBC: solo olio da serbatoio inox');
   if (r.formatId === 'PK04' && !(l.product_code === 'TABLE_OLIVES' && l.loc_type === 'mensa_silo')) blocked.push('Fusto: solo olive trattate da vasca');
   if (l.attributes.wip) blocked.push('Californiana: WIP non commerciabile né confezionabile prima della sterilizzazione');
+  if (l.attributes.blocked) blocked.push('Lotto bloccato (sicurezza o autenticità)');
+  if (l.loc_type==='mensa_silo' && await maybeOne(q,`SELECT 1 FROM ind_silo_tanks WHERE location_id=$1 AND status='maturing'`,[l.location_id])) blocked.push('Vasca in maturazione: travaso non disponibile');
   if (String(l.category_code).includes(':')) blocked.push('Fusto solo per olive intere trattate: i prodotti delle secondarie si confezionano sulla linea CF (OE-022)');
   if (l.expires_at && now.getTime() >= l.expires_at.getTime()) blocked.push('Lotto scaduto: vendita e uso bloccati');
   if (D(l.quantity).minus(l.reserved_quantity).lt(qty)) blocked.push(`Quantità libera insufficiente per un ${f.formato} intero (${qty} ${l.unit === 'l' ? 'L' : 'kg'}; niente contenitori parziali)`);
@@ -188,20 +199,40 @@ async function fillPlan(q: Queryable, w: WorldV3522, companyId: string, r: FillR
 export async function previewFill(q: Queryable, worldId: string, companyId: string, r: FillRequest, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const p = await fillPlan(q, w, companyId, r, now, false);
-  const part = p.l ? D(p.l.book_value).times(p.qty).div(p.l.quantity) : D(0);
-  return { formatId: r.formatId, quantity: p.qty, containerId: p.container?.id ?? null, containerSerial: p.container?.serial ?? null, blocked: p.blocked,
+  const count = fillCount(r);
+  const free = p.l ? D(p.l.quantity).minus(p.l.reserved_quantity) : D(0);
+  const candidates = await many<{ purchase_eur: string; book_value: string; pending_cleaning_eur: string }>(q,
+    `SELECT purchase_eur::text, book_value::text, pending_cleaning_eur::text FROM pkg_containers WHERE site_id = $1 AND format_id = $2 AND company_id = $3 AND ((status = 'empty' AND uses = 0) OR status = 'clean') ORDER BY acquired_at, pkg_containers.serial LIMIT $4`, [r.siteId, r.formatId, companyId, MAX_FILL_BATCH]);
+  const cash = D((await one<{ a: string }>(q, `SELECT (a.balance - coalesce((SELECT sum(amount) FROM cash_reservations x WHERE x.company_id = a.company_id AND x.state = 'active'),0))::text AS a FROM accounts a WHERE a.company_id = $1 AND a.code = '1000'`, [companyId])).a);
+  const cashLimit = p.cost.gt(0) ? Math.max(0,cash.div(p.cost).floor().toNumber()) : MAX_FILL_BATCH;
+  const maxCount = p.qty > 0 && p.blocked.length === 0 ? Math.max(0, Math.min(MAX_FILL_BATCH, candidates.length, cashLimit, Math.floor(free.div(p.qty).toNumber()))) : 0;
+  if (count > maxCount) p.blocked.push(`Puoi riempire al massimo ${maxCount} contenitori interi con le scorte e la liquidità disponibili (limite 200 per operazione)`);
+  const quantity = p.qty * count;
+  const part = p.l && D(p.l.quantity).gt(0) ? D(p.l.book_value).times(quantity).div(p.l.quantity) : D(0);
+  const useEur = candidates.slice(0, count).reduce((sum, c) => sum.plus(containerUseCharge(w.reg, { purchaseEur: c.purchase_eur, bookValueEur: c.book_value, pendingCleaningEur: c.pending_cleaning_eur })), D(0));
+  const transferEur = p.cost.times(count);
+  return { formatId: r.formatId, count, maxCount, quantity, freeQuantity: free.toNumber(), remainingQuantity: Math.max(0, free.minus(quantity).toNumber()), containerCapacity: p.qty, containerId: p.container?.id ?? null, containerSerial: p.container?.serial ?? null, blocked: p.blocked,
     containerStatus: p.container?.status ?? null,
-    cost: { contentEur: money(part), containerEur: money(p.useEur), transferEur: money(p.cost), totalEur: money(part.plus(p.useEur).plus(p.cost)) },
+    cost: { contentEur: money(part), containerEur: money(useEur), transferEur: money(transferEur), totalEur: money(part.plus(useEur).plus(transferEur)) },
     rules: ['Travaso diretto senza IM/CF, 0,01 € per kg o L una sola volta (P0-04).', `Contenitore intero, nuovo o pulito, in ordine d’acquisto (FIFO); nel lotto entra la quota d’uso (costo d’acquisto / ${w.reg.param<number>('packaging.container_reuse_reference_uses')} usi di riferimento) più l’eventuale pulizia del ciclo (P0-19).`,
       'Olio in IBC: conservazione drum_ibc dal riempimento. Qualità, istantanea e scadenza non si rinnovano.'] };
 }
 export async function fillContainer(pool: pg.Pool, i: { worldId: string; companyId: string; request: FillRequest; idempotencyKey: string; now: Date }) {
-  return withTx(pool, async (tx) => {
+  return withTx(pool,tx=>fillContainerTx(tx,i));
+}
+async function fillContainerTx(tx:Tx,i:{worldId:string;companyId:string;request:FillRequest;idempotencyKey:string;now:Date}) {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pkg-fill:${i.companyId}:${i.idempotencyKey}`]);
-    const prev = await maybeOne<{ container_id: string; lot_id: string }>(tx, `SELECT container_id, lot_id FROM pkg_container_events WHERE company_id = $1 AND kind = 'filled' AND detail->>'key' = $2`, [i.companyId, i.idempotencyKey]);
-    if (prev) return { created: false, containerId: prev.container_id, lotId: prev.lot_id };
+    const count = fillCount(i.request);
+    const prev = await maybeOne<{ container_id: string; lot_id: string; detail: { sourceLotId?: string; batchCount?: number; siteId?: string; formatId?: string } }>(tx, `SELECT container_id, lot_id, detail FROM pkg_container_events WHERE company_id = $1 AND kind = 'filled' AND detail->>'key' = $2`, [i.companyId, i.idempotencyKey]);
+    if (prev) {
+      if (prev.detail.sourceLotId !== i.request.sourceLotId || (prev.detail.batchCount ?? 1) !== count || (prev.detail.siteId && prev.detail.siteId !== i.request.siteId) || (prev.detail.formatId && prev.detail.formatId !== i.request.formatId)) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro travaso');
+      return { created: false, containerId: prev.container_id, lotId: prev.lot_id, count };
+    }
     const w = await loadWorldV3522(tx, i.worldId);
     await lockOwnCash(tx, i.companyId);
+    const filled: Array<{ containerId: string; lotId: string }> = [];
+    let total = D(0); let transfer = D(0);
+    for (let index = 0; index < count; index++) {
     const p = await fillPlan(tx, w, i.companyId, i.request, i.now, true);
     if (p.blocked.length || !p.l || !p.container || !p.f) throw blockedError('FILL', p.blocked.join('; '));
     const avail = await lockOwnCash(tx, i.companyId);
@@ -226,9 +257,44 @@ export async function fillContainer(pool: pg.Pool, i: { worldId: string; company
     await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'produce',$5,$6,$7,$8)`, [i.worldId, i.companyId, ev, out.id, qty, value.toString(), Math.max(0, Math.min(100, Number(q ? q.q : p.l.quality_score))).toFixed(4), i.now]);
     await tx.query(`INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit) VALUES ($1,$2,$3,$4)`, [p.l.id, out.id, qty, p.l.unit]);
     await tx.query(`UPDATE pkg_containers SET status = 'full', uses = uses + 1, book_value = book_value - $2, pending_cleaning_eur = 0, version = version + 1 WHERE id = $1`, [p.container.id, p.useEur.toString()]);
-    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, lot_id, detail) VALUES ($1,$2,$3,'filled',$4,$5)`, [p.container.id, i.companyId, i.now, out.id, JSON.stringify({ key: i.idempotencyKey, sourceLotId: p.l.id, quantity: qty, valueEur: value.toFixed(4), useEur: p.useEur.toFixed(4), cycle: p.container.cycle })]);
-    return { created: true, containerId: p.container.id, lotId: out.id, totalEur: money(value), transferEur: money(p.cost) };
-  });
+    await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, lot_id, detail) VALUES ($1,$2,$3,'filled',$4,$5)`, [p.container.id, i.companyId, i.now, out.id, JSON.stringify({ ...(index === 0 ? { key: i.idempotencyKey } : {}), batchCount: count, batchIndex: index, siteId: i.request.siteId, formatId: i.request.formatId, sourceLotId: p.l.id, quantity: qty, valueEur: value.toFixed(4), useEur: p.useEur.toFixed(4), cycle: p.container.cycle })]);
+    filled.push({ containerId: p.container.id, lotId: out.id }); total = total.plus(value); transfer = transfer.plus(p.cost);
+    }
+    return { created: true, containerId: filled[0]!.containerId, lotId: filled[0]!.lotId, count, filled, totalEur: money(total), transferEur: money(transfer) };
+}
+
+type FillGroupQuote={count:number;quantity:number;rows:Array<{lotId:string;count:number;quantity:number;totalEur:string;transferEur:string}>;totalEur:string;transferEur:string;token:string};
+class FillGroupRollback extends Error {constructor(readonly quote:FillGroupQuote){super('preview rollback');}}
+/** Fill whole containers from compatible lots of the same tank, never mix residuals from different lots in one container. */
+export async function fillGroup(pool:pg.Pool,i:{worldId:string;companyId:string;userId:string;request:FillRequest;idempotencyKey:string;now:Date;preview:boolean;expectedToken?:string}) {
+  const r=i.request;const wanted=r.count??MAX_FILL_BATCH;
+  if(!Number.isInteger(wanted)||wanted<1||wanted>MAX_FILL_BATCH||(!i.preview&&(r.count===undefined||!i.expectedToken)))throw new DomainError('VALIDATION_ERROR','Indica quantità e preventivo validi');
+  try{return await withTx(pool,async tx=>{
+    const execute=async()=>{
+      const w=await loadWorldV3522(tx,i.worldId);await lockOwnCash(tx,i.companyId);
+      const anchor=(await fillPlan(tx,w,i.companyId,{...r,count:1},i.now,true)).l;
+      if(!anchor||anchor.site_id!==r.siteId||!((r.formatId==='PK08'&&anchor.product_code==='OIL'&&anchor.loc_type==='inox_tank')||(r.formatId==='PK04'&&anchor.product_code==='TABLE_OLIVES'&&anchor.loc_type==='mensa_silo'))||anchor.attributes.wip||anchor.attributes.blocked||anchor.expires_at&&anchor.expires_at<=i.now)throw blockedError('FILL','Lotto iniziale non disponibile nella vasca selezionata');
+      const signature=(l:Pick<SrcLot,'product_code'|'category_code'|'unit'|'cultivar_code'|'harvest_season'|'expires_at'|'attributes'>)=>requestHash([l.product_code,l.category_code,l.unit,l.cultivar_code,l.harvest_season,l.expires_at?.toISOString()??null,l.attributes.method??null,l.attributes.product??null,l.attributes.maturity??null,l.attributes.calibre??null,l.attributes.tech??null,l.attributes.cls??null,!!l.attributes.wip,!!l.attributes.blocked]);
+      const src=await many<Pick<SrcLot,'id'|'product_code'|'category_code'|'unit'|'cultivar_code'|'harvest_season'|'expires_at'|'attributes'>>(tx,`SELECT id,product_code,category_code,unit::text,cultivar_code,harvest_season,expires_at,attributes FROM inventory_lots WHERE world_id=$1 AND company_id=$2 AND location_id=$3 AND status='available' AND quantity>reserved_quantity ORDER BY CASE WHEN id=$4 THEN 0 ELSE 1 END,expires_at NULLS LAST,produced_at,id`,[i.worldId,i.companyId,anchor.location_id,anchor.id]);
+      const rows:FillGroupQuote['rows']=[];const filled:Array<{containerId:string;lotId:string}>=[];let left=wanted,total=D(0),transfer=D(0),quantity=0;
+      const prefix=`fill-group:${requestHash([i.userId,i.preview?randomUUID():i.idempotencyKey])}`;
+      for(const l of src){if(left===0)break;if(signature(l)!==signature(anchor)||((l.attributes.blend||anchor.attributes.blend)&&l.id!==anchor.id))continue;
+        const request={siteId:r.siteId,sourceLotId:l.id,formatId:r.formatId,count:1};const pv=await previewFill(tx,i.worldId,i.companyId,request,i.now);
+        const count=Math.min(left,pv.maxCount);if(count<1)continue;
+        const result=await fillContainerTx(tx,{...i,request:{...request,count},idempotencyKey:`${prefix}:${rows.length}`});
+        if(!result.filled||result.filled.length!==count||result.totalEur===undefined||result.transferEur===undefined)throw new DomainError('RESOURCE_BUSY','Travaso di gruppo non completato');
+        filled.push(...result.filled);rows.push({lotId:l.id,count,quantity:pv.containerCapacity*count,totalEur:result.totalEur,transferEur:result.transferEur});
+        left-=count;quantity+=pv.containerCapacity*count;total=total.plus(result.totalEur);transfer=transfer.plus(result.transferEur);
+      }
+      const count=wanted-left;const quote:FillGroupQuote={count,quantity,rows,totalEur:money(total),transferEur:money(transfer),token:requestHash([r.siteId,r.sourceLotId,r.formatId,rows])};
+      if(r.count!==undefined&&left!==0)throw blockedError('FILL',`Disponibili solo ${count} contenitori interi: ricalcola MAX`);
+      if(i.preview)throw new FillGroupRollback(quote);
+      if(count===0||quote.token!==i.expectedToken)throw new DomainError('QUOTE_EXPIRED','Preventivo di gruppo cambiato: ricalcola');
+      return {statusCode:201,body:{created:true,quote,filled}};
+    };
+    if(i.preview)return (await execute()).body;
+    const result=await runIdempotent(tx,{actorId:i.userId,command:`fill-group:${i.companyId}`,key:i.idempotencyKey,body:{request:r,expectedToken:i.expectedToken}},execute);return {...result.body,created:!result.replayed};
+  });}catch(e){if(e instanceof FillGroupRollback)return {created:false,quote:e.quote,filled:[] as Array<{containerId:string;lotId:string}>};throw e;}
 }
 
 // ------------------------------------------------------------------------------------------------ OE-004 inventario fisico
@@ -239,20 +305,26 @@ export async function siteInventory(q: Queryable, worldId: string, companyId: st
       EXISTS (SELECT 1 FROM inventory_reservations r JOIN ind_jobs j ON j.id::text = r.source_id WHERE r.lot_id = l.id AND r.state = 'active' AND r.source_type = 'ind_job' AND j.status = 'running') AS wip_job,
       EXISTS (SELECT 1 FROM ind_silo_tanks t WHERE t.location_id = l.location_id AND t.status = 'maturing') AS maturing
      FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id LEFT JOIN ind_assets a ON a.id = st.asset_ref
-    WHERE l.company_id = $1 AND l.status = 'available' AND (a.site_id = $2 OR st.site_ref = $2 OR (st.type = 'intake_queue' AND st.name = 'Coda ' || $2::text))
+    WHERE l.company_id = $1 AND l.status = 'available' AND (a.site_id = $2 OR st.site_ref = $2 OR EXISTS (SELECT 1 FROM ind_silo_tanks t WHERE t.location_id = st.id AND t.site_id = $2) OR (st.type = 'intake_queue' AND st.name = 'Coda ' || $2::text))
     ORDER BY l.product_code, l.produced_at, l.id`, [companyId, s.id]);
   const rows = lots.map((l) => {
     const qty = Number(l.quantity); const res = Number(l.reserved_quantity);
     const qNow = l.product_code === 'FRESH_OLIVES' ? decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, now)
       : l.product_code === 'TABLE_OLIVES' && l.attributes.method && !l.attributes.wip && !l.maturing ? tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), (now.getTime() - new Date(String(l.attributes.treatedAt ?? l.produced_at.toISOString())).getTime()) / H_MS) : Number(l.quality_score);
     const wip = l.wip_job || l.maturing || !!l.attributes.wip;
-    return { id: l.id, location: { id: l.location_id, type: l.loc_type, name: l.loc_name }, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, unit: l.unit, quantity: qty,
+    return { id: l.id, location: { id: l.location_id, type: l.loc_type, name: l.loc_name }, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, unit: l.unit, quantity: qty, harvestSeason: l.harvest_season, maturity: l.attributes.maturity ?? null, method: l.attributes.method ?? null, calibre: l.attributes.calibre ?? null, cls: l.attributes.cls ?? null, blend: !!l.attributes.blend,
       available: wip ? 0 : Math.max(0, qty - res), reserved: wip ? 0 : res, inProcess: wip ? qty : 0, bookValueEur: money(D(l.book_value)), unitCost: qty > 0 ? Number(l.book_value) / qty : 0, q: Number(qNow.toFixed(2)),
       producedAt: l.produced_at.toISOString(), expiresAt: l.expires_at?.toISOString() ?? null, containerId: (l.attributes.containerId as string | undefined) ?? null,
       formatId: (l.attributes.formatId as string | undefined) ?? null, packUnits: (l.attributes.units as number | undefined) ?? null, grossKg: (l.attributes.grossKg as number | undefined) ?? null };
   });
   const transit = await many<{ id: string; sku: string; units: number; total_eur: string; deliver_at: Date; places: number }>(q, `SELECT id, sku, units, total_eur::text, deliver_at, places FROM pkg_orders WHERE site_id = $1 AND status = 'in_transit' ORDER BY deliver_at`, [s.id]);
-  return { siteId: s.id, districtId: s.district_id, warehouse: { ...(await warehouseState(q, w, s.id)) }, lots: rows,
+  const containerCounts = await many<{ format_id: string; status: string; n: string }>(q, `SELECT format_id, status, count(*)::text AS n FROM pkg_containers WHERE site_id = $1 AND company_id = $2 AND world_id = $3 GROUP BY format_id, status`, [s.id, companyId, worldId]);
+  const packagingCatalog = [...w.reg.param<Array<{ id: string; formato: string }>>('packaging.formats').map(f => ({ sku: f.id, label: f.formato })), { sku: 'carton', label: 'Cartoni' }, { sku: 'pallet', label: 'Pallet' }].map(f => {
+    const quote = pkgOrderQuote(w.reg, f.sku, 1, 'regionale');
+    const stock = rows.filter(l => l.product === PKG_PRODUCT && l.category === f.sku);
+    return { ...f, baseEur: 'blocked' in quote ? null : quote.unitBaseEur, available: isContainerFormat(w.reg, f.sku) ? null : stock.reduce((n, l) => n + l.available, 0), incoming: transit.filter(t => t.sku === f.sku).reduce((n, t) => n + t.units, 0) };
+  });
+  return { siteId: s.id, districtId: s.district_id, warehouse: { ...(await warehouseState(q, w, s.id)) }, lots: rows, packagingCatalog, containerCounts: containerCounts.map(c => ({ formatId: c.format_id, status: c.status, count: Number(c.n) })),
     inTransit: transit.map((t) => ({ orderId: t.id, sku: t.sku, units: t.units, valueEur: t.total_eur, eta: t.deliver_at.toISOString(), reservedPlaces: t.places })),
     totals: { available: rows.reduce((a, r) => a + (r.available > 0 ? 1 : 0), 0), inProcess: rows.filter((r) => r.inProcess > 0).length, inTransit: transit.length },
     notes: ['Ordine FIFO per data d’ingresso; il consumo del packaging segue lo stesso ordine.', 'In lavorazione: lotti impegnati da un lavoro in corso, vasche in maturazione e Californiana prima della sterilizzazione.', 'Fusti e IBC stanno all’esterno implicito: nessun posto pallet.'] };
@@ -266,7 +338,7 @@ export async function centralWarehouse(q: Queryable, worldId: string, companyId:
   const inv = [];
   for (const s of sites) inv.push(await siteInventory(q, worldId, companyId, s.id, now));
   const mat = await materialStock(q, companyId);
-  return { sites: inv.map((i) => ({ siteId: i.siteId, districtId: i.districtId, lots: i.lots, warehouse: i.warehouse, inTransit: i.inTransit })), materials: mat.stock, materialOrders: mat.orders.filter((o) => o.status !== 'delivered') };
+  return { sites: inv.map((i) => ({ siteId: i.siteId, districtId: i.districtId, lots: i.lots, warehouse: i.warehouse, inTransit: i.inTransit, packagingCatalog: i.packagingCatalog, containerCounts: i.containerCounts })), materials: mat.stock, materialOrders: mat.orders.filter((o) => o.status !== 'delivered') };
 }
 /** Costo storico FIFO dei materiali per una distinta (OE-069), senza scaricare: disponibilità reale e mancanze. */
 export async function bomHistoricalCost(q: Queryable, siteId: string, needs: Record<string, number>) {
@@ -281,13 +353,59 @@ export async function bomHistoricalCost(q: Queryable, siteId: string, needs: Rec
 }
 
 // ------------------------------------------------------------------------------------------------ OE-071 scadenze e scarto
+/** Residuo tecnico: solo sfuso, ubicazione quasi vuota, nessuna riserva o maturazione.
+ * Lo scarto è una scelta esplicita: altri lotti altrove potrebbero essere recuperabili.
+ */
+async function technicalResidual(q: Queryable, w: WorldV3522, companyId: string, lotId: string) {
+  const l = await maybeOne<{ id: string; location_id: string; product_code: string; cultivar_code: string | null; unit: string; quantity: string; reserved_quantity: string; book_value: string; attributes: Record<string, unknown>; loc_type: string; site_id: string | null; container_id: string | null }>(q,
+    `SELECT l.id, l.location_id, l.product_code, l.cultivar_code, l.unit::text, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.attributes, st.type AS loc_type,
+      coalesce(a.site_id, st.site_ref, t.site_id) AS site_id, c.id AS container_id
+      FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id
+      LEFT JOIN ind_assets a ON a.id = st.asset_ref LEFT JOIN ind_silo_tanks t ON t.location_id = st.id
+      LEFT JOIN pkg_containers c ON c.location_id = st.id AND c.company_id = l.company_id AND c.world_id = l.world_id AND c.status = 'full'
+      WHERE l.id = $1 AND l.company_id = $2 AND l.world_id = $3 AND l.status = 'available'`, [lotId, companyId, w.id]);
+  if (!l || !l.site_id || !['inox_tank','mensa_silo','container'].includes(l.loc_type) || !['OIL','TABLE_OLIVES'].includes(l.product_code) || l.attributes.wip || D(l.quantity).lte(0) || D(l.reserved_quantity).gt(0) || (l.loc_type === 'container' && !l.container_id)) return null;
+  if ((l.product_code === 'OIL' && l.unit !== 'l') || (l.product_code === 'TABLE_OLIVES' && l.unit !== 'kg')) return null;
+  const sizes = w.reg.param<Array<{ id: string; netto: number; unita_pallet: number }>>('packaging.formats').filter(f => f.unita_pallet > 0 && f.netto > 0 && !('blocked' in packReference(w.reg, { formatId: f.id, oil: l.product_code === 'OIL', cultivar: l.cultivar_code, method: typeof l.attributes.method === 'string' ? l.attributes.method : null, product: typeof l.attributes.product === 'string' ? l.attributes.product : 'intere' }))).map(f => f.netto);
+  if (!sizes.length) return null;
+  const threshold = Math.min(...sizes);
+  const st = await one<{ qty: string; busy: boolean }>(q, `SELECT
+    coalesce((SELECT sum(quantity) FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND product_code <> 'CONTAINER'),0)::text AS qty,
+    (EXISTS (SELECT 1 FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND reserved_quantity > 0)
+     OR EXISTS (SELECT 1 FROM ind_space_reservations WHERE location_id = $1 AND state = 'active')
+     OR EXISTS (SELECT 1 FROM ind_silo_tanks WHERE location_id = $1 AND status = 'maturing')
+     OR EXISTS (SELECT 1 FROM ind_blend_jobs WHERE target_location_id = $1 AND status = 'running')) AS busy`, [l.location_id]);
+  if (st.busy || D(st.qty).gte(threshold)) return null;
+  return { ...l, threshold };
+}
+
+/** Scarto atomico del solo residuo tecnico; chiamante in transazione, cassa aziendale serializzata. */
+export async function scrapTechnicalResidualTx(tx: Tx, w: WorldV3522, companyId: string, lotId: string, at: Date) {
+  await lockOwnCash(tx, companyId);
+  await tx.query('SELECT id FROM inventory_lots WHERE id = $1 AND company_id = $2 AND world_id = $3 FOR UPDATE', [lotId, companyId, w.id]);
+  const residual = await technicalResidual(tx, w, companyId, lotId);
+  if (residual) {
+      const ev = `technical-scrap:${residual.id}`;
+      const before = await inventoryOutflowCents(tx, companyId);
+      await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'scrap',$5,$6,0,$7)`, [w.id, companyId, ev, residual.id, D(residual.quantity).neg().toString(), D(residual.book_value).neg().toString(), at]);
+      await tx.query(`UPDATE inventory_lots SET quantity = 0, book_value = 0, status = 'scrapped' WHERE id = $1`, [residual.id]);
+      const amount = (await inventoryOutflowCents(tx, companyId)).minus(before);
+      if (!amount.eq(0)) await postEntry(tx, { companyId: companyId, eventId: ev, postingKey: 'write_off', effectiveAt: at, description: 'Scarto tecnico residuo sotto il formato minimo', lines: amount.gt(0) ? [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(amount) }, { accountCode: INVENTORY_ACCOUNT, credit: money(amount) }] : [{ accountCode: INVENTORY_ACCOUNT, debit: money(amount.neg()) }, { accountCode: DIRECT_COST_ACCOUNT, credit: money(amount.neg()) }] });
+      if (residual.container_id) await containerEmptied(tx, residual.container_id, companyId, at, { reason: 'technical_scrap', lotId: residual.id });
+      await tx.query(`UPDATE ind_silo_tanks t SET status = 'empty', cultivar = NULL, calibre = NULL, maturity = NULL, campaign_id = NULL WHERE t.location_id = $1 AND t.status = 'mature' AND NOT EXISTS (SELECT 1 FROM inventory_lots l WHERE l.location_id = t.location_id AND l.status = 'available' AND l.quantity > 0) AND NOT EXISTS (SELECT 1 FROM ind_space_reservations r WHERE r.location_id = t.location_id AND r.state = 'active')`, [residual.location_id]);
+      return { scrapped: true, writeOffEur: money(D(residual.book_value)), technical: true };
+    }
+  return null;
+}
+
 export async function lotExpiry(q: Queryable, worldId: string, companyId: string, lotId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   const l = await maybeOne<SrcLot>(q, `SELECT l.id, l.location_id, l.product_code, l.category_code, l.unit::text AS unit, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.decay_per_hour::text, l.produced_at, l.expires_at,
       l.cultivar_code, l.harvest_season, l.attributes, l.status::text AS status, st.type AS loc_type, NULL::uuid AS site_id FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id WHERE l.id = $1 AND l.company_id = $2`, [lotId, companyId]);
   if (!l) throw new DomainError('NOT_FOUND', 'Lotto inesistente');
   const ageH = (now.getTime() - l.produced_at.getTime()) / H_MS;
-  const base = { id: l.id, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, quantity: Number(l.quantity), unit: l.unit, bookValueEur: l.book_value, status: l.status, ageRealH: ageH, ageMonths: ageH / w.clock.monthRealH.toNumber(), expiresAt: l.expires_at?.toISOString() ?? null };
+  const residual = await technicalResidual(q, w, companyId, lotId);
+  const base = { technicalResidual: residual ? { threshold: residual.threshold, writeOffEur: money(D(residual.book_value)) } : null, id: l.id, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, quantity: Number(l.quantity), unit: l.unit, bookValueEur: l.book_value, status: l.status, ageRealH: ageH, ageMonths: ageH / w.clock.monthRealH.toNumber(), expiresAt: l.expires_at?.toISOString() ?? null };
   if (l.product_code === 'TABLE_OLIVES' && l.attributes.method && !l.attributes.wip) {
     const e = tableExpiry(w.reg, w.clock, String(l.attributes.method), l.produced_at, l.expires_at, now);
     const qNow = tableQualityNow(w.reg, String(l.attributes.method), Number(l.attributes.qSnapshot ?? l.quality_score), ageH);
@@ -303,13 +421,17 @@ export async function lotExpiry(q: Queryable, worldId: string, companyId: string
   return { ...base, kind: 'other', q: Number(l.quality_score), qSnapshot: null, class: null, expiry: { state: l.expires_at ? (now >= l.expires_at ? 'expired' : 'ok') : 'no_expiry', discount: 0 }, scrap: { allowed: false, reason: 'Nessuna scadenza per questo lotto' }, notes: [] };
 }
 /** Scarto contabile di un lotto mensa scaduto (Master §7 «scadenza blocca vendita e uso … scarto contabile»): una volta, idempotente. */
-export async function scrapExpiredLot(pool: pg.Pool, i: { worldId: string; companyId: string; lotId: string; now: Date }) {
+export async function scrapExpiredLot(pool: pg.Pool, i: { worldId: string; companyId: string; lotId: string; now: Date; technicalOnly?: boolean; expectedQuantity?: number }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
+    await lockOwnCash(tx, i.companyId);
     const l = await maybeOne<{ id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; book_value: string; status: string; produced_at: Date; expires_at: Date | null; attributes: Record<string, unknown> }>(tx,
       `SELECT id, product_code, category_code, quantity::text, reserved_quantity::text, book_value::text, status::text AS status, produced_at, expires_at, attributes FROM inventory_lots WHERE id = $1 AND company_id = $2 FOR UPDATE`, [i.lotId, i.companyId]);
     if (!l) throw new DomainError('NOT_FOUND', 'Lotto inesistente');
     if (l.status !== 'available') return { scrapped: false };
+    const residual = await technicalResidual(tx, w, i.companyId, i.lotId);
+    if (i.technicalOnly && (!residual || i.expectedQuantity === undefined || !D(l.quantity).eq(i.expectedQuantity))) throw blockedError('QUOTE_CHANGED', 'Il residuo è cambiato: aggiorna la scheda prima di scartare');
+    if (residual) { const result = await scrapTechnicalResidualTx(tx, w, i.companyId, l.id, i.now); if (!result) throw blockedError('QUOTE_CHANGED', 'Il residuo non è più scartabile'); return result; }
     // M12-B02 (DEC-248): merce non recuperabile = mensa scaduta oppure olio sfuso lampante (non alimentare, nessuno sbocco approvato)
     const lampante = l.product_code === 'OIL' && l.category_code === 'lampante' && !l.attributes.pack;
     if (lampante) {
@@ -347,11 +469,13 @@ export async function transitView(q: Queryable, worldId: string, companyId: stri
 const STATUS_LABEL: Record<string, string> = { empty: 'vuoto (nuovo)', full: 'pieno', dirty: 'vuoto sporco', cleaning: 'in pulizia', clean: 'disponibile per il riutilizzo', at_counterparty: 'presso la controparte (reso previsto)', in_transit: 'in transito', returning: 'vuoto sporco in rientro (T1)', ceded: 'ceduto', retired: 'dismesso' };
 export async function containersView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
-  const cs = await many<{ id: string; serial: string; site_id: string; district_id: string; format_id: string; status: string; purchase_eur: string; book_value: string; pending_cleaning_eur: string; cycle: number; uses: number; acquired_at: Date; lot_id: string | null; lot_qty: string | null; lot_value: string | null; product: string | null; lot_unit: string | null }>(q,
-    `SELECT c.id, c.serial::text, c.site_id, s.district_id, c.format_id, c.status, c.purchase_eur::text, c.book_value::text, c.pending_cleaning_eur::text, c.cycle, c.uses, c.acquired_at, l.id AS lot_id, l.quantity::text AS lot_qty, l.book_value::text AS lot_value, l.product_code AS product, l.unit AS lot_unit
+  const cs = await many<{ id: string; serial: string; site_id: string; district_id: string; format_id: string; status: string; purchase_eur: string; book_value: string; pending_cleaning_eur: string; cycle: number; uses: number; acquired_at: Date; lot_id: string | null; lot_qty: string | null; lot_value: string | null; product: string | null; lot_unit: string | null; cultivar: string | null; category: string | null; harvest_season: number | null; expires_at: Date | null; attributes: Record<string, unknown> | null; reserved: string | null }>(q,
+    `SELECT c.id, c.serial::text, c.site_id, s.district_id, c.format_id, c.status, c.purchase_eur::text, c.book_value::text, c.pending_cleaning_eur::text, c.cycle, c.uses, c.acquired_at, l.id AS lot_id, l.quantity::text AS lot_qty, l.book_value::text AS lot_value, l.product_code AS product, l.unit AS lot_unit, l.cultivar_code AS cultivar, l.category_code AS category, l.harvest_season, l.expires_at, l.attributes, l.reserved_quantity::text AS reserved
        FROM pkg_containers c JOIN ind_sites s ON s.id = c.site_id LEFT JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER' AND l.company_id = c.company_id
       WHERE c.company_id = $1 AND c.world_id = $2 ORDER BY c.format_id, c.acquired_at, c.serial`, [companyId, worldId]);
   const ev = await many<{ container_id: string; at: Date; kind: string; detail: Record<string, unknown> }>(q, `SELECT container_id, at, kind, detail FROM pkg_container_events WHERE company_id = $1 ORDER BY at, id`, [companyId]);
+  const histories = new Map<string, Array<{ at: string; kind: string }>>();
+  for (const e of ev) { const rows = histories.get(e.container_id) ?? []; rows.push({ at: e.at.toISOString(), kind: e.kind }); histories.set(e.container_id, rows); }
   const rets = await many<{ id: string; container_id: string; counterparty_kind: string; counterparty_ref: string; counterparty_district: string | null; freight_payer: string; due_at: Date | null; slot_at: Date | null; status: string; blocked_reason: string | null; processed_at: Date | null }>(q,
     `SELECT r.id, r.container_id, r.counterparty_kind, coalesce((SELECT c.name FROM companies c WHERE r.counterparty_kind = 'company' AND c.id::text = r.counterparty_ref), r.counterparty_ref) AS counterparty_ref, r.counterparty_district, r.freight_payer, r.due_at, r.slot_at, r.status, r.blocked_reason, r.processed_at FROM pkg_container_returns r WHERE r.company_id = $1 AND r.world_id = $2 ORDER BY r.slot_at NULLS FIRST, r.id`, [companyId, worldId]);
   const pos = seasonPosition(w.clock, w.epoch, now);
@@ -361,8 +485,8 @@ export async function containersView(q: Queryable, worldId: string, companyId: s
     containers: cs.map((c) => ({ id: c.id, serial: c.serial, siteId: c.site_id, districtId: c.district_id, formatId: c.format_id, status: c.status, statusLabel: STATUS_LABEL[c.status] ?? c.status,
       ownership: c.status === 'ceded' ? 'ceduto' : 'proprio', purchaseEur: Number(c.purchase_eur).toFixed(2), residualEur: Number(c.book_value).toFixed(2), pendingCleaningEur: Number(c.pending_cleaning_eur).toFixed(2), uses: c.uses, cycle: c.cycle,
       reusable: (c.status === 'empty' && c.uses === 0) || c.status === 'clean', cleaningEur: c.status === 'dirty' ? ((cleaning as Record<string, number>)[c.format_id] ?? null) : null,
-      content: c.lot_id ? { lotId: c.lot_id, product: c.product, quantity: Number(c.lot_qty), unit: c.lot_unit, valueEur: c.lot_value } : null, acquiredAt: c.acquired_at.toISOString(),
-      history: ev.filter((e) => e.container_id === c.id).map((e) => ({ at: e.at.toISOString(), kind: e.kind })) })),
+      content: c.lot_id ? { lotId: c.lot_id, product: c.product, cultivar: c.cultivar, category: c.category, harvestSeason: c.harvest_season, quantity: Number(c.lot_qty), unit: c.lot_unit, valueEur: c.lot_value, reserved: Number(c.reserved ?? 0), expiresAt: c.expires_at?.toISOString() ?? null, method: c.attributes?.method ?? null, maturity: c.attributes?.maturity ?? null, calibre: c.attributes?.calibre ?? null, cls: c.attributes?.cls ?? null, blend: !!c.attributes?.blend, wip: !!c.attributes?.wip } : null, acquiredAt: c.acquired_at.toISOString(),
+      history: histories.get(c.id) ?? [] })),
     returns: { weekday: w.reg.param<string>('clock.empty_return_weekday'), utcHour: hourPending ? null : w.reg.param<number>('clock.empty_return_utc_hour'), nextSlotAt: hourPending ? null : nextEmptyReturnAt(w.reg, now).toISOString(),
       obligations: rets.map((r) => ({ id: r.id, containerId: r.container_id, counterparty: r.counterparty_kind === 'company' ? `Azienda ${r.counterparty_ref}` : `${r.counterparty_kind} ${r.counterparty_ref}`, district: r.counterparty_district, freightPayer: r.freight_payer, dueAt: r.due_at?.toISOString() ?? null, slotAt: r.slot_at?.toISOString() ?? null, status: r.status, blockedReason: r.blocked_reason, processedAt: r.processed_at?.toISOString() ?? null })),
       blocked: P0_BLOCKS.returnFreight, pending: hourPending ? 'Ora del reso non approvata nello snapshot del mondo (P0-20)' : null },
@@ -423,12 +547,16 @@ export async function cleaningPreview(q: Queryable, worldId: string, companyId: 
     rules: ['Costo per ciclo effettivo di pulizia, applicato una sola volta (3.5.22.5).', 'Nessuna durata di pulizia nel registro: il contenitore è disponibile appena lo scheduler elabora la pulizia.', 'Il costo è capitalizzato nel contenitore ed entra nel lotto del riempimento successivo.'] };
 }
 /** Autorizza la pulizia (idempotente per contenitore e ciclo): sporco → in pulizia, cassa prenotata, evento immediato. */
-export async function startCleaning(pool: pg.Pool, i: { worldId: string; companyId: string; containerId: string; now: Date }) {
-  return withTx(pool, async (tx) => {
+interface CleaningInput { worldId: string; companyId: string; containerId: string; now: Date; expectedCycle?: number }
+export async function startCleaning(pool: pg.Pool, i: CleaningInput) {
+  return withTx(pool, tx => startCleaningTx(tx, i));
+}
+async function startCleaningTx(tx: Tx, i: CleaningInput) {
     const w = await loadWorldV3522(tx, i.worldId);
     await lockOwnCash(tx, i.companyId);
     const c = await maybeOne<{ id: string; format_id: string; status: string; cycle: number }>(tx, 'SELECT id, format_id, status, cycle FROM pkg_containers WHERE id = $1 AND company_id = $2 AND world_id = $3 FOR UPDATE', [i.containerId, i.companyId, i.worldId]);
     if (!c) throw new DomainError('NOT_FOUND', 'Contenitore inesistente');
+    if (i.expectedCycle !== undefined && c.cycle !== i.expectedCycle) throw blockedError('QUOTE_CHANGED', 'Il ciclo del contenitore è cambiato');
     if (c.status === 'cleaning' || c.status === 'clean') { const e = await maybeOne<{ detail: { cycle: number } }>(tx, `SELECT detail FROM pkg_container_events WHERE container_id = $1 AND kind = 'cleaning' AND detail->>'cycle' = $2`, [c.id, String(c.cycle)]); if (e) return { created: false, status: c.status, cycle: c.cycle }; }
     if (c.status !== 'dirty') throw blockedError('NOT_DIRTY', 'Solo un contenitore vuoto sporco si pulisce (una volta per ciclo)');
     const cost = containerCleaningEur(w.reg, c.format_id);
@@ -440,6 +568,24 @@ export async function startCleaning(pool: pg.Pool, i: { worldId: string; company
     await tx.query(`INSERT INTO pkg_container_events(container_id, company_id, at, kind, detail) VALUES ($1,$2,$3,'cleaning',$4)`, [c.id, i.companyId, i.now, JSON.stringify({ cycle: c.cycle, costEur: money(cost) })]);
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'PKG_CONTAINER_CLEAN', ...eventSpec('PKG_CONTAINER_CLEAN'), executeAt: i.now, payload: { containerId: c.id, cycle: c.cycle }, idempotencyKey: `pkg-clean:${ref}` });
     return { created: true, status: 'cleaning', cycle: c.cycle, costEur: money(cost) };
+}
+/** Una sola transazione per la selezione, costi e cicli verificati sul server. */
+export async function startCleaningBatch(pool: pg.Pool, i: { worldId: string; companyId: string; now: Date; containers: Array<{ id: string; cycle: number }>; expectedTotalEur: string }) {
+  if (!i.containers.length || i.containers.length > 200 || new Set(i.containers.map(c => c.id)).size !== i.containers.length) throw new DomainError('VALIDATION_ERROR', 'Seleziona da 1 a 200 contenitori distinti');
+  return withTx(pool, async tx => {
+    const w = await loadWorldV3522(tx, i.worldId);
+    await lockOwnCash(tx, i.companyId);
+    let total = D(0);
+    const selected = [...i.containers].sort((a,b) => a.id.localeCompare(b.id));
+    for (const x of selected) {
+      const c = await maybeOne<{ format_id: string; cycle: number }>(tx, 'SELECT format_id, cycle FROM pkg_containers WHERE id = $1 AND company_id = $2 AND world_id = $3 FOR UPDATE', [x.id, i.companyId, i.worldId]);
+      if (!c || c.cycle !== x.cycle) throw blockedError('QUOTE_CHANGED', 'Contenitore o ciclo cambiato: aggiorna la selezione');
+      total = total.plus(containerCleaningEur(w.reg, c.format_id));
+    }
+    if (money(total) !== i.expectedTotalEur) throw blockedError('QUOTE_CHANGED', 'Costo pulizia cambiato');
+    const results = [];
+    for (const x of selected) results.push(await startCleaningTx(tx, { worldId: i.worldId, companyId: i.companyId, now: i.now, containerId: x.id, expectedCycle: x.cycle }));
+    return { created: results.some(r => r.created), count: results.filter(r => r.created).length, totalEur: money(total) };
   });
 }
 /** Fine pulizia (evento, idempotente): pagamento una volta per ciclo, costo capitalizzato nel contenitore, stato «disponibile per il riutilizzo». */

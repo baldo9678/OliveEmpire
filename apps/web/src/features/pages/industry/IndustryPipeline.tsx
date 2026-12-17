@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
+import { flowHref } from '../../../routes/operational-flow';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
@@ -69,7 +70,8 @@ export function ConstructionsCard() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-061 / OE-062
-interface Queue { siteId: string; districtId: string; intakePolicy: string; oilFilter: boolean; families: Array<{ family: string; machines: number; ratePerRealH: number; backlogKg: number; backlogRealH: number | null }>;
+interface OperationalGroup { key: string; lotIds: string[]; count: number; quantity: string; available: string; bookValueEur: string; minQ: number | null; maxQ: number | null }
+interface Queue { activeGroups?: OperationalGroup[]; siteId: string; districtId: string; intakePolicy: string; oilFilter: boolean; families: Array<{ family: string; machines: number; ratePerRealH: number; backlogKg: number; backlogRealH: number | null }>;
   jobs: Array<{ id: string; kind: string; family: string; kg: number; status: string; queuedAt: string; startAt: string | null; endAt: string | null; costEur: string; blockedReason: string | null; cultivar: string | null; category: string | null; outputs: Array<{ lotId: string; qty: number }> | null }>; notes: string[] }
 export function ReceptionPage() {
   const { path } = useRouter(); const siteId = seg(path, 1);
@@ -77,6 +79,17 @@ export function ReceptionPage() {
   if (q.error && !q.data) return <ErrorState message={q.error.message} onRetry={q.reload} />;
   if (!q.data) return <LoadingState label="Carico la coda" />;
   const d = q.data;
+  const jobMap = new Map(d.jobs.map(j => [j.id,j]));
+  const active = d.activeGroups ?? d.jobs.filter(j=>j.status!=='completed').map(j=>({key:j.id,lotIds:[j.id],count:1,quantity:String(j.kg),available:'0',bookValueEur:j.costEur,minQ:null,maxQ:null}));
+  const history = d.jobs.filter(j=>j.status==='completed');
+  const jobTable = (rows: Queue['jobs']) => <DataTable caption="Lavori" rows={rows} rowId={(j) => j.id} columns={[
+        { key: 'f', header: 'Linea', render: (j) => (j.family === 'CR' ? 'Crivellatura' : 'Molitura') },
+        { key: 'l', header: 'Lotto', render: (j) => `${j.cultivar ?? ''} · ${cat(j.category)}` },
+        { key: 'k', header: 'kg', align: 'right', render: (j) => fmt(j.kg, 0) },
+        { key: 's', header: 'Stato', render: (j) => j.blockedReason ? <StatusLabel state="locked" label="Fermo" reason={j.blockedReason} /> : <StatusLabel state={j.status === 'completed' ? 'completed' : j.status === 'running' ? 'running' : 'ready'} label={j.status === 'completed' ? 'Completato' : j.status === 'running' ? `Fine ${utc(j.endAt)}` : 'In coda'} /> },
+        { key: 'c', header: 'Costo', align: 'right', render: (j) => <Money value={j.costEur} /> },
+        { key: 'e', header: 'Esito', render: (j) => (j.status === 'completed' ? <Link to={`/stabilimenti/${d.siteId}/ricezione/${j.id}/esito`}>Esito</Link> : '—') },
+      ]} />;
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Coda automatica olive fresche</h1><p className="oe-meta">{d.districtId} · politica d’ingresso: {d.intakePolicy === 'both' ? 'mensa e olio' : d.intakePolicy === 'table' ? 'solo mensa' : 'solo olio'}{d.oilFilter ? ' · filtro integrato' : ''}</p></div>
@@ -91,14 +104,9 @@ export function ReceptionPage() {
         <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${d.siteId}/queue/resume`, {}, 'Coda riavviata', q.reload)}>Riprova lavori fermi</Button>
       </div>
       {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
-      {d.jobs.length ? <DataTable caption="Lavori" rows={d.jobs} rowId={(j) => j.id} columns={[
-        { key: 'f', header: 'Linea', render: (j) => (j.family === 'CR' ? 'Crivellatura' : 'Molitura') },
-        { key: 'l', header: 'Lotto', render: (j) => `${j.cultivar ?? ''} · ${cat(j.category)}` },
-        { key: 'k', header: 'kg', align: 'right', render: (j) => fmt(j.kg, 0) },
-        { key: 's', header: 'Stato', render: (j) => j.blockedReason ? <StatusLabel state="locked" label="Fermo" reason={j.blockedReason} /> : <StatusLabel state={j.status === 'completed' ? 'completed' : j.status === 'running' ? 'running' : 'ready'} label={j.status === 'completed' ? 'Completato' : j.status === 'running' ? `Fine ${utc(j.endAt)}` : 'In coda'} /> },
-        { key: 'c', header: 'Costo', align: 'right', render: (j) => <Money value={j.costEur} /> },
-        { key: 'e', header: 'Esito', render: (j) => (j.status === 'completed' ? <Link to={`/stabilimenti/${d.siteId}/ricezione/${j.id}/esito`}>Esito</Link> : '—') },
-      ]} /> : <EmptyState title="Coda vuota" kind="no_data" message="Conferisci le olive raccolte dalla cartella del terreno: entrano qui secondo la politica della sede." />}
+      {active.length ? active.map(g=>{const rows=g.lotIds.flatMap(id=>{const j=jobMap.get(id);return j?[j]:[]});const j=rows[0];return j?<details className="oe-card" key={g.key}><summary>{j.family} · {j.cultivar ?? '—'} · {cat(j.category)} · {j.status} · {g.count} lavori · {fmt(Number(g.quantity),0)} kg{j.blockedReason ? ` · ${j.blockedReason}` : ''}</summary>{jobTable(rows)}</details>:null}) : <EmptyState title="Coda attiva vuota" kind="no_data" message="I conferimenti alimentano automaticamente le code." />}
+      {history.length ? <details className="oe-card"><summary>Ultimi lavori completati ({history.length})</summary>{jobTable(history)}</details>:null}
+      <p className="oe-meta">Gruppi di consultazione: lavori, riserve e genealogie restano distinti.</p>
       {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
     </div>
   );
@@ -119,13 +127,13 @@ export function SortingResultPage() {
         <KPI label={j.family === 'CR' ? 'Nelle vasche' : 'Olio'} value={{ status: 'available', value: `${fmt(outQty, 1)} ${j.family === 'CR' ? 'kg' : 'L'}` }} period={j.family === 'FR' ? `residuo ${fmt(j.kg - outQty * 0.916, 0)} kg` : 'calibro assegnato alla raccolta'} />
         <KPI label="Costo di processo" value={{ status: 'available', value: <Money value={j.costEur} /> }} />
       </section>
-      <DataTable caption="Lotti prodotti (genealogia verso il lotto in coda)" rows={out} rowId={(o) => o.lotId} columns={[{ key: 'l', header: 'Lotto', render: (o) => (j.family === 'FR' ? <Link to={`/stabilimenti/${siteId}/cisterne/lotti/${o.lotId}/analisi`}>{o.lotId.slice(0, 8)}</Link> : o.lotId.slice(0, 8)) }, { key: 'q', header: 'Quantità', align: 'right', render: (o) => fmt(o.qty, 1) }]} />
+      <DataTable caption="Lotti prodotti (genealogia verso il lotto in coda)" rows={out} rowId={(o) => o.lotId} columns={[{ key: 'l', header: 'Lotto', render: (o) => (j.family === 'FR' ? <Link to={`/stabilimenti/${siteId}/cisterne/lotti/${o.lotId}/analisi`}>{o.lotId.slice(0, 8)}</Link> : o.lotId.slice(0, 8)) }, { key: 'next', header: 'Prosegui', render: o => <Link to={flowHref('/magazzino',siteId,o.lotId)}>Apri lotto</Link> }, { key: 'q', header: 'Quantità', align: 'right', render: (o) => fmt(o.qty, 1) }]} />
     </div>
   );
 }
 
 // ------------------------------------------------------------------------------------------------ OE-019 matrice, OE-063, OE-064, OE-065
-interface Matrix { siteId: string; seasonNo: number; tanks: Array<{ locationId: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; status: string; state: string; capacityKg: number; kg: number; pendingKg: number;
+interface Matrix { siteId: string; seasonNo: number; tanks: Array<{ locationId: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; status: string; state: string; capacityKg: number; kg: number; availableKg?: number; compatibleMethods?: string[]; pendingKg: number; groups?: OperationalGroup[];
   lots: Array<{ id: string; product: string; category: string; kg: number; q: number; method: string | null; wip: boolean }> }>; methods: Array<{ method: string; duration_real_h: number; yield: number; process_eur_kg: number }>; recipePaths: Record<string, Record<string, string[]>> }
 export function SiloMatrix({ siteId }: { siteId: string }) {
   const m = useApi<Matrix>(`/industry/sites/${siteId}/silos`);
@@ -134,43 +142,48 @@ export function SiloMatrix({ siteId }: { siteId: string }) {
   if (m.error && !m.data) return <ErrorState message={m.error.message} onRetry={m.reload} />;
   if (!m.data) return <LoadingState label="Carico le vasche" />;
   const d = m.data;
-  const groups = [...new Set(d.tanks.filter((t) => t.status === 'filling' && t.cultivar).map((t) => `${t.cultivar}|${t.calibre}`))];
-  const treated = d.tanks.flatMap((t) => t.lots.filter((l) => l.product === 'TABLE_OLIVES'));
+  const groups = [...new Set(d.tanks.filter((t) => t.status === 'filling' && t.cultivar && (t.compatibleMethods === undefined || t.compatibleMethods.length > 0)).map((t) => `${t.cultivar}|${t.calibre}`))];
+  const treated = d.tanks.flatMap(t => { const byId=new Map(t.lots.map(l=>[l.id,l])); return (t.groups ?? t.lots.map(l=>({key:l.id,lotIds:[l.id],count:1,quantity:String(l.kg),available:'0',bookValueEur:'0',minQ:l.q,maxQ:l.q}))).flatMap(g=>{ const rows=g.lotIds.flatMap(id=>{const l=byId.get(id);return l?.product==='TABLE_OLIVES'?[l]:[]});return rows.length?[{g,rows,ord:t.ord}]:[]}); });
   return (
     <div className="oe-stack">
       <DataTable caption={`Vasche (annata ${d.seasonNo})`} rows={d.tanks} rowId={(t) => t.locationId} columns={[
         { key: 'n', header: 'Vasca', render: (t) => `#${t.ord}` },
         { key: 'c', header: 'Cultivar · calibro', render: (t) => (t.cultivar ? `${t.cultivar} · ${CAL[t.calibre ?? ''] ?? '—'}` : '—') },
         { key: 'k', header: 'kg / capacità', align: 'right', render: (t) => `${fmt(t.kg, 0)} / ${fmt(t.capacityKg, 0)}${t.pendingKg ? ` (+${fmt(t.pendingKg, 0)} in arrivo)` : ''}` },
+        { key: 'free', header: 'kg non impegnati', align: 'right', render: (t) => t.availableKg === undefined ? '—' : fmt(t.availableKg, 1) },
+        { key: 'mat', header: 'Maturazione', render: (t) => ({green: 'Verdi', turning: 'Invaiate', black: 'Nere'} as Record<string,string>)[t.maturity ?? ''] ?? '—' },
+        { key: 'compat', header: 'Metodi pronti', render: (t) => t.compatibleMethods?.map(m => MET[m] ?? m).join(', ') || '—' },
         { key: 's', header: 'Stato', render: (t) => <StatusLabel state={t.status === 'empty' ? 'ready' : t.status === 'maturing' ? 'running' : t.status === 'mature' ? 'completed' : 'ready'} label={t.state} /> },
-        { key: 'm', header: 'Prodotto', render: (t) => t.lots.filter((l) => l.product === 'TABLE_OLIVES').map((l) => `${MET[l.method!] ?? l.method} ${l.category.includes(':') ? l.category.split(':')[1] : 'intere'}${l.wip ? ' (WIP)' : ''}`).join(', ') || '—' },
+        { key: 'm', header: 'Prodotto', render: (t) => [...new Set(t.lots.filter((l) => l.product === 'TABLE_OLIVES').map((l) => `${MET[l.method!] ?? l.method} ${l.category.includes(':') ? l.category.split(':')[1] : 'intere'}${l.wip ? ' (WIP)' : ''}`))].join(', ') || '—' },
       ]} />
+      {d.tanks.flatMap(t=>{const byId=new Map(t.lots.map(l=>[l.id,l]));return (t.groups??[]).flatMap(g=>{const rows=g.lotIds.flatMap(id=>{const l=byId.get(id);return l?.product==='FRESH_OLIVES'?[l]:[]});return rows.length?[<details className="oe-card" key={g.key}><summary>Vasca #{t.ord} · Fresche · {g.count} lotti · {fmt(Number(g.quantity),1)} kg · <Money value={g.bookValueEur} /> · Q {g.minQ?.toFixed(1)??'—'}–{g.maxQ?.toFixed(1)??'—'}</summary><DataTable caption="Fresche — dettaglio tracciabile" rows={rows} rowId={l=>l.id} columns={[{key:'id',header:'Lotto',render:l=>l.id.slice(0,8)},{key:'kg',header:'kg',align:'right',render:l=>fmt(l.kg,1)},{key:'q',header:'Q',align:'right',render:l=>fmt(l.q,1)}]} /></details>]:[]})})}
       <Card title="Avvio cumulativo della maturazione">
         {groups.length ? <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>{groups.map((g) => { const [c, cal] = g.split('|'); return <Button key={g} ref={trigger} variant="secondary" onClick={() => setCamp({ cultivar: c!, calibre: cal! })}>{c} · {CAL[cal!]}</Button>; })}</div>
           : <p className="oe-meta">Nessuna vasca in attesa di campagna.</p>}
       </Card>
-      {treated.length ? <DataTable caption="Olive trattate" rows={treated} rowId={(l) => l.id} columns={[
+      {treated.length ? treated.map(({g,rows,ord})=><details className="oe-card" key={g.key}><summary>Vasca #{ord} · {MET[rows[0]?.method ?? ''] ?? rows[0]?.method} · {g.count} lotti · {fmt(Number(g.quantity),1)} kg · {fmt(Number(g.available),1)} kg liberi · <Money value={g.bookValueEur} /> · Q {g.minQ===null?'—':fmt(g.minQ,1)}–{g.maxQ===null?'—':fmt(g.maxQ,1)}</summary><DataTable caption="Olive trattate — dettaglio tracciabile" rows={rows} rowId={(l) => l.id} columns={[
         { key: 'p', header: 'Prodotto', render: (l) => `${MET[l.method ?? ''] ?? l.method} · ${l.category.includes(':') ? l.category.split(':')[1] : 'intere'}${l.wip ? ' · WIP non commerciabile' : ''}` },
         { key: 'k', header: 'kg', align: 'right', render: (l) => fmt(l.kg, 0) }, { key: 'q', header: 'Q', align: 'right', render: (l) => fmt(l.q, 1) },
+        { key: 'next', header: 'Prosegui', render: l => <Link to={flowHref('/magazzino',siteId,l.id)}>Apri lotto in magazzino</Link> },
         { key: 'a', header: 'Azione', render: (l) => l.category.includes(':') ? '—' : l.method === 'CA' ? <Button variant="secondary" onClick={() => setCa(l.id)}>Californiana e ST</Button> : Object.keys(d.recipePaths[l.method ?? ''] ?? {}).some((k) => k !== 'intere') ? <Button variant="secondary" onClick={() => setSec({ lotId: l.id, method: l.method! })}>Trasforma</Button> : 'Nessuna secondaria per il metodo' },
-      ]} /> : null}
-      {camp ? <CampaignDialog siteId={siteId} cultivar={camp.cultivar} calibre={camp.calibre} max={d.tanks.length} onClose={() => setCamp(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
+      ]} /></details>) : null}
+      {camp ? <CampaignDialog siteId={siteId} cultivar={camp.cultivar} calibre={camp.calibre} max={d.tanks.length} methodCounts={Object.fromEntries(Object.keys(MET).map(m => [m, d.tanks.filter(t => t.cultivar === camp.cultivar && t.calibre === camp.calibre && t.status === 'filling' && (t.compatibleMethods === undefined || t.compatibleMethods.includes(m))).length]))} onClose={() => setCamp(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
       {sec ? <SecondaryDialog siteId={siteId} lotId={sec.lotId} options={Object.entries(d.recipePaths[sec.method] ?? {}).filter(([k]) => k !== 'intere').map(([k, v]) => ({ product: k, steps: v }))} onClose={() => setSec(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
       {ca ? <CaliforniaDialog siteId={siteId} lotId={ca} onClose={() => setCa(null)} returnFocusRef={trigger} /> : null}
     </div>
   );
 }
 interface CampPv { tanks: Array<{ ord: number; kg: number }>; availableTanks: number; maturity: string; blocked: string | null; quote: { kg: number; outputKg: number; wasteKg: number; costEur: string; durationH: number; readyAt: string } | null; notes: string[] }
-function CampaignDialog({ siteId, cultivar, calibre, max, onClose, onDone, returnFocusRef }: { siteId: string; cultivar: string; calibre: string; max: number; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
-  const [method, setMethod] = useState('GR'); const [n, setN] = useState(1); const [pv, setPv] = useState<CampPv | null>(null); const [err, setErr] = useState<string | null>(null); const a = useAction();
+function CampaignDialog({ siteId, cultivar, calibre, max, methodCounts, onClose, onDone, returnFocusRef }: { siteId: string; cultivar: string; calibre: string; max: number; methodCounts: Record<string, number>; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const [method, setMethod] = useState(() => Object.keys(MET).find(m => (methodCounts[m] ?? 0) > 0) ?? 'GR'); const [n, setN] = useState(1); const [pv, setPv] = useState<CampPv | null>(null); const [err, setErr] = useState<string | null>(null); const a = useAction();
   const body = { method, cultivar, calibre, tankCount: n };
   async function preview() { setErr(null); try { setPv(await post<CampPv>(`/industry/sites/${siteId}/campaigns/preview`, body)); } catch (e) { setErr(msgOf(e, 'Anteprima non disponibile')); } }
   return (
     <ConfirmDialog open title="Avvio cumulativo della maturazione" object={`${cultivar} · calibro ${CAL[calibre]}`} confirmLabel="Autorizza campagna" cancelLabel="Chiudi" submitting={a.busy} onCancel={onClose} returnFocusRef={returnFocusRef}
       onConfirm={() => void a.run(`/industry/sites/${siteId}/campaigns`, { ...body, expectedCostEur: pv?.quote?.costEur }, 'Campagna avviata.', onDone)} confirmDisabledReason={!pv ? 'Calcola l’anteprima' : pv.blocked ?? undefined}
       summary={<div className="oe-stack">
-        <label className="oe-field">Metodo<select value={method} onChange={(e) => { setMethod(e.target.value); setPv(null); }}>{Object.entries(MET).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="oe-field">Numero di vasche<input type="number" min={1} max={max} value={n} onChange={(e) => { setN(Number(e.target.value)); setPv(null); }} /></label>
+        <label className="oe-field">Metodo<select value={method} onChange={(e) => { setMethod(e.target.value); setN(1); setPv(null); }}>{Object.entries(MET).map(([k, v]) => <option key={k} value={k} disabled={!methodCounts[k]}>{v} ({methodCounts[k] ?? 0} vasche compatibili)</option>)}</select></label>
+        <label className="oe-field">Numero di vasche<input type="number" min={1} max={Math.max(1, Math.min(max, methodCounts[method] ?? 0))} value={n} onChange={(e) => { setN(Number(e.target.value)); setPv(null); }} /></label>
         <div><Button variant="secondary" onClick={() => void preview()}>Calcola anteprima</Button></div>
         {err ? <Banner tone="warning">{err}</Banner> : null}
         {pv?.blocked ? <Banner tone="warning">{pv.blocked}</Banner> : null}
@@ -229,7 +242,7 @@ export function AnalysisPage() {
   const d = a.data;
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Analisi chimica lotto olio</h1><p className="oe-meta">{d.cultivar}{d.blend ? ' (blend)' : ''} · annata {d.harvestSeason} · {fmt(d.liters, 1)} L · istantanea {utc(d.snapshotAt)}</p></div><Link to={`/stabilimenti/${siteId}/cisterne`}>Torna alle cisterne</Link></div>
+      <div className="oe-page-head"><div><h1>Analisi chimica lotto olio</h1><p className="oe-meta">{d.cultivar}{d.blend ? ' (blend)' : ''} · annata {d.harvestSeason} · {fmt(d.liters, 1)} L · istantanea {utc(d.snapshotAt)}</p></div><span className="oe-row" style={{flexWrap:"wrap",gap:8}}><Link to={`/stabilimenti/${siteId}/cisterne`}>Torna alle cisterne</Link><Link to={flowHref("/magazzino",siteId,lotId)}>Apri lotto in magazzino</Link></span></div>
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Classe" value={{ status: 'available', value: d.now.cls }} period={`all’ingresso ${d.atSnapshot.cls}`} />
         <KPI label="Q" value={{ status: 'available', value: fmt(d.now.q, 1) }} period={`all’ingresso ${fmt(d.atSnapshot.q, 1)}`} />

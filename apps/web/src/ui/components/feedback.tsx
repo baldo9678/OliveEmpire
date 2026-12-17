@@ -37,13 +37,16 @@ export function ConfirmDialog({ open, title, object, summary, consequences, conf
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [sent, setSent] = useState(false);
+  const latest = useRef({ submitting, onCancel, returnFocusRef, sent });
+  latest.current = { submitting, onCancel, returnFocusRef, sent };
   useEffect(() => { if (!open) setSent(false); }, [open]);
   useEffect(() => {
     if (!open) return;
     const box = ref.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     box?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) { e.stopPropagation(); onCancel(); return; }
+      if (e.key === 'Escape' && !latest.current.submitting && !latest.current.sent) { e.stopPropagation(); latest.current.onCancel(); return; }
       if (e.key !== 'Tab' || !box) return;
       const f = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (!f.length) return;
@@ -52,8 +55,9 @@ export function ConfirmDialog({ open, title, object, summary, consequences, conf
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); returnFocusRef?.current?.focus(); };
-  }, [open, submitting, onCancel, returnFocusRef]);
+    const returnTarget = latest.current.returnFocusRef?.current ?? previousFocus;
+    return () => { document.removeEventListener('keydown', onKey); returnTarget?.focus(); };
+  }, [open]);
   if (!open) return null;
   const busy = !!submitting || sent;
   return (

@@ -57,3 +57,19 @@ export function menuRootFor(screen: NavScreen): NavRoot | 'profile' | undefined 
 }
 
 export const pathOf = (id: string): string | null => byId.get(id)?.path ?? null;
+
+
+/** Presentation only: canonical routes, roots and screen IDs remain unchanged. */
+const MENU_PRESENTATION: Record<string, { label: string; group: string; short: string }> = {
+  'OE-001': { label: 'Centro di comando', group: 'Panoramica', short: 'Home' },
+  'OE-002': { label: 'Uliveti', group: 'Produzione', short: 'Uliveti' },
+  'OE-003': { label: 'Stabilimenti', group: 'Produzione', short: 'Impianti' },
+  'OE-004': { label: 'Magazzino', group: 'Produzione', short: 'Scorte' },
+  'OE-005': { label: 'Mercato', group: 'Scambi e vendite', short: 'Mercato' },
+  'OE-006': { label: 'Commerciale', group: 'Scambi e vendite', short: 'Vendite' },
+  'OE-007': { label: 'Finanza', group: 'Direzione aziendale', short: 'Finanza' },
+  'OE-008': { label: 'Sviluppo aziendale', group: 'Direzione aziendale', short: 'Sviluppo' },
+  'OE-009': { label: 'Consorzio', group: 'Direzione aziendale', short: 'Consorzio' },
+};
+export const menuPresentation = (id: string, fallback: string) => MENU_PRESENTATION[id] ?? { label: fallback, group: 'Altre sezioni', short: fallback };
+export const QUICK_ROOT_IDS = ['OE-001', 'OE-002', 'OE-003', 'OE-004'] as const;

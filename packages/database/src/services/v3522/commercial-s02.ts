@@ -15,6 +15,7 @@ import { consumeDemand } from './customers';
 import { joinAggregation } from './receivables';
 import { b2bAlphaActive, b2bLocalDispatch } from './b2b-pipeline';
 import { freightQuote } from './freight';
+import { productionGap } from './order-production-math';
 
 /**
  * M07-S02 — CRM e agenti (OE-027), commesse B2B e priorità (OE-028), centro vendita diretta (OE-029). Master §10.
@@ -138,11 +139,14 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
   const rows = await many<OrderRow & { customer_type: string; district_id: string }>(q, `SELECT ${ORDER_COLS.split(', ').map((c) => `o.${c}`).join(', ')}, c.customer_type, c.district_id
      FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.company_id = $1 ORDER BY (o.status IN ('accepted','covered')) DESC, o.priority NULLS LAST, o.due_at, o.offered_at, o.id`, [companyId]);
   const cov = await coverageOf(q, companyId);
+  const planned = new Map((await many<{order_id:string;units:string}>(q,`SELECT detail->>'productionOrderId' AS order_id,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
+    WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail ? 'productionOrderId' GROUP BY 1`,[worldId,companyId])).map(x=>[x.order_id,Number(x.units)]));
   const queue = await maybeOne<{ version: number }>(q, 'SELECT version FROM com_b2b_queue WHERE company_id = $1', [companyId]);
   const dto = (o: (typeof rows)[number]) => {
     const npu = netPerUnit(w, o.reference_key); const reservedUnits = Math.floor(((cov.get(o.id) ?? 0) + 1e-9) / npu);
     const delayH = (now.getTime() - o.due_at.getTime()) / 3_600_000;
-    return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits,
+    const plannedUnits=planned.get(o.id)??0;const gap=productionGap(o.units,reservedUnits,plannedUnits);
+    return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits, plannedUnits, unplannedUnits:gap.unplanned,
       unitPriceEur: o.unit_price_eur, valueEur: (Number(o.unit_price_eur) * o.units).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: o.due_at.toISOString(),
       penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null, ...freightInfo(w, o) };
   };
@@ -156,7 +160,7 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     aggregation: { windowH: w.reg.param<number>('commercial.b2b_aggregation_min_window_h') },
     receivables: await receivablesView(q, companyId),
     rules: ['Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
-      'Partenza automatica solo a ordine integralmente coperto; nessuna produzione forzata.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
+      'Partenza automatica solo a ordine integralmente coperto. Produzione autorizzabile manualmente per HoReCa; i lavori in coda non sono merce riservata.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
   };
 }
 

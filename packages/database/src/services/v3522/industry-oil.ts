@@ -1,3 +1,4 @@
+import { operationalGroups } from './operational-groups';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
 import {
@@ -60,15 +61,19 @@ export async function tanksView(q: Queryable, worldId: string, companyId: string
   const tanks = await many<{ location_id: string; asset_id: string; level: number; status: string; capacity: string; area_m2: string; capex_eur: string; depreciated_eur: string; acquired_at: Date }>(q,
     `SELECT s.id AS location_id, a.id AS asset_id, a.level, a.status, s.capacity::text, a.area_m2::text, a.capex_eur::text, a.depreciated_eur::text, a.acquired_at FROM ind_assets a JOIN storage_locations s ON s.asset_ref = a.id
       WHERE a.site_id = $1 AND a.kind = 'inox' AND a.status <> 'retired' ORDER BY a.acquired_at, a.id`, [siteId]);
-  const lots = (await siteOilLots(q, companyId, siteId)).map((l) => lotDto(w, l, now));
+  const sourceLots = await siteOilLots(q, companyId, siteId);
+  const lots = sourceLots.map((l) => lotDto(w, l, now));
+  const byId = new Map(sourceLots.map(l => [l.id, l]));
   const running = await many<{ target_location_id: string; ready_at: Date }>(q, `SELECT target_location_id, ready_at FROM ind_blend_jobs WHERE site_id = $1 AND status = 'running'`, [siteId]);
   return {
     siteId, storageMode: STORAGE_MODE,
     tanks: tanks.map((t) => {
       const ls = lots.filter((l) => l.tankLocationId === t.location_id); const used = ls.reduce((s, l) => s + l.liters, 0);
       const job = running.find((r) => r.target_location_id === t.location_id);
+      // Analisi e istante di riferimento uguali: nessun blend implicito. Analisi diverse restano gruppi distinti.
+      const groups = operationalGroups(ls.map(l => { const raw = byId.get(l.id)!; return { id: l.id, key: [t.location_id, l.cultivar, l.harvestSeason ?? l.id, l.cls, raw.attributes.analysis, raw.last_quality_at, l.mode, l.blend ? l.id : false, l.fixture, l.blocked, l.expiresAt, D(raw.reserved_quantity).gt(0)], quantity: raw.quantity, available: l.blocked || (raw.expires_at && raw.expires_at <= now) ? '0' : D(raw.quantity).minus(raw.reserved_quantity).toFixed(6), value: raw.book_value, quality: l.q }; }));
       return { locationId: t.location_id, assetId: t.asset_id, level: t.level, status: t.status, capacityL: Number(t.capacity), usedL: used, freeL: Number(t.capacity) - used, areaM2: Number(t.area_m2),
-        lifeAnnate: w.reg.param<number>('industry.inox.life_annate'), bookValueEur: D(t.capex_eur).minus(t.depreciated_eur).toFixed(2), lots: ls, blendRunningUntil: job?.ready_at.toISOString() ?? null };
+        lifeAnnate: w.reg.param<number>('industry.inox.life_annate'), bookValueEur: D(t.capex_eur).minus(t.depreciated_eur).toFixed(2), lots: ls, groups, blendRunningUntil: job?.ready_at.toISOString() ?? null };
     }),
     actions: {
       containers: { blocked: { reason: 'MODULE', message: 'Travaso in fusti/IBC e tra sedi con i contenitori del confezionamento (M05); il travaso inox → inox è attivo (OE-067)' } },

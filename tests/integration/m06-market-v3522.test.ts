@@ -216,3 +216,20 @@ describe('M06 — blocchi logistici e contenitori (ceduti e a rendere) con obbli
       [legacyWorldId, c?.id ?? '00000000-0000-0000-0000-000000000000', lot.id])).rejects.toThrow();
   });
 });
+
+
+describe('Patch 7 C — pubblicazione P2P cumulativa',()=>{
+  it('preventivo senza riserve, commit atomico, replay e rifiuto di una selezione non valida',async()=>{
+    const p=await player('Batch P2P');const a=await freshLot(p,1000),b=await freshLot(p,2000);
+    const path='/api/v1/market/p2p/listings/batch';const requests=[{lotId:a,quantity:1000,unitPriceEur:'1.00'},{lotId:b,quantity:2000,unitPriceEur:'1.00'}];
+    const pv=await post(p,path+'/preview',{requests},null);expect(pv.statusCode,pv.body).toBe(200);
+    const q=pv.json() as {quote:{token:string;goodsEur:string}};expect(q.quote.goodsEur).toBe('3000.00');
+    const reserved=async()=>Number((await one<{r:string}>(pool,'SELECT sum(reserved_quantity)::text AS r FROM inventory_lots WHERE id=ANY($1::uuid[])',[[a,b]])).r);
+    expect(await reserved()).toBe(0);
+    expect((await post(p,path,{requests,expectedToken:'wrong'})).statusCode).toBe(409);expect(await reserved()).toBe(0);
+    const k=key();const commit=await post(p,path,{requests,expectedToken:q.quote.token},k);expect(commit.statusCode,commit.body).toBe(201);expect(await reserved()).toBe(3000);
+    const replay=await post(p,path,{requests,expectedToken:q.quote.token},k);expect(replay.statusCode,replay.body).toBe(200);expect(await reserved()).toBe(3000);
+    expect((await post(p,path,{requests:[requests[0],requests[0]],expectedToken:q.quote.token})).statusCode).toBeGreaterThanOrEqual(400);
+    await invariants(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});

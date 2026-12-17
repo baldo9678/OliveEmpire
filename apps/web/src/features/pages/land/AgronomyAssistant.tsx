@@ -3,7 +3,7 @@ import { DataTable, ErrorState, LoadingState, Money, StatusLabel } from '../../.
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { ApiError, post } from '../../api';
-import { plotLabel, type PlotDto } from '../../land-api';
+import { plotLabel, type PlotDto, type HarvestWindow } from '../../land-api';
 import { useApi } from '../../session';
 import { HarvestDialog, MaterialsDialog, PASS_LABEL, PruningDialog, TreatmentDialog, type OperationQuote } from './AgriOps';
 import { PlotLink, pct } from './shared';
@@ -14,10 +14,13 @@ import { PlotLink, pct } from './shared';
  * Niente formule nuove: ciò che non è determinabile è dichiarato come tale.
  */
 interface Folder { plot: PlotDto; sections: { water: { status: string; reason?: string; value?: { soilWaterMm: string; etMm: string; rainMm: string; irrigationMm: string; floweringCoverage: string | null; summerCoverage: string | null; provenance: string } }; forecast: { status: string; reason?: string; value?: { yieldKg: string; harvestableKg: string; note: string } } };
-  harvestWindows: { table: { from: string; to: string; status: string } | null; oil: { from: string; to: string; status: string } }; irrigation: { status: string } }
+  harvestWindows: { table: HarvestWindow | null; oil: HarvestWindow }; irrigation: { status: string } }
 interface Windows { seasonNo: number; elapsedH: number; operations: Array<{ passId: string; kind: string; sku: string | null; startH: number; endH: number }> }
 interface Mats { suppliers: Array<{ tier: string }> }
 const utc = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { timeZone: 'UTC', day: '2-digit', month: 'short' });
+const METHOD_LABELS: Record<string, string> = { DO: "Dolcificazione", SV: "Sivigliano", GR: "Greco", CA: "Californiano", SS: "Sotto sale" };
+const MATURITY: Record<string, string> = { green: "Verdi", turning: "Invaiate", black: "Nere", early: "Precoce", optimal: "Ottimale", late: "Tardiva" };
+const maturityDate = (iso: string) => new Date(iso).toLocaleString("it-IT", { timeZone: "UTC", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " UTC";
 const WIN: Record<string, string> = { not_yet: 'non ancora aperta', open: 'APERTA ORA', closed: 'chiusa per questa annata' };
 const num = (v: unknown, d = 0) => formatDecimal(Number(v).toFixed(d));
 
@@ -69,7 +72,7 @@ export function AgronomyAssistant({ plot }: { plot: PlotDto }) {
           <div><strong>Raccolto atteso</strong><br />{f.sections.forecast.status === 'available' && f.sections.forecast.value ? `${num(f.sections.forecast.value.yieldKg)} kg stimati, ${num(f.sections.forecast.value.harvestableKg)} kg raccoglibili ora` : `Non determinabile: ${f.sections.forecast.reason ?? 'previsione non disponibile'}`}</div>
         </div>
         <DataTable caption="Finestra di raccolta" rows={[...(hw.oil ? [{ id: 'oil', n: 'Olio', ...hw.oil }] : []), ...(hw.table ? [{ id: 'table', n: 'Mensa', ...hw.table }] : [])]} rowId={(r) => r.id}
-          columns={[{ key: 'n', header: 'Destinazione', render: (r) => r.n }, { key: 'w', header: 'Dal – al', render: (r) => `${utc(r.from)} – ${utc(r.to)}` }, { key: 's', header: 'Stato', render: (r) => <StatusLabel state={r.status === 'open' ? 'running' : r.status === 'closed' ? 'locked' : 'ready'} label={WIN[r.status] ?? r.status} /> }]} />
+          columns={[{ key: 'n', header: 'Destinazione', render: (r) => r.n }, { key: 'w', header: 'Dal – al', render: (r) => `${utc(r.from)} – ${utc(r.to)}` }, { key: "mat", header: "Maturazione attuale", render: (r) => r.status === "open" && r.maturity ? MATURITY[r.maturity] ?? r.maturity : "—" }, { key: "methods", header: "Metodi compatibili", render: (r) => r.id === "table" && r.status === "open" && r.compatibleMethods ? (r.compatibleMethods.length ? r.compatibleMethods.map(m => METHOD_LABELS[m] ?? m).join(", ") : "Nessuno") : "—" }, { key: "phases", header: "Transizioni previste", render: (r) => r.transitions ? `${r.id === "table" ? "Invaiatura" : "Ottimale"}: ${maturityDate(r.transitions[0])}; ${r.id === "table" ? "Nere" : "Tardiva"}: ${maturityDate(r.transitions[1])}` : "—" }, { key: 's', header: 'Stato', render: (r) => <StatusLabel state={r.status === 'open' ? 'running' : r.status === 'closed' ? 'locked' : 'ready'} label={WIN[r.status] ?? r.status} /> }]} />
         {qErr ? <Banner tone="warning" title="Trattamenti consigliati non calcolabili">{qErr}</Banner> : null}
         {!open.length && !openFito.length ? <Banner tone="info">Nessun trattamento consigliato in questo momento: non ci sono passaggi nella loro finestra.</Banner> : null}
         {quote ? (
@@ -96,7 +99,7 @@ export function AgronomyAssistant({ plot }: { plot: PlotDto }) {
         </div>
         <TreatmentDialog open={dlg === 'treat'} plot={{ id: plot.id, districtId: plot.districtId, label }} onClose={() => setDlg(null)} onDone={() => { folder.reload(); win.reload(); }} returnFocusRef={trigger} />
         <PruningDialog open={dlg === 'prune'} plot={{ id: plot.id, districtId: plot.districtId, label, tech: plot.tech }} onClose={() => setDlg(null)} onDone={() => folder.reload()} returnFocusRef={trigger} />
-        <HarvestDialog open={dlg === 'harvest'} plot={{ id: plot.id, districtId: plot.districtId, label, tech: plot.tech }} windows={f.harvestWindows as never} enabled reason={null} onClose={() => setDlg(null)} onDone={() => folder.reload()} returnFocusRef={trigger} />
+        <HarvestDialog open={dlg === 'harvest'} plot={{ id: plot.id, districtId: plot.districtId, label, tech: plot.tech }} windows={f.harvestWindows} enabled reason={null} onClose={() => setDlg(null)} onDone={() => folder.reload()} returnFocusRef={trigger} />
         <MaterialsDialog open={dlg === 'mat'} districts={[plot.districtId]} onClose={() => setDlg(null)} returnFocusRef={trigger} />
       </div>
     </Card>

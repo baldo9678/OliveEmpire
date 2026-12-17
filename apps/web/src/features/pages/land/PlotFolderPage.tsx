@@ -1,3 +1,4 @@
+import { PhenologyCalendar } from './PhenologyCalendar';
 import { useRef, useState } from 'react';
 import { AuditTimeline, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, Quantity, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
@@ -34,6 +35,7 @@ export function PlotFolderPage() {
         <div><h1>Cartella agronomica</h1><p className="oe-meta">{plotLabel(plot)} · {plot.locality} ({plot.districtId}) · {plot.cultivar} {TECH_LABEL[plot.tech] ?? plot.tech}</p></div>
         <StatusLabel state="ready" label="Dati dal server" />
       </div>
+      <PhenologyCalendar key={plot.id} plot={plot}/>
       <section aria-label="Stato del terreno" className="oe-grid oe-grid--kpi">
         <KPI label="Superficie" value={{ status: 'available', value: <Quantity value={plot.ha} unit="ha" /> }} period={`${formatDecimal(String(plot.plants))} piante`} />
         <KPI label="Età biologica" value={{ status: 'available', value: `${plot.biologicalAge} anni` }} period={`acquistato a ${plot.purchaseAge} anni · annata ${plot.acquiredSeasonNo}`} />

@@ -1,16 +1,77 @@
 /* Olive Empire — Design System v1.0 (docs/Design_System.md §1). Token unici: nessun colore arbitrario nei moduli. */
 :root {
-  --oe-header: #293D26; --oe-brand: #657D38; --oe-action: #4F652B; --oe-action-hover: #405323; --oe-action-pressed: #35451D;
-  --oe-bg: #F5F2E9; --oe-surface: #FFFDF8; --oe-sidebar: #F0EEE3; --oe-subtle: #EAE8DC; --oe-selected: #E9EFD9; --oe-gold: #C5A86B;
-  --oe-text: #252A23; --oe-muted: #596052; --oe-border: #D8D8CC; --oe-control-border: #818675; --oe-focus: #365D9A;
-  --oe-success: #365C2C; --oe-success-bg: #E7EFDC; --oe-warning: #79500B; --oe-warning-bg: #FFF0CE; --oe-warning-accent: #D5A34D;
-  --oe-danger: #A13B35; --oe-danger-bg: #FBE8E5; --oe-danger-accent: #B54A42; --oe-info: #345B79; --oe-info-bg: #E4EDF4;
-  --oe-neutral: #555B52; --oe-neutral-bg: #E9E9E2; --oe-on-action: #FFFFFF; --oe-on-header: #FFFDF8;
-  --oe-space-1: 4px; --oe-space-2: 8px; --oe-space-3: 12px; --oe-space-4: 16px; --oe-space-6: 24px; --oe-space-8: 32px;
-  --oe-radius-control: 6px; --oe-radius-card: 10px; --oe-radius-dialog: 12px; --oe-shadow-dialog: 0 12px 40px rgb(37 42 35 / 18%);
+  --oe-header: #233b2a;
+  --oe-brand: #668347;
+  --oe-action: #4b6533;
+  --oe-action-hover: #3c5228;
+  --oe-action-pressed: #304522;
+  --oe-bg: #f4f1e7;
+  --oe-surface: #fff;
+  --oe-sidebar: #233b2a;
+  --oe-subtle: #eeeee3;
+  --oe-selected: #e8efdb;
+  --oe-gold: #c5a365;
+  --oe-text: #30372d;
+  --oe-muted: #565f51;
+  --oe-border: #d8dacd;
+  --oe-control-border: #818675;
+  --oe-focus: #365D9A;
+  --oe-success: #365C2C;
+  --oe-success-bg: #E7EFDC;
+  --oe-warning: #79500B;
+  --oe-warning-bg: #FFF0CE;
+  --oe-warning-accent: #D5A34D;
+  --oe-danger: #A13B35;
+  --oe-danger-bg: #FBE8E5;
+  --oe-danger-accent: #B54A42;
+  --oe-info: #345B79;
+  --oe-info-bg: #E4EDF4;
+  --oe-neutral: #555B52;
+  --oe-neutral-bg: #E9E9E2;
+  --oe-on-action: #FFFFFF;
+  --oe-on-header: #FFFDF8;
+  --oe-space-1: 4px;
+  --oe-space-2: 8px;
+  --oe-space-3: 12px;
+  --oe-space-4: 16px;
+  --oe-space-6: 24px;
+  --oe-space-8: 32px;
+  --oe-radius-control: 8px;
+  --oe-radius-card: 14px;
+  --oe-radius-dialog: 16px;
+  --oe-shadow-dialog: 0 16px 48px rgb(35 59 42 / 24%);
   --oe-font-ui: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --oe-font-logo: Georgia, "Times New Roman", serif;
-  --oe-header-h: 72px; --oe-sidebar-w: 248px; --oe-detail-w: 380px;
+  --oe-header-h: 72px;
+  --oe-sidebar-w: 248px;
+  --oe-detail-w: 380px;
+  --oe-shadow-card: 0 2px 8px rgb(35 59 42 / 7%);
+  --oe-hero-glow-original: #587044;
+  --oe-hero-dark: #263b2c;
+  --oe-hero-text: #f8f6ec;
+  --oe-hero-muted: #d5dfbf;
+  --oe-hero-divider: #ffffff40;
+  --oe-destination-hover: #f0f3e7;
+  --oe-phenology-dark: #293f2d;
+  --oe-phenology-progress: #cbd7a2;
+  --oe-phenology-current: #729148;
+  --oe-asset-surface: #e8ebd9;
+  --oe-format-selected: #78934f;
+  --oe-progress-accent: #65843a;
+  --oe-finance-track: #a0a0a033;
+  --oe-finance-negative: #b65749;
+  --oe-header-divider: #ffffff24;
+  --oe-sidebar-overlay: #ffffff18;
+  --oe-sidebar-gradient: #2c492f;
+  --oe-sidebar-active: #4d673d;
+  --oe-sidebar-muted: #c6d3bc;
+  --oe-sidebar-divider: #ffffff30;
+  --oe-sidebar-focus: #e4c482;
+  --oe-asset-gradient-light: #f3f4ea;
+  --oe-asset-gradient-dark: #e2e8d4;
+  --oe-button-shadow: #233b2a20;
+  --oe-hero-glow: #4c6840;
+  --oe-card-hover-shadow: #233b2a1a;
 }
 @media (max-width: 767px) { :root { --oe-header-h: 56px; } }
 
@@ -180,3 +241,138 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .oe-tut-target { position: relative; z-index: 65; outline: 3px solid var(--oe-gold) !important; outline-offset: 3px; border-radius: 8px; }
 @media (max-width: 479px) { .oe-hide-xs { display: none; } }
 @media (max-width: 767px) { .oe-tut { right: 8px; left: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); width: auto; } .oe-auth { grid-template-columns: minmax(0, 1fr); } .oe-auth__hero { padding: 24px; min-height: 160px; } .oe-onb__body { padding: 16px; } .oe-onb__bar { padding: 0 12px; } }
+
+/* Patch 8+9 F: contenere le tabelle senza nascondere colonne o azioni. */
+.oe-operational-table { min-width: 0; overscroll-behavior-x: contain; }
+.oe-operational-table:focus-visible { outline: 2px solid var(--oe-focus); outline-offset: 2px; }
+.oe-operational-table td { overflow-wrap: anywhere; }
+.oe-operational-table td .oe-btn { white-space: normal; max-width: 100%; }
+.oe-dialog > * { min-width: 0; }
+.oe-dialog .oe-field, .oe-dialog .oe-input, .oe-dialog select { min-width: 0; max-width: 100%; }
+@media (max-width: 767px) {
+  .oe-overlay { padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .oe-dialog { padding: 16px; max-height: calc(100dvh - 16px - env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .oe-dialog .oe-row > .oe-btn { max-width: 100%; white-space: normal; }
+  .oe-operational-table th .oe-btn { min-height: 44px !important; }
+  .oe-operational-table td .oe-btn { min-height: 44px; }
+  .oe-operational-table { -webkit-overflow-scrolling: touch; }
+  .oe-operational-flow summary { min-height: 44px; display: list-item; padding-block: 10px; cursor: pointer; }
+  .oe-operational-flow .oe-btn { flex: 1 1 140px; text-align: center; white-space: normal; }
+  .oe-operational-preset .oe-btn { flex: 1 1 140px; white-space: normal; }
+}
+
+/* Patch 10A: command center, scoped to the new dashboard. */
+.oe-command-hero { position:relative; overflow:hidden; padding:clamp(20px,4vw,36px); border-radius:16px; background:radial-gradient(ellipse at 95% 0%, var(--oe-hero-glow-original) 0%, transparent 65%), var(--oe-hero-dark); color:var(--oe-hero-text); }
+.oe-command-hero h1 { color:inherit; font-size:clamp(1.6rem,3vw,2.4rem); margin:12px 0 6px; }
+.oe-command-eyebrow { display:flex; align-items:center; gap:8px; color:var(--oe-hero-muted); font-size:.85rem; }
+.oe-command-balance { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:24px; border-top:1px solid var(--oe-hero-divider); padding-top:16px; }
+.oe-command-balance span { display:block; font-size:.85rem; color:var(--oe-hero-muted); }
+.oe-command-balance strong { display:block; font-size:clamp(1rem,2.5vw,1.7rem); overflow-wrap:anywhere; }
+.oe-command-balance .num { white-space:normal; }
+.oe-command-destinations { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; }
+.oe-command-destination { display:flex; flex-direction:column; gap:8px; min-height:120px; padding:18px; border:1px solid var(--oe-border); border-radius:12px; background:var(--oe-surface); text-decoration:none; box-shadow:var(--oe-shadow-card); }
+.oe-command-destination:hover { border-color:var(--oe-brand); background:var(--oe-destination-hover); }
+.oe-command-destination svg { color:var(--oe-success); }
+.oe-command-destination strong { font-size:1.08rem; color:var(--oe-header); }
+.oe-command-destination span { color:var(--oe-muted); font-size:.85rem; }
+.oe-command-details > summary { cursor:pointer; padding:12px 0; font-weight:600; }
+.oe-command-details > section { margin-top:12px; }
+@media(max-width:480px) { .oe-command-destinations { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .oe-command-destination { padding:12px; min-height:132px; overflow-wrap:anywhere; } }
+
+/* Patch 10B: grouped navigation, short mobile labels and visible sub-sections. */
+.oe-nav-group + .oe-nav-group { margin-top: 14px; }
+.oe-nav-group__label { color:var(--oe-muted); font-size:.72rem; font-weight:700; letter-spacing:.045em; text-transform:uppercase; padding: 8px 12px 4px; }
+.oe-nav__link { min-height:44px; }
+.oe-nav__text { overflow-wrap:anywhere; }
+.oe-tabs { flex-wrap:wrap; overflow-x:visible; }
+.oe-tab { white-space:normal; max-width:100%; min-height:44px; }
+.oe-bottomnav__item { min-width:0; }
+.oe-bottomnav__item span { max-width:100%; overflow-wrap:anywhere; }
+@media (min-width:768px) and (max-width:1279px) { .oe-shell__sidebar .oe-nav-group__label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); padding:0; } .oe-shell__sidebar .oe-nav-group + .oe-nav-group { border-top:1px solid var(--oe-border); padding-top:8px; margin-top:8px; } }
+
+/* Patch 10C — orchard cards and server-derived phenology. */
+.oe-phen-hero{background:var(--oe-phenology-dark);color:var(--oe-surface);border-radius:14px;padding:18px;display:grid;gap:8px}.oe-phen-hero h2,.oe-phen-hero p{margin:0;color:inherit}.oe-phen-hero progress{width:100%;accent-color:var(--oe-phenology-progress)}.oe-phen-track{height:12px;background:var(--oe-subtle);border:1px solid var(--oe-border);position:relative;border-radius:4px}.oe-phen-track span{position:absolute;height:100%;top:0;border-radius:2px}.oe-phen-track i{position:absolute;top:-4px;bottom:-4px;border-left:3px solid var(--oe-text);z-index:1}.oe-phen-year{height:24px}.oe-phen-days{display:flex;font-size:.75rem;text-align:center}.oe-phen-phases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}.oe-phen-phases>div{border:1px solid var(--oe-border);border-radius:8px;padding:9px;display:grid;gap:4px}.oe-phen-phases>div>span{height:5px;border-radius:3px}.oe-phen-phases .oe-phen-current{border:2px solid var(--oe-phenology-current)}.oe-phen-window{display:grid;gap:8px}.oe-phen-window>div:first-child{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;font-size:.86rem}.oe-plot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}.oe-plot-card{border:1px solid var(--oe-border);border-radius:12px;padding:12px;display:grid;gap:10px;min-width:0}.oe-plot-art{background:var(--oe-asset-surface);border-radius:8px;display:grid;place-items:center}.oe-plot-card .oe-btn{white-space:normal;text-align:center}
+
+/* Patch 10D — industrial overview, decorative schematics and asset cards. */
+.oe-factory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}.oe-factory-card{min-width:0;display:grid;align-content:start;gap:8px;padding:12px;border:1px solid var(--oe-border);border-radius:12px;overflow-wrap:anywhere}.oe-factory-card h3{margin:0}.oe-factory-art{display:block;width:100%;height:118px;background:var(--oe-asset-surface);border-radius:8px}.oe-factory-site{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;align-items:center}.oe-factory-site h2{margin:0}.oe-factory-offer{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--oe-border)}.oe-factory-card .oe-btn,.oe-factory-site .oe-btn{white-space:normal;text-align:center}@media(max-width:600px){.oe-factory-site{grid-template-columns:1fr}}
+
+/* Patch 10E — inventory cards and format choices. */
+.oe-stock-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}.oe-stock-card{display:grid;align-content:start;gap:8px;min-width:0;padding:12px;border:1px solid var(--oe-border);border-radius:12px;overflow-wrap:anywhere}.oe-stock-card h3{margin:0}.oe-stock-art{display:block;width:100%;height:90px;background:var(--oe-asset-surface);border-radius:8px}.oe-stock-quantity{font-size:1.35rem}.oe-stock-group{padding:10px;border:1px solid var(--oe-border);border-radius:10px}.oe-stock-group summary .oe-stock-art{display:inline-block;vertical-align:middle;width:72px;height:48px;margin-right:8px}.oe-stock-source{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;gap:12px}.oe-format-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}.oe-format-option{display:grid;align-content:start;gap:5px;padding:8px;color:inherit;background:transparent;border:1px solid var(--oe-border);border-radius:10px;cursor:pointer;text-align:left;overflow-wrap:anywhere}.oe-format-option[aria-pressed=true]{outline:2px solid var(--oe-format-selected);outline-offset:-2px}.oe-format-option .oe-stock-art{height:60px}.oe-stock-card .oe-btn{white-space:normal}
+
+/* Patch 10F — marketplace and commercial cards. */
+.oe-trade-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px}.oe-trade-card{display:grid;align-content:start;gap:8px;min-width:0;padding:14px;border:1px solid var(--oe-border);border-radius:12px;overflow-wrap:anywhere}.oe-trade-card h2,.oe-trade-card h3,.oe-trade-card p{margin:0}.oe-trade-card .oe-row{flex-wrap:wrap}.oe-trade-card .oe-btn{white-space:normal}.oe-trade-price{font-size:1.35rem}.oe-trade-progress{display:block;width:100%;height:12px;accent-color:var(--oe-progress-accent)}.oe-trade-card details{min-width:0;overflow:auto}.oe-trade-card small{opacity:.85}
+
+/* Patch 10G: financial comparisons, signed values and deadlines. */
+.oe-fin-bars,.oe-fin-timeline{display:grid;gap:12px;min-width:0}.oe-fin-line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}.oe-fin-track{height:9px;border-radius:8px;background:var(--oe-finance-track);overflow:hidden;margin-top:5px}.oe-fin-positive,.oe-fin-negative{height:100%;border-radius:8px}.oe-fin-positive{background:var(--oe-progress-accent)}.oe-fin-negative{background:var(--oe-finance-negative)}.oe-fin-event{display:grid;gap:4px;border-inline-start:3px solid var(--oe-progress-accent);padding:8px 12px;overflow-wrap:anywhere}.oe-fin-event span{font-size:.875rem}
+
+/* Patch 10 I1 — Mediterranean design system, active 3.5.22 shell only. */
+
+.oe-shell__header { border-bottom:1px solid var(--oe-header-divider); }
+.oe-shell__sidebar { border-right:1px solid var(--oe-sidebar-overlay); background:linear-gradient(160deg,var(--oe-sidebar-gradient),var(--oe-sidebar) 60%); }
+.oe-shell__sidebar .oe-nav__link { color:var(--oe-bg); }
+.oe-shell__sidebar .oe-nav__link:hover { background:var(--oe-sidebar-overlay); }
+.oe-shell__sidebar .oe-nav__link[aria-current=page] { background:var(--oe-sidebar-active); color:var(--oe-surface); box-shadow:inset 3px 0 0 var(--oe-gold); }
+.oe-shell__sidebar .oe-nav-group__label { color:var(--oe-sidebar-muted); }
+.oe-shell__sidebar .oe-nav__sep,.oe-shell__sidebar .oe-nav-group + .oe-nav-group { border-color:var(--oe-sidebar-divider); }
+.oe-shell__sidebar .oe-nav__sep { background:var(--oe-sidebar-divider); }
+.oe-shell__sidebar :focus-visible,.oe-shell__header :focus-visible { outline-color:var(--oe-sidebar-focus); }
+.oe-shell__main { padding-inline:clamp(16px,2.4vw,36px); }
+.oe-shell__main h1 { color:var(--oe-header); font-family:var(--oe-font-logo); font-weight:700; overflow-wrap:anywhere; }
+.oe-card,.oe-plot-card,.oe-factory-card,.oe-stock-card,.oe-trade-card,.oe-stock-group { background:var(--oe-surface); box-shadow:var(--oe-shadow-card); border-radius:var(--oe-radius-card); }
+.oe-card__title { color:var(--oe-header); }
+.oe-plot-card,.oe-factory-card,.oe-stock-card,.oe-trade-card { padding:16px; }
+.oe-plot-art,.oe-factory-art,.oe-stock-art { background:linear-gradient(155deg,var(--oe-asset-gradient-light),var(--oe-asset-gradient-dark)); }
+.oe-plot-art { overflow:hidden; }
+.oe-factory-art { height:clamp(120px,13vw,180px); }
+.oe-stock-card .oe-stock-art,.oe-trade-card .oe-stock-art { height:clamp(104px,11vw,150px); }
+.oe-format-option { background:var(--oe-surface); min-width:0; }
+.oe-format-option[aria-pressed=true] { background:var(--oe-selected); outline-color:var(--oe-action); }
+.oe-btn { white-space:normal; overflow-wrap:anywhere; min-width:0; }
+.oe-btn--primary { box-shadow:0 1px 2px var(--oe-button-shadow); }
+.oe-tabs { gap:6px; padding:4px 0 8px; }
+.oe-tab { border:1px solid var(--oe-border); border-radius:8px; background:var(--oe-surface); }
+.oe-tab[aria-current=page] { background:var(--oe-selected); border-color:var(--oe-brand); color:var(--oe-action); }
+.oe-tab[aria-disabled=true] { opacity:.78; }
+.oe-command-hero,.oe-phen-hero { background:radial-gradient(ellipse at 95% 0%,var(--oe-hero-glow) 0%,transparent 65%),var(--oe-header); }
+.oe-kpi__value { overflow-wrap:anywhere; }
+.oe-dialog { border:1px solid var(--oe-border); }
+.oe-dialog > h2 { color:var(--oe-header); padding-bottom:12px; border-bottom:1px solid var(--oe-border); overflow-wrap:anywhere; }
+.oe-dialog .oe-row { gap:10px; }
+.oe-dialog .oe-row > * { min-width:0; max-width:100%; }
+.oe-card[data-empty-kind] { border-style:dashed; }
+.oe-command-details > summary,.oe-stock-group > summary,.oe-trade-card summary,.oe-card details > summary { cursor:pointer; padding-block:8px; color:var(--oe-action); font-weight:600; overflow-wrap:anywhere; }
+.oe-bottomnav__item[aria-current=page] { background:var(--oe-selected); }
+@media (max-width:767px) {
+ .oe-shell__main { padding-inline:12px; }
+ .oe-plot-card,.oe-factory-card,.oe-stock-card,.oe-trade-card { padding:12px; }
+ .oe-dialog > .oe-row:last-child > .oe-btn { flex:1 1 125px; }
+ .oe-dialog .oe-btn { min-height:44px; }
+ .oe-header__items { gap:5px; }
+ .oe-header__value { white-space:normal; overflow-wrap:anywhere; }
+ .oe-command-balance strong { font-size:clamp(1rem,4vw,1.5rem); }
+}
+
+/* Playable UX Alpha: decorative art, motion on real UI state, no synthetic progress. */
+.oe-alpha-art { object-fit:contain; display:block; width:100%; min-width:0; }
+.oe-orchard-art { height:clamp(140px,18vw,220px); object-fit:cover; }
+.oe-art-note { font-size:.72rem; color:var(--oe-muted); padding:4px; }
+.oe-page-arrival { min-width:0; display:grid; gap:16px; }
+.oe-plot-art { scroll-margin-top:90px; }
+#oe-plot-calendar { scroll-margin-top:90px; }
+.oe-live-indicator,.oe-submit-indicator { display:inline-flex; align-items:center; }
+.oe-dialog { overscroll-behavior:contain; }
+.oe-dialog .oe-btn { min-height:40px; }
+.oe-btn:focus-visible,.oe-format-option:focus-visible { outline:3px solid var(--oe-action); outline-offset:3px; }
+@media (prefers-reduced-motion:no-preference) {
+ @keyframes oe-arrive { from {opacity:.65;transform:translateY(5px)} to {opacity:1;transform:translateY(0)} }
+ @keyframes oe-live { 0%,100% {opacity:1} 50% {opacity:.5} }
+ @keyframes oe-spin { to {transform:rotate(360deg)} }
+ .oe-page-arrival,.oe-dialog { animation:oe-arrive 160ms ease-out both; }
+ .oe-banner--success,.oe-banner--danger { animation:oe-arrive 180ms ease-out both; }
+ .oe-live-indicator { animation:oe-live 1.8s ease-in-out infinite; }
+ .oe-submit-indicator { animation:oe-spin 1s linear infinite; }
+ .oe-fin-positive,.oe-fin-negative,.oe-phen-track i,.oe-phen-track span { transition:width 300ms ease,left 300ms ease; }
+ .oe-btn,.oe-format-option,.oe-plot-card,.oe-factory-card,.oe-stock-card,.oe-trade-card { transition:background-color 150ms ease,border-color 150ms ease,box-shadow 150ms ease; }
+}
+@media (hover:hover) { .oe-plot-card:hover,.oe-factory-card:hover,.oe-stock-card:hover,.oe-trade-card:hover { box-shadow:0 4px 16px var(--oe-card-hover-shadow); } }
+@media(max-width:767px) { .oe-format-option { min-height:44px; } .oe-dialog .oe-btn { min-height:44px; } .oe-page-arrival { gap:12px; } }

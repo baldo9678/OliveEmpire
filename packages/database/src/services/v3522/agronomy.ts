@@ -8,7 +8,7 @@ import { listPlots, type PlotDto } from './land';
 import { irrigationForPlot, irrigationQuote, type IrrigationDto } from './irrigation';
 import { cropNow } from './agri-ops';
 import { worldClimateMode } from './agri-season';
-import { cultivarHarvestWindows, seasonPosition } from '@olive/simulation/v3522';
+import { cultivarHarvestWindows, seasonPosition, harvestMaturity, harvestMaturityThresholds, compatibleTableMethods } from '@olive/simulation/v3522';
 
 /**
  * M03 — Cartella del terreno, trattamenti cumulativi e parco macchine (letture). Lo scheduler cumulativo (P0-26) è
@@ -45,7 +45,7 @@ export interface AgronomyFolder {
   /** Finestre di raccolta dell'annata corrente (Balance `agriculture.phenology.harvest_*_h` con lo sfasamento della cultivar); `table` null se la cultivar non ha uso mensa. */
   harvestWindows: { table: HarvestWindowDto | null; oil: HarvestWindowDto };
 }
-export interface HarvestWindowDto { fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }
+export interface HarvestWindowDto { compatibleMethods?: string[]; maturity?: string; transitions?: [string, string]; fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }
 
 export async function agronomyFolder(q: Queryable, worldId: string, companyId: string, plotId: string, now: Date): Promise<AgronomyFolder> {
   const w = await loadWorldV3522(q, worldId);
@@ -80,8 +80,14 @@ export async function agronomyFolder(q: Queryable, worldId: string, companyId: s
     : unavailable(mode === 'none' ? `Previsione di raccolto non calcolabile: ${climateReason}` : 'Previsione disponibile dopo fioritura e inizio estate (bilancio idrico di fase)');
   const pos = seasonPosition(w.clock, w.epoch, now); const nowH = pos.elapsedH.toNumber(); const hw = cultivarHarvestWindows(w.reg, plot.cultivar);
   const winDto = (x: [number, number]): HarvestWindowDto => ({ fromH: x[0], toH: x[1], from: new Date(pos.startsAt.getTime() + x[0] * 3_600_000).toISOString(), to: new Date(pos.startsAt.getTime() + x[1] * 3_600_000).toISOString(), status: nowH < x[0] ? 'not_yet' : nowH <= x[1] ? 'open' : 'closed' });
+  const maturity = harvestMaturity(w.reg, nowH, plot.cultivar);
+  const thresholds = harvestMaturityThresholds(w.reg, plot.cultivar);
+  const transitionDates = (x: [number, number]): [string, string] => [new Date(pos.startsAt.getTime() + x[0] * 3_600_000).toISOString(), new Date(pos.startsAt.getTime() + x[1] * 3_600_000).toISOString()];
   return {
-    harvestWindows: { table: hw.table ? winDto(hw.table) : null, oil: winDto(hw.oil) },
+    harvestWindows: {
+      table: hw.table ? { ...winDto(hw.table), maturity: maturity.table, compatibleMethods: compatibleTableMethods(w.reg, plot.cultivar, maturity.table, plot.tech), transitions: transitionDates(thresholds.table) } : null,
+      oil: { ...winDto(hw.oil), maturity: maturity.oil, transitions: transitionDates(thresholds.oil) }
+    },
     plot,
     biology: { initialHealth: bio('initial_health'), healthFloor: bio('health_floor'), initialFertility: bio('initial_fertility'), fertilityFloor: bio('fertility_floor'), initialReserves: bio('initial_reserves') },
     sections: {

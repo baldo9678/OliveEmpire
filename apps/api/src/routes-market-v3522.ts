@@ -29,6 +29,9 @@ export function registerMarketRoutes(app: FastifyInstance, d: IndustryRouteDeps)
     const { companyId } = await d.requireOnboarded(req);
     return created(reply, await v3522.createListing(pool, { worldId, companyId, request: ListingBody.parse(req.body), idempotencyKey: d.idem(req), now: clock.now() }));
   });
+  const ListingBatchBody=z.object({requests:z.array(ListingBody).min(1).max(200)});
+  app.post('/api/v1/market/p2p/listings/batch/preview',async req=>{const {user,companyId}=await d.requireOnboarded(req);const b=ListingBatchBody.parse(req.body);return v3522.publishListingBatch(pool,{worldId,companyId,userId:user.id,requests:b.requests,idempotencyKey:'preview',now:clock.now(),preview:true});});
+  app.post('/api/v1/market/p2p/listings/batch',async(req,reply)=>{const {user,companyId}=await d.requireOnboarded(req);const b=ListingBatchBody.extend({expectedToken:z.string()}).parse(req.body);return created(reply,await v3522.publishListingBatch(pool,{worldId,companyId,userId:user.id,requests:b.requests,idempotencyKey:d.idem(req),now:clock.now(),preview:false,expectedToken:b.expectedToken}));});
   app.post<{ Params: { id: string } }>('/api/v1/market/p2p/listings/:id/price', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Inserzione');
     const b = z.object({ unitPriceEur: Price, expectedVersion: z.number().int().min(0).optional() }).parse(req.body);

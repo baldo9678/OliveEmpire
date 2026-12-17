@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { verifiedQuantity } from './verified-quantity';
 import { D, toMoneyString } from '@olive/simulation';
 import { ageOil, eventSpec, oilQuality, transferProcessCost, type OilAnalysis } from '@olive/simulation/v3522';
 import type pg from 'pg';
@@ -42,7 +43,7 @@ async function plan(q: Queryable, w: WorldV3522, companyId: string, r: Container
   if (from.id === to.id) blocked.push('Origine e destinazione coincidono: per i serbatoi della stessa sede usa il travaso diretto (OE-067)');
   if (to.status !== 'active') blocked.push('Sede di destinazione non attiva');
   const ids = [...new Set(r.containerIds)];
-  if (!ids.length) blocked.push('Seleziona almeno un contenitore pieno');
+  if (!ids.length || ids.length > 200 || ids.length !== r.containerIds.length) blocked.push('Seleziona da 1 a 200 contenitori distinti');
   const cs = await many<CLot>(q, `SELECT c.id AS container_id, c.format_id, c.status, c.site_id, l.id AS lot_id, l.quantity::text, l.reserved_quantity::text AS reserved, l.product_code, l.cultivar_code, l.harvest_season, l.category_code, l.expires_at, l.attributes
       FROM pkg_containers c LEFT JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER' AND l.company_id = c.company_id
      WHERE c.id = ANY($1::uuid[]) AND c.company_id = $2 ORDER BY c.serial`, [ids, companyId]);
@@ -91,10 +92,32 @@ export async function containerTransferPreview(q: Queryable, worldId: string, co
       'Travaso a destinazione 0,01 €/kg o L; la merce invecchia durante il viaggio; tracciabilità del lotto conservata.', 'I contenitori vuoti tornano sporchi alla sede d’origine; pulizia con le regole esistenti.', 'Fuori distretto solo con la matrice delle distanze validata.'] };
 }
 
+/** Largest feasible prefix of the explicitly selected containers; no substitution or mixing. */
+export async function containerTransferMax(q:Queryable,worldId:string,companyId:string,r:ContainerTransferRequest,now:Date) {
+  if(!r.containerIds.length||r.containerIds.length>200||new Set(r.containerIds).size!==r.containerIds.length)throw new DomainError('VALIDATION_ERROR','Seleziona 1–200 contenitori distinti');
+  const w=await loadWorldV3522(q,worldId);
+  const cash=D((await one<{a:string}>(q,`SELECT (a.balance-coalesce((SELECT sum(amount) FROM cash_reservations x WHERE x.company_id=a.company_id AND x.state='active'),0))::text AS a FROM accounts a WHERE a.company_id=$1 AND a.code='1000'`,[companyId])).a);
+  // Validate ownership and format before searching, to avoid silently excluding unauthorized IDs.
+  const full=await plan(q,w,companyId,r,now);
+  if(full.cs.length!==r.containerIds.length||full.cs.some(c=>c.site_id!==r.fromSiteId||c.status!=='full'||!c.lot_id||D(c.reserved??0).gt(0)))throw blockedError('CONTAINER_TRANSFER','Selezione non disponibile nella sede di origine');
+  const ids=full.cs.map(c=>c.container_id); // existing FIFO/serial order
+  let reason:string|null=null;
+  const result=await verifiedQuantity(ids.length,async n=>{const subset=ids.slice(0,n);const p=await plan(q,w,companyId,{...r,containerIds:subset},now);
+    if(p.blocked.length===0&&p.fq.ok&&cash.gte(p.fq.eur))return subset;
+    reason=p.blocked.join('; ')||'Liquidità insufficiente per il trasporto d’andata';return null;
+  });
+  const best=result.value??[];
+  return {containerIds:best,maxCount:best.length,selectedCount:ids.length,reason,preview:best.length?await containerTransferPreview(q,worldId,companyId,{...r,containerIds:best},now):null};
+}
+
 export async function startContainerTransfer(pool: pg.Pool, i: { worldId: string; companyId: string; request: ContainerTransferRequest; idempotencyKey: string; now: Date; expectedFreightEur?: string }) {
   return withTx(pool, async (tx) => {
-    const prev = await maybeOne<{ id: string; arrive_at: Date }>(tx, 'SELECT id, arrive_at FROM ind_container_transfers WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
-    if (prev) return { created: false, transferId: prev.id, arriveAt: prev.arrive_at.toISOString() };
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`container-transfer:${i.companyId}:${i.idempotencyKey}`]);
+    const prev = await maybeOne<{ id: string; arrive_at: Date; from_site_id: string; to_site_id: string; target_location_id: string; container_ids: string[] }>(tx, 'SELECT id, arrive_at, from_site_id, to_site_id, target_location_id, container_ids FROM ind_container_transfers WHERE company_id = $1 AND world_id = $2 AND idempotency_key = $3', [i.companyId, i.worldId, i.idempotencyKey]);
+    if (prev) {
+      if (prev.from_site_id !== i.request.fromSiteId || prev.to_site_id !== i.request.toSiteId || prev.target_location_id !== i.request.targetLocationId || JSON.stringify([...prev.container_ids].sort()) !== JSON.stringify([...i.request.containerIds].sort())) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro trasferimento');
+      return { created: false, transferId: prev.id, arriveAt: prev.arrive_at.toISOString() };
+    }
     const w = await loadWorldV3522(tx, i.worldId);
     await lockOwnCash(tx, i.companyId);
     await tx.query('SELECT 1 FROM pkg_containers WHERE id = ANY($1::uuid[]) FOR UPDATE', [i.request.containerIds]);
@@ -205,12 +228,12 @@ export async function containerTransfersView(q: Queryable, worldId: string, comp
     `SELECT st.id, st.type, a.site_id, st.capacity::text, coalesce((SELECT sum(quantity) FROM inventory_lots l WHERE l.location_id = st.id AND l.status = 'available'),0)::text AS used,
             (SELECT string_agg(DISTINCT coalesce(l.cultivar_code,'') || ' ' || l.product_code || ' ' || coalesce(l.harvest_season::text,''), ', ') FROM inventory_lots l WHERE l.location_id = st.id AND l.status = 'available' AND l.quantity > 0) AS content
        FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref JOIN ind_sites s ON s.id = a.site_id WHERE s.company_id = $1 AND s.status = 'active' AND a.status = 'active' AND st.type IN ('inox_tank','mensa_silo') ORDER BY a.site_id, st.type, st.name`, [companyId]);
-  const full = await many<{ id: string; serial: string; site_id: string; format_id: string; quantity: string; product_code: string; cultivar_code: string | null }>(q,
-    `SELECT c.id, c.serial::text, c.site_id, c.format_id, l.quantity::text, l.product_code, l.cultivar_code FROM pkg_containers c JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER' AND l.reserved_quantity = 0
-      WHERE c.company_id = $1 AND c.world_id = $2 AND c.status = 'full' ORDER BY c.site_id, c.format_id, c.serial`, [companyId, worldId]);
+  const full = await many<{ id: string; serial: string; site_id: string; format_id: string; quantity: string; product_code: string; cultivar_code: string | null; category_code: string; harvest_season: number | null; unit: string; expires_at: Date | null; attributes: Record<string, unknown> }>(q,
+    `SELECT c.id, c.serial::text, c.site_id, c.format_id, l.quantity::text, l.product_code, l.cultivar_code, l.category_code, l.harvest_season, l.unit::text, l.expires_at, l.attributes FROM pkg_containers c JOIN inventory_lots l ON l.location_id = c.location_id AND l.status = 'available' AND l.product_code <> 'CONTAINER' AND l.reserved_quantity = 0
+      WHERE c.company_id = $1 AND c.world_id = $2 AND c.status = 'full' AND l.quantity > 0 AND coalesce(l.attributes->>'wip','false') <> 'true' ORDER BY c.site_id, c.format_id, c.serial`, [companyId, worldId]);
   return { sites: sites.map((x) => ({ id: x.id, districtId: x.district_id })),
     tanks: tanks.map((t) => ({ id: t.id, type: t.type, siteId: t.site_id, capacity: Number(t.capacity), used: Number(t.used), content: t.content })),
-    fullContainers: full.map((c) => ({ id: c.id, serial: c.serial, siteId: c.site_id, formatId: c.format_id, quantity: Number(c.quantity), product: c.product_code, cultivar: c.cultivar_code })),
+    fullContainers: full.map((c) => ({ id: c.id, serial: c.serial, siteId: c.site_id, formatId: c.format_id, quantity: Number(c.quantity), product: c.product_code, cultivar: c.cultivar_code, category: c.category_code, harvestSeason: c.harvest_season, unit: c.unit, expiresAt: c.expires_at?.toISOString() ?? null, method: c.attributes.method ?? null, maturity: c.attributes.maturity ?? null, calibre: c.attributes.calibre ?? null, cls: c.attributes.cls ?? null, blend: !!c.attributes.blend })),
     transfers: rows.map((r) => ({ id: r.id, fromSiteId: r.from_site_id, toSiteId: r.to_site_id, formatId: r.format_id, containers: r.container_ids.length, quantity: Number(r.quantity), palletEq: r.pallet_eq, freightOutEur: r.freight_out_eur, freightBackEur: r.freight_back_eur, unloadEur: r.unload_eur,
     status: r.status, statusLabel: r.status === 'in_transit' ? 'in viaggio' : r.status === 'unloaded' ? 'travasato, vuoti in rientro' : 'vuoti rientrati', departedAt: r.departed_at.toISOString(), arriveAt: r.arrive_at.toISOString(), returnArriveAt: r.return_arrive_at?.toISOString() ?? null, returnedAt: r.returned_at?.toISOString() ?? null })) };
 }

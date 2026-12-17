@@ -1,4 +1,5 @@
 import { DomainError } from '@olive/shared';
+import { createHash } from 'node:crypto';
 import { coverWithRevolving } from './revolving';
 import { D, toMoneyString } from '@olive/simulation';
 import {
@@ -123,8 +124,10 @@ export function materialQuoteDto(reg: Parameters<typeof materialQuote>[0], sku: 
 }
 
 /** Ordine materiale: cassa prenotata all'ordine, pagamento e lotto nel deposito del distretto alla consegna. */
-export async function orderMaterial(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; sku: string; qtyKg: number; supplierTier: string; idempotencyKey: string; now: Date; expectedTotalEur?: string; useSupplierCredit?: boolean; expectedCreditEur?: string }) {
-  return withTx(pool, async (tx) => {
+type MaterialOrderInput = { worldId: string; companyId: string; userId: string; districtId: string; sku: string; qtyKg: number; supplierTier: string; idempotencyKey: string; now: Date; expectedTotalEur?: string; useSupplierCredit?: boolean; expectedCreditEur?: string };
+export async function orderMaterial(pool: pg.Pool, i: MaterialOrderInput) { return withTx(pool, tx=>orderMaterialTx(tx,i)); }
+async function orderMaterialTx(tx:Tx, i:MaterialOrderInput) {
+    await lockOwnCash(tx, i.companyId);
     const prev = await maybeOne<{ id: string; sku: string; qty_kg: string }>(tx, 'SELECT id, sku, qty_kg::text FROM agri_material_orders WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) {
       if (prev.sku !== i.sku || !D(prev.qty_kg).eq(i.qtyKg)) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro ordine');
@@ -145,7 +148,39 @@ export async function orderMaterial(pool: pg.Pool, i: { worldId: string; company
     await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'AGRI_MATERIAL_DELIVERY', ...eventSpec('AGRI_MATERIAL_DELIVERY'), executeAt: deliverAt,
       payload: { orderId: row.id }, idempotencyKey: `agri-material:${row.id}` });
     return { created: true, orderId: row.id, deliverAt: deliverAt.toISOString(), quote: q, cashEur: pay.cashEur.toFixed(2), creditEur: pay.creditEur.toFixed(2) };
-  });
+}
+
+interface MaterialBatchInput { worldId:string; companyId:string; userId:string; districtId:string; supplierTier:string; useSupplierCredit:boolean; items:Array<{sku:string;qtyKg:number}>; now:Date; idempotencyKey:string; expectedToken?:string }
+interface MaterialBatchQuote { rows:Array<{sku:string;qtyKg:number;totalEur:string;cashEur:string;creditEur:string}>; totalEur:string; cashEur:string; creditEur:string; token:string }
+const batchDigest = (v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+class MaterialPreviewRollback extends Error { constructor(readonly quote:MaterialBatchQuote){super('preview');} }
+/** Ordini distinti per SKU, autorizzati insieme; il preventivo esegue le stesse verifiche in una transazione annullata. */
+export async function materialBatch(pool:pg.Pool,i:MaterialBatchInput,commit:boolean) {
+  const items=[...i.items].sort((a,b)=>a.sku.localeCompare(b.sku));
+  if(!items.length||items.length>7||new Set(items.map(x=>x.sku)).size!==items.length) throw new DomainError('VALIDATION_ERROR','Indica da 1 a 7 SKU distinti');
+  const signature=batchDigest([i.worldId,i.companyId,i.districtId,i.supplierTier,i.useSupplierCredit,items]);
+  const key=`mat-batch:${batchDigest(i.idempotencyKey)}`;
+  try { return await withTx(pool,async tx=>{
+    await lockOwnCash(tx,i.companyId);
+    const prev=await maybeOne<{quote:{batchSignature?:string;batchQuote?:MaterialBatchQuote}}>(tx,'SELECT quote FROM agri_material_orders WHERE company_id=$1 AND idempotency_key=$2',[i.companyId,`${key}:0`]);
+    if(prev) {
+      if(!commit||prev.quote.batchSignature!==signature||!prev.quote.batchQuote||prev.quote.batchQuote.token!==i.expectedToken) throw new DomainError('IDEMPOTENCY_KEY_REUSED','Carrello già autorizzato con parametri diversi');
+      return {created:false,quote:prev.quote.batchQuote};
+    }
+    const rows:MaterialBatchQuote['rows']=[]; let first='';
+    for(const [idx,x] of items.entries()) {
+      const r=await orderMaterialTx(tx,{worldId:i.worldId,companyId:i.companyId,userId:i.userId,districtId:i.districtId,supplierTier:i.supplierTier,sku:x.sku,qtyKg:x.qtyKg,useSupplierCredit:i.useSupplierCredit,idempotencyKey:`${key}:${idx}`,now:i.now});
+      if(!r.created||!r.quote||r.cashEur===undefined||r.creditEur===undefined) throw new DomainError('IDEMPOTENCY_KEY_REUSED','Carrello parzialmente già presente');
+      if(idx===0) first=r.orderId;
+      rows.push({sku:x.sku,qtyKg:x.qtyKg,totalEur:r.quote.totalEur,cashEur:r.cashEur,creditEur:r.creditEur});
+    }
+    const total=(field:'totalEur'|'cashEur'|'creditEur')=>rows.reduce((a,x)=>a.plus(x[field]),D(0)).toFixed(2);
+    const quote:MaterialBatchQuote={rows,totalEur:total('totalEur'),cashEur:total('cashEur'),creditEur:total('creditEur'),token:batchDigest([signature,rows])};
+    if(!commit) throw new MaterialPreviewRollback(quote);
+    if(i.expectedToken!==quote.token) throw new DomainError('QUOTE_EXPIRED','Preventivo carrello cambiato: ricalcola');
+    await tx.query('UPDATE agri_material_orders SET quote=quote || $2::jsonb WHERE id=$1',[first,JSON.stringify({batchSignature:signature,batchQuote:quote})]);
+    return {created:true,quote};
+  }); }catch(e){if(e instanceof MaterialPreviewRollback)return {created:false,quote:e.quote};throw e;}
 }
 
 export async function deliverMaterial(tx: Tx, orderId: string, at: Date): Promise<boolean> {

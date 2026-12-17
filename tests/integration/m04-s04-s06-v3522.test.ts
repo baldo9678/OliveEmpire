@@ -184,7 +184,12 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
     const pv = (await post(p, `/api/v1/industry/sites/${siteId}/campaigns/preview`, body, null)).json() as { blocked: string | null; quote: { kg: number; outputKg: number; costEur: string; durationH: number } };
     expect(pv.blocked).toBeNull();
     expect(pv.quote).toMatchObject({ kg: 5000, outputKg: 4500, costEur: '1150.00', durationH: 70 });
-    expect(((await post(p, `/api/v1/industry/sites/${siteId}/campaigns/preview`, { ...body, method: 'CA' }, null)).json() as { blocked: string }).blocked).toMatch(/non ammesso/);
+    const ca = (await post(p, `/api/v1/industry/sites/${siteId}/campaigns/preview`, { ...body, method: 'CA' }, null)).json() as { blocked: string; quote: unknown };
+    expect(ca.blocked).toMatch(/non ammesso/);
+    expect(ca.quote).toBeNull();
+    const rejected = await post(p, `/api/v1/industry/sites/${siteId}/campaigns`, { ...body, method: 'CA' });
+    expect(rejected.statusCode).toBe(409);
+    expect((await many(pool, 'SELECT id FROM ind_campaigns WHERE site_id = $1', [siteId]))).toHaveLength(0);
     const k = key();
     expect((await post(p, `/api/v1/industry/sites/${siteId}/campaigns`, { ...body, expectedCostEur: '1150.00' }, k)).statusCode).toBe(201);
     expect(((await post(p, `/api/v1/industry/sites/${siteId}/campaigns`, body, k)).json() as { created: boolean }).created).toBe(false);
@@ -299,4 +304,156 @@ describe('M04-S06 — molitura, analisi, travaso, collegamento al blend', () => 
     const cond = await many<{ condition: string }>(pool, `SELECT condition::text FROM ind_assets WHERE family IN ('CR','FR')`);
     expect(cond.every((c) => Number(c.condition) === 100)).toBe(true);
   });
+});
+
+
+describe('Patch 6 — conferimenti parziali, MAX e riserve', () => {
+  it('anteprima senza effetti; due trasferimenti dallo stesso lotto, replay, capienza e rollback', async () => {
+    const p = await player('Parziale P6'); await capital(p.companyId, '300000.00');
+    const site = (await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).json() as { siteId: string };
+    expect(site.siteId).toBeTruthy();
+    const s = site.siteId;
+    expect((await post(p, `/api/v1/industry/sites/${s}/machines`, { family: 'CR', level: 1 })).statusCode).toBe(201);
+    expect((await post(p, `/api/v1/industry/sites/${s}/tanks`, { kind: 'silo_block', level: 1 })).statusCode).toBe(201);
+    const cap = Number((await one<{ c: string }>(pool, `SELECT sum(st.capacity)::text AS c FROM ind_silo_tanks t JOIN storage_locations st ON st.id = t.location_id WHERE t.site_id = $1`, [s])).c);
+    expect(cap).toBeGreaterThan(2000);
+    const lot = await fresh(p, 'IT-NOCELLARA-01', 'Nocellara', 'table_large', cap + 2000);
+    const path = '/api/v1/agronomy/harvest/deliveries/group';
+    const body = { lotIds: [lot] };
+    const snapshot = () => one<{ kg: string; value: string; status: string; transfers: string; jobs: string; reserved: string; movements: string; entries: string }>(pool, `SELECT l.quantity::text AS kg, l.book_value::text AS value, l.status,
+      (SELECT count(*) FROM agri_fresh_transfers WHERE from_lot_id = l.id)::text AS transfers,
+      (SELECT count(*) FROM ind_jobs WHERE site_id = $2)::text AS jobs,
+      (SELECT coalesce(sum(r.quantity), 0) FROM ind_space_reservations r JOIN ind_silo_tanks t ON t.location_id = r.location_id WHERE t.site_id = $2 AND r.state = 'active')::text AS reserved,
+      (SELECT count(*) FROM stock_movements WHERE company_id = l.company_id)::text AS movements,
+      (SELECT count(*) FROM journal_entries WHERE company_id = l.company_id)::text AS entries
+      FROM inventory_lots l WHERE l.id = $1`, [lot, s]);
+    const before = await snapshot();
+    const preview = await post(p, path + '/preview', body, null);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({ kg: cap });
+    expect(await snapshot()).toEqual(before);
+    const k = key();
+    const first = await post(p, path, { ...body, kg: 1000 }, k);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json()).toMatchObject({ kg: 1000 });
+    const afterFirst = await snapshot();
+    expect([Number(afterFirst.kg), Number(afterFirst.value), afterFirst.transfers]).toEqual([cap + 1000, (cap + 1000) * 0.5, '1']);
+    const replay = await post(p, path, { ...body, kg: 1000 }, k);
+    expect(replay.statusCode).toBe(200); expect(replay.json()).toEqual(first.json());
+    expect((await post(p, path, { ...body, kg: 1001 }, k)).statusCode).toBe(409);
+    expect(await snapshot()).toEqual(afterFirst);
+    const second = await post(p, path, { ...body, kg: 1000 });
+    expect(second.statusCode, second.body).toBe(200);
+    const afterSecond = await snapshot();
+    expect([Number(afterSecond.kg), Number(afterSecond.value), afterSecond.transfers, Number(afterSecond.reserved)]).toEqual([cap, cap * 0.5, '2', 2000]);
+    const pv2 = await post(p, path + '/preview', body, null);
+    expect(pv2.statusCode, pv2.body).toBe(200);
+    expect(pv2.json()).toMatchObject({ kg: cap - 2000 });
+    expect(await snapshot()).toEqual(afterSecond);
+    const over = await post(p, path, { ...body, kg: cap - 1999 });
+    expect(over.statusCode, over.body).toBe(409);
+    expect(await snapshot()).toEqual(afterSecond);
+    const lineage = await one<{ kg: string; v: string; n: string }>(pool, `SELECT sum(t.kg)::text AS kg, sum(t.book_value)::text AS v, count(*)::text AS n FROM agri_fresh_transfers t JOIN lot_lineage l ON l.parent_lot_id = t.from_lot_id AND l.child_lot_id = t.to_lot_id WHERE t.from_lot_id = $1 AND l.consumed_quantity = t.kg`, [lot]);
+    expect([Number(lineage.kg), Number(lineage.v), Number(lineage.n)]).toEqual([2000, 1000, 2]);
+    await invariants(p.companyId); expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+
+describe('Patch 7 A — gruppi operativi e consolidamento di campagne omogenee', () => {
+  it('letture senza effetti, tre lotti CR, due output equivalenti consolidati e terzo separato; massa, costo e genealogia', async () => {
+    const p = await player('Patch7A'); await capital(p.companyId, '300000.00');
+    const siteId = ((await post(p, '/api/v1/industry/sites/purchase', { districtId: 'IT-NOCELLARA-01', level: 1 })).json() as {siteId:string}).siteId;
+    expect((await post(p, `/api/v1/industry/sites/${siteId}/machines`, {family:'CR',level:1})).statusCode).toBe(201);
+    expect((await post(p, `/api/v1/industry/sites/${siteId}/tanks`, {kind:'silo_block',level:1})).statusCode).toBe(201);
+    const ids:string[]=[];
+    for(let i=0;i<3;i++) ids.push(await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',1000));
+    // Fixture esplicita: aggiunge i metadati che la raccolta reale produce; non modifica stock o libro contabile.
+    const attrs={districtId:'IT-NOCELLARA-01',plotId:'fixture-plot',passId:'fixture-pass'};
+    await pool.query(`UPDATE inventory_lots SET attributes=attributes || $2::jsonb WHERE id=ANY($1::uuid[])`,[ids,JSON.stringify(attrs)]);
+    const before = await many(pool, `SELECT id,quantity::text,book_value::text,reserved_quantity::text FROM inventory_lots WHERE company_id=$1 ORDER BY id`,[p.companyId]);
+    const field = (await get(p,'/api/v1/agronomy/harvest/fresh')).json() as {groups:Array<{count:number;quantity:string}>};
+    expect(field.groups).toHaveLength(1); expect(field.groups[0]).toMatchObject({count:3,quantity:'3000.000000'});
+    expect(await many(pool, `SELECT id,quantity::text,book_value::text,reserved_quantity::text FROM inventory_lots WHERE company_id=$1 ORDER BY id`,[p.companyId])).toEqual(before);
+    expect((await deliver(p,ids)).statusCode).toBe(200);
+    const q = (await get(p,`/api/v1/industry/sites/${siteId}/queue`)).json() as {families:Array<{family:string;ratePerRealH:number;backlogKg:number}>;activeGroups:Array<{count:number;quantity:string}>};
+    expect(q.activeGroups.reduce((sum,g)=>sum+g.count,0)).toBe(3);
+    expect(q.activeGroups.reduce((sum,g)=>sum+Number(g.quantity),0)).toBe(3000);
+    await goTo(now+3000/q.families.find(x=>x.family==='CR')!.ratePerRealH+0.1);
+    const source=await many<{id:string;quantity:string;book_value:string}>(pool,`SELECT l.id,l.quantity::text,l.book_value::text FROM inventory_lots l JOIN storage_locations s ON s.id=l.location_id WHERE l.company_id=$1 AND s.type='mensa_silo' AND l.status='available' ORDER BY l.id`,[p.companyId]);
+    expect(source).toHaveLength(3);
+    const provenance = await many<{job_id:string;lineage:string}>(pool, `SELECT attributes->>'jobId' AS job_id, attributes->>'lineage' AS lineage FROM inventory_lots WHERE id=ANY($1::uuid[])`, [source.map(l=>l.id)]);
+    expect(new Set(provenance.map(l=>l.job_id)).size).toBe(3);
+    expect(new Set(provenance.map(l=>l.lineage)).size).toBe(3);
+    // Fixture controllata: due snapshot identici, un terzo diverso. Simula materia propria (ext=0) per il ramo conservativo.
+    for(const [index,l] of source.entries()) await pool.query(`UPDATE inventory_lots SET attributes=(attributes-'fixture') || $2::jsonb,quality_score=$3,last_quality_at=$4,decay_per_hour=0,ext_cost_eur=0,ext_unit_eur=0 WHERE id=$1`,[l.id,JSON.stringify(attrs),index===2?85:90,clock.now()]);
+    const body={method:'GR',cultivar:'Nocellara',calibre:'large',tankCount:1};
+    const pv=(await post(p,`/api/v1/industry/sites/${siteId}/campaigns/preview`,body,null)).json() as {blocked:string|null;quote:{costEur:string;durationH:number}};
+    expect(pv.blocked).toBeNull();
+    expect((await post(p,`/api/v1/industry/sites/${siteId}/campaigns`,{...body,expectedCostEur:pv.quote.costEur})).statusCode).toBe(201);
+    await goTo(now+pv.quote.durationH+0.01);
+    const out=await many<{id:string;quantity:string;book_value:string;attributes:{consolidated?:boolean;componentCount?:number;campaignComponents?:Array<{lotId:string;inputKg:string;outputKg:string}>}}>(pool,`SELECT id,quantity::text,book_value::text,attributes FROM inventory_lots WHERE company_id=$1 AND product_code='TABLE_OLIVES' AND status='available' ORDER BY inventory_lots.quantity DESC, inventory_lots.id`,[p.companyId]);
+    expect(out.map(x=>Number(x.quantity))).toEqual([1800,900]);
+    expect(out[0]!.attributes).toMatchObject({consolidated:true,componentCount:2});
+    expect(out[0]!.attributes.campaignComponents?.map(x=>Number(x.inputKg))).toEqual([1000,1000]);
+    expect(await many(pool,`SELECT parent_lot_id FROM lot_lineage WHERE child_lot_id=$1`,[out[0]!.id])).toHaveLength(2);
+    expect(out.reduce((sum,x)=>sum+Number(x.book_value),0)).toBeCloseTo(source.reduce((sum,x)=>sum+Number(x.book_value),0)+Number(pv.quote.costEur),4);
+    await invariants(p.companyId); expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+describe('Patch 7 A — capacità e code attive', () => {
+  it('non nasconde 150 lavori attivi e non perde il backlog quando esistono più di 100 righe', async () => {
+    const p=await player('Patch7Queue'); await capital(p.companyId,'300000.00');
+    const siteId=((await post(p,'/api/v1/industry/sites/purchase',{districtId:'IT-NOCELLARA-01',level:1})).json() as {siteId:string}).siteId;
+    const input=await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',150);
+    // Fixture di sola lettura, nessun job programmato: non è una simulazione di 150 lavorazioni.
+    await pool.query(`INSERT INTO ind_jobs(world_id,company_id,site_id,kind,family,input_lot_id,quantity,queued_at,detail)
+      SELECT $1,$2,$3,'cr','CR',$4,1,$5,'{"cultivar":"Nocellara","category":"table_large"}'::jsonb FROM generate_series(1,150)`,[worldId,p.companyId,siteId,input,clock.now()]);
+    try {
+      const response=await get(p,`/api/v1/industry/sites/${siteId}/queue`);
+      expect(response.statusCode).toBe(200);
+      const q=response.json() as {jobs:Array<{id:string}>;families:Array<{family:string;backlogKg:number}>;activeGroups:Array<{count:number;quantity:string;lotIds:string[]}>};
+      expect(q.jobs).toHaveLength(150); expect(q.activeGroups).toHaveLength(1);
+      expect(q.activeGroups[0]).toMatchObject({count:150,quantity:'150.000000'});
+      expect(new Set(q.activeGroups[0]!.lotIds).size).toBe(150);
+      expect(q.families.find(x=>x.family==='CR')!.backlogKg).toBe(150);
+    } finally { await pool.query('DELETE FROM ind_jobs WHERE site_id=$1',[siteId]); }
+  });
+  it('annate e tecnologie diverse non condividono capienza in attesa di crivellatura', async () => {
+    const p=await player('Patch7Tank'); await capital(p.companyId,'300000.00');
+    const siteId=((await post(p,'/api/v1/industry/sites/purchase',{districtId:'IT-NOCELLARA-01',level:1})).json() as {siteId:string}).siteId;
+    expect((await post(p,`/api/v1/industry/sites/${siteId}/machines`,{family:'CR',level:1})).statusCode).toBe(201);
+    expect((await post(p,`/api/v1/industry/sites/${siteId}/tanks`,{kind:'silo_block',level:1})).statusCode).toBe(201);
+    const a=await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',1000);
+    const b=await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',1000);
+    const c=await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',1000);
+    // Fixture incompatibili volutamente: non cambia le regole agronomiche del Balance.
+    await pool.query('UPDATE inventory_lots SET harvest_season=2 WHERE id=$1',[b]);
+    await pool.query(`UPDATE inventory_lots SET attributes=attributes || '{"tech":"I"}'::jsonb WHERE id=$1`,[c]);
+    expect((await deliver(p,[a,b,c])).statusCode).toBe(200);
+    const r=await many<{location_id:string}>(pool,`SELECT r.location_id FROM ind_space_reservations r JOIN ind_jobs j ON j.id=r.job_id WHERE j.site_id=$1 AND r.state='active'`,[siteId]);
+    expect(r).toHaveLength(3); expect(new Set(r.map(x=>x.location_id)).size).toBe(3);
+    await invariants(p.companyId);
+  });
+});
+
+
+describe('Patch 7 C — MAX conferimento su più sedi',()=>{
+ it('un lotto supera la capacità della prima sede: due destinazioni, nessuna perdita di massa o valore',async()=>{
+   const p=await player('MAX multisede');await capital(p.companyId,'500000.00');await level(p.companyId,20);
+   const first=await post(p,'/api/v1/industry/sites/purchase',{districtId:'IT-NOCELLARA-01',level:1});expect(first.statusCode,first.body).toBe(201);
+   const s1=(first.json() as {siteId:string}).siteId;
+   await pool.query('UPDATE ind_sites SET office_level=3 WHERE id=$1',[s1]); // fixture dichiarata: sede di proprietà, ufficio 3 per abilitare la seconda sede; nessun vincolo SQL modificato
+   const second=await post(p,'/api/v1/industry/sites/rent',{districtId:'IT-NOCELLARA-01',level:1});expect(second.statusCode,second.body).toBe(201);
+   const s2=(second.json() as {siteId:string}).siteId;
+   for(const s of [s1,s2]){expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'CR',level:1})).statusCode).toBe(201);expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'silo_block',level:1})).statusCode).toBe(201);}
+   const cap=Number((await one<{c:string}>(pool,`SELECT sum(st.capacity)::text AS c FROM ind_silo_tanks t JOIN storage_locations st ON st.id=t.location_id WHERE t.site_id=$1`,[s1])).c);
+   const kg=cap+1000;const lot=await fresh(p,'IT-NOCELLARA-01','Nocellara','table_large',kg);
+   const path='/api/v1/agronomy/harvest/deliveries/group';const pv=await post(p,path+'/preview',{lotIds:[lot]},null);expect(pv.statusCode,pv.body).toBe(200);expect(pv.json()).toMatchObject({kg,transfers:2});
+   expect(Number((await one<{q:string}>(pool,'SELECT quantity::text AS q FROM inventory_lots WHERE id=$1',[lot])).q)).toBe(kg);
+   const commit=await post(p,path,{lotIds:[lot],kg});expect(commit.statusCode,commit.body).toBe(200);
+   const totals=await one<{q:string;v:string;n:string}>(pool,`SELECT sum(kg)::text q,sum(book_value)::text v,count(*)::text n FROM agri_fresh_transfers WHERE from_lot_id=$1`,[lot]);expect([Number(totals.q),Number(totals.v),Number(totals.n)]).toEqual([kg,kg*.5,2]);
+   const destinations=await many<{site_id:string}>(pool,'SELECT DISTINCT site_id FROM ind_jobs WHERE site_id=ANY($1::uuid[])',[[s1,s2]]);expect(destinations).toHaveLength(2);await invariants(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+ });
 });

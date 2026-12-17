@@ -111,6 +111,25 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = PackBody.parse(req.body);
     return v3522.packPreview(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, ...(b.units ? { units: b.units } : {}), ...(b.netQty ? { netQty: b.netQty } : {}), ...(b.lotId ? { lotId: b.lotId } : {}) }, clock.now());
   });
+  const PackBatchBody=PackBody.extend({lotId:Uuid,units:z.number().int().positive().max(10_000_000),expectedToken:z.string().optional(),containerLotIds:z.array(Uuid).min(1).max(200).optional(),formats:z.array(z.object({formatId:z.string().regex(/^PK\d{2}$/),units:z.number().int().positive().max(10_000_000)})).min(1).max(10).optional()});
+  app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch/preview',async req=>{
+    const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const b=PackBatchBody.parse(req.body);
+    return v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:'preview',now:clock.now()},false,undefined,b.formats,b.containerLotIds);
+  });
+  app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch/max',async req=>{
+    const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');
+    const b=PackBody.extend({lotId:Uuid,containerLotIds:z.array(Uuid).min(1).max(200).optional()}).parse(req.body);
+    return v3522.packBatchMax(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId},idempotencyKey:'preview',now:clock.now()},b.containerLotIds);
+  });
+  app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch',async(req,reply)=>{
+    const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const b=PackBatchBody.extend({expectedToken:z.string()}).parse(req.body);
+    return created(reply,await v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:d.idem(req),now:clock.now()},true,b.expectedToken,b.formats,b.containerLotIds));
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/max', async req => {
+    const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
+    const b = PackBody.extend({ lotId: Uuid }).parse(req.body);
+    return v3522.packMaxPreview(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, lotId: b.lotId }, clock.now());
+  });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging', async (req, reply) => {
     const { user, companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     const b = PackBody.extend({ lotId: Uuid, expectedCashEur: Money.optional() }).parse(req.body);
@@ -221,6 +240,10 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur: _x, ...b } = ContainerTransferBody.parse(req.body);
     return v3522.containerTransferPreview(pool, worldId, companyId, b, clock.now());
   });
+  app.post('/api/v1/industry/container-transfers/max',async req=>{
+    const {companyId}=await d.requireOnboarded(req);const {expectedFreightEur:_x,...b}=ContainerTransferBody.parse(req.body);
+    return v3522.containerTransferMax(pool,worldId,companyId,b,clock.now());
+  });
   app.post('/api/v1/industry/container-transfers', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req); const { expectedFreightEur, ...b } = ContainerTransferBody.parse(req.body);
     return created(reply, await v3522.startContainerTransfer(pool, { worldId, companyId, request: b, idempotencyKey: d.idem(req), now: clock.now(), ...(expectedFreightEur ? { expectedFreightEur } : {}) }));
@@ -269,10 +292,18 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = PkgBody.extend({ expectedTotalEur: Money.optional(), expectedCreditEur: Money.optional() }).parse(req.body);
     return created(reply, await v3522.orderPackaging(pool, { worldId, companyId, userId: user.id, request: { siteId: req.params.id, sku: b.sku, units: b.units, supplierTier: b.supplierTier, ...(b.useSupplierCredit !== undefined ? { useSupplierCredit: b.useSupplierCredit } : {}) }, idempotencyKey: d.idem(req), now: clock.now(), ...(b.expectedTotalEur ? { expectedTotalEur: b.expectedTotalEur } : {}), ...(b.expectedCreditEur ? { expectedCreditEur: b.expectedCreditEur } : {}) }));
   });
-  const FillBody = z.object({ sourceLotId: z.string().uuid(), formatId: z.enum(['PK04', 'PK08']) });
+  const FillBody = z.object({ sourceLotId: z.string().uuid(), formatId: z.enum(['PK04', 'PK08']), count: z.number().int().min(1).max(200).optional() });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/fill/preview', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
     return v3522.previewFill(pool, worldId, companyId, { siteId: req.params.id, ...FillBody.parse(req.body) }, clock.now());
+  });
+  app.post<{Params:{id:string}}>('/api/v1/warehouse/sites/:id/fill/group/preview',async req=>{
+    const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const b=FillBody.parse(req.body);
+    return v3522.fillGroup(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,...b},idempotencyKey:'preview',now:clock.now(),preview:true});
+  });
+  app.post<{Params:{id:string}}>('/api/v1/warehouse/sites/:id/fill/group',async(req,reply)=>{
+    const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const {expectedToken,...b}=FillBody.extend({count:z.number().int().min(1).max(200),expectedToken:z.string()}).parse(req.body);
+    return created(reply,await v3522.fillGroup(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,...b},idempotencyKey:d.idem(req),now:clock.now(),preview:false,expectedToken}));
   });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/sites/:id/fill', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');
@@ -284,10 +315,16 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
   });
   app.post<{ Params: { id: string } }>('/api/v1/warehouse/lots/:id/scrap', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Lotto');
-    return v3522.scrapExpiredLot(pool, { worldId, companyId, lotId: req.params.id, now: clock.now() });
+    const b = z.object({ technicalOnly: z.boolean().optional(), expectedQuantity: z.number().positive().optional() }).parse(req.body ?? {});
+    return v3522.scrapExpiredLot(pool, { worldId, companyId, lotId: req.params.id, now: clock.now(), ...(b.technicalOnly === true ? { technicalOnly: true } : {}), ...(b.expectedQuantity !== undefined ? { expectedQuantity: b.expectedQuantity } : {}) });
   });
   app.get('/api/v1/warehouse/transit', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.transitView(pool, worldId, companyId); });
   app.get('/api/v1/warehouse/containers', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.containersView(pool, worldId, companyId, clock.now()); });
+  app.post('/api/v1/warehouse/containers/cleaning-batch', async (req, reply) => {
+    const { companyId } = await d.requireOnboarded(req);
+    const b = z.object({ containers: z.array(z.object({ id: Uuid, cycle: z.number().int().nonnegative() })).min(1).max(200), expectedTotalEur: Money }).parse(req.body);
+    return created(reply, await v3522.startCleaningBatch(pool, { worldId, companyId, now: clock.now(), containers: b.containers, expectedTotalEur: b.expectedTotalEur }));
+  });
   // P0-19: pulizia dei contenitori riutilizzabili, una per ciclo
   app.get<{ Params: { id: string } }>('/api/v1/warehouse/containers/:id/cleaning', async (req) => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Contenitore');

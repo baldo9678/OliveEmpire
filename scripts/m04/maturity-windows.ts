@@ -1,32 +1,32 @@
-/**
- * MIG-DISC-22 — analisi riproducibile (sola lettura del Balance): per ogni cultivar finestra di raccolta, classi di
- * maturazione ottenibili con la regola attuale (DEC-046: `agriculture.phenology.mature_h` non traslata), metodi mensa
- * compatibili e prodotti oggi impossibili. Variante A: soglie traslate con l'offset di raccolta della cultivar.
- *   npx tsx scripts/m04/maturity-windows.ts > docs/M04_Finestre_Maturazione.generated.md
- */
-import { loadBalance } from '@olive/balance/v3522';
-import { cultivarHarvestWindows, cultivarOffsets } from '@olive/simulation/v3522';
+/** MIG-DISC-22 — Diagnostica maturazione per cultivar, Balance 3.5.22.17. Sola lettura. */
+import { loadBalance } from "@olive/balance/v3522";
+import { cultivarHarvestWindows, harvestMaturityThresholds, harvestMaturity, compatibleTableMethods } from "@olive/simulation/v3522";
 
 const reg = loadBalance();
-const [ma, mb] = reg.param<[number, number]>('agriculture.phenology.mature_h');
-const compat = reg.param<Record<string, string[]>>('mensa.compatibility');
-const mm = reg.param<Record<string, string[]>>('mensa.method_maturity');
-const mono = reg.param<string[]>('oil.mono_cultivars');
-const tableCls = (w: [number, number], a: number, b: number) => [w[0] < a ? 'green' : null, w[0] <= b && w[1] >= a ? 'turning' : null, w[1] > b ? 'black' : null].filter(Boolean) as string[];
-const oilCls = (w: [number, number], a: number, b: number) => [w[0] < a ? 'early' : null, w[0] <= b && w[1] >= a ? 'optimal' : null, w[1] > b ? 'late' : null].filter(Boolean) as string[];
+const fmt = (n: number) => Number(n.toFixed(3));
 const out: string[] = [];
-out.push(`Balance ${reg.version}; mature_h [${ma}, ${mb}]; method_maturity ${JSON.stringify(mm)}`, '');
-out.push('| Cultivar | Finestra mensa (h) | Classi mensa (attuale) | Finestra olio (h) | Classi olio (attuale) | Metodi compatibili | Impossibili oggi | Variante A (soglie traslate): classi mensa / olio |');
-out.push('|---|---|---|---|---|---|---|---|');
-for (const c of Object.keys(reg.param<Record<string, unknown>>('cultivars'))) {
-  const w = cultivarHarvestWindows(reg, c); const off = cultivarOffsets(reg, c).harvestH;
-  const tc = w.table ? tableCls(w.table, ma, mb) : []; const oc = oilCls(w.oil, ma, mb);
-  const tcA = w.table ? tableCls(w.table, ma + off, mb + off) : []; const ocA = oilCls(w.oil, ma + off, mb + off);
-  const methods = compat[c] ?? [];
-  const impossible: string[] = [];
-  for (const m of methods) { const ok = mm[m]!.filter((x) => tc.includes(x)); const ko = mm[m]!.filter((x) => !tc.includes(x)); if (!ok.length) impossible.push(`${m} (tutto: richiede ${mm[m]!.join('/')})`); else if (ko.length) impossible.push(`${m} su ${ko.join('/')}`); }
-  if (!oc.includes('early')) impossible.push('olio precoce');
-  if (!oc.includes('late')) impossible.push('olio tardivo');
-  out.push(`| ${c} | ${w.table ? w.table.join('–') : '—'} | ${tc.join(', ') || '—'} | ${w.oil.join('–')} | ${oc.join(', ')} | ${methods.join(', ') || (mono.includes(c) ? 'solo olio (mono)' : 'solo olio (blend)')} | ${impossible.join('; ') || '—'} | ${tcA.join(', ') || '—'} / ${ocA.join(', ')} |`);
+out.push(`# Diagnostica maturazione - Balance ${reg.version}`, "");
+out.push(`Parametri: ${JSON.stringify(reg.param("agriculture.harvest_maturity"))}`, "");
+out.push("| Cultivar | Finestra mensa | Verdi h | Invaiate h | Nere h | Finestra olio | Precoce h | Ottimale h | Tardiva h | Metodi verdi | Metodi invaiate | Metodi nere |");
+out.push("|---|---|---|---|---|---|---|---|---|---|---|---|");
+const issues: string[] = [];
+for (const c of Object.keys(reg.document.cultivars)) {
+  const w = cultivarHarvestWindows(reg,c);
+  const t = harvestMaturityThresholds(reg,c);
+  const phases = (win: [number,number], thresholds: [number,number]) => {
+    const bounds = [win[0], ...thresholds.map(x => Math.max(win[0],Math.min(win[1],x))), win[1]];
+    return bounds.slice(1).map((x,i) => fmt(x-bounds[i]!));
+  };
+  const td = w.table ? phases(w.table,t.table) : ["—","—","—"];
+  const od = phases(w.oil,t.oil);
+  const methods = (["green","turning","black"] as const).map(m => w.table ? compatibleTableMethods(reg,c,m).join(", ") || "—" : "—");
+  if (od.some(x => x <= 0)) issues.push(`${c}: fase olio non raggiungibile`);
+  if (w.table && td.some(x => Number(x) <= 0)) issues.push(`${c}: fase mensa non raggiungibile`);
+  if (w.table && harvestMaturity(reg,t.table[0],c).table !== "turning") issues.push(`${c}: transizione mensa errata`);
+  if (harvestMaturity(reg,t.oil[0],c).oil !== "optimal") issues.push(`${c}: transizione olio errata`);
+  if (w.table && methods.every(x => x === "—")) issues.push(`${c}: nessun metodo mensa compatibile`);
+  out.push(`| ${c} | ${w.table?.join("–") ?? "—"} | ${td.join(" | ")} | ${w.oil.join("–")} | ${od.join(" | ")} | ${methods.join(" | ")} |`);
 }
-console.log(out.join('\n'));
+out.push("", `Anomalie rilevate: ${issues.length}`, ...issues);
+console.log(out.join("\n"));
+if (issues.length) process.exitCode = 1;

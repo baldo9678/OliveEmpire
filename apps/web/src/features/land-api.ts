@@ -73,4 +73,4 @@ export interface StarterGrantDto {
 /** Etichetta del terreno: SKU del catalogo oppure «Concessione starter» (la concessione dal registro non è uno SKU). */
 export const plotLabel = (p: { sku: string | null }): string => p.sku ?? 'Concessione starter';
 
-export interface HarvestWindow { fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }
+export interface HarvestWindow { compatibleMethods?: string[]; maturity?: string; transitions?: [string, string]; fromH: number; toH: number; from: string; to: string; status: 'not_yet' | 'open' | 'closed' }

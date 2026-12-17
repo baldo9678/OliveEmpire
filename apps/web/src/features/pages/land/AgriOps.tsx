@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { OperationalPreset } from '../../OperationalPreset';
+import { oneOf, numeric } from '../../../ui/operational-presets';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, FormField, KPI, LoadingState, LockedAction, Money, Quantity, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { useRouter } from '../../../routes/router';
 import { ApiError, post, request } from '../../api';
-import { useApi, useSession } from '../../session';
+import { useApi, useSession, WORLD_ADVANCED } from '../../session';
 import { CompareOwnCt } from './AgriPlanning';
 import { TECH_LABEL, pct } from './shared';
 import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
@@ -43,31 +45,36 @@ function HarvestSplitPreview({ passes }: { passes: PlannedPass[] }) {
 }
 
 /** Dialogo generico di autorizzazione: preventivo del server, passaggi EDF, esclusioni con motivo, conferma esplicita del parziale. */
-function OperationDialog({ open, title, object, kind, request: req, form, onClose, onDone, returnFocusRef }: {
-  open: boolean; title: string; object: string; kind: 'treatment' | 'pruning' | 'harvest'; request: Record<string, unknown> | null; form: React.ReactNode;
+function OperationDialog({ open, title, object, kind, request: req, form, onClose, onDone, returnFocusRef, presetRevision = 0 }: {
+  open: boolean; title: string; object: string; kind: 'treatment' | 'pruning' | 'harvest'; request: Record<string, unknown> | null; form: React.ReactNode; presetRevision?: number;
   onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   const { refresh } = useSession();
-  const [quote, setQuote] = useState<OperationQuote | null>(null);
+  const [quoted, setQuote] = useState<{ key:string; value:OperationQuote } | null>(null);
+  const requestKey = JSON.stringify([req, presetRevision]);
+  const requestRef = useRef(requestKey); requestRef.current = requestKey;
+  const quote = quoted?.key === requestKey ? quoted.value : null;
   const [qErr, setQErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [partial, setPartial] = useState(false);
+  useEffect(() => { setQuote(null); setPartial(false); }, [requestKey]);
   const [done, setDone] = useState<string | null>(null);
   const keyRef = useRef<{ intent: string; key: string } | null>(null);
   async function doQuote() {
-    if (!req) return;
-    setBusy(true); setQErr(null); setDone(null);
-    try { setQuote((await post<{ quote: OperationQuote }>('/agronomy/operations/quote', { kind, request: req })).quote); }
+    if (!req || busy) return;
+    const snapshot = requestKey;
+    setBusy(true); setQErr(null); setDone(null); setQuote(null); setPartial(false);
+    try { const r = await post<{ quote: OperationQuote }>('/agronomy/operations/quote', { kind, request: req }); if (requestRef.current === snapshot) setQuote({key:snapshot,value:r.quote}); }
     catch (e) { setQuote(null); setQErr(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } finally { setBusy(false); }
   }
   async function commit() {
-    if (!quote || !req) return;
+    if (!quote || !req || busy || quote.blocked || (quote.passes.some(p=>p.status==='excluded') && !partial)) return;
     const intent = `${kind}|${quote.quoteToken}|${partial}`;
     if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey(kind) };
     setBusy(true);
     try {
       await post('/agronomy/operations', { kind, request: req, quoteToken: quote.quoteToken, acceptPartial: partial }, { 'Idempotency-Key': keyRef.current.key });
-      await refresh(); setDone('Autorizzazione registrata: i passaggi partono nelle loro finestre, anche offline.'); setQuote(null); onDone();
+      await refresh(); setDone('Autorizzazione registrata: i passaggi partono nelle loro finestre, anche offline.'); setQuote(null); onDone(); window.dispatchEvent(new Event(WORLD_ADVANCED));
     } catch (e) {
       const err = e instanceof ApiError ? e : null;
       if (err?.code === 'QUOTE_EXPIRED') { keyRef.current = null; setQErr('Il preventivo è cambiato: ricalcolalo e conferma di nuovo.'); setQuote(null); }
@@ -81,8 +88,8 @@ function OperationDialog({ open, title, object, kind, request: req, form, onClos
       onConfirm={() => void commit()} onCancel={() => { setQuote(null); setQErr(null); setDone(null); onClose(); }} returnFocusRef={returnFocusRef}
       summary={
         <div className="oe-stack">
-          {form}
-          <div><Button variant="secondary" onClick={() => { if (req && !busy) void doQuote(); }}>Calcola preventivo</Button></div>
+          <fieldset disabled={busy} className="oe-stack">{form}</fieldset>
+          <div><Button variant="secondary" onClick={() => { if (req && !busy) void doQuote(); }} {...(!req || busy ? {disabledReason:'Parametri mancanti o operazione in corso'} : {})}>Calcola preventivo</Button></div>
           {qErr ? <Banner tone="warning" title="Preventivo non disponibile">{qErr}</Banner> : null}
           {done ? <Banner tone="success" title="Autorizzato">{done}</Banner> : null}
           {quote ? (
@@ -93,7 +100,7 @@ function OperationDialog({ open, title, object, kind, request: req, form, onClos
                 warnings={quote.warnings} />
               <DataTable<PlannedPass> caption="Passaggi pianificati (EDF)" rows={quote.passes} rowId={(p) => p.key}
                 columns={[
-                  { key: 'p', header: 'Passaggio', render: (p) => PASS_LABEL[p.passId] ?? p.passId },
+                  { key: 'p', header: 'Passaggio', render: (p) => `${PASS_LABEL[p.passId] ?? p.passId} · ${p.plotId.slice(0,8)}` },
                   { key: 's', header: 'Stato', render: (p) => p.status === 'planned' ? <StatusLabel state="ready" label="Pianificato" /> : <StatusLabel state="locked" label="Escluso" reason={p.reason ?? ''} /> },
                   { key: 't', header: 'Esecuzione', render: (p) => p.segments.length ? `${fmtUtc(p.segments[0]!.from)} → ${fmtUtc(p.segments[p.segments.length - 1]!.to)}` : (p.reason ?? '—') },
                   { key: 'q', header: 'Materiale', align: 'right', render: (p) => p.materialKg ? <Quantity value={String(Math.round(p.materialKg))} unit="kg" /> : '—' },
@@ -119,11 +126,23 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 }
 const machineOpts = (ms: OwnedMachine[], pred: (m: OwnedMachine) => boolean) => [{ value: '', label: '— nessuno —' }, ...ms.filter(pred).map((m) => ({ value: m.id, label: `${m.machineId} · ${m.id.slice(0, 8)}` }))];
 
+/** Selezione cumulativa: il motore EDF valida ogni terreno e pianifica i mezzi senza sovrapposizioni. */
+function usePlotSelection(open:boolean, plot:{id:string;districtId:string;tech?:string}, sameTech=false) {
+  const all=useApi<{plots:Array<{id:string;districtId:string;cultivar:string;tech:string;ha:string}>}>(open?`/land/plots?districtId=${encodeURIComponent(plot.districtId)}`:null);
+  const [extra,setExtra]=useState<string[]>([]);
+  useEffect(()=>setExtra([]),[plot.id,open]);
+  const options=(all.data?.plots??[]).filter(p=>p.id!==plot.id&&p.districtId===plot.districtId&&(!sameTech||p.tech===plot.tech));
+  const selected=options.filter(p=>extra.includes(p.id)).slice(0,49).map(p=>p.id);
+  return { ids:[plot.id,...selected], field: <fieldset className="oe-stack"><legend>Appezzamenti ({selected.length+1})</legend><p className="oe-meta">Il terreno corrente è incluso. Seleziona altri terreni nello stesso distretto (massimo 50); il preventivo mostra le eventuali esclusioni.</p>{options.length?<><div className="oe-row"><Button variant="secondary" onClick={()=>setExtra(options.slice(0,49).map(p=>p.id))}>Seleziona tutti (max 50)</Button><Button variant="secondary" onClick={()=>setExtra([])}>Solo terreno corrente</Button></div>{options.map(p=><label key={p.id} className="oe-row"><input type="checkbox" checked={selected.includes(p.id)} disabled={!selected.includes(p.id)&&selected.length>=49} onChange={e=>setExtra(old=>e.target.checked?[...old,p.id]:old.filter(id=>id!==p.id))}/>{p.cultivar} · {p.tech} · {formatDecimal(Number(p.ha).toFixed(2))} ha · {p.id.slice(0,8)}</label>)}</>:null}{all.error?<Banner tone="warning">{all.error.message}</Banner>:null}</fieldset> };
+}
+
 // ------------------------------------------------------------------------------------------------ OE-013 trattamenti
 export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number }) {
+  const selection = usePlotSelection(open, plot, false);
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const [mode, setMode] = useState<'own' | 'ct'>('ct');
+  const [presetRevision, bumpPreset] = useState(0);
   const [tier, setTier] = useState('M');
   const [sel, setSel] = useState<Record<string, boolean>>({ CO01: true });
   const [dose, setDose] = useState('1');
@@ -131,11 +150,13 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, s
   const [tr, setTr] = useState(''); const [co, setCo] = useState(''); const [fi, setFi] = useState(''); const [tc, setTc] = useState('');
   const passes = Object.entries(sel).filter(([, v]) => v).map(([k]) => (k.startsWith('FT') ? { passId: k, sku: ft } : k.startsWith('CO') ? { passId: k, doseFraction: Number(dose) } : { passId: k }));
   const pairs = (att: string) => (tr && att ? [{ tractorId: tr, attachmentId: att }] : undefined);
-  const req = passes.length ? { districtId: plot.districtId, plotIds: [plot.id], mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
+  const req = passes.length ? { districtId: plot.districtId, plotIds: selection.ids, mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
   return (
-    <OperationDialog open={open} title={seasonNo ? `Trattamenti dell’annata ${seasonNo} (Premium)` : 'Trattamenti cumulativi'} object={plot.label} kind="treatment" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+    <OperationDialog open={open} title={seasonNo ? `Trattamenti dell’annata ${seasonNo} (Premium)` : 'Trattamenti cumulativi'} object={plot.label} kind="treatment" presetRevision={presetRevision} request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
       form={
         <div className="oe-stack">
+          {selection.field}
+          <OperationalPreset operation="treatment" context={plot.districtId} value={{tier,dose,ft,mode}} schema={{tier:oneOf('S','M','L'),dose:numeric(0.01,2),ft:oneOf('FT01','FT02','FT03'),mode:oneOf('ct','own')}} onRestore={d=>{setTier(d.tier!);setDose(d.dose!);setFt(d.ft!);setMode(d.mode as 'ct'|'own');setTr('');setCo('');setFi('');setTc('');bumpPreset(n=>n+1);}} />
           <fieldset className="oe-stack"><legend>Passaggi (un passaggio per prodotto e appezzamento)</legend>
             <div className="oe-grid oe-grid--2">{Object.keys(PASS_LABEL).filter((k) => /^(CO|FT|TR)/.test(k)).map((k) => (
               <label key={k} className="oe-row"><input type="checkbox" checked={!!sel[k]} onChange={(e) => setSel({ ...sel, [k]: e.target.checked })} /> {PASS_LABEL[k]}</label>))}</div>
@@ -162,18 +183,22 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, s
 
 // ------------------------------------------------------------------------------------------------ OE-049 / OE-050 potatura
 export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number }) {
+  const selection = usePlotSelection(open, plot, true);
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const low = plot.tech !== 'T';
+  const [presetRevision, bumpPreset] = useState(0);
   const [intensity, setIntensity] = useState('ordinary');
   const [mode, setMode] = useState<'own' | 'ct'>('ct');
   const [tr, setTr] = useState(''); const [tl, setTl] = useState(''); const [pr, setPr] = useState('');
   const kits = owned.filter((m) => m.asset === 'kit_potatura_selettiva').map((m) => m.id);
-  const req = { districtId: plot.districtId, plotIds: [plot.id], intensity, mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'own' ? (low ? { tractorId: tr || undefined, prunerId: pr || undefined } : { kitIds: kits, tractorId: tr || undefined, trailerId: tl || undefined }) : {}) };
+  const req = { districtId: plot.districtId, plotIds: selection.ids, intensity, mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'own' ? (low ? { tractorId: tr || undefined, prunerId: pr || undefined } : { kitIds: kits, tractorId: tr || undefined, trailerId: tl || undefined }) : {}) };
   return (
-    <OperationDialog open={open} title={`${low ? 'Potatura meccanica su chioma bassa' : 'Potatura selettiva'}${seasonNo ? ` dell’annata ${seasonNo} (Premium)` : ''}`} object={plot.label} kind="pruning" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+    <OperationDialog open={open} title={`${low ? 'Potatura meccanica su chioma bassa' : 'Potatura selettiva'}${seasonNo ? ` dell’annata ${seasonNo} (Premium)` : ''}`} object={plot.label} kind="pruning" presetRevision={presetRevision} request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
       form={
         <div className="oe-stack">
+          {selection.field}
+          <OperationalPreset operation="pruning" context={plot.tech} value={{intensity,mode}} schema={{intensity:oneOf('light','ordinary','intense','reform'),mode:oneOf('ct','own')}} onRestore={d=>{setIntensity(d.intensity!);setMode(d.mode as 'ct'|'own');setTr('');setTl('');setPr('');bumpPreset(n=>n+1);}} />
           <p className="oe-meta">{low ? 'Chioma bassa I/S: potatrice compatibile o servizio CT; la riforma strutturale resta distinta.' : 'Tradizionale: squadra con strumenti manuali; trattore e rimorchio solo per i residui (smaltimento astratto).'} Cooldown biennale per appezzamento.</p>
           <div className="oe-grid oe-grid--2">
             <Select label="Intensità" value={intensity} onChange={setIntensity} options={[{ value: 'light', label: 'Leggera' }, { value: 'ordinary', label: 'Ordinaria' }, { value: 'intense', label: 'Intensa' }, { value: 'reform', label: 'Riforma' }]} />
@@ -188,23 +213,38 @@ export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef, sea
 
 // ------------------------------------------------------------------------------------------------ OE-015 raccolta
 export function HarvestDialog({ open, plot, enabled, reason, windows, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; windows?: { table: HarvestWindow | null; oil: HarvestWindow } | null; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const selection = usePlotSelection(open, plot, false);
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
+  const [presetRevision, bumpPreset] = useState(0);
   const [method, setMethod] = useState('manual');
   // Destinazione predefinita: la mensa se la sua finestra è aperta (o non ancora aperta) e quella dell'olio no.
   const [dest, setDest] = useState(windows?.table && windows.table.status !== 'closed' && windows.oil.status !== 'open' ? 'table' : 'oil');
-  const winText = (x: HarvestWindow | null | undefined) => (!x ? 'non prevista per questa cultivar' : `${utcShort(x.from)} – ${utcShort(x.to)} (ore ${x.fromH}–${x.toH} dell’annata): ${x.status === 'open' ? 'aperta' : x.status === 'closed' ? 'chiusa' : 'non ancora aperta'}`);
+  const maturityLabels: Record<string, string> = { green: "Verdi", turning: "Invaiate", black: "Nere", early: "Precoce", optimal: "Ottimale", late: "Tardiva" };
+  const winText = (x: HarvestWindow | null | undefined) => {
+    if (!x) return "non prevista per questa cultivar";
+    const status = x.status === "open" ? "aperta" : x.status === "closed" ? "chiusa" : "non ancora aperta";
+    const base = `${utcShort(x.from)} – ${utcShort(x.to)}: ${status}`;
+    const current = x.maturity && x.status === "open" ? ` | Maturazione attuale: ${maturityLabels[x.maturity] ?? x.maturity}` : "";
+    const table = x.maturity === "green" || x.maturity === "turning" || x.maturity === "black";
+    const phases = x.transitions ? ` | ${table ? "Invaiatura" : "Fase ottimale"} dal ${utcShort(x.transitions[0])}; ${table ? "Olive nere" : "Fase tardiva"} dal ${utcShort(x.transitions[1])}` : "";
+    const methodLabels: Record<string, string> = { DO: "Dolcificazione", SV: "Sivigliano", GR: "Greco", CA: "Californiano", SS: "Sotto sale" };
+    const methods = x.status === "open" && x.compatibleMethods ? ` | Metodi compatibili: ${x.compatibleMethods.length ? x.compatibleMethods.map(m => methodLabels[m] ?? m).join(", ") : "Nessuno"}` : "";
+    return base + current + phases + methods;
+  };
   const destWin = dest === 'table' ? windows?.table : windows?.oil;
   const [mode, setMode] = useState<'own' | 'ct'>('own');
   const [workers, setWorkers] = useState('10'); const [ops, setOps] = useState('2'); const [helpers, setHelpers] = useState('1'); const [rented, setRented] = useState('2');
   const toolIds = owned.filter((m) => m.asset === 'abbacchiatore').map((m) => m.id);
   const machineIds = owned.filter((m) => m.asset === (method === 'shaker' ? 'scuotitore' : 'scavallante')).map((m) => m.id);
-  const req = enabled ? { districtId: plot.districtId, plotIds: [plot.id], method, destination: dest, mode,
+  const req = enabled ? { districtId: plot.districtId, plotIds: selection.ids, method, destination: dest, mode,
     ...(method === 'manual' ? { workers: Number(workers) } : method === 'electric' ? { operators: Number(ops), helpers: Number(helpers), rentedTools: Number(rented), ownToolIds: toolIds } : mode === 'own' ? { machineIds } : {}) } : null;
   return (
-    <OperationDialog open={open} title="Raccolta" object={plot.label} kind="harvest" request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
+    <OperationDialog open={open} title="Raccolta" object={plot.label} kind="harvest" presetRevision={presetRevision} request={req} onClose={onClose} onDone={onDone} returnFocusRef={returnFocusRef}
       form={enabled ? (
         <div className="oe-stack">
+          {selection.field}
+          {method==='manual'||method==='electric' ? <OperationalPreset operation="harvest-labour" context={`${plot.tech}:${method}`} value={{workers,ops,helpers,rented}} schema={{workers:numeric(1,100000,true),ops:numeric(1,100000,true),helpers:numeric(0,100000,true),rented:numeric(0,100000,true)}} onRestore={d=>{setWorkers(d.workers!);setOps(d.ops!);setHelpers(d.helpers!);setRented(d.rented!);bumpPreset(n=>n+1);}} />:null}
           <div className="oe-grid oe-grid--2">
             <Select label="Tecnica" value={method} onChange={setMethod} options={[{ value: 'manual', label: 'Manuale selettiva' }, { value: 'electric', label: 'Abbacchiatori' }, { value: 'shaker', label: 'Scuotitore (T/I)' }, { value: 'overrow', label: 'Scavallante (S)' }]} />
             <Select label="Destinazione" value={dest} onChange={setDest} options={[{ value: 'oil', label: 'Olio' }, ...(windows && !windows.table ? [] : [{ value: 'table', label: 'Mensa (classificata per calibro)' }])]} />
@@ -266,6 +306,18 @@ export function IrrigationPolicyDialog({ open, plotId, label, onClose, onDone, r
 }
 
 // ------------------------------------------------------------------------------------------------ OE-052 materiali
+type MaterialCartQuote={rows:Array<{sku:string;qtyKg:number;totalEur:string;cashEur:string;creditEur:string}>;totalEur:string;cashEur:string;creditEur:string;token:string};
+function MaterialCart({district,tier,onDone}:{district:string;tier:string;onDone:()=>void}){
+  const [qty,setQty]=useState<Record<string,string>>({}); const [credit,setCredit]=useState(true); const [q,setQ]=useState<MaterialCartQuote|null>(null); const [busy,setBusy]=useState(false);const [msg,setMsg]=useState<string|null>(null); const key=useRef(newKey('mat-batch')); const rev=useRef(0);const {refresh}=useSession();
+  const body={districtId:district,supplierTier:tier,useSupplierCredit:credit,items:Object.entries(qty).filter(([,v])=>Number(v)>0).map(([sku,v])=>({sku,qtyKg:Number(v)}))};
+  const intent=JSON.stringify(body); const latest=useRef(intent);latest.current=intent;
+  const reset=()=>{rev.current++;setQ(null);setMsg(null);key.current=newKey('mat-batch');};
+  useEffect(()=>{reset();},[district,tier]);
+  async function quote(){const version=++rev.current;const snap=intent;setBusy(true);setQ(null);setMsg(null);try{const r=await post<{quote:MaterialCartQuote}>('/agronomy/materials/batch/quote',body);if(version===rev.current&&snap===latest.current)setQ(r.quote);}catch(e){if(version===rev.current)setMsg(e instanceof ApiError?e.message:'Preventivo carrello non disponibile');}finally{setBusy(false);}}
+  async function buy(){if(!q||busy)return;setBusy(true);try{await post('/agronomy/materials/batch',{...body,expectedToken:q.token},{'Idempotency-Key':key.current});setQ(null);setQty({});setMsg('Carrello autorizzato: tutti gli ordini sono registrati.');key.current=newKey('mat-batch');await refresh();onDone();window.dispatchEvent(new Event(WORLD_ADVANCED));}catch(e){if(e instanceof ApiError&&e.code==='QUOTE_EXPIRED')setQ(null);setMsg(e instanceof ApiError?e.message:'Carrello non autorizzato');}finally{setBusy(false);}}
+  return <details><summary><strong>Acquisto cumulativo (carrello)</strong></summary><fieldset disabled={busy} className="oe-stack"><p className="oe-meta">Stesso distretto e fornitore selezionati sopra. Inserisci i kg dei prodotti necessari; quantità zero = non ordinare.</p><div className="oe-grid oe-grid--2">{['CO01','CO02','CO03','CO04','FT01','FT02','FT03'].map(s=><label key={s} className="oe-field">{s} · kg<input type="number" min={0} step="any" value={qty[s]??''} onChange={e=>{setQty(old=>({...old,[s]:e.target.value}));reset();}}/></label>)}</div><label className="oe-row"><input type="checkbox" checked={credit} onChange={e=>{setCredit(e.target.checked);reset();}}/> Usa credito fornitori disponibile</label><Button variant="secondary" onClick={()=>void quote()} {...(!body.items.length||!district||busy?{disabledReason:'Indica quantità e distretto'}:{})}>Calcola carrello</Button>{q?<><QuoteSummary state="ready" lines={[...q.rows.map(r=>({label:`${r.sku} × ${r.qtyKg} kg`,amount:r.totalEur})),{label:'Totale',amount:q.totalEur},{label:'Quota liquidità',amount:q.cashEur},{label:'Credito fornitori',amount:q.creditEur}]}/><Button onClick={()=>void buy()}>Autorizza tutto il carrello</Button></>:null}{msg?<Banner tone="info">{msg}</Banner>:null}</fieldset></details>;
+}
+
 export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { open: boolean; districts: string[]; onClose: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const { refresh } = useSession();
   const [districtSel, setDistrict] = useState<string | null>(null);
@@ -277,19 +329,22 @@ export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { 
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const keyRef = useRef<{ intent: string; key: string } | null>(null);
   const body = { districtId: district, sku, qtyKg: Number(qty), supplierTier: tier, useSupplierCredit: useCredit };
-  async function quote(over?: Partial<typeof body>) { setMsg(null); try { setQ((await post<{ quote: typeof q }>('/agronomy/materials/quote', { ...body, ...over })).quote); } catch (e) { setQ(null); setMsg(e instanceof ApiError ? e.message : 'Preventivo non disponibile'); } }
+  const quoteSeq=useRef(0); const bodyRef=useRef(JSON.stringify(body));bodyRef.current=JSON.stringify(body);
+  const [quotedBody,setQuotedBody]=useState('');
+  async function quote(over?: Partial<typeof body>) { const payload={...body,...over};const snapshot=JSON.stringify(payload);const version=++quoteSeq.current;setMsg(null);setQ(null);setBusy(true);try {const r=await post<{ quote: typeof q }>('/agronomy/materials/quote',payload);if(version===quoteSeq.current&&bodyRef.current===snapshot){setQ(r.quote);setQuotedBody(snapshot);}}catch(e){if(version===quoteSeq.current){setQ(null);setMsg(e instanceof ApiError?e.message:'Preventivo non disponibile');}}finally{setBusy(false);} }
   async function buy() {
-    if (!q) return;
+    if (!q || busy || quotedBody !== JSON.stringify(body)) return;
     const intent = JSON.stringify(body) + q.totalEur + q.payment.creditEur; if (keyRef.current?.intent !== intent) keyRef.current = { intent, key: newKey('material') };
     setBusy(true);
-    try { await post('/agronomy/materials/orders', { ...body, expectedTotalEur: q.totalEur, expectedCreditEur: q.payment.creditEur }, { 'Idempotency-Key': keyRef.current.key }); await refresh(); setMsg(`Ordine registrato: consegna nel deposito del distretto tra ${q.deliveryRealH} h reali.`); setQ(null); stock.reload(); }
+    try { await post('/agronomy/materials/orders', { ...body, expectedTotalEur: q.totalEur, expectedCreditEur: q.payment.creditEur }, { 'Idempotency-Key': keyRef.current.key }); await refresh(); setMsg(`Ordine registrato: consegna nel deposito del distretto tra ${q.deliveryRealH} h reali.`); setQ(null); stock.reload(); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
     catch (e) { setMsg(e instanceof ApiError ? e.message : 'Acquisto non riuscito'); } finally { setBusy(false); }
   }
   return (
     <ConfirmDialog open={open} title="Acquisto concimi e fitofarmaci" object={district} confirmLabel="Acquista" submitting={busy} cancelLabel="Chiudi" onConfirm={() => void buy()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={q ? undefined : 'Calcola prima il preventivo'}
+      confirmDisabledReason={q && quotedBody===JSON.stringify(body) ? undefined : 'Calcola prima il preventivo'}
       summary={
         <div className="oe-stack">
+          <OperationalPreset operation="materials" context={district} value={{sku,qty,tier}} schema={{sku:oneOf('CO01','CO02','CO03','CO04','FT01','FT02','FT03'),qty:numeric(0.001,Number.MAX_SAFE_INTEGER),tier:oneOf(...(stock.data?.suppliers??[]).map(s=>s.tier))}} disabled={busy||!district} onRestore={d=>{quoteSeq.current++;setQ(null);setQuotedBody('');keyRef.current=null;setMsg(null);setSku(d.sku!);setQty(d.qty!);setTier(d.tier!);}} />
           {districts.length ? null : <EmptyState title="Nessun distretto" kind="no_data" message="Serve un appezzamento per avere un deposito di distretto." />}
           <div className="oe-grid oe-grid--2">
             <Select label="Distretto" value={district} onChange={(v) => { setDistrict(v); setQ(null); }} options={districts.map((d) => ({ value: d, label: d }))} />
@@ -301,6 +356,7 @@ export function MaterialsDialog({ open, districts, onClose, returnFocusRef }: { 
           {q ? <QuoteSummary state="ready" lines={[{ label: `${sku} × ${qty} kg`, amount: q.totalEur }]} warnings={[q.discountReason ?? `Sconto quantità ${pct(String(q.discount), 1)}`, q.minimumReason]} /> : null}
           {q ? <SupplierPaymentSummary payment={q.payment} useCredit={useCredit} onUseCredit={(v) => { setUseCredit(v); void quote({ useSupplierCredit: v }); }} /> : null}
           {msg ? <Banner tone="info">{msg}</Banner> : null}
+          {open ? <MaterialCart key={`${district}|${tier}`} district={district} tier={tier} onDone={stock.reload}/> : null}
           {stock.data ? <DataTable caption="Giacenze del deposito" rows={stock.data.stock} rowId={(s) => s.sku} emptyMessage="Deposito vuoto"
             columns={[{ key: 's', header: 'Prodotto', render: (s) => s.sku }, { key: 'a', header: 'Disponibile', align: 'right', render: (s) => <Quantity value={String(Math.round(s.availableKg))} unit="kg" /> }, { key: 'r', header: 'Riservato', align: 'right', render: (s) => <Quantity value={String(Math.round(s.reservedKg))} unit="kg" /> }]} /> : null}
         </div>} />

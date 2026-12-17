@@ -25,7 +25,7 @@ export async function industrialAssistant(q: Queryable, worldId: string, company
       return { nowQ: Number(nowQ.toFixed(2)), inHorizonQ: Number(later.toFixed(2)), lossPoints: Number((nowQ - later).toFixed(2)) }; };
     const waiting = inv.lots.filter((l) => l.location.type === 'intake_queue').map((l) => ({ lotId: l.id, product: l.product, category: l.category, cultivar: l.cultivar, kg: l.quantity, q: l.q, risk: risk(l.id), expiresAt: l.expiresAt }));
     const tanks = silos.tanks.map((t) => {
-      const filling = t.status === 'filling' && t.pendingKg === 0 && t.kg > 0 && (t.campaignSeason ?? 0) < silos.seasonNo;
+      const filling = t.compatibleMethods.length > 0;
       const lossPts = filling ? t.lots.map((l) => risk(l.id)?.lossPoints ?? null).filter((x): x is number => x !== null) : [];
       return { locationId: t.locationId, ord: t.ord, cultivar: t.cultivar, calibre: t.calibre, status: t.status, state: t.state, kg: t.kg, capacityKg: t.capacityKg, freeKg: Math.max(0, t.capacityKg - t.kg - t.pendingKg),
         readyForCampaign: filling, maturing: t.status === 'maturing', mature: t.status === 'mature' && t.kg > 0, hasFresh: t.lots.some((l) => l.product === 'FRESH_OLIVES'), lossPoints: lossPts.length ? Number(Math.max(...lossPts).toFixed(2)) : null };

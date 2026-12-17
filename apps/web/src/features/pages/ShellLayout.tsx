@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ROOTS, PROFILE, ancestry, menuRootFor, pathOf, screenById, screenForPath, isScreenId, type NavScreen } from '../../routes/navigation';
+import { ROOTS, PROFILE, menuPresentation, QUICK_ROOT_IDS, ancestry, menuRootFor, pathOf, screenById, screenForPath, isScreenId, type NavScreen } from '../../routes/navigation';
 import { useRouter } from '../../routes/router';
 import { offsetFrom, ServerClockContext } from '../../ui/clock';
 import { AlertList, AppShell, Breadcrumb, ContextTabs, ErrorState, Header, LoadingState, MobileDrawer, Sidebar, type ContextTab, type Crumb, type SidebarItem } from '../../ui/components';
@@ -8,11 +8,12 @@ import { Link } from '../../routes/router';
 import { post, type NotificationRow, type ShellSummary } from '../api';
 import { useApi, useSession } from '../session';
 import { SandboxBar } from './SandboxBar';
+import { OperationalFlow } from './OperationalFlow';
 
 /** Voci della sidebar da Navigation.json: nove root + profilo, identiche su desktop e mobile (`drawer_uses_sidebar`). */
 export function sidebarItems(): { primary: SidebarItem[]; profile: SidebarItem } {
   return {
-    primary: ROOTS.map((r) => ({ id: r.target, label: r.label, icon: r.icon, href: pathOf(r.target) ?? '/dashboard' })),
+    primary: ROOTS.map((r) => ({ id: r.target, label: menuPresentation(r.target, r.label).label, group: menuPresentation(r.target, r.label).group, icon: r.icon, href: pathOf(r.target) ?? '/dashboard' })),
     profile: { id: PROFILE.target, label: 'Profilo aziendale', icon: 'user', href: pathOf(PROFILE.target) ?? '/profilo' },
   };
 }
@@ -33,7 +34,7 @@ function tabsFor(screen: NavScreen): { tabs: ContextTab[]; activeId: string | nu
 }
 
 export function breadcrumbFor(screen: NavScreen): Crumb[] {
-  return ancestry(screen.id).map((a) => ({ label: a.label, ...(a.path && !a.path.includes(':') ? { href: a.path } : {}) }));
+  return ancestry(screen.id).map((a) => ({ label: menuPresentation(a.id, a.label).label === a.label || ROOTS.some(r => r.target === a.id) ? menuPresentation(a.id, a.label).label : a.label, ...(a.path && !a.path.includes(':') ? { href: a.path } : {}) }));
 }
 
 export interface ShellContextValue { summary: ShellSummary | null }
@@ -80,10 +81,10 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
 
   const bottomNav = (
     <nav className="oe-bottomnav" aria-label="Navigazione rapida">
-      {primary.filter((i) => ['OE-001', 'OE-002', 'OE-003', 'OE-005'].includes(i.id)).map((i) => (
-        <Link key={i.id} to={i.href} className="oe-bottomnav__item" aria-current={i.id === activeId ? 'page' : undefined}><Icon name={i.icon} /><span>{i.label}</span></Link>
+      {primary.filter((i) => QUICK_ROOT_IDS.some(id => id === i.id)).map((i) => (
+        <Link key={i.id} to={i.href} className="oe-bottomnav__item" aria-current={i.id === activeId ? 'page' : undefined}><Icon name={i.icon} /><span>{menuPresentation(i.id, i.label).short}</span></Link>
       ))}
-      <button ref={moreBtn} type="button" className="oe-bottomnav__item" onClick={() => setMoreOpen(true)} aria-haspopup="dialog"><Icon name="ellipsis" /><span>Altro</span></button>
+      <button ref={moreBtn} type="button" className="oe-bottomnav__item" aria-current={activeId && !QUICK_ROOT_IDS.some(id => id === activeId) ? 'page' : undefined} onClick={() => setMoreOpen(true)} aria-haspopup="dialog"><Icon name="ellipsis" /><span>Altro</span></button>
     </nav>
   );
 
@@ -92,8 +93,8 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
       <AppShell header={header} sidebar={<Sidebar items={primary} activeId={activeId} secondary={[profile]} />} bottomNav={bottomNav}
         overlay={<>
           {overlay}
-          <MobileDrawer open={moreOpen} onClose={() => setMoreOpen(false)} title="Menu" returnFocusRef={moreBtn}>
-            <div onClick={() => setMoreOpen(false)}><Sidebar items={primary} activeId={activeId} secondary={[profile]} /></div>
+          <MobileDrawer open={moreOpen} onClose={() => setMoreOpen(false)} title="Tutte le sezioni" returnFocusRef={moreBtn}>
+            <div onClick={(event) => { if (event.target instanceof Element && event.target.closest('a')) setMoreOpen(false); }}><Sidebar items={primary} activeId={activeId} secondary={[profile]} /></div>
             <div className="oe-nav__sep" />
             <button type="button" className="oe-btn oe-btn--tertiary" onClick={() => void logout()}><Icon name="log-out" size={16} />Esci</button>
           </MobileDrawer>
@@ -107,11 +108,12 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
           <SandboxBar />
           <Breadcrumb items={crumbs} />
           {tabs ? <ContextTabs tabs={tabs.tabs} activeId={tabs.activeId} /> : null}
+          {path !== '/onboarding/tutorial' ? <OperationalFlow /> : null}
           {shell.error && !shell.data ? <ErrorState message={shell.error.message} onRetry={shell.reload} />
             : !shell.data ? <LoadingState label="Carico i dati dell’azienda" />
             : <>
                 {shell.error ? <Banner tone="warning" title="Dati non aggiornati">Ultimo aggiornamento non riuscito: {shell.error.message}</Banner> : null}
-                {children({ summary: shell.data, reloadSummary: shell.reload })}
+                <div key={path} className="oe-page-arrival">{children({ summary: shell.data, reloadSummary: shell.reload })}</div>
               </>}
         </div>
       </AppShell>

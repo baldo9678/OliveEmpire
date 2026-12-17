@@ -6,26 +6,28 @@ Stato: proposta implementativa, non libreria già sviluppata. Nessuna modifica a
 
 ## 1. Identità e token
 
-Gestionale mediterraneo, professionale, caldo, leggibile. Logo serif oro/avorio con ramo d'ulivo, header verde scuro, sidebar avorio, selezione verde, contenuto a card chiare. Foto realistiche per cultivar e ambienti; miniature isometriche per asset. Evitare glassmorphism, gradienti vistosi, emoji al posto di icone, bordi pesanti, decorazioni da gioco arcade. Riprendere la gerarchia del riferimento originale Mercato esaminato; NON copiarne cultivar, prezzi, qualità o tempi di trasporto dimostrativi.
+Aggiornamento Patch 10.1: palette effettiva centralizzata e token grafici supplementari.
 
-Palette base già proposta nel Master UX, integrata da token semantici. Il primario originale #657D38 resta colore identitario; per testo piccolo bianco usare action #4F652B. Non affidare contrasto o stato al solo colore.
+Gestionale mediterraneo, professionale, caldo, leggibile. Logo serif oro/avorio con ramo d'ulivo, header verde scuro, sidebar verde imperiale, selezione verde, contenuto a card chiare. Foto realistiche per cultivar e ambienti; miniature isometriche per asset. Evitare glassmorphism, gradienti vistosi, emoji al posto di icone, bordi pesanti, decorazioni da gioco arcade. Riprendere la gerarchia del riferimento originale Mercato esaminato; NON copiarne cultivar, prezzi, qualità o tempi di trasporto dimostrativi.
+
+Palette base già proposta nel Master UX, integrata da token semantici. La palette Playable UX Alpha usa #668347 come colore identitario; per testo piccolo bianco usare action #4b6533. Non affidare contrasto o stato al solo colore.
 
 ```css
 :root {
-  --oe-header: #293D26;
-  --oe-brand: #657D38;
-  --oe-action: #4F652B;
-  --oe-action-hover: #405323;
-  --oe-action-pressed: #35451D;
-  --oe-bg: #F5F2E9;
-  --oe-surface: #FFFDF8;
-  --oe-sidebar: #F0EEE3;
-  --oe-subtle: #EAE8DC;
-  --oe-selected: #E9EFD9;
-  --oe-gold: #C5A86B;
-  --oe-text: #252A23;
-  --oe-muted: #596052;
-  --oe-border: #D8D8CC;
+  --oe-header: #233b2a;
+  --oe-brand: #668347;
+  --oe-action: #4b6533;
+  --oe-action-hover: #3c5228;
+  --oe-action-pressed: #304522;
+  --oe-bg: #f4f1e7;
+  --oe-surface: #fff;
+  --oe-sidebar: #233b2a;
+  --oe-subtle: #eeeee3;
+  --oe-selected: #e8efdb;
+  --oe-gold: #c5a365;
+  --oe-text: #30372d;
+  --oe-muted: #565f51;
+  --oe-border: #d8dacd;
   --oe-control-border: #818675;
   --oe-focus: #365D9A;
   --oe-success: #365C2C;
@@ -42,14 +44,48 @@ Palette base già proposta nel Master UX, integrata da token semantici. Il prima
   --oe-neutral-bg: #E9E9E2;
   --oe-on-action: #FFFFFF;
   --oe-on-header: #FFFDF8;
-  --oe-space-1: 4px; --oe-space-2: 8px; --oe-space-3: 12px;
-  --oe-space-4: 16px; --oe-space-6: 24px; --oe-space-8: 32px;
-  --oe-radius-control: 6px; --oe-radius-card: 10px; --oe-radius-dialog: 12px;
-  --oe-shadow-dialog: 0 12px 40px rgb(37 42 35 / 18%);
+  --oe-space-1: 4px;
+  --oe-space-2: 8px;
+  --oe-space-3: 12px;
+  --oe-space-4: 16px;
+  --oe-space-6: 24px;
+  --oe-space-8: 32px;
+  --oe-radius-control: 8px;
+  --oe-radius-card: 14px;
+  --oe-radius-dialog: 16px;
+  --oe-shadow-dialog: 0 16px 48px rgb(35 59 42 / 24%);
   --oe-font-ui: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --oe-font-logo: Georgia, "Times New Roman", serif;
-  --oe-header-h: 72px; --oe-sidebar-w: 248px;
+  --oe-header-h: 72px;
+  --oe-sidebar-w: 248px;
   --oe-detail-w: 380px;
+  --oe-shadow-card: 0 2px 8px rgb(35 59 42 / 7%);
+  --oe-hero-glow-original: #587044;
+  --oe-hero-dark: #263b2c;
+  --oe-hero-text: #f8f6ec;
+  --oe-hero-muted: #d5dfbf;
+  --oe-hero-divider: #ffffff40;
+  --oe-destination-hover: #f0f3e7;
+  --oe-phenology-dark: #293f2d;
+  --oe-phenology-progress: #cbd7a2;
+  --oe-phenology-current: #729148;
+  --oe-asset-surface: #e8ebd9;
+  --oe-format-selected: #78934f;
+  --oe-progress-accent: #65843a;
+  --oe-finance-track: #a0a0a033;
+  --oe-finance-negative: #b65749;
+  --oe-header-divider: #ffffff24;
+  --oe-sidebar-overlay: #ffffff18;
+  --oe-sidebar-gradient: #2c492f;
+  --oe-sidebar-active: #4d673d;
+  --oe-sidebar-muted: #c6d3bc;
+  --oe-sidebar-divider: #ffffff30;
+  --oe-sidebar-focus: #e4c482;
+  --oe-asset-gradient-light: #f3f4ea;
+  --oe-asset-gradient-dark: #e2e8d4;
+  --oe-button-shadow: #233b2a20;
+  --oe-hero-glow: #4c6840;
+  --oe-card-hover-shadow: #233b2a1a;
 }
 ```
 

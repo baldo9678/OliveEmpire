@@ -1,8 +1,11 @@
+import { StockArt } from '../warehouse/StockArt';
 import { useRef, useState } from 'react';
+import { useOperationalFilter } from '../../operational-preferences';
 import { DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
-import { Link } from '../../../routes/router';
+import { flowId, flowHref } from '../../../routes/operational-flow';
+import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi } from '../../session';
 import { AlphaNpcMarket, NpcBulkOfferCard, NpcSemiOfferCard } from './AlphaNpcMarket';
@@ -32,6 +35,7 @@ export function MarketPage() {
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Mercato</h1><p className="oe-meta">Fornitori NPC, marketplace tra giocatori e aste degli asset · annata {d.seasonNo}</p></div>
         <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}><Link to="/mercato/p2p">Marketplace P2P</Link><Link to="/mercato/aste">Aste degli asset</Link></div></div>
+      <div className="oe-trade-grid"><Link to="/mercato/p2p"><article className="oe-trade-card"><h2>Marketplace tra aziende</h2><strong className="oe-trade-price">{d.p2p.openListings} offerte aperte</strong><span>Acquista o pubblica merce</span></article></Link><Link to="/mercato/aste"><article className="oe-trade-card"><h2>Aste degli asset</h2><span>Terreni, immobili e macchinari</span></article></Link></div>
       <AlphaNpcMarket />
       <NpcBulkOfferCard />
       <NpcSemiOfferCard />
@@ -67,32 +71,39 @@ interface Contract { id: string; role: string; status: string; kind: string; pro
 const unitOf = (u: string) => (u === 'l' ? 'L' : u === 'unit' ? 'pz' : u);
 const describe = (l: Listing) => `${PRODUCT[l.product] ?? l.product}${l.cultivar ? ` ${l.cultivar}` : ''}${l.cls ? ` ${l.cls}` : ''}${l.method ? ` ${l.method}` : ''}${l.productKind && l.product !== 'OIL' ? ` ${l.productKind}` : ''}${l.formatLabel ? ` · ${l.formatLabel}` : ''}`;
 export function P2PMarketPage() {
-  const [f, setF] = useState({ product: '', kind: '' });
+  const {search}=useRouter(); const params=new URLSearchParams(search); const requestedLot=flowId(params.get('lot')); const requestedSite=flowId(params.get('site'));
+  const [product, setProduct] = useOperationalFilter('p2p.product', '');
+  const [kind, setKind] = useOperationalFilter('p2p.kind', '');
+  const f = { product, kind };
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const v = useApi<{ listings: Listing[]; mine: Listing[]; blocked: Blocked[]; rules: string[] }>(`/market/p2p/listings${qs ? `?${qs}` : ''}`, [qs]);
   const sites = useApi<{ sites: Array<{ id: string; districtId: string }> }>('/industry/sites');
   const contracts = useApi<{ contracts: Contract[] }>('/market/contracts');
+  const [query,setQuery]=useState('');
   const [sel, setSel] = useState<Listing | null>(null); const [pub, setPub] = useState(false);
   const pubRef = useRef<HTMLButtonElement>(null); const selRef = useRef<HTMLElement | null>(null);
   if (v.error && !v.data) return <ErrorState message={v.error.message} onRetry={v.reload} />;
   if (!v.data) return <LoadingState label="Carico le offerte" />;
   const d = v.data;
+  const listings=d.listings.filter(l=>[describe(l),l.seller,l.district,l.harvestSeason,l.id].join(" ").toLocaleLowerCase("it-IT").includes(query.trim().toLocaleLowerCase("it-IT")));
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Marketplace P2P</h1><p className="oe-meta">Offerte individuali di altre aziende: scegli tu offerta e quantità.</p></div>
-        <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}><Button ref={pubRef} onClick={() => setPub(true)}>Pubblica inserzione</Button><Link to="/mercato">Torna al mercato</Link></div></div>
-      {pub ? <PublishListingDialog onClose={() => setPub(false)} onDone={v.reload} returnFocusRef={pubRef} /> : null}
+        <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}><Button ref={pubRef} onClick={() => setPub(true)}>{requestedLot ? "Verifica vendita del lotto indicato" : "Pubblica inserzione"}</Button><Link to="/mercato">Torna al mercato</Link></div></div>
+      {requestedLot ? <Banner tone="info">Lotto dalla filiera: {requestedLot.slice(0,8)}. La vendibilità viene verificata prima della pubblicazione. {requestedSite ? <Link to={flowHref('/magazzino',requestedSite,requestedLot)}>Torna al lotto</Link>:null}</Banner>:null}
+      {pub ? <PublishListingDialog initialLotId={requestedLot} key={requestedLot??'manual'} onClose={() => setPub(false)} onDone={v.reload} returnFocusRef={pubRef} /> : null}
       <FilterBar filters={[{ id: 'product', label: 'Prodotto', value: f.product, options: [{ value: '', label: 'Tutti' }, ...Object.entries(PRODUCT).map(([value, label]) => ({ value, label }))] },
         { id: 'kind', label: 'Unità', value: f.kind, options: [{ value: '', label: 'Tutte' }, ...Object.entries(KIND).map(([value, label]) => ({ value, label }))] }]}
-        onChange={(id, value) => { setF({ ...f, [id]: value }); setSel(null); }} onReset={() => { setF({ product: '', kind: '' }); setSel(null); }} resultCount={d.listings.length} scopeLabel="prezzo crescente, poi data" />
-      {d.listings.length ? <DataTable caption="Offerte (prezzo crescente, a parità per data)" rows={d.listings} rowId={(l) => l.id} columns={[
+        onChange={(id, value) => { if (id === 'product') setProduct(value); else if (id === 'kind') setKind(value); setSel(null); }} onReset={() => { setProduct(''); setKind(''); setSel(null); }} resultCount={listings.length} scopeLabel="prezzo crescente, poi data" />
+      <label className="oe-field">Cerca offerte<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Prodotto, cultivar, venditore o distretto"/></label>
+      {listings.length ? <><div className="oe-trade-grid">{listings.map(l=><article className="oe-trade-card" key={l.id}><StockArt product={l.product} format={l.formatId}/><h3>{describe(l)}</h3><span>{l.seller} · {l.district??'—'} · annata {l.harvestSeason??'—'}</span><strong className="oe-trade-price">{formatDecimal(l.unitPriceEur)} €/{unitOf(l.unit)}</strong><span>{fmt(l.remainingQty,2)} {unitOf(l.unit)} disponibili · Q {fmt(l.q,1)}</span><span>Unità minima {fmt(l.stepQty,2)} {unitOf(l.unit)} · {KIND[l.kind]??l.kind}</span><span>{l.containerTerms==='ceded'?'Contenitore ceduto':l.containerTerms==='returnable'?'Contenitore a rendere':'Contenitore: —'}</span>{!l.commerciable?<p>{l.notCommerciableReason??'Non commerciabile'}</p>:null}<Button onClick={e=>{selRef.current=e.currentTarget;setSel(l);}} {...(!l.commerciable?{disabledReason:l.notCommerciableReason??'Non commerciabile'}:{})}>Calcola acquisto</Button><small>Trasporto e totale nel preventivo</small></article>)}</div><details><summary>Confronto tecnico delle offerte</summary><DataTable caption="Offerte (prezzo crescente, a parità per data)" rows={listings} rowId={(l) => l.id} searchValue={(l) => [describe(l), l.seller, l.district, l.harvestSeason, l.id].join(" ")} columns={[
         { key: 'p', header: 'Merce', render: (l) => describe(l) }, { key: 'v', header: 'Venditore', render: (l) => l.seller }, { key: 'o', header: 'Origine', render: (l) => `${l.district ?? '—'} · annata ${l.harvestSeason ?? '—'}` },
         { key: 'q', header: 'Q', align: 'right', render: (l) => fmt(l.q, 1) }, { key: 'u', header: 'Unità minima', render: (l) => `${KIND[l.kind] ?? l.kind}${l.kind !== 'fresh' && l.kind !== 'packaging' ? ` · ${fmt(l.stepQty, 0)} ${unitOf(l.unit)}` : ''}` },
         { key: 'r', header: 'Disponibile', align: 'right', render: (l) => `${fmt(l.remainingQty, 0)} ${unitOf(l.unit)}` }, { key: 'x', header: 'Prezzo', align: 'right', render: (l) => `${formatDecimal(l.unitPriceEur)} €/${unitOf(l.unit)}` },
         { key: 'c', header: 'Contenitore', render: (l) => (l.containerTerms === 'ceded' ? 'ceduto con la merce' : l.containerTerms === 'returnable' ? 'a rendere' : '—') },
         { key: 's', header: 'Stato', render: (l) => (l.commerciable ? <StatusLabel state="completed" label="Commerciabile" /> : <StatusLabel state="locked" label="Non commerciabile" reason={l.notCommerciableReason ?? undefined} />) },
         { key: 'a', header: '', render: (l) => <Button variant="secondary" onClick={(e) => { selRef.current = e.currentTarget; setSel(l); }} {...(!l.commerciable ? { disabledReason: l.notCommerciableReason ?? 'Non commerciabile' } : {})}>Acquista</Button> },
-      ]} /> : <EmptyState title="Nessuna offerta" kind="no_data" message="Le offerte di altre aziende compaiono qui. Nessuna offerta NPC o disponibilità infinita." />}
+      ]} /></details></> : <EmptyState title="Nessuna offerta corrispondente" kind="no_data" message="Modifica la ricerca o i filtri. Le offerte sono quelle realmente pubblicate dalle altre aziende." />}
       {sel ? <BuyListingDialog key={sel.id} l={{ id: sel.id, seller: sel.seller, kind: sel.kind, unit: sel.unit, stepQty: sel.stepQty, remainingQty: sel.remainingQty, unitPriceEur: sel.unitPriceEur, label: describe(sel) }}
         sites={sites.data?.sites ?? []} onClose={() => setSel(null)} onDone={() => { v.reload(); contracts.reload(); }} returnFocusRef={selRef} /> : null}
       <Card title="Le mie inserzioni">
@@ -150,14 +161,14 @@ export function AuctionsPage() {
       {bid ? <BidDialog a={bid} onClose={() => setBid(null)} onDone={a.reload} returnFocusRef={bidRef} /> : null}
       {msg ? <Banner tone="info">{msg}</Banner> : null}
       <Card title="Aste in corso">
-        {active.length ? <DataTable caption="Aste in corso" rows={active} rowId={(x) => x.id} columns={[
+        {active.length ? <><div className="oe-trade-grid">{active.map(x=><article className="oe-trade-card" key={x.id}><h3>{x.label}</h3><span>{x.district} · {x.mine?'La tua azienda':x.seller}</span><strong className="oe-trade-price"><Money value={x.bestBidEur??x.startPriceEur}/></strong><span>{x.bestBidEur?'Miglior offerta':'Prezzo di partenza'} · {x.bidsCount} offerte</span><span>Chiusura {utc(x.endsAt)}</span>{x.leading?<StatusLabel state="completed" label={`In testa · vincolati ${formatDecimal(x.myReservedEur??'0')} €`}/>:null}{x.mine?(x.canCancel?<Button variant="secondary" onClick={()=>void cancel(x)}>Ritira</Button>:<span>Niente ritiro dopo la prima offerta</span>):<Button onClick={e=>{bidRef.current=e.currentTarget;setBid(x);}} {...(x.leading?{disabledReason:'Sei già il miglior offerente'}:{})}>Rilancia</Button>}</article>)}</div><details><summary>Tabella tecnica delle aste</summary><DataTable caption="Aste in corso" rows={active} rowId={(x) => x.id} columns={[
           { key: 'l', header: 'Asset', render: (x) => `${x.label} · ${x.district}` }, { key: 'v', header: 'Venditore', render: (x) => (x.mine ? 'La tua azienda' : x.seller) },
           { key: 'b', header: 'Miglior offerta', align: 'right', render: (x) => (x.bestBidEur ? <Money value={x.bestBidEur} /> : <span className="oe-meta">da <Money value={x.startPriceEur} /></span>) },
           { key: 'n', header: 'Offerte', align: 'right', render: (x) => String(x.bidsCount) }, { key: 'e', header: 'Chiusura', render: (x) => utc(x.endsAt) },
           { key: 's', header: 'Stato', render: (x) => (x.leading ? <StatusLabel state="completed" label={`In testa · vincolati ${formatDecimal(x.myReservedEur ?? '0')} €`} /> : <StatusLabel state="running" label="In corso" />) },
           { key: 'a', header: '', render: (x) => (x.mine ? (x.canCancel ? <Button variant="secondary" onClick={() => void cancel(x)}>Ritira</Button> : <span className="oe-meta">Niente ritiro dopo la prima offerta</span>)
             : <Button variant="secondary" onClick={(e) => { bidRef.current = e.currentTarget; setBid(x); }} {...(x.leading ? { disabledReason: 'Sei già il miglior offerente' } : {})}>Rilancia</Button>) },
-        ]} /> : <EmptyState title="Nessuna asta in corso" kind="no_data" message="Le aste di altre aziende e le tue compaiono qui." />}
+        ]} /></details></> : <EmptyState title="Nessuna asta in corso" kind="no_data" message="Le aste di altre aziende e le tue compaiono qui." />}
       </Card>
       {past.length ? <Card title="Aste chiuse (tue o con tue offerte)">
         <DataTable caption="Aste chiuse" rows={past} rowId={(x) => x.id} columns={[

@@ -7,6 +7,7 @@ import {
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { postEntry } from '../ledger';
+import { runIdempotent, requestHash } from '../idempotency';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
@@ -123,7 +124,9 @@ export async function listingPreview(q: Queryable, worldId: string, companyId: s
       `Commissione merci ${(w.reg.param<number>('market.p2p_fee_goods') * 100).toFixed(1)}% a carico del venditore; trasporto a carico dell’acquirente.`] };
 }
 export async function createListing(pool: pg.Pool, i: { worldId: string; companyId: string; request: ListingRequest; idempotencyKey: string; now: Date }) {
-  return withTx(pool, async (tx) => {
+  return withTx(pool, tx=>createListingTx(tx,i));
+}
+async function createListingTx(tx:Tx,i:{worldId:string;companyId:string;request:ListingRequest;idempotencyKey:string;now:Date}) {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`mkt-list:${i.companyId}:${i.idempotencyKey}`]);
     const prev = await maybeOne<{ id: string; lot_id: string }>(tx, 'SELECT id, lot_id FROM mkt_listings WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.lot_id !== i.request.lotId) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un’altra inserzione'); return { created: false, listingId: prev.id }; }
@@ -136,6 +139,31 @@ export async function createListing(pool: pg.Pool, i: { worldId: string; company
     await reserveLot(tx, { worldId: i.worldId, companyId: i.companyId, lotId: p.l.id, sourceType: 'p2p_listing', sourceId: row.id, quantity: String(i.request.quantity) });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'P2P_LISTING_CREATED', aggregateType: 'mkt_listing', aggregateId: row.id, payload: { lotId: p.l.id, quantity: i.request.quantity }, actor: i.companyId });
     return { created: true, listingId: row.id };
+}
+
+/** A batch is an atomic authorization of distinct listings, never a new mixed physical lot. */
+export async function publishListingBatch(pool:pg.Pool,i:{worldId:string;companyId:string;userId:string;requests:ListingRequest[];idempotencyKey:string;now:Date;preview:boolean;expectedToken?:string}) {
+  const requests=[...i.requests].sort((a,b)=>a.lotId.localeCompare(b.lotId));
+  if(!requests.length||requests.length>200||new Set(requests.map(r=>r.lotId)).size!==requests.length)throw new DomainError('VALIDATION_ERROR','Seleziona 1–200 lotti distinti');
+  return withTx(pool,async tx=>{
+    const quote=async()=>{
+      const rows=[];let goods=D(0),fee=D(0);
+      for(const r of requests){const pv=await listingPreview(tx,i.worldId,i.companyId,r,i.now);if(pv.blocked.length||!pv.value)throw blockedError('LISTING',pv.blocked.join('; ')||'Preventivo non disponibile');
+        if(await maybeOne(tx,`SELECT 1 FROM mkt_listings WHERE lot_id=$1 AND status='active'`,[r.lotId]))throw blockedError('LISTING_EXISTS','Un lotto ha già un’inserzione attiva');
+        rows.push({lotId:r.lotId,quantity:r.quantity,unit:pv.lot.unit,goodsEur:pv.value.goodsEur,feeEur:pv.value.feeEur});goods=goods.plus(pv.value.goodsEur);fee=fee.plus(pv.value.feeEur);
+      }
+      return {rows,goodsEur:money(goods),feeEur:money(fee),netEur:money(goods.minus(fee)),token:requestHash([requests,rows])};
+    };
+    if(i.preview)return {created:false,quote:await quote(),listingIds:[] as string[]};
+    const result=await runIdempotent(tx,{actorId:i.userId,command:`p2p-batch:${i.companyId}`,key:i.idempotencyKey,body:{requests,expectedToken:i.expectedToken}},async()=>{
+      // Lock in stable order before revalidating the quote. All reservations roll back on any failure.
+      await tx.query('SELECT id FROM inventory_lots WHERE company_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[i.companyId,requests.map(r=>r.lotId)]);
+      const q=await quote();if(q.token!==i.expectedToken)throw new DomainError('QUOTE_EXPIRED','Preventivo cumulativo cambiato: ricalcola');
+      const listingIds:string[]=[];for(const [n,request] of requests.entries()){
+        const result=await createListingTx(tx,{...i,request,idempotencyKey:`p2p-batch:${requestHash([i.userId,i.idempotencyKey])}:${n}`});if(!result.created)throw new DomainError('IDEMPOTENCY_KEY_REUSED','Chiave interna già utilizzata');listingIds.push(result.listingId);
+      }
+      return {statusCode:201,body:{created:true,quote:q,listingIds}};
+    });return {...result.body,created:!result.replayed};
   });
 }
 async function ownListing(tx: Tx, companyId: string, listingId: string) {
@@ -445,7 +473,9 @@ export async function sellableLotsView(q: Queryable, worldId: string, companyId:
     const nowQ = lotNow(w, l, now);
     if (nowQ.blocked.length) continue;
     if (u.kind === 'bulk_container' && (!l.container_id || l.container_status !== 'full')) continue;
-    out.push({ id: l.id, ...describe(w, l), free: Number(l.quantity) - Number(l.reserved_quantity), q: nowQ.q, cls: nowQ.cls, unitKind: u.kind, step: u.step.toNumber(), maxQty: u.maxQty.toNumber(), unitLabel: u.unitLabel, stepLabel: u.stepLabel, bookValueEur: l.book_value });
+    const maxQty=Math.min(u.maxQty.toNumber(),D(l.quantity).minus(l.reserved_quantity).div(u.step).floor().times(u.step).toNumber());
+    if(maxQty<=0)continue;
+    out.push({ id: l.id, ...describe(w, l), free: Number(l.quantity) - Number(l.reserved_quantity), q: nowQ.q, cls: nowQ.cls, unitKind: u.kind, step: u.step.toNumber(), maxQty, unitLabel: u.unitLabel, stepLabel: u.stepLabel, bookValueEur: l.book_value });
   }
   return { lots: out };
 }

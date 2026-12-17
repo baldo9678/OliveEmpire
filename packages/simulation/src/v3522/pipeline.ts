@@ -1,3 +1,4 @@
+import { cultivarHarvestWindows } from "./agri-ops";
 import type { BalanceRegistry } from '@olive/balance/v3522';
 import { D, Decimal, roundCent, type DecimalLike } from '../money';
 import { industrialShiftHPerDay, type ClockModel } from './time';
@@ -45,9 +46,31 @@ export type OilMaturity = 'early' | 'optimal' | 'late';
  * Maturazione alla raccolta dalla posizione nell'annata rispetto a `agriculture.phenology.mature_h` [inizio, fine]:
  * prima → verde/precoce, dentro → invaiata/ottimale, dopo → nera/tardiva (DEC-046, interpretazione).
  */
-export function harvestMaturity(reg: BalanceRegistry, seasonHour: number): { table: TableMaturity; oil: OilMaturity } {
-  const [a, b] = reg.param<[number, number]>('agriculture.phenology.mature_h');
-  return seasonHour < a ? { table: 'green', oil: 'early' } : seasonHour <= b ? { table: 'turning', oil: 'optimal' } : { table: 'black', oil: 'late' };
+export function harvestMaturityThresholds(reg: BalanceRegistry, cultivar: string) {
+  if (!reg.document.agriculture.harvest_maturity) {
+    const thresholds = reg.param<[number, number]>("agriculture.phenology.mature_h");
+    return { table: thresholds, oil: thresholds };
+  }
+  const shares = reg.param<{ table: [number, number, number]; oil: [number, number, number] }>("agriculture.harvest_maturity");
+  const windows = cultivarHarvestWindows(reg, cultivar);
+  const [ta, tb] = windows.table ?? windows.oil;
+  const [oa, ob] = windows.oil;
+  return {
+    table: [ta + (tb - ta) * shares.table[0], ta + (tb - ta) * (shares.table[0] + shares.table[1])] as [number, number],
+    oil: [oa + (ob - oa) * shares.oil[0], oa + (ob - oa) * (shares.oil[0] + shares.oil[1])] as [number, number]
+  };
+}
+
+export function harvestMaturity(reg: BalanceRegistry, seasonHour: number, cultivar?: string): { table: TableMaturity; oil: OilMaturity } {
+  if (!cultivar || !reg.document.agriculture.harvest_maturity) {
+    const [a, b] = reg.param<[number, number]>("agriculture.phenology.mature_h");
+    return seasonHour < a ? { table: "green", oil: "early" } : seasonHour <= b ? { table: "turning", oil: "optimal" } : { table: "black", oil: "late" };
+  }
+  const thresholds = harvestMaturityThresholds(reg, cultivar);
+  return {
+    table: seasonHour < thresholds.table[0] ? "green" : seasonHour < thresholds.table[1] ? "turning" : "black",
+    oil: seasonHour < thresholds.oil[0] ? "early" : seasonHour < thresholds.oil[1] ? "optimal" : "late"
+  };
 }
 
 // ------------------------------------------------------------------------------------------------ crivellatura e molitura
@@ -93,6 +116,10 @@ export function campaignBlock(reg: BalanceRegistry, i: { method: string; cultiva
   return null;
 }
 /** Campagna: resa sull'input selezionato, costo una volta sul kg effettivo, durata in ore reali del metodo (non ricompressa). */
+export function compatibleTableMethods(reg: BalanceRegistry, cultivar: string, maturity: TableMaturity, tech?: string): TableMethod[] {
+  return TABLE_METHODS.filter(method => campaignBlock(reg, { method, cultivar, maturity, ...(tech !== undefined ? { tech } : {}) }) === null);
+}
+
 export function campaignQuote(reg: BalanceRegistry, method: string, kg: DecimalLike) {
   const c = methodCfg(reg, method);
   return { method, kg: D(kg), outputKg: D(kg).times(c.yield), wasteKg: D(kg).minus(D(kg).times(c.yield)), costEur: roundCent(D(kg).times(c.process_eur_kg)), durationH: c.duration_real_h, expiryMonth: c.expiry_month };

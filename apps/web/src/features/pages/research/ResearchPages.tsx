@@ -59,12 +59,12 @@ export function ResearchPage() {
         {d.projects.length === 0 ? <EmptyState title="Nessuna ricerca in corso" message="Le ricerche avviate compaiono qui con rate, scadenze e stato." /> : d.projects.map((p) => <ProjectCard key={p.id} p={p} onChange={v.reload} />)}
       </Card>
       <Card title="Aree di ricerca">
-        <DataTable caption="Livello raggiunto e prossimo livello per area" rowId={(r) => r.area} rows={d.areas} columns={[
+        <div className="oe-trade-grid">{d.areas.map(r=><article className="oe-trade-card" key={r.area}><h3>{r.label}</h3><strong>Livello {r.level}</strong><span>{benefitText(r.benefit)||'Nessun beneficio corrente indicato'}</span>{r.next?<><span>Prossimo livello {r.next.level} · {r.next.durationAnnate} annate</span><strong><Money value={r.next.costEur}/></strong><span>{r.admissible?'Ammissibile al preventivo':r.blocks.map(b=>b.reason).join('; ')||'Bloccata'}</span></>:<span>Completata</span>}<Link to="/ricerca/tecnologie">Consulta tecnologie</Link></article>)}</div><details><summary>Tabella tecnica delle aree</summary><DataTable caption="Livello raggiunto e prossimo livello per area" rowId={(r) => r.area} rows={d.areas} columns={[
           { key: 'a', header: 'Area', render: (r) => `${r.area} · ${r.label}` }, { key: 'l', header: 'Livello', align: 'right', render: (r) => r.level },
           { key: 'b', header: 'Beneficio corrente', render: (r) => (r.benefit ? <span>{String(r.benefit.Tecnologia ?? '')}<br /><span className="oe-meta">{benefitText(r.benefit)}</span></span> : '—') },
           { key: 'n', header: 'Prossimo livello', render: (r) => (r.next ? <span>L{r.next.level}: <Money value={r.next.costEur} /> in {r.next.durationAnnate} annat{r.next.durationAnnate === 1 ? 'a' : 'e'}</span> : 'Completata') },
           { key: 's', header: 'Stato', render: (r) => (r.admissible ? <StatusLabel state="ready" label="Ammissibile" /> : <StatusLabel state="locked" label={r.blocks.map((b) => b.reason).join('; ') || 'Bloccata'} />) }]} />
-        <p className="oe-meta">Avvio di un progetto dall’albero delle tecnologie (selezione del livello, preventivo, conferma).</p>
+        </details><p className="oe-meta">Avvio di un progetto dall’albero delle tecnologie (selezione del livello, preventivo, conferma).</p>
       </Card>
       <RetrofitCard />
     </div>
@@ -185,6 +185,7 @@ export function ManagementPage() {
       </div>
       {d.hiring.blocked ? <LockedAction label="Assumi un manager" kind="parameter" reason={d.hiring.reason ?? ''} /> : null}
       <Card title="Ruoli">
+        <div className="oe-trade-grid">{d.roles.map(x=><article className="oe-trade-card" key={x.role}><h3>{ROLE_LABEL[x.role]??x.role}</h3><span>{x.hired?`In carica · livello ${x.hired.level}`:'Posizione vacante'}</span><Button variant={x.role===r.role?'primary':'secondary'} onClick={()=>setRole(x.role)}>Gestisci {x.role}</Button></article>)}</div>
         <div className="oe-row" role="tablist" aria-label="Ruolo">
           {d.roles.map((x) => <Button key={x.role} role="tab" aria-selected={x.role === r.role} variant={x.role === r.role ? 'primary' : 'secondary'} onClick={() => setRole(x.role)}>{x.role}</Button>)}
         </div>

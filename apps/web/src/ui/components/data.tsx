@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link } from '../../routes/router';
+import { matchesSearch } from '../operational-search';
 import { useServerNow } from '../clock';
 import { formatDateTimeUtc, formatDecimal, formatMoney, formatQuantity, formatRealDuration } from '../format';
 import { AssetPlaceholder, Badge, Card, Icon, type Tone } from '../primitives';
@@ -29,7 +30,7 @@ const STATE_LABEL: Record<UiState, { label: string; tone: Tone; icon: string }> 
 /** Stato UI (12 stati del registro, non enum del motore): testo e icona oltre al colore. */
 export function StatusLabel({ state, label, reason }: { state: UiState; label?: string; reason?: string }) {
   const s = STATE_LABEL[state];
-  return <Badge tone={s.tone}><Icon name={s.icon} size={16} />{label ?? s.label}{reason ? <span className="oe-sr-only">: {reason}</span> : null}</Badge>;
+  return <Badge tone={s.tone}><span className={state==='running'?'oe-live-indicator':state==='submitting'?'oe-submit-indicator':undefined}><Icon name={s.icon} size={16} /></span>{label ?? s.label}{reason ? <span className="oe-sr-only">: {reason}</span> : null}</Badge>;
 }
 
 /* ------------------------------------------------------------------ KPI */
@@ -53,17 +54,20 @@ export interface Column<R> { key: string; header: string; align?: 'left' | 'righ
 export interface DataTableProps<R> {
   caption: string; columns: Column<R>[]; rows: R[]; rowId: (r: R) => string; state?: Extract<UiState, 'loading' | 'ready' | 'empty' | 'unavailable' | 'failed'>;
   emptyMessage?: string; errorMessage?: string; selectedId?: string | null; onSelect?: (id: string) => void;
+  searchValue?: (row: R) => string;
 }
 /** Tabella con intestazioni semantiche, ordinamento locale per colonna e stati loading/empty/error. Le righe arrivano dal server. */
-export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', emptyMessage = 'Nessuna riga da mostrare', errorMessage = 'Dati non disponibili', selectedId, onSelect }: DataTableProps<R>) {
+export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', emptyMessage = 'Nessuna riga da mostrare', errorMessage = 'Dati non disponibili', selectedId, onSelect, searchValue }: DataTableProps<R>) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const [query, setQuery] = useState('');
   if (state === 'loading') return <div role="status" aria-busy="true" className="oe-card">Caricamento…</div>;
   if (state === 'failed' || state === 'unavailable') return <div role="alert" className="oe-card">{errorMessage}</div>;
   if (rows.length === 0) return <div role="status" className="oe-card">{emptyMessage}</div>;
   const col = sort ? columns.find((c) => c.key === sort.key) : undefined;
-  const data = col?.sortValue ? [...rows].sort((a, b) => { const x = col.sortValue!(a), y = col.sortValue!(b); return (x < y ? -1 : x > y ? 1 : 0) * sort!.dir; }) : rows;
-  return (
-    <div className="oe-table-wrap" tabIndex={0} role="region" aria-label={caption}>
+  const filtered = searchValue ? rows.filter((r) => matchesSearch(query, searchValue(r))) : rows;
+  const data = col?.sortValue ? [...filtered].sort((a, b) => { const x = col.sortValue!(a), y = col.sortValue!(b); return (x < y ? -1 : x > y ? 1 : 0) * sort!.dir; }) : filtered;
+  const table = (
+    <div className="oe-table-wrap oe-operational-table" tabIndex={0} role="region" aria-label={caption}>
       <table className="oe-table">
         <caption className="oe-sr-only">{caption}</caption>
         <thead><tr>{columns.map((c) => (
@@ -73,12 +77,24 @@ export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', e
         <tbody>{data.map((r) => {
           const id = rowId(r);
           return (
-            <tr key={id} aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? () => onSelect(id) : undefined}
-              {...(onSelect ? { tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(id); } } } : {})}>
+            <tr key={id} aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? (e) => { if (!(e.target instanceof Element) || !e.target.closest('button, a, input, select, textarea, label, summary, [role="button"], [contenteditable="true"]')) onSelect(id); } : undefined}
+              {...(onSelect ? { tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(id); } } } : {})}>
               {columns.map((c) => <td key={c.key} className={c.align === 'right' ? 'oe-right' : undefined}>{c.render(r)}</td>)}
             </tr>);
         })}</tbody>
       </table>
+    </div>
+  );
+  if (!searchValue) return table;
+  return (
+    <div className="oe-stack" style={{ gap: 8 }}>
+      <div className="oe-row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
+        <label className="oe-field" style={{ minWidth: 0, maxWidth: '100%' }}>Cerca in {caption}<input className="oe-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        {query ? <button type="button" className="oe-btn oe-btn--tertiary" onClick={() => setQuery('')}>Azzera ricerca</button> : null}
+        <span className="oe-meta" role="status">{data.length} di {rows.length} righe</span>
+      </div>
+      {data.length === 0 ? <p role="status" className="oe-meta">Nessun risultato per questa ricerca.</p> : null}
+      {table}
     </div>
   );
 }

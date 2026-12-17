@@ -605,18 +605,25 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
   const total = p.segments.reduce((s, g) => s + (Date.parse(g.to) - Date.parse(g.from)), 0);
   const worked = p.segments.reduce((s, g) => s + Math.max(0, Math.min(at.getTime(), Date.parse(g.to)) - Date.parse(g.from)), 0);
   const target = Number(p.detail.kgTarget);
-  const planned = total > 0 ? target * Math.min(1, worked / total) : target;
+  const planned = Math.floor(total > 0 ? target * Math.min(1, worked / total) : target);
   const already = Number((p.detail.plannedOutKg as number | undefined) ?? 0);
   const delta = planned - already;
   if (delta <= 1e-9) return;
   await assertAgronomyComplete(tx, w.id, p.season_no, at); // il tick ripete finché lo stato agronomico non è completo
   const cr = await cropNow(tx, w, p.plot_id, p.season_no);
-  const take = Math.max(0, Math.min(delta, cr?.harvestableKg ?? 0));
+  const take = Math.floor(Math.max(0, Math.min(delta, cr?.harvestableKg ?? 0)));
   const costPerKg = D(p.cost_eur).div(target);
   let capitalized = D((p.detail.capitalizedEur as string | undefined) ?? 0);
   if (take > 1e-6 && cr) {
     const plot = await one<{ cultivar: string; district_id: string; tech: string }>(tx, 'SELECT cultivar, district_id, tech FROM agri_plots WHERE id = $1', [p.plot_id]);
     const split = classifyHarvest(w.reg, { kg: take, cultivar: plot.cultivar, weightG: cr.crop.weightG, h: cr.input.h, ws: cr.input.ws, methodPenaltyQ: Number(p.detail.qTablePenalty), destination: p.detail.destination as 'table' | 'oil' });
+    // Ripartizione a maggiori resti: kg interi, massa della tranche conservata.
+    const keys = ['tableLarge', 'tableMedium', 'tableSmall', 'oil', 'reject'] as const;
+    const portions = keys.map(key => ({ key, raw: Math.max(0, split[key]), kg: Math.floor(Math.max(0, split[key])) }));
+    let missing = take - portions.reduce((sum, x) => sum + x.kg, 0);
+    portions.sort((a,b) => (b.raw-b.kg)-(a.raw-a.kg));
+    for (const x of portions) { if (missing > 0) { x.kg++; missing--; } split[x.key] = x.kg; }
+    if (missing !== 0) throw new Error('Ripartizione raccolta: massa non conservata');
     const cost = D(take).times(costPerKg).toDecimalPlaces(2);
     const remainingCost = D(p.cost_eur).minus(capitalized);
     const trancheCost = cost.gt(remainingCost) ? remainingCost : cost;
@@ -638,7 +645,7 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
          VALUES ($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$8,$10,$11,$12) RETURNING id`,
         [p.world_id, p.company_id, loc, cat, kg.toFixed(6), value.toFixed(4), (q ?? 0).toFixed(4), at, decay, plot.cultivar, p.season_no,
           JSON.stringify({ plotId: p.plot_id, passId: p.id, method: p.detail.method, destination: p.detail.destination, weightG: cr.crop.weightG, status: 'awaiting_delivery',
-            health: cr.input.h, maturity: harvestMaturity(w.reg, seasonPosition(w.clock, w.epoch, at).elapsedH.toNumber()), tech: plot.tech, districtId: plot.district_id })]);
+            health: cr.input.h, maturity: harvestMaturity(w.reg, seasonPosition(w.clock, w.epoch, at).elapsedH.toNumber(), plot.cultivar), tech: plot.tech, districtId: plot.district_id })]);
       await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'harvest',$5,$6,$7,$8)`,
         [p.world_id, p.company_id, ev, lot.id, kg.toFixed(6), value.toFixed(4), (q ?? 0).toFixed(4), at]);
     }

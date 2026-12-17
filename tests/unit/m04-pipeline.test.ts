@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from 'vitest';
-import { loadBalance } from '@olive/balance/v3522';
+import { loadBalance, createRegistry } from '@olive/balance/v3522';
 import {
-  PROVISIONAL, campaignBlock, campaignQuote, clockModel, complexValue, conditionLoss, constructionQuote, crCost, frCost, harvestMaturity, machineMaintenanceCost,
+  PROVISIONAL, campaignBlock, campaignQuote, clockModel, complexValue, conditionLoss, constructionQuote, crCost, frCost, harvestMaturity, harvestMaturityThresholds, cultivarHarvestWindows, compatibleTableMethods, machineMaintenanceCost,
   normalWorkHPerSeason, oilYield, recipePath, secondaryChain, stQuote, tableQualityNow, workHForRealH,
 } from '@olive/simulation/v3522';
 
@@ -82,4 +83,61 @@ describe('M04-S06 molitura, ST e usura provvisoria', () => {
     expect(n(workHForRealH(reg, clock, 'FR', 1, 1))).toBeCloseTo(C * 16 / 24, 9);
     expect(n(machineMaintenanceCost(reg, 'CR', 15000, 4))).toBe(225);
   });
+});
+
+
+describe("Balance 3.5.22.17 - maturazione per cultivar", () => {
+  const cultivars = Object.keys(reg.document.cultivars);
+  it("verifica tutte le 12 cultivar", () => {
+    expect(cultivars).toHaveLength(12);
+  });
+  for (const cultivar of cultivars) {
+    it(`${cultivar}: maturazione olio 25/50/25`, () => {
+      const [a,b] = cultivarHarvestWindows(reg,cultivar).oil;
+      const t = harvestMaturityThresholds(reg,cultivar).oil;
+      expect(t[0]).toBeCloseTo(a+(b-a)*0.25,9);
+      expect(t[1]).toBeCloseTo(a+(b-a)*0.75,9);
+      expect(harvestMaturity(reg,a,cultivar).oil).toBe("early");
+      expect(harvestMaturity(reg,t[0]-0.000001,cultivar).oil).toBe("early");
+      expect(harvestMaturity(reg,t[0],cultivar).oil).toBe("optimal");
+      expect(harvestMaturity(reg,t[1]-0.000001,cultivar).oil).toBe("optimal");
+      expect(harvestMaturity(reg,t[1],cultivar).oil).toBe("late");
+      expect(harvestMaturity(reg,b,cultivar).oil).toBe("late");
+    });
+    it(`${cultivar}: maturazione e compatibilita mensa`, () => {
+      const w = cultivarHarvestWindows(reg,cultivar).table;
+      if (!w) {
+        expect(compatibleTableMethods(reg,cultivar,"green")).toEqual([]);
+        return;
+      }
+      const [a,b] = w;
+      const t = harvestMaturityThresholds(reg,cultivar).table;
+      expect(t[0]).toBeCloseTo(a+(b-a)*0.50,9);
+      expect(t[1]).toBeCloseTo(a+(b-a)*0.80,9);
+      expect(harvestMaturity(reg,a,cultivar).table).toBe("green");
+      expect(harvestMaturity(reg,t[0]-0.000001,cultivar).table).toBe("green");
+      expect(harvestMaturity(reg,t[0],cultivar).table).toBe("turning");
+      expect(harvestMaturity(reg,t[1]-0.000001,cultivar).table).toBe("turning");
+      expect(harvestMaturity(reg,t[1],cultivar).table).toBe("black");
+      expect(harvestMaturity(reg,b,cultivar).table).toBe("black");
+      for (const maturity of ["green","turning","black"] as const) {
+        const expected = ["DO","SV","GR","CA","SS"].filter(method => campaignBlock(reg,{method,cultivar,maturity}) === null);
+        expect(compatibleTableMethods(reg,cultivar,maturity)).toEqual(expected);
+      }
+    });
+  }
+});
+
+
+describe("Retrocompatibilita Balance storico 3.5.22.14", () => {
+  const historical = createRegistry(JSON.parse(readFileSync("docs/balance-history/Olive_Empire_Balance_v3.5.22.14.sha256-f7db45ab.json", "utf8")), "historical-test", "", { allowHistorical: true });
+  for (const cultivar of Object.keys(historical.document.cultivars)) {
+    it(`${cultivar}: conserva le soglie storiche`, () => {
+      expect(harvestMaturity(historical,107,cultivar)).toEqual({table:"green",oil:"early"});
+      expect(harvestMaturity(historical,108,cultivar)).toEqual({table:"turning",oil:"optimal"});
+      expect(harvestMaturity(historical,144,cultivar)).toEqual({table:"turning",oil:"optimal"});
+      expect(harvestMaturity(historical,145,cultivar)).toEqual({table:"black",oil:"late"});
+      expect(harvestMaturityThresholds(historical,cultivar)).toEqual({table:[108,144],oil:[108,144]});
+    });
+  }
 });

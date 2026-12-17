@@ -1,10 +1,15 @@
+import { StockArt } from './StockArt';
+import { addSelection } from '../../../ui/operational-selection';
 import { useRef, useState } from 'react';
+import { containerGroupKey, groupRows, CONTAINER_BATCH_LIMIT } from './container-groups';
 import { AuditTimeline, CapacityMeter, ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
+import { flowHref, flowId } from '../../../routes/operational-flow';
 import { Link, useRouter } from '../../../routes/router';
 import { ApiError, post } from '../../api';
 import { useApi, useSession, WORLD_ADVANCED } from '../../session';
+import { useOperationalFilter } from '../../operational-preferences';
 import { PackagingDialog, PackJobsCard } from './PackagingJob';
 import { SupplierPaymentSummary, type SupplierPayment } from '../finance/SupplierCredit';
 
@@ -13,6 +18,7 @@ import { SupplierPaymentSummary, type SupplierPayment } from '../finance/Supplie
  * (OE-079), fusti e IBC (OE-080). Dati, costi e motivi di blocco dal server; nessuna scorta fittizia.
  */
 const fmt = (n: number, d = 1) => formatDecimal(n.toFixed(d));
+const qtyFmt = (n: number, d = 2) => n > 0 && n < 10 ** -d ? '<' + fmt(10 ** -d, d) : fmt(n, d);
 const utc = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC' : '—');
 const msgOf = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 const seg = (path: string, i: number) => path.split('/').filter(Boolean)[i] ?? '';
@@ -21,7 +27,8 @@ const LOC: Record<string, string> = { site_warehouse: 'Magazzino', inox_tank: 'I
 const SKUS = ['PK01', 'PK02', 'PK03', 'PK04', 'PK05', 'PK06', 'PK07', 'PK08', 'PK09', 'PK10', 'carton', 'pallet'];
 const TIERS = ['locale', 'regionale', 'nazionale', 'diretto', 'internazionale'];
 interface Space { capacity: number; occupied: number; reserved: number; free: number }
-interface Inv { siteId: string; districtId: string; warehouse: Space; lots: Array<{ id: string; location: { type: string; name: string }; product: string; category: string; cultivar: string | null; unit: string; quantity: number; available: number; reserved: number; inProcess: number; bookValueEur: string; unitCost: number; q: number; producedAt: string; expiresAt: string | null; containerId: string | null; formatId: string | null; packUnits: number | null; grossKg: number | null }>;
+interface PkgCatalogRow { sku: string; label: string; baseEur: number | null; available: number | null; incoming: number }
+interface Inv { containerCounts?: Array<{ formatId: string; status: string; count: number }>; packagingCatalog?: PkgCatalogRow[]; siteId: string; districtId: string; warehouse: Space; lots: Array<{ id: string; location: { type: string; name: string }; harvestSeason?: number | null; method?: unknown; maturity?: unknown; calibre?: unknown; cls?: unknown; blend?: boolean; product: string; category: string; cultivar: string | null; unit: string; quantity: number; available: number; reserved: number; inProcess: number; bookValueEur: string; unitCost: number; q: number; producedAt: string; expiresAt: string | null; containerId: string | null; formatId: string | null; packUnits: number | null; grossKg: number | null }>;
   inTransit: Array<{ orderId: string; sku: string; units: number; valueEur: string; eta: string; reservedPlaces: number }>; notes: string[] }
 const unitLabel = (u: string) => (u === 'l' ? 'L' : u === 'unit' ? 'pz' : u);
 const state = (l: Inv['lots'][number]) => (l.inProcess > 0 ? <StatusLabel state="running" label="In lavorazione" /> : l.reserved > 0 ? <StatusLabel state="ready" label={`Riservato ${fmt(l.reserved, 0)}`} /> : <StatusLabel state="completed" label="Disponibile" />);
@@ -30,29 +37,42 @@ function useSites() { return useApi<{ sites: Array<{ id: string; districtId: str
 
 // ------------------------------------------------------------------------------------------------ OE-004
 export function WarehousePage() {
-  const sites = useSites(); const [sel, setSel] = useState<string>('');
-  const siteId = sel || sites.data?.sites[0]?.id || '';
-  const inv = useApi<Inv>(siteId ? `/warehouse/sites/${siteId}/inventory` : null);
-  const [buy, setBuy] = useState(false); const [fill, setFill] = useState<null | { lotId: string; formatId: 'PK04' | 'PK08' }>(null); const [filter, setFilter] = useState(''); const [pack, setPack] = useState<string | null>(null); const [ver, setVer] = useState(0);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const sites = useSites(); const { search, navigate } = useRouter();
   if (sites.error && !sites.data) return <ErrorState message={sites.error.message} onRetry={sites.reload} />;
   if (!sites.data) return <LoadingState label="Carico le sedi" />;
-  if (!sites.data.sites.length) return (
+  const params = new URLSearchParams(search); const requested = params.get('site'); const requestedLot = flowId(params.get('lot'));
+  const siteId = sites.data.sites.find(s => s.id === requested)?.id ?? sites.data.sites[0]?.id ?? '';
+  return <WarehouseSite key={siteId} sites={sites.data.sites} siteId={siteId}
+    requestedMissing={!!requested && !sites.data.sites.some(s => s.id === requested)} requestedLot={siteId === requested ? requestedLot : undefined}
+    onSelectSite={(id) => { const params = new URLSearchParams(search); params.set('site', id); params.delete('lot'); navigate(`/magazzino?${params}`, { replace: true }); }} />;
+}
+function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelectSite }: { sites: Array<{ id: string; districtId: string }>; siteId: string; requestedMissing: boolean; requestedLot?: string; onSelectSite: (id: string) => void }) {
+  const inv = useApi<Inv>(siteId ? `/warehouse/sites/${siteId}/inventory` : null);
+  const [buy, setBuy] = useState(false); const [fill, setFill] = useState<null | { lotId: string; formatId: 'PK04' | 'PK08' }>(null); const [filter, setFilter] = useOperationalFilter('warehouse.product', ''); const [pack, setPack] = useState<string | null>(null); const [ver, setVer] = useState(0);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [query,setQuery]=useState('');
+  if (!sites.length) return (
     <div className="oe-stack"><div className="oe-page-head"><div><h1>Magazzino</h1><p className="oe-meta">Scorte dell’azienda: depositi agricoli e, dopo l’acquisto di una sede, magazzini industriali.</p></div></div>
       <CentralStock key={ver} />
       <EmptyState title="Nessuna sede industriale" kind="no_data" message="Olio, semilavorati e confezionati stanno nel magazzino di una sede: acquista o affitta un complesso." cta={{ label: 'Stabilimenti', href: '/stabilimenti/immobili' }} /></div>);
-  const d = inv.data;
-  const rows = (d?.lots ?? []).filter((l) => !filter || l.product === filter);
+  const d = inv.data?.siteId === siteId ? inv.data : null;
+  const focusedLot = d?.lots.find(l => l.id === requestedLot && l.quantity > 0);
+  const rows = (d?.lots ?? []).filter((l) => l.quantity > 0 && l.product !== 'CONTAINER' && (!filter || l.product === filter) && [PRODUCT[l.product]??l.product,l.category,l.cultivar,l.formatId,l.harvestSeason,l.location.name,l.id].join(' ').toLocaleLowerCase('it-IT').includes(query.trim().toLocaleLowerCase('it-IT')));
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Magazzino</h1><p className="oe-meta">Inventario fisico per sede: disponibile, riservato, in lavorazione, in transito.</p></div>
         <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}><Link to="/magazzino/transito">Merce in transito</Link><Link to="/magazzino/contenitori">Fusti e IBC</Link></div></div>
-      <details open data-testid="central-details"><summary><strong>Magazzino centralizzato — tutte le sedi e i depositi agricoli</strong></summary><CentralStock key={ver} /></details>
-      <h2>Dettaglio per sede</h2>
+      <details data-testid="central-details"><summary><strong>Magazzino centralizzato — tutte le sedi e i depositi agricoli</strong></summary><CentralStock key={ver} /></details>
+      <h2>Dettaglio operativo per sede</h2>
+      {requestedLot && d ? focusedLot ? <Card title="Lotto proveniente dalla filiera"><p>{PRODUCT[focusedLot.product] ?? focusedLot.product} · {focusedLot.category} · {focusedLot.id.slice(0,8)} · {qtyFmt(focusedLot.available,2)} {unitLabel(focusedLot.unit)} disponibili</p><div className="oe-row" style={{flexWrap:'wrap',gap:8}}>{['TABLE_OLIVES','OIL'].includes(focusedLot.product) && ['inox_tank','mensa_silo','container'].includes(focusedLot.location.type) && focusedLot.available > 0 ? <Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setPack(focusedLot.id);}}>Confeziona questo lotto</Button>:null}{focusedLot.available>0 ? <Link to={flowHref('/mercato/p2p',siteId,focusedLot.id)}>Verifica vendita P2P</Link>:null}</div></Card> : <Banner tone="warning">Il lotto indicato non è più presente in questa sede. Nessun altro lotto è stato selezionato.</Banner> : null}
+      {requestedMissing ? <Banner tone="warning">La sede indicata non è disponibile. Verifica la sede selezionata prima di operare.</Banner> : null}
+      <nav aria-label="Operazioni nella sede selezionata" className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}>
+        <Link to={`/stabilimenti/${siteId}/ricezione`}>Ricezione e molitura</Link><Link to={`/stabilimenti/${siteId}/silos`}>Maturazione</Link><Link to={`/stabilimenti/${siteId}/cisterne`}>Cisterne inox</Link>
+      </nav>
       <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
-        <label className="oe-field">Sede<select value={siteId} onChange={(e) => setSel(e.target.value)}>{sites.data.sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
-        <label className="oe-field">Merce<select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Tutta</option>{Object.entries(PRODUCT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <Button ref={trigger} onClick={() => setBuy(true)}>Acquista packaging</Button>
+        <label className="oe-field">Sede<select value={siteId} onChange={(e) => onSelectSite(e.target.value)}>{sites.map((s) => <option key={s.id} value={s.id}>{s.districtId}</option>)}</select></label>
+        <label className="oe-field">Merce<select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Tutta</option>{Object.entries(PRODUCT).filter(([k]) => k !== 'CONTAINER').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="oe-field">Cerca merce<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cultivar, formato, lotto…"/></label><Button ref={trigger} onClick={() => setBuy(true)}>Acquista packaging</Button>
       </div>
       {inv.error && !d ? <ErrorState message={inv.error.message} onRetry={inv.reload} /> : !d ? <LoadingState label="Carico l’inventario" /> : <>
         <section className="oe-grid oe-grid--kpi">
@@ -60,58 +80,60 @@ export function WarehousePage() {
           <KPI label="Lotti" value={{ status: 'available', value: String(d.lots.length) }} period={`${d.lots.filter((l) => l.inProcess > 0).length} in lavorazione`} />
           <KPI label="In transito" value={{ status: 'available', value: String(d.inTransit.length) }} period="non utilizzabili fino all’arrivo" />
         </section>
-        {rows.length ? <DataTable caption="Lotti (ordine FIFO)" rows={rows} rowId={(l) => l.id} columns={[
+        {rows.some(l=>l.location.type!=='container') ? <><div className="oe-stock-grid">{rows.filter(l=>l.location.type!=='container').map(l=><article className="oe-stock-card" key={l.id}><StockArt product={l.product} format={l.formatId} location={l.location.type}/><h3>{PRODUCT[l.product]??l.product} · {l.category}</h3><span>{[l.cultivar,l.formatId,l.harvestSeason!=null?`Annata ${l.harvestSeason}`:null].filter(Boolean).join(' · ')}</span><span className="oe-meta">{l.location.name} · {l.id.slice(0,8)}</span><strong className="oe-stock-quantity">{qtyFmt(l.available,l.unit==='unit'?0:2)} {unitLabel(l.unit)} liberi</strong><span>Totale {qtyFmt(l.quantity,2)} · riservati {qtyFmt(l.reserved,2)} · in lavorazione {qtyFmt(l.inProcess,2)} {unitLabel(l.unit)}</span>{l.product!=='PACKAGING'?<span>Qualità {fmt(l.q,1)} · scadenza {utc(l.expiresAt)}</span>:null}{l.packUnits!=null?<span>{l.packUnits} confezioni</span>:null}<details><summary>Valore e dettaglio tecnico</summary><p>Costo storico <Money value={l.bookValueEur}/> · costo unitario {fmt(l.unitCost,4)} €/{unitLabel(l.unit)}</p>{['TABLE_OLIVES','OIL'].includes(l.product)?<Link to={`/magazzino/lotti/${l.id}/scadenze`}>Scadenze e dettagli lotto</Link>:null}</details>{['TABLE_OLIVES','OIL'].includes(l.product)&&['inox_tank','mensa_silo','container'].includes(l.location.type)&&l.available>0?<Button onClick={e=>{trigger.current=e.currentTarget;setPack(l.id);}}>Confeziona</Button>:null}{l.available>0?<Link to={flowHref('/mercato/p2p',siteId,l.id)}>Verifica vendita P2P</Link>:null}{l.product==='OIL'&&l.location.type==='inox_tank'&&l.available>=1000?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setFill({lotId:l.id,formatId:'PK08'});}}>In IBC</Button>:null}{l.product==='TABLE_OLIVES'&&l.location.type==='mensa_silo'&&l.available>=150?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setFill({lotId:l.id,formatId:'PK04'});}}>In fusto</Button>:null}</article>)}</div><details className="oe-card"><summary>Tabella tecnica dei lotti (FIFO)</summary><DataTable caption="Lotti (ordine FIFO, esclusi contenitori raggruppati sotto)" rows={rows.filter(l=>l.location.type!=='container')} rowId={(l) => l.id} searchValue={(l) => [PRODUCT[l.product] ?? l.product, l.category, l.cultivar, l.formatId, l.harvestSeason, LOC[l.location.type], l.location.name, l.id].join(" ")} columns={[
           { key: 'p', header: 'Merce', render: (l) => `${PRODUCT[l.product] ?? l.product} · ${l.category}${l.cultivar ? ` · ${l.cultivar}` : ''}${l.formatId && l.location.type === 'site_warehouse' ? ` · ${l.formatId} × ${l.packUnits ?? 0}${l.grossKg ? ` (${fmt(l.grossKg, 0)} kg lordi)` : ''}` : ''}` },
           { key: 'u', header: 'Ubicazione', render: (l) => LOC[l.location.type] ?? l.location.type },
-          { key: 'q', header: 'Quantità', align: 'right', render: (l) => `${fmt(l.quantity, l.unit === 'unit' ? 0 : 1)} ${unitLabel(l.unit)}` },
+          { key: 'q', header: 'Quantità', align: 'right', render: (l) => `${qtyFmt(l.quantity, l.unit === 'unit' ? 0 : 2)} ${unitLabel(l.unit)}` },
+          { key: 'free', header: 'Disponibile', align: 'right', render: (l) => `${qtyFmt(l.available, l.unit === 'unit' ? 0 : 2)} ${unitLabel(l.unit)}` },
           { key: 's', header: 'Stato', render: state },
-          { key: 'c', header: 'Costo storico', align: 'right', render: (l) => <Money value={l.bookValueEur} /> },
+          { key: 'c', header: 'Costo storico', align: 'right', sortValue: (l) => Number(l.bookValueEur), render: (l) => <Money value={l.bookValueEur} /> },
           { key: 'a', header: 'Azioni', render: (l) => <span className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {['TABLE_OLIVES', 'OIL'].includes(l.product) ? <Link to={`/magazzino/lotti/${l.id}/scadenze`}>Scadenze</Link> : null}
+            {l.available > 0 ? <Link to={flowHref('/mercato/p2p',siteId,l.id)}>Verifica vendita P2P</Link>:null}
             {l.product === 'OIL' && l.location.type === 'inox_tank' && l.available >= 1000 ? <Button variant="secondary" onClick={() => setFill({ lotId: l.id, formatId: 'PK08' })}>In IBC</Button> : null}
             {l.product === 'TABLE_OLIVES' && l.location.type === 'mensa_silo' && l.available >= 150 ? <Button variant="secondary" onClick={() => setFill({ lotId: l.id, formatId: 'PK04' })}>In fusto</Button> : null}
             {['TABLE_OLIVES', 'OIL'].includes(l.product) && ['inox_tank', 'mensa_silo', 'container'].includes(l.location.type) && l.available > 0 ? <Button variant="secondary" onClick={() => setPack(l.id)}>Confeziona</Button> : null}
           </span> },
-        ]} /> : <EmptyState title="Nessun lotto" kind="no_data" message="Packaging, olio e olive della sede compaiono qui con il loro costo storico." />}
+        ]} /></details></> : !rows.length ? <EmptyState title="Nessun lotto corrispondente" kind="no_data" message="Modifica i filtri oppure attendi nuove scorte." /> : null}
+        {[...groupRows(rows.filter(l=>l.location.type==='container'),l=>JSON.stringify([l.product,l.category,l.cultivar,l.harvestSeason,l.method,l.maturity,l.calibre,l.cls,l.blend?l.id:null,l.unit,l.formatId,l.expiresAt,l.inProcess>0,l.reserved>0])).entries()].map(([key,group])=>{const first=group[0]!;return <details key={key} className="oe-stock-group"><summary><StockArt product={first.product} format={first.formatId} location="container"/>{group.length} lotti in contenitori · {PRODUCT[first.product]??first.product} {first.cultivar??''} {first.category} · {qtyFmt(group.reduce((n,l)=>n+l.quantity,0),2)} {unitLabel(first.unit)} · liberi {qtyFmt(group.reduce((n,l)=>n+l.available,0),2)}</summary><DataTable caption="Lotti nei contenitori (FIFO)" rows={group} rowId={l=>l.id} columns={[{key:'id',header:'Lotto',render:l=>l.id.slice(0,8)},{key:'q',header:'Disponibile',render:l=>qtyFmt(l.available,2)},{key:'v',header:'Costo storico',render:l=><Money value={l.bookValueEur}/>},{key:'a',header:'Azioni',render:l=><span className="oe-row"><Link to={`/magazzino/lotti/${l.id}/scadenze`}>Scadenze</Link>{l.available>0&&['TABLE_OLIVES','OIL'].includes(l.product)?<Button variant="secondary" onClick={()=>setPack(l.id)}>Confeziona</Button>:null}</span>}]} /></details>;})}
         {d.inTransit.length ? <DataTable caption="In arrivo" rows={d.inTransit} rowId={(t) => t.orderId} columns={[{ key: 's', header: 'Merce', render: (t) => `${t.sku} × ${t.units}` }, { key: 'e', header: 'Arrivo', render: (t) => utc(t.eta) }, { key: 'p', header: 'Posti riservati', align: 'right', render: (t) => String(t.reservedPlaces) }, { key: 'v', header: 'Valore', align: 'right', render: (t) => <Money value={t.valueEur} /> }]} /> : null}
         {d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </>}
-      {buy && siteId ? <PackagingPurchaseDialog siteId={siteId} onClose={() => setBuy(false)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
+      {buy && siteId ? <PackagingPurchaseDialog siteId={siteId} onClose={() => setBuy(false)} onDone={() => { inv.reload(); setVer(v => v + 1); }} returnFocusRef={trigger} /> : null}
       {pack && siteId ? <PackagingDialog siteId={siteId} lotId={pack} onClose={() => setPack(null)} onDone={() => { inv.reload(); setVer((v) => v + 1); }} returnFocusRef={trigger} /> : null}
       {siteId ? <PackJobsCard siteId={siteId} version={ver} /> : null}
-      {siteId && d ? <SiteTransferCard siteId={siteId} sites={sites.data.sites} lots={d.lots.filter((l) => l.location.type === 'site_warehouse' && !!l.formatId && (l.packUnits ?? 0) > 0 && l.available > 0)} onDone={inv.reload} /> : null}
-      {fill && siteId ? <FillDialog siteId={siteId} lotId={fill.lotId} formatId={fill.formatId} onClose={() => setFill(null)} onDone={inv.reload} returnFocusRef={trigger} /> : null}
+      {siteId && d ? <SiteTransferCard siteId={siteId} sites={sites} lots={d.lots.filter((l) => l.location.type === 'site_warehouse' && !!l.formatId && (l.packUnits ?? 0) > 0 && l.available > 0)} onDone={() => { inv.reload(); setVer(v => v + 1); }} /> : null}
+      {fill && siteId ? <FillDialog siteId={siteId} lotId={fill.lotId} formatId={fill.formatId} onClose={() => setFill(null)} onDone={() => { inv.reload(); setVer(v => v + 1); }} returnFocusRef={trigger} /> : null}
     </div>
   );
 }
 
 
 // ------------------------------------------------------------------------------------------------ M13 P1 magazzino centralizzato
-interface Central { sites: Array<{ siteId: string; districtId: string; lots: Inv['lots'] }>; materials: Array<{ districtId: string; sku: string; quantityKg: number; reservedKg: number; availableKg: number; bookValueEur: number }>; materialOrders: Array<{ id: string; districtId: string; sku: string; qtyKg: string; deliverAt: string; status: string }> }
+interface Central { sites: Array<{ siteId: string; districtId: string; lots: Inv['lots']; packagingCatalog?: PkgCatalogRow[]; containerCounts?: Inv['containerCounts']; inTransit?: Inv['inTransit'] }>; materials: Array<{ districtId: string; sku: string; quantityKg: number; reservedKg: number; availableKg: number; bookValueEur: number }>; materialOrders: Array<{ id: string; districtId: string; sku: string; qtyKg: string; deliverAt: string; status: string }> }
 const MAT_NAME: Record<string, string> = { CO01: 'Concime organico CO01', CO02: 'Concime minerale CO02', CO03: 'Concime di fioritura CO03', CO04: 'Concime di accrescimento CO04', FT01: 'Fitofarmaco FT01', FT02: 'Fitofarmaco FT02', FT03: 'Fitofarmaco FT03' };
 const GROUPS: Array<{ key: string; title: string; test: (l: Inv['lots'][number]) => boolean }> = [
   { key: 'fresh', title: 'Olive fresche', test: (l) => l.product === 'FRESH_OLIVES' },
-  { key: 'bulk', title: 'Olio sfuso', test: (l) => l.product === 'OIL' && !l.formatId },
-  { key: 'semi', title: 'Semilavorati (olive da mensa)', test: (l) => l.product === 'TABLE_OLIVES' && !l.formatId },
+  { key: 'bulk', title: 'Olio sfuso', test: (l) => l.product === 'OIL' && (!l.formatId || l.location.type === 'container') },
+  { key: 'semi', title: 'Semilavorati (olive da mensa)', test: (l) => l.product === 'TABLE_OLIVES' && (!l.formatId || l.location.type === 'container') },
   { key: 'pack', title: 'Confezionati', test: (l) => !!l.formatId && l.location.type === 'site_warehouse' && l.product !== 'PACKAGING' && l.product !== 'CONTAINER' },
   { key: 'pkg', title: 'Packaging', test: (l) => l.product === 'PACKAGING' },
-  { key: 'cont', title: 'Contenitori', test: (l) => l.product === 'CONTAINER' || l.location.type === 'container' },
 ];
 function CentralStock() {
   const c = useApi<Central>('/warehouse/central');
   if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
   if (!c.data) return <LoadingState label="Carico il magazzino centralizzato" />;
-  const lots = c.data.sites.flatMap((s) => s.lots.map((l) => ({ ...l, siteDistrict: s.districtId, siteId: s.siteId })));
+  const lots = c.data.sites.flatMap((s) => s.lots.filter(l => l.quantity > 0 && l.product !== 'CONTAINER').map((l) => ({ ...l, siteDistrict: s.districtId, siteId: s.siteId, label: s.packagingCatalog?.find(x => x.sku === (l.formatId ?? l.category))?.label })));
   type Row = (typeof lots)[number];
   const seen = new Set<string>(); const sections = GROUPS.map((g) => { const rows = lots.filter((l) => { if (seen.has(l.id)) return false; if (g.test(l)) { seen.add(l.id); return true; } return false; }); return { ...g, rows }; });
   const other = lots.filter((l) => !seen.has(l.id));
   const merge = (rows: Row[]) => { // raggruppamento visivo dei lotti compatibili (stessa merce, sede e categoria); i lotti restano tracciabili nel dettaglio
-    const m = new Map<string, { key: string; first: Row; ids: string[]; quantity: number; available: number; reserved: number; inProcess: number; value: number; q: number; qW: number; expires: string | null }>();
-    for (const l of rows) { const k = `${l.siteId}|${l.product}|${l.category}|${l.cultivar ?? ''}|${l.formatId ?? ''}|${l.location.type}`; const e = m.get(k) ?? { key: k, first: l, ids: [], quantity: 0, available: 0, reserved: 0, inProcess: 0, value: 0, q: 0, qW: 0, expires: null };
-      e.ids.push(l.id); e.quantity += l.quantity; e.available += l.available; e.reserved += l.reserved; e.inProcess += l.inProcess; e.value += Number(l.bookValueEur); e.q += l.q * l.quantity; e.qW += l.quantity; if (l.expiresAt && (!e.expires || l.expiresAt < e.expires)) e.expires = l.expiresAt; m.set(k, e); }
+    const m = new Map<string, { key: string; first: Row; ids: string[]; details: Row[]; quantity: number; available: number; reserved: number; inProcess: number; value: number; q: number; qW: number; expires: string | null }>();
+    for (const l of rows) { const k = JSON.stringify([l.siteId,l.product,l.category,l.cultivar,l.harvestSeason,l.method,l.maturity,l.calibre,l.cls,l.blend?l.id:null,l.unit,l.formatId,l.location.type,l.expiresAt,l.inProcess>0,l.reserved>0]); const e = m.get(k) ?? { key: k, first: l, ids: [], details: [], quantity: 0, available: 0, reserved: 0, inProcess: 0, value: 0, q: 0, qW: 0, expires: null };
+      e.ids.push(l.id); e.details.push(l); e.quantity += l.quantity; e.available += l.available; e.reserved += l.reserved; e.inProcess += l.inProcess; e.value += Number(l.bookValueEur); e.q += l.q * l.quantity; e.qW += l.quantity; if (l.expiresAt && (!e.expires || l.expiresAt < e.expires)) e.expires = l.expiresAt; m.set(k, e); }
     return [...m.values()];
   };
-  const empty = !lots.length && !c.data.materials.length;
+  const empty = !lots.length && !c.data.materials.length && !c.data.sites.some(s => s.containerCounts?.some(x => x.count > 0) || s.inTransit?.length);
   return (
     <div className="oe-stack" data-testid="central-stock">
       <section className="oe-grid oe-grid--kpi">
@@ -126,20 +148,30 @@ function CentralStock() {
         { key: 'v', header: 'Valore', align: 'right', render: (m) => <Money value={m.bookValueEur.toFixed(2)} /> },
         { key: 'x', header: 'Azioni', render: () => <Link to="/uliveti">Acquista o usa in Uliveti</Link> }]} /> : null}
       {c.data.materialOrders.length ? <p className="oe-meta">In consegna: {c.data.materialOrders.map((o) => `${MAT_NAME[o.sku] ?? o.sku} ${fmt(Number(o.qtyKg), 0)} kg (${utc(o.deliverAt)})`).join(' · ')}</p> : null}
+      <Card title="Fusti e IBC per sede"><DataTable caption="Disponibilità contenitori" rows={c.data.sites.flatMap(s => ['PK04','PK08'].map(f => ({ key: `${s.siteId}|${f}`, district: s.districtId, format: f, counts: s.containerCounts?.filter(x => x.formatId === f) ?? [], incoming: s.inTransit?.filter(x => x.sku === f).reduce((a,x) => a+x.units,0) ?? 0 })))} rowId={r => r.key} columns={[
+        { key:'n', header:'Formato', render:r => `${r.format === 'PK04' ? 'Fusti' : 'IBC'} · ${r.district}` },
+        { key:'a', header:'Vuoti nuovi / puliti', render:r => String(r.counts.filter(x => ['empty','clean'].includes(x.status)).reduce((a,x)=>a+x.count,0)) },
+        { key:'f', header:'Pieni', render:r => String(r.counts.find(x=>x.status==='full')?.count ?? 0) },
+        { key:'d', header:'Sporchi / in pulizia', render:r => String(r.counts.filter(x=>['dirty','cleaning'].includes(x.status)).reduce((a,x)=>a+x.count,0)) },
+        { key:'i', header:'In arrivo (acquisti)', render:r => String(r.incoming) },
+        { key:'x', header:'Azioni', render:()=> <Link to="/magazzino/contenitori">Gestisci</Link> },
+      ]} /></Card>
       {[...sections, { key: 'other', title: 'Altro', rows: other }].filter((g) => g.rows.length).map((g) => (
-        <DataTable key={g.key} caption={g.title} rows={merge(g.rows)} rowId={(r) => r.key} columns={[
-          { key: 'n', header: 'Merce', render: (r) => `${PRODUCT[r.first.product] ?? r.first.product} · ${r.first.category}${r.first.cultivar ? ` · ${r.first.cultivar}` : ''}${r.first.formatId ? ` · ${r.first.formatId}` : ''}${r.ids.length > 1 ? ` (${r.ids.length} lotti)` : ''}` },
+        <section key={g.key} className="oe-stack"><h3>{g.title}</h3><div className="oe-stock-grid">{merge(g.rows).map(r=><article className="oe-stock-card" key={r.key}><StockArt product={r.first.product} format={r.first.formatId} location={r.first.location.type}/><strong>{r.first.label??r.first.category} {r.first.cultivar??''}</strong><span>{r.first.siteDistrict} · {r.ids.length} lotti</span><strong className="oe-stock-quantity">{qtyFmt(r.available,2)} {unitLabel(r.first.unit)} liberi</strong><span>Totale {qtyFmt(r.quantity,2)} · riservati {qtyFmt(r.reserved,2)} · in lavorazione {qtyFmt(r.inProcess,2)}</span><span>Valore storico <Money value={r.value.toFixed(2)}/></span><Link to={flowHref('/magazzino',r.first.siteId,r.ids.length===1?r.ids[0]:undefined)}>{r.ids.length===1?'Apri lotto':'Apri sede'}</Link></article>)}</div><details><summary>Dettaglio tecnico · {g.title}</summary><DataTable caption={g.title} rows={merge(g.rows)} rowId={(r) => r.key} searchValue={(r) => [PRODUCT[r.first.product] ?? r.first.product, r.first.category, r.first.label, r.first.cultivar, r.first.harvestSeason, r.first.formatId, r.first.siteDistrict, ...r.ids].join(" ")} columns={[
+          { key: 'n', header: 'Merce', render: (r) => `${PRODUCT[r.first.product] ?? r.first.product} · ${r.first.label ?? r.first.category}${r.first.cultivar ? ` · ${r.first.cultivar}` : ''}${r.first.harvestSeason ? ` · annata ${r.first.harvestSeason}` : ''}${r.first.formatId ? ` · ${r.first.formatId}` : ''} (${r.ids.length} lotti)` },
           { key: 's', header: 'Sede', render: (r) => `${r.first.siteDistrict} · ${LOC[r.first.location.type] ?? r.first.location.type}` },
-          { key: 'q', header: 'Disponibile · impegnato', align: 'right', render: (r) => `${fmt(r.available, r.first.unit === 'unit' ? 0 : 1)} · ${fmt(r.reserved + r.inProcess, r.first.unit === 'unit' ? 0 : 1)} ${unitLabel(r.first.unit)}` },
+          { key: 'q', header: 'Totale / libero', align: 'right', render: (r) => `${qtyFmt(r.quantity, r.first.unit === 'unit' ? 0 : 2)} / ${qtyFmt(r.available, r.first.unit === 'unit' ? 0 : 2)} ${unitLabel(r.first.unit)}` },
+          { key: 'r', header: 'Riservato / in lavorazione', align: 'right', render: r => `${fmt(r.reserved,2)} / ${fmt(r.inProcess,2)} ${unitLabel(r.first.unit)}` },
           { key: 'ql', header: 'Qualità', align: 'right', render: (r) => (r.first.product === 'PACKAGING' || r.first.product === 'CONTAINER' ? '—' : r.qW > 0 ? fmt(r.q / r.qW, 1) : '—') },
           { key: 'e', header: 'Scadenza', render: (r) => (r.expires ? utc(r.expires) : '—') },
-          { key: 'v', header: 'Valore storico', align: 'right', render: (r) => <Money value={r.value.toFixed(2)} /> },
+          { key: 'v', header: 'Valore storico / costo medio', align: 'right', sortValue: (r) => r.value, render: (r) => <><Money value={r.value.toFixed(2)} /><div className="oe-meta">{r.quantity > 0 ? `${fmt(r.value/r.quantity,4)} €/${unitLabel(r.first.unit)}` : '—'}</div></> },
+          { key: 'detail', header: 'Lotti', render:r => <details><summary>{r.ids.length} lotti</summary>{r.details.map(l => <div key={l.id} className="oe-meta">{l.id.slice(0,8)} · {l.location.name} · {qtyFmt(l.quantity,2)} totali / {qtyFmt(l.available,2)} liberi {unitLabel(l.unit)} · Q {fmt(l.q,1)} · scadenza {utc(l.expiresAt)}{['TABLE_OLIVES','OIL'].includes(l.product) ? <> · <Link to={`/magazzino/lotti/${l.id}/scadenze`}>Dettagli</Link></> : null}</div>)}</details> },
           { key: 'a', header: 'Azioni', render: (r) => <span className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {r.ids.length === 1 && ['TABLE_OLIVES', 'OIL'].includes(r.first.product) ? <Link to={`/magazzino/lotti/${r.ids[0]}/scadenze`}>Scadenze</Link> : null}
-            {r.first.product === 'FRESH_OLIVES' || (r.first.product === 'OIL' && !r.first.formatId) ? <Link to="/stabilimenti">Lavora</Link> : null}
-            {r.first.formatId && r.first.location.type === 'site_warehouse' ? <Link to="/commerciale">Vendi</Link> : null}
+            {r.first.product === 'FRESH_OLIVES' || (r.first.product === 'OIL' && !r.first.formatId) ? <Link to={r.first.product === 'FRESH_OLIVES' ? `/stabilimenti/${r.first.siteId}/ricezione` : `/stabilimenti/${r.first.siteId}/cisterne`}>Lavora nella sede</Link> : null}
+            {r.ids.length===1 ? <Link to={flowHref('/magazzino',r.first.siteId,r.ids[0])}>Apri lotto nella sede</Link> : <Link to={flowHref('/magazzino',r.first.siteId)}>Apri sede</Link>}{r.first.formatId && r.first.location.type === 'site_warehouse' ? <Link to={flowHref('/commerciale',r.first.siteId)}>Commerciale</Link> : null}
             <Link to="/magazzino/transito">Transito</Link></span> },
-        ]} />))}
+        ]} /></details></section>))}
     </div>
   );
 }
@@ -147,18 +179,21 @@ function CentralStock() {
 // ------------------------------------------------------------------------------------------------ OE-068
 interface PkgPv { label: string; container: boolean; quote: { units: number; unitBaseEur: number; tierFactor: number; discount: number; unitEur: string; totalEur: string; deliveryRealH: number } | null; places: number; warehouse: Space | null; blocked: Array<{ reason: string; message: string }>; notes: string[]; payment: SupplierPayment | null }
 export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRef }: { siteId: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const catalog = useApi<Inv>(`/warehouse/sites/${siteId}/inventory`);
   const [sku, setSku] = useState('PK06'); const [units, setUnits] = useState('1200'); const [tier, setTier] = useState('regionale'); const [pv, setPv] = useState<PkgPv | null>(null); const [err, setErr] = useState<string | null>(null);
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(`pkg-${crypto.randomUUID()}`);
   const [useCredit, setUseCredit] = useState(true);
+  const selected = catalog.data?.packagingCatalog?.find(x => x.sku === sku);
   const body = { sku, units: Number(units), supplierTier: tier, useSupplierCredit: useCredit };
   async function preview(over?: Partial<typeof body>) { setErr(null); try { setPv(await post<PkgPv>(`/warehouse/sites/${siteId}/packaging/preview`, { ...body, ...over })); } catch (e) { setErr(msgOf(e, 'Preventivo non disponibile')); } }
-  async function go() { setBusy(true); try { await post(`/warehouse/sites/${siteId}/packaging`, { ...body, expectedTotalEur: pv?.quote?.totalEur, ...(pv?.payment ? { expectedCreditEur: pv.payment.creditEur } : {}) }, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Ordine registrato: merce in transito, liquidità, credito fornitori e posti prenotati.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Ordine non riuscito')); } finally { setBusy(false); } }
+  async function go() { setBusy(true); try { await post(`/warehouse/sites/${siteId}/packaging`, { ...body, expectedTotalEur: pv?.quote?.totalEur, ...(pv?.payment ? { expectedCreditEur: pv.payment.creditEur } : {}) }, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Ordine registrato: merce in transito, liquidità, credito fornitori e posti prenotati.'); catalog.reload(); onDone(); } catch (e) { setMsg(msgOf(e, 'Ordine non riuscito')); } finally { setBusy(false); } }
   const reset = () => { setPv(null); k.current = `pkg-${crypto.randomUUID()}`; };
   return (
     <ConfirmDialog open title="Acquisto packaging" object="Preventivo per SKU, quantità, sconto e spazio" confirmLabel="Acquista" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
       confirmDisabledReason={!pv ? 'Calcola il preventivo' : pv.blocked.length ? pv.blocked.map((b) => b.message).join('; ') : undefined}
       summary={<div className="oe-stack">
-        <label className="oe-field">Materiale<select value={sku} onChange={(e) => { setSku(e.target.value); reset(); }}>{SKUS.map((s) => <option key={s} value={s}>{s === 'carton' ? 'Cartoni' : s === 'pallet' ? 'Pallet' : s}</option>)}</select></label>
+        <label className="oe-field">Materiale<select value={sku} onChange={(e) => { setSku(e.target.value); reset(); }}>{SKUS.map((s) => <option key={s} value={s}>{catalog.data?.packagingCatalog?.find(x => x.sku === s)?.label ?? (s === 'carton' ? 'Cartoni' : s === 'pallet' ? 'Pallet' : s)} ({s})</option>)}</select></label>
+        {selected ? <p className="oe-meta">{selected.baseEur !== null ? `Prezzo base: ${formatDecimal(String(selected.baseEur))} €/pz · ` : ''}{selected.available !== null ? `Disponibili: ${fmt(selected.available, 0)} pz · ` : 'Giacenza fusti/IBC: vedi Contenitori · '}In arrivo: {fmt(selected.incoming, 0)} pz</p> : null}
         <label className="oe-field">Unità<input type="number" min={1} step={1} value={units} onChange={(e) => { setUnits(e.target.value); reset(); }} /></label>
         <label className="oe-field">Fornitore<select value={tier} onChange={(e) => { setTier(e.target.value); reset(); }}>{TIERS.map((t) => <option key={t}>{t}</option>)}</select></label>
         <div><Button variant="secondary" onClick={() => void preview()}>Calcola preventivo</Button></div>
@@ -175,25 +210,45 @@ export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRe
 }
 
 // ------------------------------------------------------------------------------------------------ riempimento fusto/IBC
-interface FillPv { quantity: number; containerSerial: string | null; containerStatus: string | null; blocked: string[]; cost: { contentEur: string; containerEur: string; transferEur: string; totalEur: string }; rules: string[] }
+interface FillPv { count: number; maxCount: number; quantity: number; freeQuantity: number; remainingQuantity: number; containerCapacity: number; blocked: string[]; cost: { contentEur: string; containerEur: string; transferEur: string; totalEur: string }; rules: string[] }
 function FillDialog({ siteId, lotId, formatId, onClose, onDone, returnFocusRef }: { siteId: string; lotId: string; formatId: 'PK04' | 'PK08'; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [pv, setPv] = useState<FillPv | null>(null); const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null); const k = useRef(`fill-${crypto.randomUUID()}`);
-  async function preview() { try { setPv(await post<FillPv>(`/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: lotId, formatId })); } catch (e) { setMsg(msgOf(e, 'Anteprima non disponibile')); } }
-  async function go() { setBusy(true); try { await post(`/warehouse/sites/${siteId}/fill`, { sourceLotId: lotId, formatId }, { 'Idempotency-Key': k.current }); await refresh(); setMsg('Contenitore riempito.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Travaso non riuscito')); } finally { setBusy(false); } }
+  const [count, setCount] = useState('1'); const [done, setDone] = useState(false);
+  const [group,setGroup]=useState(false);const [groupPv,setGroupPv]=useState<{quote:{count:number;quantity:number;totalEur:string;transferEur:string;token:string;rows:Array<{lotId:string;count:number}>}}|null>(null);
+  const unit = formatId === 'PK08' ? 'L' : 'kg';
+  async function preview(maximum = false) {
+    setBusy(true); setMsg(null); setPv(null);setGroupPv(null);
+    try {
+      if(group){const result=await post<NonNullable<typeof groupPv>>(`/warehouse/sites/${siteId}/fill/group/preview`,{sourceLotId:lotId,formatId,...(maximum?{}:{count:Number(count)})});
+        if(result.quote.count===0){setMsg('Nessun contenitore intero riempibile nel gruppo.');return;}setCount(String(result.quote.count));setGroupPv(result);k.current=`fill-${crypto.randomUUID()}`;return;}
+      let p = await post<FillPv>(`/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: lotId, formatId, count: maximum ? 1 : Number(count) });
+      if (maximum && p.maxCount > 0) { setCount(String(p.maxCount)); if (p.maxCount !== 1) p = await post<FillPv>(`/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: lotId, formatId, count: p.maxCount }); }
+      setPv(p);
+    } catch (e) { setMsg(msgOf(e, 'Anteprima non disponibile')); } finally { setBusy(false); }
+  }
+  async function go() {
+    if (done || (group ? !groupPv : !pv || pv.blocked.length)) return;
+    setBusy(true);
+    try { if(group&&groupPv){await post(`/warehouse/sites/${siteId}/fill/group`,{sourceLotId:lotId,formatId,count:groupPv.quote.count,expectedToken:groupPv.quote.token},{'Idempotency-Key':k.current});setDone(true);setMsg(`${groupPv.quote.count} contenitori riempiti · ${fmt(groupPv.quote.quantity,2)} ${unit}.`);onDone();await refresh();return;}if(!pv)return;await post(`/warehouse/sites/${siteId}/fill`, { sourceLotId: lotId, formatId, count: pv.count }, { 'Idempotency-Key': k.current }); setDone(true); setMsg(`${pv.count} contenitori riempiti · ${fmt(pv.quantity,2)} ${unit}.`); onDone(); await refresh(); }
+    catch (e) { setMsg(msgOf(e, 'Travaso non riuscito')); } finally { setBusy(false); }
+  }
   return (
-    <ConfirmDialog open title={formatId === 'PK08' ? 'Travaso in IBC' : 'Travaso in fusto'} object="Contenitore intero, ordine d’acquisto (FIFO)" confirmLabel="Travasa" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
-      confirmDisabledReason={!pv ? 'Calcola il costo' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
+    <ConfirmDialog open title={formatId === 'PK08' ? 'Travaso cumulativo in IBC' : 'Travaso cumulativo in fusti'} object="Contenitori interi, ordine d’acquisto (FIFO)" confirmLabel="Travasa" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
+      confirmDisabledReason={done ? 'Travaso eseguito' : group ? (!groupPv?'Calcola il costo cumulativo':undefined) : !pv ? 'Calcola il costo' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
       summary={<div className="oe-stack">
-        <div><Button variant="secondary" onClick={() => void preview()}>Calcola costo</Button></div>
+        <label className="oe-field"><span><input type="checkbox" checked={group} disabled={busy||done} onChange={e=>{setGroup(e.target.checked);setPv(null);setGroupPv(null);k.current=`fill-${crypto.randomUUID()}`;}}/> Usa i lotti compatibili della stessa vasca (un lotto per contenitore)</span></label>
+        <label className="oe-field">Numero di contenitori<input type="number" min={1} max={CONTAINER_BATCH_LIMIT} step={1} disabled={busy || done} value={count} onChange={e => { setCount(e.target.value); setPv(null);setGroupPv(null); k.current = `fill-${crypto.randomUUID()}`; }} /></label>
+        <div className="oe-row"><Button variant="secondary" {...(busy || done || !Number.isInteger(Number(count)) || Number(count)<1 || Number(count)>CONTAINER_BATCH_LIMIT ? { disabledReason: "Operazione non disponibile" } : {})} onClick={() => void preview()}>Calcola costo</Button><Button variant="secondary" {...(busy || done ? { disabledReason: "Operazione non disponibile" } : {})} onClick={() => void preview(true)}>Riempi il massimo</Button></div>
+        {groupPv?<QuoteSummary state="ready" lines={[{label:'Contenitori',quantity:String(groupPv.quote.count),unit:`da ${groupPv.quote.rows.length} lotti`},{label:'Quantità',quantity:fmt(groupPv.quote.quantity,2),unit},{label:'Travaso diretto (cassa)',amount:groupPv.quote.transferEur},{label:'Costo storico complessivo',amount:groupPv.quote.totalEur}]} warnings={['Un solo lotto sorgente per contenitore; nessun recupero implicito di residui incompatibili.']} />:null}
         {pv?.blocked.length ? <Banner tone="warning">{pv.blocked.join(' · ')}</Banner> : null}
-        {pv ? <QuoteSummary state="ready" lines={[{ label: `Contenuto (${fmt(pv.quantity, 0)})`, amount: pv.cost.contentEur }, { label: `Quota d’uso del contenitore${pv.containerSerial ? ` n. ${pv.containerSerial}` : ''}${pv.containerStatus === 'clean' ? ' (riuso, con pulizia del ciclo)' : ''}`, amount: pv.cost.containerEur }, { label: 'Travaso diretto', amount: pv.cost.transferEur }, { label: 'Costo storico del lotto', amount: pv.cost.totalEur }]} warnings={pv.rules} /> : null}
+        {pv ? <><p className="oe-meta">Capacità: {pv.containerCapacity} {unit} · massimo {pv.maxCount} contenitori per operazione · disponibile prima del travaso {fmt(pv.freeQuantity,2)} {unit}.</p><QuoteSummary state={pv.blocked.length ? 'unavailable' : 'ready'} lines={[{ label: `Contenuto (${fmt(pv.quantity,2)} ${unit})`, amount: pv.cost.contentEur }, { label: 'Quote d’uso contenitori', amount: pv.cost.containerEur }, { label: 'Travaso diretto (cassa)', amount: pv.cost.transferEur }, { label: 'Costo storico del contenuto trasferito', amount: pv.cost.totalEur }, { label: 'Rimanenza libera prevista nel lotto', quantity: fmt(pv.remainingQuantity,3), unit }]} warnings={pv.rules} /></> : null}
         {msg ? <Banner tone="info">{msg}</Banner> : null}
       </div>} />
   );
 }
 
 // ------------------------------------------------------------------------------------------------ OE-071
-interface Exp { id: string; product: string; category: string; cultivar: string | null; quantity: number; unit: string; bookValueEur: string; status: string; ageMonths: number; expiresAt: string | null; kind: string; q: number; qSnapshot: number | null; class: string | null;
+interface Exp { technicalResidual?: { threshold: number; writeOffEur: string } | null; id: string; product: string; category: string; cultivar: string | null; quantity: number; unit: string; bookValueEur: string; status: string; ageMonths: number; expiresAt: string | null; kind: string; q: number; qSnapshot: number | null; class: string | null;
   expiry: { state: string; discount: number; discountFromMonth?: number; expiryMonth?: number }; scrap: { allowed: boolean; reason?: string; writeOffEur?: string }; notes: string[] }
 export function LotExpiryPage() {
   const { path } = useRouter(); const lotId = seg(path, 2);
@@ -201,11 +256,11 @@ export function LotExpiryPage() {
   if (e.error && !e.data) return e.error.status === 404 ? <EmptyState title="Lotto non disponibile" kind="no_data" cta={{ label: 'Torna al magazzino', href: '/magazzino' }} /> : <ErrorState message={e.error.message} onRetry={e.reload} />;
   if (!e.data) return <LoadingState label="Carico scadenze" />;
   const d = e.data;
-  async function scrap() { setBusy(true); try { await post(`/warehouse/lots/${d.id}/scrap`, {}); await refresh(); setMsg('Lotto scartato: valore a costo.'); e.reload(); } catch (x) { setMsg(msgOf(x, 'Scarto non riuscito')); } finally { setBusy(false); } }
+  async function scrap() { if (d.technicalResidual && !window.confirm(`Scartare ${qtyFmt(d.quantity)} ${unitLabel(d.unit)} al costo storico? L’operazione è definitiva; eventuali lotti compatibili altrove non vengono uniti.`)) return; setBusy(true); try { await post(`/warehouse/lots/${d.id}/scrap`, d.technicalResidual ? { technicalOnly: true, expectedQuantity: d.quantity } : {}); await refresh(); setMsg('Lotto scartato: valore a costo.'); e.reload(); } catch (x) { setMsg(msgOf(x, 'Scarto non riuscito')); } finally { setBusy(false); } }
   const st = d.expiry.state === 'expired' ? <StatusLabel state="locked" label="Scaduto" reason="Vendita e uso bloccati" /> : d.expiry.state === 'discount' ? <StatusLabel state="ready" label={`Sconto ${fmt(d.expiry.discount * 100, 0)}%`} /> : <StatusLabel state="completed" label="Entro i termini" />;
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Scadenze e declassamento</h1><p className="oe-meta">{PRODUCT[d.product] ?? d.product} · {d.category}{d.cultivar ? ` · ${d.cultivar}` : ''} · {fmt(d.quantity, 1)} {unitLabel(d.unit)}</p></div><Link to="/magazzino">Torna al magazzino</Link></div>
+      <div className="oe-page-head"><div><h1>Scadenze e declassamento</h1><p className="oe-meta">{PRODUCT[d.product] ?? d.product} · {d.category}{d.cultivar ? ` · ${d.cultivar}` : ''} · {qtyFmt(d.quantity, 2)} {unitLabel(d.unit)}</p></div><Link to="/magazzino">Torna al magazzino</Link></div>
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Età" value={{ status: 'available', value: `${fmt(d.ageMonths, 1)} mesi` }} period={d.expiry.discountFromMonth !== undefined ? `sconto dal mese ${d.expiry.discountFromMonth}, scadenza al ${d.expiry.expiryMonth}` : undefined} />
         <KPI label="Q attuale" value={{ status: 'available', value: fmt(d.q, 1) }} period={d.qSnapshot !== null ? `all’origine ${fmt(d.qSnapshot, 1)}` : undefined} />
@@ -213,7 +268,7 @@ export function LotExpiryPage() {
         <KPI label="Costo storico" value={{ status: 'available', value: <Money value={d.bookValueEur} /> }} />
       </section>
       <Card title="Stato">{st}<p className="oe-meta">Scadenza: {utc(d.expiresAt)}</p>{d.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}</Card>
-      {d.scrap.allowed ? <Button variant="secondary" loading={busy} onClick={() => void scrap()}>Scarta lotto scaduto ({formatDecimal(d.scrap.writeOffEur ?? '0')} € a costo)</Button> : <LockedAction label="Scarto" kind="unlock" reason={d.scrap.reason ?? ''} />}
+      {d.technicalResidual || d.scrap.allowed ? <Button variant="secondary" loading={busy} onClick={() => void scrap()}>{d.technicalResidual ? `Elimina residuo tecnico (${qtyFmt(d.quantity)} ${unitLabel(d.unit)})` : 'Scarta lotto'} ({formatDecimal(d.technicalResidual?.writeOffEur ?? d.scrap.writeOffEur ?? '0')} € a costo)</Button> : <LockedAction label="Scarto" kind="unlock" reason={d.scrap.reason ?? ''} />}
       {msg ? <Banner tone="info">{msg}</Banner> : null}
     </div>
   );
@@ -221,7 +276,7 @@ export function LotExpiryPage() {
 
 // ------------------------------------------------------------------------------------------------ OE-079
 export function TransitPage() {
-  const t = useApi<{ inbound: Array<{ id: string; kind: string; origin: string; destination: { districtId: string }; goods: string; valueEur: string; eta: string; reservedPlaces: number }>; blocked: Array<{ message: string }>; notes: string[] }>('/warehouse/transit');
+  const t = useApi<{ inbound: Array<{ id: string; kind: string; origin: string; destination: { districtId: string }; goods: string; valueEur: string; eta: string; reservedPlaces: number }>; outbound: Array<{ id: string; kind: string; destination: { districtId: string }; goods: string; valueEur: string; departedAt: string; eta: string }>; blocked: Array<{ message: string }>; notes: string[] }>('/warehouse/transit');
   if (t.error && !t.data) return <ErrorState message={t.error.message} onRetry={t.reload} />;
   if (!t.data) return <LoadingState label="Carico i transiti" />;
   return (
@@ -230,7 +285,10 @@ export function TransitPage() {
       {t.data.inbound.length ? <DataTable caption="In arrivo" rows={t.data.inbound} rowId={(r) => r.id} columns={[
         { key: 'k', header: 'Tipo', render: (r) => r.kind }, { key: 'o', header: 'Origine', render: (r) => r.origin }, { key: 'd', header: 'Destinazione', render: (r) => r.destination.districtId },
         { key: 'g', header: 'Merce', render: (r) => r.goods }, { key: 'e', header: 'Arrivo', render: (r) => utc(r.eta) }, { key: 'p', header: 'Posti riservati', align: 'right', render: (r) => String(r.reservedPlaces) }, { key: 'v', header: 'Valore', align: 'right', render: (r) => <Money value={r.valueEur} /> },
-      ]} /> : <EmptyState title="Nessuna merce in transito" kind="no_data" message="Gli acquisti di packaging in arrivo compaiono qui fino alla consegna." />}
+      ]} /> : <EmptyState title="Nessuna merce in arrivo" kind="no_data" message="Gli acquisti in arrivo compaiono qui fino alla consegna." />}
+      {t.data.outbound?.length ? <DataTable caption="In uscita" rows={t.data.outbound} rowId={r=>r.id} columns={[
+        { key:'k', header:'Tipo', render:r=>r.kind }, {key:'d',header:'Destinazione',render:r=>r.destination.districtId}, {key:'g',header:'Merce',render:r=>r.goods}, {key:'p',header:'Partenza',render:r=>utc(r.departedAt)}, {key:'a',header:'Arrivo',render:r=>utc(r.eta)}, {key:'v',header:'Valore',render:r=><Money value={r.valueEur}/>},
+      ]}/> : <EmptyState title="Nessuna merce in uscita" kind="no_data" />}
       {t.data.blocked.map((b) => <LockedAction key={b.message} label="Spedizioni in uscita" kind="unlock" reason={b.message} />)}
       {t.data.notes.map((n) => <p key={n} className="oe-meta">{n}</p>)}
     </div>
@@ -238,13 +296,13 @@ export function TransitPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-080
-interface Ctr { id: string; serial: string; districtId: string; formatId: string; status: string; statusLabel: string; ownership: string; purchaseEur: string; residualEur: string; pendingCleaningEur: string; uses: number; cycle: number; reusable: boolean; cleaningEur: number | null;
-  content: { product: string; quantity: number; unit: string | null; valueEur: string } | null; history: Array<{ at: string; kind: string }> }
+interface Ctr { id: string; serial: string; siteId: string; districtId: string; formatId: string; status: string; statusLabel: string; ownership: string; purchaseEur: string; residualEur: string; pendingCleaningEur: string; uses: number; cycle: number; reusable: boolean; cleaningEur: number | null;
+  content: { product: string; cultivar?: string | null; category?: string | null; harvestSeason?: number | null; quantity: number; unit: string | null; valueEur: string; expiresAt?: string | null; reserved?: number; method?: unknown; maturity?: unknown; calibre?: unknown; cls?: unknown; blend?: boolean; wip?: boolean } | null; history: Array<{ at: string; kind: string }> }
 interface Ret { id: string; containerId: string; counterparty: string; freightPayer: string; dueAt: string; slotAt: string; status: string; blockedReason: string | null; processedAt: string | null }
 const CSTATE: Record<string, 'running' | 'completed' | 'ready' | 'locked' | 'unavailable'> = { full: 'running', empty: 'completed', clean: 'completed', dirty: 'locked', cleaning: 'running', at_counterparty: 'ready', ceded: 'unavailable', retired: 'unavailable', in_transit: 'running', returning: 'running' };
 export function ContainersPage() {
   const c = useApi<{ containers: Ctr[]; returns: { weekday: string; utcHour: number | null; nextSlotAt: string | null; obligations: Ret[]; blocked: { message: string }; pending: string | null }; reuse: { referenceUses: number; cleaningEur: Record<string, number>; pending: string | null }; notes: string[] }>('/warehouse/containers');
-  const [sel, setSel] = useState<string | null>(null); const [clean, setClean] = useState<Ctr | null>(null);
+  const [sel, setSel] = useState<string | null>(null); const [clean, setClean] = useState<Ctr | null>(null); const [batchClean, setBatchClean] = useState<Ctr[] | null>(null); const [formatFilter,setFormatFilter] = useOperationalFilter('containers.format',''); const [statusFilter,setStatusFilter] = useOperationalFilter('containers.status','');
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
   if (!c.data) return <LoadingState label="Carico i contenitori" />;
@@ -252,17 +310,19 @@ export function ContainersPage() {
   const KIND: Record<string, string> = { purchased: 'Acquistato', filled: 'Riempito', emptied: 'Svuotato (sporco)', ceded: 'Ceduto', dispatched: 'Presso la controparte', returned: 'Rientrato (sporco)', cleaning: 'Pulizia autorizzata', cleaned: 'Pulito, disponibile', retired: 'Dismesso', return_blocked: 'Reso bloccato (P0-09)' };
   const n = (st: string) => d.containers.filter((x) => x.status === st).length;
   const name = (x: Ctr) => `${x.formatId === 'PK08' ? 'IBC' : 'Fusto'} n. ${x.serial}`;
+  const grouped = groupRows(d.containers.filter(x => (!formatFilter || x.formatId === formatFilter) && (!statusFilter || x.status === statusFilter)), x => containerGroupKey({ ...x, ...(x.content ?? {}) }));
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Fusti e IBC</h1><p className="oe-meta">Pieni {n('full')} · vuoti nuovi {n('empty')} · sporchi {n('dirty')} · in pulizia {n('cleaning')} · disponibili per il riutilizzo {n('clean')} · presso controparti {n('at_counterparty')}</p></div><Link to="/magazzino">Torna al magazzino</Link></div>
-      {d.containers.length ? <DataTable caption="Contenitori individuali" rows={d.containers} rowId={(x) => x.id} columns={[
+      <div className="oe-row"><label className="oe-field">Formato<select value={formatFilter} onChange={e=>setFormatFilter(e.target.value)}><option value="">Tutti</option><option value="PK04">Fusti</option><option value="PK08">IBC</option></select></label><label className="oe-field">Stato<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">Tutti</option>{[...new Set(d.containers.map(x=>x.status))].map(st=><option key={st} value={st}>{d.containers.find(x=>x.status===st)?.statusLabel ?? st}</option>)}</select></label></div>
+      {d.containers.length ? <div className="oe-stack">{[...grouped].map(([key, rows]) => { const x = rows[0]!; const content = x.content; const qty = rows.reduce((a,r)=>a+(r.content?.quantity ?? 0),0); return <details key={key} className="oe-stock-group"><summary><StockArt product="CONTAINER" format={x.formatId}/><strong>{rows.length} {x.formatId === 'PK08' ? 'IBC' : 'fusti'} · {x.districtId} · {x.statusLabel}</strong>{content ? ` · ${PRODUCT[content.product] ?? content.product} ${content.cultivar ?? ''} ${content.category ?? ''}${content.harvestSeason ? ` · annata ${content.harvestSeason}` : ''} · ${qtyFmt(qty,2)} ${unitLabel(content.unit ?? '')}` : ''}</summary><p className="oe-meta">Valore residuo dei contenitori: <Money value={rows.reduce((n,r)=>n+Number(r.residualEur),0).toFixed(2)}/> · contenuto: <Money value={rows.reduce((n,r)=>n+Number(r.content?.valueEur ?? 0),0).toFixed(2)}/>{content?.expiresAt ? ` · scadenza ${utc(content.expiresAt)}` : ''}{content?.reserved ? ' · contenuto con riserve' : ''}</p>{x.status === 'dirty' && rows.every(r=>r.cleaningEur !== null) ? <Button variant="secondary" onClick={()=>setBatchClean(rows)}>Pulisci gruppo</Button> : null}<DataTable caption="Dettaglio contenitori" rows={rows} rowId={(x) => x.id} searchValue={(x) => [name(x), x.districtId, x.statusLabel, x.ownership, x.content?.cultivar, x.content?.category, x.content?.harvestSeason].join(" ")} columns={[
         { key: 'n', header: 'Contenitore', render: (x) => <Button variant="secondary" onClick={() => setSel(x.id)}>{name(x)}</Button> },
         { key: 'd', header: 'Sede', render: (x) => x.districtId }, { key: 's', header: 'Stato', render: (x) => <StatusLabel state={CSTATE[x.status] ?? 'ready'} label={x.statusLabel} /> },
-        { key: 'c', header: 'Contenuto', render: (x) => (x.content ? `${PRODUCT[x.content.product] ?? x.content.product} ${fmt(x.content.quantity, 0)} ${unitLabel(x.content.unit ?? '')}`.trim() : '—') },
+        { key: 'c', header: 'Contenuto', render: (x) => (x.content ? `${PRODUCT[x.content.product] ?? x.content.product} ${qtyFmt(x.content.quantity, 2)} ${unitLabel(x.content.unit ?? '')}`.trim() : '—') },
         { key: 'p', header: 'Proprietà', render: (x) => x.ownership }, { key: 'u', header: 'Usi · ciclo', align: 'right', render: (x) => `${x.uses} · ${x.cycle}` },
         { key: 'v', header: 'Acquisto · residuo', align: 'right', render: (x) => <span><Money value={x.purchaseEur} /> · <Money value={x.residualEur} /></span> },
         { key: 'a', header: 'Azioni', render: (x) => (x.status === 'dirty' ? <Button ref={trigger} variant="secondary" onClick={() => setClean(x)}>Pulisci ({formatDecimal(String(x.cleaningEur ?? 0))} €)</Button> : x.status === 'cleaning' ? <span className="oe-meta">In elaborazione</span> : '—') },
-      ]} /> : <EmptyState title="Nessun contenitore" kind="no_data" message="Fusti (PK04) e IBC (PK08) si acquistano dal magazzino; sono contenitori interi, senza sconto." cta={{ label: 'Magazzino', href: '/magazzino' }} />}
+      ]} /></details>; })}{!grouped.size ? <p className="oe-meta">Nessun contenitore con questi filtri.</p> : null}</div> : <EmptyState title="Nessun contenitore" kind="no_data" message="Fusti (PK04) e IBC (PK08) si acquistano dal magazzino; sono contenitori interi, senza sconto." cta={{ label: 'Magazzino', href: '/magazzino' }} />}
       {s ? <Card title={`Storia ${name(s)}`}><AuditTimeline events={s.history.map((h, k) => ({ id: String(k), at: h.at, description: KIND[h.kind] ?? h.kind }))} /></Card> : null}
       <Card title="Reso automatico dei vuoti">
         {d.returns.utcHour === null ? <LockedAction label="Reso automatico" kind="parameter" reason={d.returns.pending ?? ''} /> : <p>Ogni giovedì alle {String(d.returns.utcHour).padStart(2, '0')}:00 UTC, fisso (nessuna variazione per l’ora legale). Prossimo: {utc(d.returns.nextSlotAt)}.</p>}
@@ -277,14 +337,30 @@ export function ContainersPage() {
       <ContainerTransferCard onDone={c.reload} />
       <p className="oe-meta">Riuso: quota d’uso = costo d’acquisto / {d.reuse.referenceUses} usi di riferimento, più la pulizia del ciclo ({Object.entries(d.reuse.cleaningEur).map(([k, v]) => `${k} ${formatDecimal(String(v))} €`).join(', ')}).</p>
       {d.notes.map((x) => <p key={x} className="oe-meta">{x}</p>)}
+      {batchClean ? <BatchCleaningDialog rows={batchClean} onClose={()=>setBatchClean(null)} onDone={c.reload} returnFocusRef={trigger}/> : null}
       {clean ? <CleaningDialog container={clean} label={name(clean)} onClose={() => setClean(null)} onDone={c.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
 }
+function BatchCleaningDialog({ rows, onClose, onDone, returnFocusRef }: { rows: Ctr[]; onClose: ()=>void; onDone: ()=>void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const max = Math.min(CONTAINER_BATCH_LIMIT,rows.length);
+  const [count,setCount] = useState(String(max)); const [busy,setBusy] = useState(false); const [msg,setMsg] = useState<string|null>(null); const [done,setDone] = useState(false);
+  const { refresh } = useSession();
+  const n = Number(count); const valid = Number.isInteger(n) && n>=1 && n<=max;
+  const selection = valid ? rows.slice(0,n) : [];
+  const total = selection.reduce((sum,r)=>sum+Math.round((r.cleaningEur ?? 0)*100),0)/100;
+  async function go() {
+    if (!valid || busy || done) return;
+    setBusy(true); setMsg(null);
+    try { const r = await post<{count:number}>('/warehouse/containers/cleaning-batch',{containers:selection.map(x=>({id:x.id,cycle:x.cycle})),expectedTotalEur:total.toFixed(2)}); setDone(true); setMsg(`${r.count} pulizie autorizzate.`); await refresh(); onDone(); window.dispatchEvent(new Event(WORLD_ADVANCED)); }
+    catch(e){setMsg(msgOf(e,'Pulizia cumulativa non riuscita'));} finally{setBusy(false);}
+  }
+  return <ConfirmDialog open title="Pulizia cumulativa" object="Contenitori sporchi dello stesso gruppo" confirmLabel="Autorizza pulizia" cancelLabel="Chiudi" submitting={busy} onConfirm={()=>void go()} onCancel={onClose} returnFocusRef={returnFocusRef} confirmDisabledReason={done?'Operazione completata':!valid?'Quantità non valida':undefined} summary={<div className="oe-stack"><label className="oe-field">Contenitori (max {max})<input type="number" min={1} max={max} step={1} value={count} disabled={busy||done} onChange={e=>setCount(e.target.value)}/></label><Button variant="secondary" onClick={()=>setCount(String(max))} {...(busy||done?{disabledReason:'Operazione in corso o completata'}:{})}>MAX</Button><p>Costo complessivo: <Money value={total.toFixed(2)}/></p><p className="oe-meta">Unica autorizzazione, una pulizia per ciclo. In caso di errore nessun contenitore viene autorizzato.</p>{msg?<Banner tone="info">{msg}</Banner>:null}</div>}/>;
+}
 function CleaningDialog({ container, label, onClose, onDone, returnFocusRef }: { container: Ctr; label: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const pv = useApi<{ costEur: string; cycle: number; blocked: string[]; rules: string[] }>(`/warehouse/containers/${container.id}/cleaning`);
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
-  async function go() { setBusy(true); try { await post(`/warehouse/containers/${container.id}/cleaning`, {}); await refresh(); setMsg('Pulizia autorizzata: il contenitore torna disponibile appena elaborata.'); onDone(); } catch (e) { setMsg(msgOf(e, 'Pulizia non riuscita')); } finally { setBusy(false); } }
+  async function go() { setBusy(true); try { await post(`/warehouse/containers/${container.id}/cleaning`, {}); await refresh(); setMsg('Pulizia autorizzata: il contenitore torna disponibile appena elaborata.'); onDone(); window.dispatchEvent(new Event(WORLD_ADVANCED)); } catch (e) { setMsg(msgOf(e, 'Pulizia non riuscita')); } finally { setBusy(false); } }
   return (
     <ConfirmDialog open title={`Pulizia ${label}`} object="Una pulizia per ciclo" confirmLabel="Autorizza pulizia" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
       confirmDisabledReason={!pv.data ? 'Carico il preventivo' : pv.data.blocked.length ? pv.data.blocked.join('; ') : undefined}
@@ -345,7 +421,7 @@ export function SiteTransferCard({ siteId, sites, lots, onDone }: { siteId: stri
 
 // ------------------------------------------------------------------------------------------------ M12-B09 (T1): sfuso e semilavorati in contenitori propri
 interface CtView { sites: Array<{ id: string; districtId: string }>; tanks: Array<{ id: string; type: string; siteId: string; capacity: number; used: number; content: string | null }>;
-  fullContainers: Array<{ id: string; serial: string; siteId: string; formatId: string; quantity: number; product: string; cultivar: string | null }>;
+  fullContainers: Array<{ id: string; serial: string; siteId: string; formatId: string; quantity: number; product: string; cultivar: string | null; category: string; harvestSeason: number | null; unit: string; expiresAt: string | null; method: unknown; maturity: unknown; calibre: unknown; cls: unknown; blend: boolean }>;
   transfers: Array<{ id: string; statusLabel: string; status: string; departedAt: string; arriveAt: string; returnArriveAt: string | null }> }
 interface CtPv { containers: number; formatId: string | null; quantity: number; palletEq: number; freight: { available: true; outboundEur: string; returnEur: string; minutes: number } | { available: false; reason: string }; unloadEur: string; totalEur: string | null; blocked: string[]; rules: string[] }
 export function ContainerTransferCard({ onDone }: { onDone: () => void }) {
@@ -353,8 +429,8 @@ export function ContainerTransferCard({ onDone }: { onDone: () => void }) {
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [target, setTarget] = useState(''); const [sel, setSel] = useState<string[]>([]);
   const [pv, setPv] = useState<CtPv | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null); const [busy, setBusy] = useState(false); const k = useRef(`ct-${crypto.randomUUID()}`);
   const d = v.data; if (!d) return null;
-  const f = from || d.sites[0]?.id || ''; const t = to || d.sites.find((x) => x.id !== f)?.id || '';
-  const cont = d.fullContainers.filter((x) => x.siteId === f); const tanks = d.tanks.filter((x) => x.siteId === t); const tg = target || tanks[0]?.id || '';
+  const f = from || d.sites[0]?.id || ''; const t = to && to !== f ? to : d.sites.find((x) => x.id !== f)?.id || '';
+  const cont = d.fullContainers.filter((x) => x.siteId === f); const containerGroups = groupRows(cont, containerGroupKey); const tanks = d.tanks.filter((x) => x.siteId === t); const tg = tanks.some(x => x.id === target) ? target : tanks[0]?.id || '';
   const site = (id: string) => d.sites.find((x) => x.id === id)?.districtId ?? '—';
   const body = () => ({ fromSiteId: f, toSiteId: t, containerIds: sel, targetLocationId: tg });
   const reset = () => { setPv(null); k.current = `ct-${crypto.randomUUID()}`; };
@@ -362,13 +438,19 @@ export function ContainerTransferCard({ onDone }: { onDone: () => void }) {
     <Card title="Trasferimento di sfuso e semilavorati fra sedi (contenitori propri)">
       {d.sites.length < 2 ? <EmptyState title="Serve una seconda sede" kind="no_data" message="Il trasferimento richiede due sedi proprie attive." /> : <>
         <div className="oe-row">
-          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Da<select aria-label="Sede di origine" style={{ maxWidth: "100%" }} value={f} onChange={(e) => { setFrom(e.target.value); setSel([]); reset(); }}>{d.sites.map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
-          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>A<select aria-label="Sede di destinazione" style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setTo(e.target.value); setTarget(''); reset(); }}>{d.sites.filter((x) => x.id !== f).map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
-          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Serbatoio o silo di destinazione<select aria-label="Serbatoio o silo di destinazione" style={{ maxWidth: "100%" }} value={tg} onChange={(e) => { setTarget(e.target.value); reset(); }}>{tanks.map((x) => <option key={x.id} value={x.id}>{`${x.type === 'inox_tank' ? 'Serbatoio inox' : 'Silo mensa'} · ${fmt(x.used, 0)}/${fmt(x.capacity, 0)}${x.content ? ` · ${x.content}` : ' · vuoto'}`}</option>)}</select></label>
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Da<select aria-label="Sede di origine" style={{ maxWidth: "100%" }} value={f} disabled={busy} onChange={(e) => { setFrom(e.target.value); setSel([]); reset(); }}>{d.sites.map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>A<select aria-label="Sede di destinazione" style={{ maxWidth: "100%" }} value={t} disabled={busy} onChange={(e) => { setTo(e.target.value); setTarget(''); reset(); }}>{d.sites.filter((x) => x.id !== f).map((x) => <option key={x.id} value={x.id}>{x.districtId}</option>)}</select></label>
+          <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Serbatoio o silo di destinazione<select aria-label="Serbatoio o silo di destinazione" style={{ maxWidth: "100%" }} value={tg} disabled={busy} onChange={(e) => { setTarget(e.target.value); reset(); }}>{tanks.map((x) => <option key={x.id} value={x.id}>{`${x.type === 'inox_tank' ? 'Serbatoio inox' : 'Silo mensa'} · ${fmt(x.used, 0)}/${fmt(x.capacity, 0)}${x.content ? ` · ${x.content}` : ' · vuoto'}`}</option>)}</select></label>
         </div>
-        {cont.length ? <fieldset className="oe-stack"><legend>Contenitori pieni nella sede d’origine</legend>{cont.map((x) => <label key={x.id}><input type="checkbox" checked={sel.includes(x.id)} onChange={(e) => { setSel(e.target.checked ? [...sel, x.id] : sel.filter((y) => y !== x.id)); reset(); }} /> {`${x.formatId === 'PK08' ? 'IBC' : 'Fusto'} n. ${x.serial} · ${PRODUCT[x.product] ?? x.product}${x.cultivar ? ` ${x.cultivar}` : ''} · ${fmt(x.quantity, 0)}`}</label>)}</fieldset>
+        {cont.length ? <fieldset className="oe-stack"><legend>Gruppi di contenitori pieni · selezionati {sel.length}/{CONTAINER_BATCH_LIMIT}</legend><Button variant="secondary" disabledReason={busy||!sel.length?"Nessuna selezione modificabile":undefined} onClick={()=>{setSel([]);reset();}}>Deseleziona tutti</Button>{[...containerGroups].map(([key,rows])=>{ const x=rows[0]!; const chosen=rows.filter(r=>sel.includes(r.id)).length; return <details key={key}><summary>{rows.length} {x.formatId==='PK08'?'IBC':'fusti'} · {PRODUCT[x.product]??x.product} {x.cultivar??''} {x.category} · annata {x.harvestSeason??'—'} · {fmt(rows.reduce((n,r)=>n+r.quantity,0),2)} {unitLabel(x.unit)} · selezionati {chosen}</summary><div className="oe-row"><Button variant="secondary" {...(busy?{disabledReason:'Operazione in corso'}:{})} onClick={()=>{setSel(old=>addSelection(old,rows.map(r=>r.id),CONTAINER_BATCH_LIMIT));reset();}}>Aggiungi gruppo (max {CONTAINER_BATCH_LIMIT})</Button><Button variant="secondary" {...(busy?{disabledReason:"Operazione in corso"}:{})} onClick={()=>{setSel(old=>old.filter(id=>!rows.some(r=>r.id===id)));reset();}}>Deseleziona gruppo</Button></div>{rows.map(r=><label key={r.id}><input type="checkbox" disabled={busy||(!sel.includes(r.id)&&sel.length>=CONTAINER_BATCH_LIMIT)} checked={sel.includes(r.id)} onChange={e=>{setSel(old=>e.target.checked?addSelection(old,[r.id],CONTAINER_BATCH_LIMIT):old.filter(id=>id!==r.id));reset();}}/> n. {r.serial} · {fmt(r.quantity,2)} {unitLabel(r.unit)}</label>)}</details>;})}</fieldset>
           : <p className="oe-meta">Nessun contenitore pieno in {site(f)}.</p>}
-        <div><Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : !sel.length || !tg ? { disabledReason: 'Scegli contenitori e destinazione' } : {})} onClick={() => void (async () => { setMsg(null); try { setPv(await post<CtPv>('/industry/container-transfers/preview', body())); } catch (e) { setMsg({ tone: 'warning', text: e instanceof ApiError ? e.message : 'Preventivo non disponibile' }); } })()}>Preventivo trasferimento</Button></div>
+        <div><Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : !sel.length || !tg ? { disabledReason: 'Scegli contenitori e destinazione' } : {})} onClick={() => void (async () => { setBusy(true);setPv(null);setMsg(null); try { setPv(await post<CtPv>('/industry/container-transfers/preview', body())); } catch (e) { setMsg({ tone: 'warning', text: e instanceof ApiError ? e.message : 'Preventivo non disponibile' }); } finally {setBusy(false);} })()}>Preventivo trasferimento</Button><Button variant="secondary" {...(busy||!sel.length||!tg?{disabledReason:'Scegli contenitori e destinazione'}:{})} onClick={()=>void(async()=>{
+          setBusy(true);setMsg(null);setPv(null);
+          try{const r=await post<{containerIds:string[];maxCount:number;preview:CtPv|null;reason:string|null}>('/industry/container-transfers/max',body());
+            if(!r.preview){setMsg({tone:'warning',text:r.reason??'Nessun contenitore trasferibile'});return;}
+            setSel(r.containerIds);setPv(r.preview);k.current=`ct-${crypto.randomUUID()}`;setMsg({tone:'info',text:`MAX sulla selezione: ${r.maxCount} contenitori. Costi di arrivo e reso restano dovuti.`});
+          }catch(e){setMsg({tone:'warning',text:e instanceof ApiError?e.message:'MAX non disponibile'});}finally{setBusy(false);}
+        })()}>MAX selezionati</Button></div>
         {pv ? <>
           <QuoteSummary state="ready" lines={[{ label: `Quantità (${pv.containers} contenitori, ${pv.palletEq} pallet-equivalenti)`, quantity: fmt(pv.quantity, 0), unit: '' },
             ...(pv.freight.available ? [{ label: 'Trasporto d’andata', amount: pv.freight.outboundEur }, { label: 'Reso dei vuoti', amount: pv.freight.returnEur }] : []),

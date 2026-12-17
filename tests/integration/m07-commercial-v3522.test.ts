@@ -66,12 +66,40 @@ describe('M07-S01 — OE-006 domanda e canali', () => {
 });
 
 describe('M07-S01 — OE-025 catalogo: prodotto reale, compatibilità e canali', () => {
-  it('referenza attivabile solo con prodotto reale; idoneità per segmento; prezzo e canali validati; concorrenza e idempotenza; nessun effetto su stock e contabilità', async () => {
+  it('patch 7 E: stime di canale e domanda in sola lettura', async () => {
+    const A = await player('Scenario E');
+    const snapshot = () => one<{lots:string;ledger:string;orders:string}>(pool, `SELECT (SELECT count(*) FROM inventory_lots WHERE company_id=$1)::text AS lots, (SELECT count(*) FROM journal_entries WHERE company_id=$1)::text AS ledger, (SELECT count(*) FROM com_b2b_orders WHERE company_id=$1)::text AS orders`, [A.companyId]);
+    const before = await snapshot();
+    const response = await get(A, '/api/v1/commercial/catalog'); expect(response.statusCode).toBe(200);
+    const data = response.json() as { demand:Array<{district:string;generated:boolean}>; references:Array<{referenceEstimate:{rows:Array<{channel:string;commission:number|null;paymentH:number|null}>}}> };
+    expect(data.demand.map(x=>x.district)).toContain('IT-NOCELLARA-01');
+    const horeca=data.references.flatMap(x=>x.referenceEstimate.rows).find(x=>x.channel==='HoReCa');
+    expect(horeca).toBeDefined(); expect(horeca?.commission).toBeGreaterThan(0);
+    expect(await snapshot()).toEqual(before);
+  });
+  it('patch 6: dieci referenze senza stock né impianti, nessuna variazione di inventario o ledger', async () => {
+    const A = await player('Catalogo ex ante');
+    const refs = (await catalog(A)).references as Array<Ref & { allowedChannels: Array<{id:string}>; fulfillment:string }>;
+    const chosen = refs.filter(r=>r.stock===null && r.allowedChannels.length>0).slice(0,10);
+    expect(chosen).toHaveLength(10);
+    const snapshot = () => one<{lots:string;ledger:string;sites:string;orders:string}>(pool, `SELECT
+      (SELECT count(*) FROM inventory_lots WHERE company_id=$1)::text AS lots,
+      (SELECT count(*) FROM journal_entries WHERE company_id=$1)::text AS ledger,
+      (SELECT count(*) FROM ind_sites WHERE company_id=$1)::text AS sites,
+      (SELECT count(*) FROM com_b2b_orders WHERE company_id=$1)::text AS orders`, [A.companyId]);
+    const before = await snapshot(); expect(before.sites).toBe('0');
+    for (const r of chosen) {
+      expect(r.activatable).toBe(true); expect(r.fulfillment).toBe('on_order');
+      expect((await post(A,'/api/v1/commercial/catalog/items',{referenceKey:r.key,status:'active',unitPriceEur:'9.50',channels:[r.allowedChannels[0]!.id]})).statusCode).toBe(201);
+    }
+    expect((await catalog(A,'?onlyReal=1')).references.filter(r=>r.item?.status==='active')).toHaveLength(10);
+    expect(await snapshot()).toEqual(before);
+  });
+  it('referenza attivabile anche senza prodotto reale; idoneità per segmento; prezzo e canali validati; concorrenza e idempotenza; nessun effetto su stock e contabilità', async () => {
     const A = await player('Catalogo A');
-    // senza prodotto reale: non attivabile
+    // senza prodotto reale: configurabile; test dedicato sotto
     let ref = (await catalog(A)).references.find((r) => r.key === REF)!;
-    expect(ref).toMatchObject({ stock: null, activatable: false, item: null });
-    expect(code(await post(A, '/api/v1/commercial/catalog/items', { referenceKey: REF, status: 'active', unitPriceEur: '9.50', channels: ['diretta'] }))).toBe('ACTION_BLOCKED');
+    expect(ref).toMatchObject({ stock: null, activatable: true, item: null });
     expect(code(await post(A, '/api/v1/commercial/catalog/items', { referenceKey: 'Inesistente|X|y|IM|PK06', status: 'active', unitPriceEur: '9.50', channels: ['diretta'] }))).toBe('NOT_FOUND');
 
     const lot = await packagedOil(A.companyId);

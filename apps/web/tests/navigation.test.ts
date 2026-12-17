@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ancestry, menuRootFor, pathOf, PROFILE, ROOTS, SCREENS, screenById, screenForPath } from '../src/routes/navigation';
+import { ancestry, menuPresentation, QUICK_ROOT_IDS, menuRootFor, pathOf, PROFILE, ROOTS, SCREENS, screenById, screenForPath } from '../src/routes/navigation';
 
 const raw = JSON.parse(readFileSync(new URL('../../../docs/Navigation.json', import.meta.url), 'utf8')) as { screens: { id: string; path?: string | null; presentation: string }[]; shell: { sidebar: { label: string; target: string }[] } };
 
@@ -39,5 +39,21 @@ describe('M02 — adapter di Navigation.json', () => {
 
   it('le schermate di Navigation senza percorso (varianti e dialoghi) non diventano route', () => {
     for (const s of SCREENS.filter((x) => !x.path)) expect(screenForPath(`/${s.id}`)).toBeUndefined();
+  });
+});
+
+
+describe('Patch 10B — navigazione operativa', () => {
+  it('mantiene tutte le nove radici e raggruppa le sezioni senza cambiare route', () => {
+    expect(ROOTS.map(r => menuPresentation(r.target, r.label).group)).toEqual([
+      'Panoramica', 'Produzione', 'Produzione', 'Produzione', 'Scambi e vendite', 'Scambi e vendite', 'Direzione aziendale', 'Direzione aziendale', 'Direzione aziendale',
+    ]);
+    expect(ROOTS.every(r => !!pathOf(r.target))).toBe(true);
+    expect(menuPresentation('OE-009', 'Consorzio').label).toBe('Consorzio');
+  });
+  it('mantiene quattro scorciatoie mobili, inclusi magazzino e impianti', () => {
+    expect(QUICK_ROOT_IDS).toEqual(['OE-001', 'OE-002', 'OE-003', 'OE-004']);
+    expect(QUICK_ROOT_IDS.every(id => ROOTS.some(r => r.target === id))).toBe(true);
+    expect(menuPresentation('unknown', 'Altro').label).toBe('Altro');
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { assertMember, v3522, withTx, type Pool } from '@olive/database';
 import { DomainError, type UserDto } from '@olive/shared';
 import { D, type Clock } from '@olive/simulation';
@@ -10,7 +11,7 @@ import { registerFinanceRoutes } from './routes-finance-v3522';
 import { registerResearchRoutes } from './routes-research-v3522';
 import { registerConsortiumRoutes } from './routes-consortium-v3522';
 import { registerAccountRoutes } from './routes-account-v3522';
-import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition } from '@olive/simulation/v3522';
+import { cultivarHarvestWindows, cultivarOperationWindows, seasonPosition, cultivarCalendar, phaseAt, PHENOLOGY_PHASES } from '@olive/simulation/v3522';
 
 /**
  * M02 — Rotte del motore 3.5.22 (shell, dashboard, onboarding). Il server è autoritativo: la UI non calcola
@@ -287,6 +288,17 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     return reply.code(r.created ? 201 : 200).send(r);
   });
 
+  const MaterialBatchBody = z.object({districtId:z.string().min(3).max(40),supplierTier:z.string().min(3).max(20),useSupplierCredit:z.boolean(),items:z.array(z.object({sku:z.string().min(4).max(8),qtyKg:z.number().positive().max(10_000_000)})).min(1).max(7)});
+  app.post('/api/v1/agronomy/materials/batch/quote', async req=>{
+    const {user,companyId}=await requireOnboarded(req); const b=MaterialBatchBody.parse(req.body);
+    return v3522.materialBatch(pool,{...b,worldId,companyId,userId:user.id,now:clock.now(),idempotencyKey: `preview:${randomUUID()}`},false);
+  });
+  app.post('/api/v1/agronomy/materials/batch', async(req,reply)=>{
+    const {user,companyId}=await requireOnboarded(req); const b=MaterialBatchBody.extend({expectedToken:z.string().regex(/^[0-9a-f]{64}$/)}).parse(req.body);
+    const r=await v3522.materialBatch(pool,{...b,worldId,companyId,userId:user.id,now:clock.now(),idempotencyKey:idem(req)},true);
+    return reply.code(r.created?201:200).send(r);
+  });
+
   app.post('/api/v1/agronomy/operations/quote', async (req) => {
     const { companyId } = await requireOnboarded(req);
     const b = OpBody.parse(req.body);
@@ -320,7 +332,8 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const p = await pool.query('SELECT cultivar FROM agri_plots WHERE id = $1 AND company_id = $2', [req.params.id, companyId]);
     if (!p.rowCount) throw new DomainError('NOT_FOUND', 'Terreno inesistente');
     const sp = seasonPosition(w.clock, w.epoch, clock.now());
-    return { seasonNo: sp.season, elapsedH: sp.elapsedH.toNumber(), startsAt: sp.startsAt.toISOString(), operations: cultivarOperationWindows(w.reg, p.rows[0].cultivar), harvest: cultivarHarvestWindows(w.reg, p.rows[0].cultivar),
+    const cal = cultivarCalendar(w.reg, p.rows[0].cultivar);
+    return { seasonNo: sp.season, elapsedH: sp.elapsedH.toNumber(), startsAt: sp.startsAt.toISOString(), seasonRealH: w.clock.seasonRealH, biologicalDays: w.clock.biologicalDays, cultivar: cal.cultivar, currentPhase: phaseAt(cal, sp.elapsedH), phases: PHENOLOGY_PHASES.map(key => ({ key, startH: cal.phases[key].startH.toNumber(), endH: cal.phases[key].endH.toNumber() })), operations: cultivarOperationWindows(w.reg, p.rows[0].cultivar), harvest: cultivarHarvestWindows(w.reg, p.rows[0].cultivar),
       pruning: w.reg.param<[number, number]>('agriculture.pruning.window_h') };
   });
 
@@ -379,6 +392,9 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const { companyId } = await requireOnboarded(req);
     return v3522.freshHarvest(pool, companyId, clock.now());
   });
+  const FreshGroupBody=z.object({lotIds:z.array(Uuid).min(1).max(1000),kg:z.number().int().positive().max(1e9).optional()});
+  app.post('/api/v1/agronomy/harvest/deliveries/group/preview',async req=>{const {user,companyId}=await requireOnboarded(req);const b=FreshGroupBody.parse(req.body);return v3522.deliverFreshGroup(pool,{companyId,userId:user.id,lotIds:b.lotIds,now:clock.now(),preview:true,...(b.kg!==undefined?{kg:b.kg}:{})});});
+  app.post('/api/v1/agronomy/harvest/deliveries/group',async req=>{const {user,companyId}=await requireOnboarded(req);const b=FreshGroupBody.extend({kg:z.number().int().positive().max(1e9)}).parse(req.body);return v3522.deliverFreshGroup(pool,{companyId,userId:user.id,lotIds:b.lotIds,kg:b.kg,now:clock.now(),preview:false,idempotencyKey:idem(req)});});
   app.post('/api/v1/agronomy/harvest/deliveries', async (req) => {
     const { companyId } = await requireOnboarded(req);
     const b = z.object({ destination: z.string().min(2).max(40), lotIds: z.array(Uuid).min(1).max(200) }).parse(req.body);

@@ -173,6 +173,7 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
   }
   return {
     playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, expansions,
+    districts: reg.param<Array<{ district_id: string; localita: string; cultivar: string }>>('land.districts').map(d => ({ id: d.district_id, name: d.localita, cultivar: d.cultivar })),
     construction: { blocked: null, route: '/stabilimenti/costruzione' },
     financing: { blocked: null, note: 'Mutuo o finanziamento strumentale richiesto nella conferma dell’acquisto (sede, ampliamento, macchina, silos, upgrade): garanzia il bene acquistato, erogazione diretta al fornitore al completamento.' },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
@@ -218,10 +219,10 @@ export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: st
 /** Affitto NPC di un complesso completo (OE-058): canone anticipato dell'annata (5200) e deposito (1300). */
 export async function rentSite(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; level: number; idempotencyKey: string; now: Date; expectedUpfrontEur?: string }) {
   return withTx(pool, async (tx) => {
+    await lockOwnCash(tx, i.companyId); // serialize before idempotency check, as buySite does
     const prev = await maybeOne<{ id: string; district_id: string; production_level: number; tenure: string }>(tx, 'SELECT id, district_id, production_level, tenure FROM ind_sites WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
     if (prev) { if (prev.district_id !== i.districtId || prev.production_level !== i.level || prev.tenure !== 'rented') throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro contratto'); return { created: false, siteId: prev.id }; }
     const w = await loadWorldV3522(tx, i.worldId); await requireDistrict(w, i.districtId);
-    await lockOwnCash(tx, i.companyId);
     const pl = await playerLevel(tx, i.companyId); const unl = unlockedLevels(w.reg, pl);
     if (!Number.isInteger(i.level) || i.level < 1 || i.level > w.reg.param<number>('property.rental_max_level')) throw new DomainError('VALIDATION_ERROR', 'Livello non disponibile in affitto');
     if (i.level > Math.min(unl.production, unl.warehouse, unl.office)) throw blockedError('LEVEL_LOCKED', `Livello ${i.level} non sbloccato al livello giocatore ${pl}`);

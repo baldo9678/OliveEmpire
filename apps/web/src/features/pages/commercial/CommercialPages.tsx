@@ -1,3 +1,5 @@
+import { StockArt } from '../warehouse/StockArt';
+import { economicScenario } from './economic-math';
 import { useRef, useState } from 'react';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
@@ -40,11 +42,11 @@ export function CommercialPage() {
         <KPI label="Reputazione" value={{ status: 'available', value: String(d.company.rep) }} period="iniziale del registro" />
       </section>
       <Card title="Aree commerciali">
-        <DataTable caption="Aree" rows={d.sections} rowId={(s) => s.id} columns={[
+        <div className="oe-trade-grid">{d.sections.map(s=><article className="oe-trade-card" key={s.id}><h3>{s.label}</h3>{s.status==='available'?<StatusLabel state="completed" label="Disponibile"/>:<StatusLabel state="locked" label="Bloccata" reason={s.reason}/>}{s.reason?<p>{s.reason}</p>:null}{s.href?<Link to={s.href}>Apri area</Link>:null}</article>)}</div><details><summary>Registro delle aree</summary><DataTable caption="Aree" rows={d.sections} rowId={(s) => s.id} columns={[
           { key: 'l', header: 'Area', render: (s) => (s.href ? <Link to={s.href}>{s.label}</Link> : s.label) },
           { key: 's', header: 'Stato', render: (s) => (s.status === 'available' ? <StatusLabel state="completed" label="Disponibile" /> : <StatusLabel state="locked" label="Bloccata" reason={s.reason} />) },
           { key: 'r', header: 'Motivo', render: (s) => s.reason ?? '—' },
-        ]} />
+        ]} /></details>
       </Card>
       <Card title="Bacino di domanda per distretto">
         {d.company.districts.length ? <>
@@ -68,37 +70,93 @@ export function CommercialPage() {
 
 // ------------------------------------------------------------------------------------------------ OE-025
 interface Segment { segment: string; eligible: boolean; reasons: string[]; audienceFraction: number; byChannel: Array<{ channel: string; wtpMedianEurL: number; probability: number | null }> }
+interface ReferenceEstimate { blocked: string | null; contentEur?: number; bomEur?: number; processEur?: number; prepEcommerceEur?: number; open?: string[]; rows: Array<{ channel: string; paymentH?: number | null; costEur: number | null; priceEur: number | null; commission: number | null; breakEvenEur: number | null; netRevenueEur: number | null; contributionEur: number | null; note: string }> }
+interface DemandDistrict { district: string; season: number; generated: boolean; rows: Array<{type:string; size:string; oilLeftL:string; tableLeftKg:string}> }
 interface Ref { key: string; cultivar: string; method: string; product: string; formatId: string; formatLabel: string; netPerUnit: number; unit: string; oil: boolean;
   allowedChannels: Array<{ id: string; label: string; commission: number | null; referenceMargin: number | null }>; stock: { units: number; freeUnits: number; bestQ: number; cls: string | null } | null;
   item: { id: string; status: string; unitPriceEur: string; channels: string[]; version: number } | null; activatable: boolean; blockedReason: string | null;
+  fulfillment: 'ready' | 'on_order'; productionUnits:number; referenceEstimate: ReferenceEstimate;
   compatibility: { segments: Segment[]; tableReferenceEurKg: number | null; note: string | null } }
 export function CatalogPage() {
-  const [f, setF] = useState({ product: '', onlyReal: '1' });
+  const [f, setF] = useState({ product: '', onlyReal: '' });
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-  const c = useApi<{ references: Ref[]; rules: string[] }>(`/commercial/catalog${qs ? `?${qs}` : ''}`, [qs]);
+  const c = useApi<{ references: Ref[]; rules: string[]; demand: DemandDistrict[] }>(`/commercial/catalog${qs ? `?${qs}` : ''}`, [qs]);
+  const [limit,setLimit]=useState(24);
+  const [search,setSearch] = useState(''); const [assistantKey,setAssistantKey] = useState('');
   const [edit, setEdit] = useState<Ref | null>(null); const editRef = useRef<HTMLElement | null>(null);
   if (c.error && !c.data) return <ErrorState message={c.error.message} onRetry={c.reload} />;
   if (!c.data) return <LoadingState label="Carico il catalogo" />;
-  const rows = c.data.references;
+  const all = c.data.references;
+  const rows = all.filter(r => `${r.cultivar} ${r.method} ${r.product} ${r.formatLabel} ${r.formatId}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const selected = rows.find(r => r.key === assistantKey);
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Catalogo commerciale</h1><p className="oe-meta">Referenze del registro, attivabili solo con prodotto reale in magazzino.</p></div><div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}><Link to="/commerciale/catalogo/certificazioni/bio-dop">Certificazioni BIO e DOP</Link><Link to="/commerciale/catalogo/certificazioni/commerciali">Certificazioni commerciali</Link><Link to="/commerciale">Torna al commerciale</Link></div></div>
+      <div className="oe-page-head"><div><h1>Catalogo commerciale</h1><p className="oe-meta">Pianifica il catalogo prima di acquistare o produrre. Disponibilità e offerta restano separate.</p></div><div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}><Link to="/commerciale/catalogo/certificazioni/bio-dop">Certificazioni BIO e DOP</Link><Link to="/commerciale/catalogo/certificazioni/commerciali">Certificazioni commerciali</Link><Link to="/commerciale">Torna al commerciale</Link></div></div>
       <FilterBar filters={[{ id: 'product', label: 'Prodotto', value: f.product, options: [{ value: '', label: 'Tutti' }, { value: 'oil', label: 'Olio' }, { value: 'table', label: 'Olive da mensa' }] },
         { id: 'onlyReal', label: 'Referenze', value: f.onlyReal, options: [{ value: '1', label: 'Con prodotto reale o in catalogo' }, { value: '', label: 'Tutte quelle del registro' }] }]}
-        onChange={(id, value) => setF({ ...f, [id]: value })} onReset={() => setF({ product: '', onlyReal: '1' })} resultCount={rows.length} scopeLabel="registro packaging.allowed_channels_by_reference" />
+        onChange={(id, value) => setF({ ...f, [id]: value })} onReset={() => setF({ product: '', onlyReal: '' })} resultCount={rows.length} scopeLabel="registro packaging.allowed_channels_by_reference" />
+      <Card title="Assistente commerciale — prima di produrre">
+        <label className="oe-field">Cerca cultivar, prodotto o formato<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Es. Nocellara PK06" /></label>
+        <label className="oe-field">Confronta una referenza<select value={selected?.key ?? ''} onChange={e => setAssistantKey(e.target.value)}><option value="">Scegli una referenza dal Balance</option>{rows.map(r => <option key={r.key} value={r.key}>{r.cultivar} · {r.method} · {r.product} · {r.formatLabel}</option>)}</select></label>
+        {selected ? <><ReferencePanel r={selected} /><EconomicComparator selected={selected} references={all} demand={c.data.demand} /><Button variant="secondary" onClick={e => { editRef.current=e.currentTarget; setEdit(selected); }}>Configura referenza</Button></> : null}
+      </Card>
       {edit ? <CatalogItemDialog r={edit} onClose={() => setEdit(null)} onDone={c.reload} returnFocusRef={editRef} /> : null}
-      {rows.length ? <DataTable caption="Referenze" rows={rows} rowId={(r) => r.key} columns={[
+      {rows.length ? <><div className="oe-trade-grid">{rows.slice(0,limit).map(r=><article className="oe-trade-card" key={r.key}><StockArt product={r.oil?'OIL':'TABLE_OLIVES'} format={r.formatId}/><h3>{r.cultivar} · {r.product}</h3><span>{r.method} · {r.formatLabel}</span><strong className="oe-trade-price">{r.item?`${formatDecimal(r.item.unitPriceEur)} €/pz`:'Prezzo da configurare'}</strong><span>{r.fulfillment==='ready'?'Pronta consegna':'Su ordinazione (da verificare)'}</span><span>{r.stock?`${fmt(r.stock.freeUnits)} pz liberi · Q ${fmt(r.stock.bestQ,1)}`:'Nessuna giacenza reale'} · {fmt(r.productionUnits)} pz in produzione</span><span>{r.item?r.item.channels.join(', '):r.allowedChannels.map(x=>x.id).join(', ')}</span><span>{r.item?.status==='active'?'Attiva':r.item?'Disattiva':r.activatable?'Attivabile':'Non attivabile'}</span>{r.blockedReason?<p>{r.blockedReason}</p>:null}<details><summary>Stime economiche per canale</summary><ReferencePanel r={r}/></details><Button onClick={e=>{editRef.current=e.currentTarget;setEdit(r);}} {...(!r.activatable&&!r.item?{disabledReason:r.blockedReason??'Non attivabile'}:{})}>{r.item?'Modifica':'Attiva'}</Button></article>)}</div>{rows.length>limit?<Button variant="secondary" onClick={()=>setLimit(n=>n+24)}>Mostra altre referenze ({rows.length-limit} rimanenti)</Button>:null}<details><summary>Tabella tecnica completa</summary><DataTable caption="Referenze" rows={rows} rowId={(r) => r.key} columns={[
         { key: 'r', header: 'Referenza', render: (r) => `${r.cultivar} · ${r.method} · ${r.product} · ${r.formatLabel}` },
         { key: 's', header: 'Prodotto reale', align: 'right', render: (r) => (r.stock ? `${fmt(r.stock.freeUnits)} pz liberi · Q ${fmt(r.stock.bestQ, 1)}${r.stock.cls ? ` ${r.stock.cls}` : ''}` : '—') },
+        { key: 'f', header: 'Disponibilità', render: (r) => `${r.fulfillment === 'ready' ? 'Pronta consegna (stock libero)' : 'Su ordinazione (da verificare)'}${r.productionUnits>0 ? ` · ${formatDecimal(String(r.productionUnits))} pz in produzione` : ''}` },
         { key: 'p', header: 'Prezzo', align: 'right', render: (r) => (r.item ? `${formatDecimal(r.item.unitPriceEur)} €/pz` : '—') },
         { key: 'c', header: 'Canali', render: (r) => (r.item ? r.item.channels.join(', ') : r.allowedChannels.map((x) => x.id).join(', ')) },
         { key: 'g', header: 'Segmenti idonei', render: (r) => (r.oil ? (r.compatibility.segments.length ? r.compatibility.segments.filter((s) => s.eligible).map((s) => s.segment).join(', ') || 'nessuno' : '—') : r.compatibility.tableReferenceEurKg ? `riferimento sfuso ${formatDecimal(String(r.compatibility.tableReferenceEurKg))} €/kg` : '—') },
         { key: 't', header: 'Stato', render: (r) => (r.item?.status === 'active' ? <StatusLabel state="running" label="Attiva" /> : r.item ? <StatusLabel state="unavailable" label="Disattiva" /> : r.activatable ? <StatusLabel state="ready" label="Attivabile" /> : <StatusLabel state="locked" label="Non attivabile" reason={r.blockedReason ?? undefined} />) },
         { key: 'a', header: '', render: (r) => <Button variant="secondary" onClick={(e) => { editRef.current = e.currentTarget; setEdit(r); }} {...(!r.activatable && !r.item ? { disabledReason: r.blockedReason ?? 'Non attivabile' } : {})}>{r.item ? 'Modifica' : 'Attiva'}</Button> },
-      ]} /> : <EmptyState title="Nessuna referenza" kind="no_data" message="Confeziona un lotto (Magazzino → Confezionamento) per avere un prodotto reale da mettere a catalogo." />}
+      ]} /></details></> : <EmptyState title="Nessuna referenza" kind="no_data" message="Modifica i filtri per vedere le referenze previste dal Balance, anche senza giacenze." />}
       {c.data.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </div>
   );
+}
+function ReferencePanel({r, price}: {r: Ref; price?: number}) {
+  const e = r.referenceEstimate;
+  const eur = (v: number | null | undefined) => v == null ? '—' : `${formatDecimal(v.toFixed(4))} €`;
+  if (!e || e.blocked) return <Banner tone="info">{e?.blocked ?? 'Riferimento non disponibile'}</Banner>;
+  return <div className="oe-stack">
+    <p className="oe-meta">Per confezione, qualità di riferimento del Balance: contenuto {eur(e.contentEur)} · imballaggio {eur(e.bomEur)} · processo {eur(e.processEur)}. Non sono costi storici o preventivi esecutivi.</p>
+    <DataTable caption="Confronto canali (€/confezione)" rows={e.rows} rowId={x=>x.channel} columns={[
+      {key:'ch',header:'Canale',render:x=>x.channel}, {key:'p',header:'Prezzo rif.',render:x=>eur(x.priceEur)},
+      {key:'c',header:'Costo rif.',render:x=>eur(x.costEur)}, {key:'b',header:'Pareggio rif.',render:x=>eur(x.breakEvenEur)},
+      {key:'n',header:'Ricavo netto commissione',render:x=>eur(price && x.commission !== null ? price*(1-x.commission) : x.netRevenueEur)},
+      {key:'m',header:'Margine contributivo stimato',render:x=>eur(price && x.commission !== null && x.costEur !== null ? price*(1-x.commission)-x.costEur : x.contributionEur)},
+      {key:'note',header:'Ipotesi',render:x=>x.note}]} />
+    <p className="oe-meta">Trasporto, imposte, sconti effettivi, capitale, tempi e domanda non sono inclusi se non quantificati dal motore. Nessun preordine vincolante o vendita automatica creati qui.</p>
+  </div>;
+}
+function EconomicComparator({selected,references,demand}: {selected:Ref; references:Ref[]; demand:DemandDistrict[]}) {
+  const [quantity,setQuantity]=useState('1000'); const [customPrice,setCustomPrice]=useState(''); const [extra,setExtra]=useState('0');
+  const [district,setDistrict]=useState('');
+  const d=demand.find(x=>x.district===(district||demand[0]?.district));
+  const q=Number(quantity), ex=Number(extra), custom=customPrice.trim()===''?null:Number(customPrice);
+  const valid=Number.isFinite(q)&&q>0&&q<=1e9&&Number.isFinite(ex)&&ex>=0&&ex<=1e12&&(custom===null||(Number.isFinite(custom)&&custom>0&&custom<=1e9));
+  const candidates=references.filter(r=>r.cultivar===selected.cultivar&&r.method===selected.method&&r.product.replace(/ GDO$/,'')===selected.product.replace(/ GDO$/,'')&&r.unit===selected.unit);
+  const rows=valid?candidates.flatMap(r=>r.referenceEstimate?.rows.flatMap(ch=>{
+    const e=r.referenceEstimate; if(e.contentEur===undefined||ch.costEur===null) return [];
+    const scenario=economicScenario({quantity:q,net:r.netPerUnit,content:e.contentEur,conversion:Math.max(0,ch.costEur-e.contentEur),commission:ch.commission,price:r.key===selected.key&&custom!==null?custom:ch.priceEur,extra:ex});
+    return scenario?[{key:r.key+'|'+ch.channel,format:r.formatLabel,channel:ch.channel,paymentH:ch.paymentH??null,...scenario}]:[];
+  })??[]):[];
+  const eur=(v:number|null)=>v===null?'—':`${fmt(v,2)} €`;
+  const left=d?.generated?d.rows.reduce((a,r)=>a+Number(selected.oil?r.oilLeftL:r.tableLeftKg),0):null;
+  return <div className="oe-stack"><h3>Comparatore economico — stessa materia prima sfusa</h3>
+    <p className="oe-meta">Scenari alternativi, non cumulabili: stessa cultivar, metodo e prodotto. Quantità intere di confezioni, prezzi e costi di riferimento; nessuna verifica esecutiva di scorte o impianti. Il costo incrementale esclude il valore dello sfuso e non equivale al fabbisogno finanziario effettivo.</p>
+    <label className="oe-field">Quantità sfusa ({selected.unit})<input type="number" min="0.001" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+    <label className="oe-field">Prezzo ipotizzato per confezione della referenza selezionata (facoltativo)<input type="number" min="0.0001" value={customPrice} onChange={e=>setCustomPrice(e.target.value)}/></label>
+    <label className="oe-field">Costi ulteriori ipotizzati per scenario (€)<input type="number" min="0" value={extra} onChange={e=>setExtra(e.target.value)}/></label>
+    <label className="oe-field">Distretto per domanda residua<select value={d?.district??''} onChange={e=>setDistrict(e.target.value)}>{demand.map(x=><option key={x.district} value={x.district}>{x.district}</option>)}</select></label>
+    <p className="oe-meta">{left===null?'Bacino residuo non disponibile (non inizializzato).':`Domanda residua condivisa annata ${d?.season}: ${fmt(left,2)} ${selected.unit}. Tutti i tipi di clienti, non domanda della singola referenza né vendite garantite.`}</p>
+    {!valid?<Banner tone="info">Inserisci quantità positiva e costi/prezzo validi.</Banner>:<DataTable caption="Alternative di confezionamento e canale" rows={rows} rowId={r=>r.key} columns={[
+      {key:'f',header:'Formato / canale',render:r=>`${r.format} · ${r.channel}`},{key:'u',header:'Pezzi / residuo',render:r=>`${fmt(r.units)} / ${fmt(r.residual,3)} ${selected.unit}`},
+      {key:'m',header:'Valore sfuso rif.',render:r=>eur(r.material)},{key:'i',header:'Costi aggiuntivi',render:r=>eur(r.incremental)},{key:'g',header:'Ricavi lordi',render:r=>eur(r.gross)},{key:'fee',header:'Commissione',render:r=>eur(r.fee)},
+      {key:'b',header:'Pareggio €/pz',render:r=>eur(r.breakEven)},{key:'c',header:'Contributo stimato',render:r=>eur(r.contribution)},{key:'p',header:'Margine',render:r=>r.margin===null?'—':pct(r.margin)},{key:'h',header:'Incasso dalla partenza',render:r=>r.paymentH===null?'—':`${fmt(r.paymentH,1)} h reali`}]} />}
+    <p className="oe-meta">Prezzi mancanti restano non calcolabili. Costi di trasporto, agente, investimenti, imposte e tempi di produzione non inclusi salvo ipotesi esplicite; nessun costo non normato viene inventato.</p>
+  </div>;
 }
 function CatalogItemDialog({ r, onClose, onDone, returnFocusRef }: { r: Ref; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [price, setPrice] = useState(r.item?.unitPriceEur ? Number(r.item.unitPriceEur).toFixed(2) : '');
@@ -120,6 +178,7 @@ function CatalogItemDialog({ r, onClose, onDone, returnFocusRef }: { r: Ref; onC
         <label className="oe-field">Prezzo per confezione (€)<input type="number" min={0.01} step={0.01} value={price} onChange={(e) => { setPrice(e.target.value); setDone(null); }} /></label>
         <fieldset className="oe-field"><legend>Canali ammessi</legend>{r.allowedChannels.map((c) => (
           <label key={c.id} style={{ display: 'block' }}><input type="checkbox" checked={channels.includes(c.id)} onChange={(e) => { setChannels(e.target.checked ? [...channels, c.id] : channels.filter((x) => x !== c.id)); setDone(null); }} /> {c.label}{c.commission !== null ? ` · commissione ${pct(c.commission)}` : ''}</label>))}</fieldset>
+        <ReferencePanel r={r} {...(Number(price)>0 ? {price:Number(price)} : {})} />
         {perUnit ? <p className="oe-meta">Prezzo unitario {formatDecimal(perUnit.toFixed(4))} €/{r.unit}.</p> : null}
         {r.oil && seg.length ? <QuoteSummary state="ready" lines={seg.map((s) => ({ label: `${s.segment}${s.eligible ? '' : ` — non idoneo (${s.reasons.join('; ')})`}`, quantity: s.byChannel.map((b) => `${b.channel}: WTP ${formatDecimal(b.wtpMedianEurL.toFixed(2))} €/L${b.probability !== null ? `, Pr ${pct(b.probability, 0)}` : ''}`).join(' · ') || '—', unit: '' }))}
           warnings={['Stime dal registro (oil.blend): non sono vendite né ordini.', 'Le probabilità si aggiornano al salvataggio del prezzo.']} /> : null}

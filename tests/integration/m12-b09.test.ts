@@ -274,6 +274,7 @@ describe('M12-B09 — trasferimenti T1 in contenitori propri', () => {
     const { containerId, lotId } = f.json() as { containerId: string; lotId: string };
     const target = (await one<{ id: string }>(pool, `SELECT st.id FROM storage_locations st JOIN ind_assets a ON a.id = st.asset_ref WHERE a.site_id = $1 AND st.type = 'inox_tank'`, [site2])).id;
     const body = { fromSiteId: S.siteId, toSiteId: site2, containerIds: [containerId], targetLocationId: target };
+    const max=await post(S,'/api/v1/industry/container-transfers/max',body);expect(max.statusCode,max.body).toBe(200);expect(max.json()).toMatchObject({maxCount:1,containerIds:[containerId]});
     // blocchi: destinazione incompatibile (stessa sede), contenitore non pieno di un'altra azienda
     expect(((await post(S, '/api/v1/industry/container-transfers/preview', { ...body, toSiteId: S.siteId })).json() as { blocked: string[] }).blocked.join(';')).toMatch(/coincidono/);
     const pv = (await post(S, '/api/v1/industry/container-transfers/preview', body)).json() as { quantity: number; palletEq: number; freight: { available: boolean; outboundEur: string; returnEur: string; minutes: number }; unloadEur: string; totalEur: string; blocked: string[] };
@@ -332,6 +333,8 @@ describe('M12-B09 — trasferimenti T1 in contenitori propri', () => {
     const body = { fromSiteId: T.siteId, toSiteId: site2, containerIds: ids, targetLocationId: target };
     const pv = (await post(T, '/api/v1/industry/container-transfers/preview', body)).json() as { quantity: number; palletEq: number; freight: { available: boolean; outboundEur: string }; blocked: string[] };
     expect(pv.blocked).toEqual([]); expect(pv.palletEq).toBe(Math.ceil(ids.length / 4));
+    const duplicated = await post(T, '/api/v1/industry/container-transfers/preview', { ...body, containerIds: [...ids, ids[0]!] });
+    expect((duplicated.json() as {blocked:string[]}).blocked).toContain('Seleziona da 1 a 200 contenitori distinti');
     const st = await post(T, '/api/v1/industry/container-transfers', { ...body, expectedFreightEur: pv.freight.outboundEur }); expect(st.statusCode, st.body).toBe(201);
     const t = await one<{ id: string; arrive_at: Date }>(pool, 'SELECT id, arrive_at FROM ind_container_transfers WHERE company_id = $1', [T.companyId]);
     await goTo(hOf(t.arrive_at) + 0.01);

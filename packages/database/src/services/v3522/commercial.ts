@@ -1,7 +1,8 @@
+import { districtPoolView } from './customers';
 import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
-import { campaignPreview, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
+import { campaignPreview, crefFor, paymentTermRealH, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable } from '../../db';
 import { loadWorldV3522, type WorldV3522 } from './context';
@@ -9,7 +10,7 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 /**
  * M07-S01 — Commerciale (OE-006), Catalogo commerciale (OE-025), Campagne marketing (OE-026). Master §10.
  * - Domanda: bacini per distretto e tipo di cliente dal registro; bacino condiviso con taglie deterministiche (P0-15 approvato, 3.5.22.9).
- * - Catalogo: referenze del registro, attivabili solo con prodotto reale in magazzino; compatibilità per segmento
+ * - Catalogo: referenze del registro, attivabili indipendentemente dalle scorte; compatibilità per segmento
  *   (Q, classe, reputazione, brand) e WTP/probabilità d'acquisto dal registro; nessuna vendita garantita.
  * - Campagne: preventivo con CPC a saturazione e conversione; l'autorizzazione resta bloccata finché non esiste la
  *   pipeline di acquisizione dei prospect (`commercial.acquisition`): nessuna spesa senza effetti.
@@ -73,25 +74,57 @@ function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string |
   };
 }
 
+/** Preventivo informativo per confezione, basato sullo snapshot del mondo; non è il costo storico del player. */
+function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<string, number>) {
+  try {
+    const cr = crefFor(w.reg, r.key, { consumerAllFamilies: !!w.alpha && w.alpha.cref !== '0' });
+    if ('blocked' in cr) return { blocked: cr.blocked, rows: [] };
+    const rows = r.allowed.map(channel => {
+      const cost = channel === 'diretta' ? cr.cref.diretta : channel === 'ecommerce' ? cr.cref.ecommerce : cr.cref.b2bExPrep;
+      const rate = commission[channel === 'HoReCa' ? 'HoReCa_agent' : channel] ?? null;
+      let paymentH: number | null = null;
+      try { paymentH = paymentTermRealH(w.reg, channel); } catch { /* termine non normato */ }
+      const price = channel === 'diretta' ? cr.consumer.diretta : channel === 'ecommerce' ? cr.consumer.ecommerce : channel === 'GDO' ? cr.gdo.referenceEur : channel === 'distributore' ? cr.distributore?.priceEur ?? null : channel === 'private_label' ? cr.privateLabel?.priceEur ?? null : null;
+      const valid = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0;
+      const validRate = valid(rate) && rate < 1;
+      const validCost = valid(cost) && cost > 0;
+      const p = valid(price) && price > 0 ? price : null;
+      return { channel, paymentH, costEur: validCost ? cost : null, priceEur: p, commission: validRate ? rate : null,
+        breakEvenEur: validRate && validCost ? cost / (1 - rate) : null,
+        netRevenueEur: validRate && p !== null ? p * (1 - rate) : null,
+        contributionEur: validRate && validCost && p !== null ? p * (1 - rate) - cost : null,
+        note: channel === 'HoReCa' ? 'Riferimento di vendita non definito; commissione di canale del registro, eventuale agente da verificare.' : channel === 'diretta' || channel === 'ecommerce' ? cr.consumer.basis : 'Riferimento B2B del registro; trasporto e costi effettivi da verificare.' };
+    });
+    return { blocked: null, rows, contentEur: cr.contentEur, bomEur: cr.bomEur, processEur: cr.processEur, prepEcommerceEur: cr.prep.ecommerce, open: cr.open };
+  } catch (e) {
+    // Snapshot storici possono non avere tutti i parametri. Il configuratore resta disponibile, nessun prezzo sostitutivo.
+    return { blocked: `Riferimento non calcolabile nello snapshot: ${e instanceof Error ? e.message : 'parametri mancanti'}`, rows: [] };
+  }
+}
+
 export async function catalogView(q: Queryable, worldId: string, companyId: string, f: { product?: string; onlyReal?: boolean }, now: Date) {
   const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId); const stock = await realStock(q, companyId, now);
   const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; channels: string[]; version: number; updated_at: Date }>(q,
     'SELECT id, reference_key, status, unit_price_eur::text, channels, version, updated_at FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
+  const production = new Map((await many<{ref:string;units:string}>(q,`SELECT detail->>'reference' AS ref,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
+    WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail->>'reference' IS NOT NULL GROUP BY 1`,[worldId,companyId])).map(x=>[x.ref,Number(x.units)]));
   const commission = w.reg.param<Record<string, number>>('packaging.commission');
   const margin = w.reg.param<Record<string, number>>('oil.blend.reference_margin');
-  const rows = references(w).filter((r) => (!f.product || (f.product === 'oil' ? r.oil : !r.oil)) && (!f.onlyReal || stock.has(r.key) || items.has(r.key))).map((r) => {
+  const rows = references(w).filter((r) => (!f.product || (f.product === 'oil' ? r.oil : !r.oil)) && (!f.onlyReal || stock.has(r.key) || items.has(r.key) || production.has(r.key))).map((r) => {
     const st = stock.get(r.key); const it = items.get(r.key);
     return {
       key: r.key, cultivar: r.cultivar, method: r.method, product: r.product, line: r.line, formatId: r.formatId, formatLabel: r.formatLabel, netPerUnit: r.netPerUnit, unit: r.unit, oil: r.oil,
       allowedChannels: r.allowed.map((c) => ({ id: c, label: CHANNELS_LABEL[c] ?? c, commission: commission[c === 'HoReCa' ? 'HoReCa_agent' : c] ?? null, referenceMargin: margin[wtpChannel(c) ?? ''] ?? null })),
       stock: st ? { units: st.units, freeUnits: st.free, bestQ: st.q, cls: st.cls } : null,
       item: it ? { id: it.id, status: it.status, unitPriceEur: it.unit_price_eur, channels: it.channels, version: it.version, updatedAt: it.updated_at.toISOString() } : null,
-      activatable: !!st && st.free > 0, blockedReason: !st ? 'Nessun prodotto reale in magazzino: la referenza non si può promettere' : st.free <= 0 ? 'Prodotto interamente riservato' : null,
+      activatable: true, blockedReason: null, fulfillment: st && st.free > 0 ? 'ready' : 'on_order', productionUnits:production.get(r.key)??0,
+      referenceEstimate: commercialReference(w, r, commission),
       compatibility: compatibility(w, r, st, cs, it ? Number(it.unit_price_eur) : null, it?.channels ?? r.allowed),
     };
   }).sort((a, b) => Number(!!b.item) - Number(!!a.item) || Number(!!b.stock) - Number(!!a.stock) || a.key.localeCompare(b.key));
-  return { references: rows, company: cs, rules: [
-    'Solo referenze del registro e prodotti reali: il catalogo non crea domanda, ordini né vendite.',
+  const demand = await Promise.all(cs.districts.map(async district => ({district, ...await districtPoolView(q,w,district,now)})));
+  return { references: rows, company: cs, demand, rules: [
+    'Catalogo = offerta, non possesso: attivabile anche a scorte zero. Pronta consegna indica solo scorta libera attuale; su ordinazione richiede verifica della fattibilità. Il catalogo non crea merci, consegne o ricavi. Le unità in produzione sono lavori reali in coda, non preordini né scorta garantita.',
     'Prezzo per confezione libero e positivo; canali tra quelli ammessi dalla referenza; commissioni di canale dal registro (packaging.commission).',
     'Compatibilità per segmento da Q, classe, reputazione e brand; Premium e Luxury richiedono EVO. WTP e probabilità d’acquisto sono stime, non vendite.',
     `Reputazione attuale ${cs.rep} (iniziale del registro: storico non ancora tracciato); brand 0 (nessun investimento).`] };
@@ -104,16 +137,12 @@ export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; com
     const r = references(w).find((x) => x.key === i.request.referenceKey);
     if (!r) throw new DomainError('NOT_FOUND', 'Referenza non prevista nel registro');
     const price = D(i.request.unitPriceEur);
-    if (!price.gt(0)) throw new DomainError('VALIDATION_ERROR', 'Prezzo positivo obbligatorio');
+    if (!price.isFinite() || !price.gt(0) || !D(price.toFixed(4)).gt(0)) throw new DomainError('VALIDATION_ERROR', 'Prezzo positivo obbligatorio');
     const ch = [...new Set(i.request.channels)];
     if (!ch.length || ch.some((c) => !r.allowed.includes(c))) throw new DomainError('VALIDATION_ERROR', 'Canali non ammessi per la referenza', { allowed: r.allowed });
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`catalog:${i.companyId}:${r.key}`]);
     const prev = await maybeOne<{ id: string; status: string; unit_price_eur: string; channels: string[]; version: number }>(tx, 'SELECT id, status, unit_price_eur::text, channels, version FROM com_catalog_items WHERE company_id = $1 AND reference_key = $2 FOR UPDATE', [i.companyId, r.key]);
     if (prev && i.request.expectedVersion !== undefined && prev.version !== i.request.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Referenza modificata nel frattempo: ricarica e conferma di nuovo', { version: prev.version });
-    if (i.request.status === 'active') {
-      const st = (await realStock(tx, i.companyId, i.now)).get(r.key);
-      if (!st || st.free <= 0) throw new DomainError('ACTION_BLOCKED', 'Nessun prodotto reale disponibile: referenza non attivabile', { reason: 'NO_REAL_PRODUCT' });
-    }
     const same = prev && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
     if (same) return { id: prev.id, version: prev.version, created: false };
     const row = prev

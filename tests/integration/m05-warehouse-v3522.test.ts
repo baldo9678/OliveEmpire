@@ -154,6 +154,22 @@ describe('M05-S02 — fusti e IBC individuali: acquisto senza sconto, riempiment
   });
 });
 
+describe('Patch 7 B — parco contenitori', () => {
+  it('150 fusti acquistati: seriali distinti, FIFO e nessun posto pallet; rifiuto di selezione duplicata', async () => {
+    const p = await player('Parco150'); await capital(p.companyId, '200000.00'); const s = await buySite(p);
+    const r = await order(p,s,'PK04',150); expect(r.statusCode).toBe(201);
+    await goTo(now + 1.01);
+    const cs = (await get(p,'/api/v1/warehouse/containers')).json() as {containers:Array<{id:string;serial:string;status:string;cycle:number;formatId:string}>};
+    expect(cs.containers).toHaveLength(150); expect(new Set(cs.containers.map(c=>c.id)).size).toBe(150); expect(new Set(cs.containers.map(c=>c.serial)).size).toBe(150);
+    expect(cs.containers.every(c=>c.status==='empty' && c.formatId==='PK04')).toBe(true);
+    const c=cs.containers[0]!;
+    const duplicate=await post(p,'/api/v1/warehouse/containers/cleaning-batch',{containers:[{id:c.id,cycle:c.cycle},{id:c.id,cycle:c.cycle}],expectedTotalEur:'0.00'});
+    expect(duplicate.statusCode).toBeGreaterThanOrEqual(400);
+    expect(((await get(p,`/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv).warehouse.occupied).toBe(0);
+    await invariants(p.companyId); await stockValueMatches(p.companyId); expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
 describe('M05-S01 — scadenze, declassamento e scarto (OE-071); isolamento dei motori', () => {
   it('sconto per mese oltre soglia, scadenza che blocca uso, scarto contabile una sola volta', async () => {
     const p = await player('Scadenze'); await capital(p.companyId, '50000.00');

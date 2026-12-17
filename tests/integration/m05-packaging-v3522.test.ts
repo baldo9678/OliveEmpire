@@ -242,3 +242,201 @@ describe('P0-20 — reso automatico dei vuoti il giovedì alle 20:00 UTC (schedu
     expect(await balanced(p.companyId)).toBe('0.00');
   });
 });
+
+
+describe('Patch 5 — residui tecnici e MAX',()=>{
+  it('confeziona il massimo intero e contabilizza il residuo senza creare merce',async()=>{
+    const p=await player('Residui P5');await capital(p.companyId,'100000.00');
+    const {s,oil}=await oilSite(p,600.23,'2400.92');
+    for(const [sku,n] of [['PK06',600],['carton',100],['pallet',1]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    await goTo(now+1.01);
+    const max=await post(p,`/api/v1/industry/sites/${s}/packaging/max`,{formatId:'PK06',lotId:oil},null);
+    expect(max.statusCode).toBe(200);const m=max.json() as {maxUnits:number;preview:Pv};expect(m.maxUnits).toBe(600);
+    const r=await post(p,`/api/v1/industry/sites/${s}/packaging`,{formatId:'PK06',lotId:oil,units:600,expectedCashEur:m.preview.cost.processEur});expect(r.statusCode).toBe(201);
+    await goTo(now+48);
+    const lot=await one<{q:string;status:string}>(pool,'SELECT quantity::text AS q,status FROM inventory_lots WHERE id=$1',[oil]);expect(Number(lot.q)).toBe(0);expect(lot.status).toBe('scrapped');
+    const scrap=await one<{q:string}>(pool,`SELECT quantity::text AS q FROM stock_movements WHERE lot_id=$1 AND movement_type='scrap'`,[oil]);expect(Number(scrap.q)).toBeCloseTo(-0.23,6);
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+
+describe('Patch 6 — confezionamento multiformato dalla sola vasca selezionata', () => {
+  it('tre formati, riserve complessive, rollback del preventivo, rifiuto eccedenza e replay', async () => {
+    const p = await player('Multiformato P6'); await capital(p.companyId, '150000.00');
+    const { s, oil } = await oilSite(p, 1000, '4000.00');
+    // Seconda vasca omogenea, ma non autorizzata: la sua scorta non può colmare il deficit della prima.
+    const tank = await post(p, `/api/v1/industry/sites/${s}/tanks`, { kind: 'inox', level: 1 });
+    expect(tank.statusCode, tank.body).toBe(201);
+    const otherLoc = (await one<{ id: string }>(pool, `SELECT id FROM storage_locations WHERE asset_ref = $1 AND type = 'inox_tank'`, [(tank.json() as { assetId: string }).assetId])).id;
+    const other = await withTx(pool, (tx) => v3522.insertOilLotForTest(tx, { worldId, companyId: p.companyId, locationId: otherLoc, cultivar: 'Nocellara', liters: 1000, bookValueEur: '4000.00', analysis: ANALYSIS, at: clock.now() }));
+    for (const [sku, n] of [['PK05', 400], ['PK06', 300], ['PK07', 101], ['carton', 150], ['pallet', 4]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
+    await goTo(now + 1.01);
+    const path = `/api/v1/industry/sites/${s}/packaging/batch`;
+    const formats = [{ formatId: 'PK05', units: 400 }, { formatId: 'PK06', units: 300 }, { formatId: 'PK07', units: 80 }];
+    const body = { lotId: oil, formatId: 'PK05', units: 780, formats };
+    const snapshot = () => one<{ q: string; r: string; jobs: string; moves: string; entries: string }>(pool, `SELECT quantity::text AS q, reserved_quantity::text AS r,
+      (SELECT count(*) FROM ind_jobs WHERE site_id = $2)::text AS jobs,
+      (SELECT count(*) FROM stock_movements WHERE company_id = l.company_id)::text AS moves,
+      (SELECT count(*) FROM journal_entries WHERE company_id = l.company_id)::text AS entries FROM inventory_lots l WHERE id = $1`, [oil, s]);
+    const before = await snapshot();
+    const excess = await post(p, path + '/preview', { ...body, units: 801, formats: [...formats.slice(0, 2), { formatId: 'PK07', units: 101 }] }, null);
+    expect(excess.statusCode, excess.body).toBe(409);
+    expect(err(excess).error.details?.reason).toBe('NO_STOCK');
+    expect(await snapshot()).toEqual(before);
+    const preview = await post(p, path + '/preview', body, null);
+    expect(preview.statusCode, preview.body).toBe(200);
+    const q = preview.json() as { quote: { token: string; rows: Array<{ lotId: string; formatId: string; netQty: number }> } };
+    expect(q.quote.rows.map(r => [r.lotId, r.formatId, r.netQty])).toEqual([[oil, 'PK05', 200], [oil, 'PK06', 300], [oil, 'PK07', 400]]);
+    expect(await snapshot()).toEqual(before);
+    // Anche se il client modifica il token, nessuna prenotazione rimane dopo il rifiuto.
+    expect((await post(p, path, { ...body, expectedToken: 'stale-token' })).statusCode).toBe(409);
+    expect(await snapshot()).toEqual(before);
+    const k = key();
+    const commit = await post(p, path, { ...body, expectedToken: q.quote.token }, k);
+    expect(commit.statusCode, commit.body).toBe(201);
+    const job = commit.json() as { created: boolean; jobIds: string[] };
+    expect(job.created).toBe(true); expect(job.jobIds).toHaveLength(3);
+    const reserved = await snapshot(); expect(Number(reserved.r)).toBe(900);
+    const replay = await post(p, path, { ...body, expectedToken: q.quote.token }, k);
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json()).toMatchObject({ created: false, jobIds: job.jobIds });
+    expect(await snapshot()).toEqual(reserved);
+    await goTo(now + 48);
+    const out = await many<{ q: string; format: string }>(pool, `SELECT quantity::text AS q, attributes->>'formatId' AS format FROM inventory_lots WHERE company_id = $1 AND attributes->>'packJobId' = ANY($2::text[]) ORDER BY attributes->>'formatId'`, [p.companyId, job.jobIds]);
+    expect(out.map(r => [r.format, Number(r.q)])).toEqual([['PK05', 200], ['PK06', 300], ['PK07', 400]]);
+    const after = await snapshot(); expect([Number(after.q), Number(after.r)]).toEqual([100, 0]);
+    const untouched = await one<{ q: string; r: string }>(pool, 'SELECT quantity::text AS q, reserved_quantity::text AS r FROM inventory_lots WHERE id = $1', [other]);
+    expect([Number(untouched.q), Number(untouched.r)]).toEqual([1000, 0]);
+    await invariants(p.companyId); await stockValueMatches(p.companyId); expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+
+describe('Patch 7 B — confezionamento da contenitori espliciti',()=>{
+  it('due IBC, lavori distinti, preventivo senza effetti, idempotenza e pulizia cumulativa',async()=>{
+    const p=await player('Gruppo IBC'); await capital(p.companyId,'150000.00'); const {s,oil}=await oilSite(p,2500,'10000.00');
+    for(const [sku,n] of [['PK08',2],['PK07',400],['carton',100],['pallet',6]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    await goTo(now+1.01);
+    const fillBody={sourceLotId:oil,formatId:'PK08',count:2}; const kf=key();
+    const filled=await post(p,`/api/v1/warehouse/sites/${s}/fill`,fillBody,kf);expect(filled.statusCode,filled.body).toBe(201);
+    const ids=(filled.json() as {filled:Array<{lotId:string;containerId:string}>}).filled; expect(ids).toHaveLength(2);
+    expect((await post(p,`/api/v1/warehouse/sites/${s}/fill`,fillBody,kf)).json()).toMatchObject({created:false,count:2});
+    const path=`/api/v1/industry/sites/${s}/packaging/batch`; const body={lotId:ids[0]!.lotId,formatId:'PK07',units:400,containerLotIds:ids.map(x=>x.lotId)};
+    const max=await post(p,path+'/max',body,null);expect(max.statusCode,max.body).toBe(200);expect(max.json()).toMatchObject({maxUnits:400,preview:{quote:{units:400}}});
+    const rejected=await post(p,path+'/preview',{...body,containerLotIds:[ids[0]!.lotId,oil]},null);expect(rejected.statusCode).toBeGreaterThanOrEqual(400);
+    const preview=await post(p,path+'/preview',body,null);expect(preview.statusCode,preview.body).toBe(200);
+    const q=preview.json() as {quote:{token:string;rows:Array<{lotId:string;units:number}>}};expect(q.quote.rows.map(x=>x.units)).toEqual([200,200]);
+    expect((await many<{r:string}>(pool,'SELECT reserved_quantity::text AS r FROM inventory_lots WHERE id=ANY($1::uuid[])',[ids.map(x=>x.lotId)])).map(x=>Number(x.r))).toEqual([0,0]);
+    const k=key(); const commit=await post(p,path,{...body,expectedToken:q.quote.token},k);expect(commit.statusCode,commit.body).toBe(201);
+    expect((await post(p,path,{...body,expectedToken:q.quote.token},k)).statusCode).toBe(200);
+    await goTo(now+48);
+    const cs=await many<{id:string;status:string;cycle:number}>(pool,'SELECT id,status,cycle FROM pkg_containers WHERE id=ANY($1::uuid[])',[ids.map(x=>x.containerId)]);expect(cs.map(x=>x.status)).toEqual(['dirty','dirty']);
+    const cleanBody={containers:cs.map(x=>({id:x.id,cycle:x.cycle})),expectedTotalEur:'30.00'};
+    expect((await post(p,'/api/v1/warehouse/containers/cleaning-batch',cleanBody)).statusCode).toBe(201);
+    expect((await post(p,'/api/v1/warehouse/containers/cleaning-batch',cleanBody)).json()).toMatchObject({created:false,count:0});
+    await goTo(now+0.01);
+    expect((await many<{status:string}>(pool,'SELECT status FROM pkg_containers WHERE id=ANY($1::uuid[])',[ids.map(x=>x.containerId)])).map(x=>x.status)).toEqual(['clean','clean']);
+    await invariants(p.companyId); await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  },180000);
+});
+
+
+describe('Patch 7 C — MAX riempimento da lotti della stessa vasca',()=>{
+  it('due sorgenti compatibili, annata distinta esclusa, nessuna miscelazione o effetto di anteprima',async()=>{
+    const p=await player('Riempimento gruppo');await capital(p.companyId,'150000.00');const {s,oil}=await oilSite(p,1250,'5000.00');
+    const loc=(await one<{id:string}>(pool,'SELECT location_id AS id FROM inventory_lots WHERE id=$1',[oil])).id;
+    const another=await withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters:1250,bookValueEur:'5000.00',analysis:ANALYSIS,at:clock.now()}));
+    const otherYear=await withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters:1000,bookValueEur:'4000.00',analysis:ANALYSIS,at:clock.now(),harvestSeason:2}));
+    expect((await order(p,s,'PK08',3)).statusCode).toBe(201);await goTo(now+1.01);
+    const path=`/api/v1/warehouse/sites/${s}/fill/group`;const body={sourceLotId:oil,formatId:'PK08'};
+    const qty=async(id:string)=>Number((await one<{q:string}>(pool,'SELECT quantity::text AS q FROM inventory_lots WHERE id=$1',[id])).q);
+    const beforeCash=await acct(p.companyId,'1000');
+    const pv=await post(p,path+'/preview',body,null);expect(pv.statusCode,pv.body).toBe(200);
+    const quote=(pv.json() as {quote:{token:string;count:number;quantity:number;rows:Array<{lotId:string;count:number}>}}).quote;
+    expect(quote).toMatchObject({count:2,quantity:2000,rows:[{lotId:oil,count:1},{lotId:another,count:1}]});
+    expect(await Promise.all([qty(oil),qty(another),qty(otherYear)])).toEqual([1250,1250,1000]);expect(await acct(p.companyId,'1000')).toBe(beforeCash);
+    expect((await post(p,path,{...body,count:2,expectedToken:'wrong'})).statusCode).toBe(409);expect(await qty(oil)).toBe(1250);expect(await acct(p.companyId,'1000')).toBe(beforeCash);
+    const k=key();const commit=await post(p,path,{...body,count:2,expectedToken:quote.token},k);expect(commit.statusCode,commit.body).toBe(201);
+    const filled=(commit.json() as {filled:Array<{lotId:string}>}).filled;expect(filled).toHaveLength(2);
+    const lin=await many<{parent_lot_id:string;child_lot_id:string;q:string}>(pool,'SELECT parent_lot_id,child_lot_id,consumed_quantity::text AS q FROM lot_lineage WHERE child_lot_id=ANY($1::uuid[])',[filled.map(x=>x.lotId)]);
+    expect(lin).toHaveLength(2);expect(lin.map(x=>x.parent_lot_id).sort()).toEqual([oil,another].sort());expect(lin.map(x=>Number(x.q))).toEqual([1000,1000]);
+    expect((await post(p,path,{...body,count:2,expectedToken:quote.token},k)).statusCode).toBe(200);expect(await Promise.all([qty(oil),qty(another),qty(otherYear)])).toEqual([250,250,1000]);
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+// Patch 7 D: la produzione usa i veri servizi di confezionamento; non modifica le regole del bacino o della coda.
+describe('Patch 7 D — HoReCa, verifica offerta e autorizzazione della produzione',()=>{
+  const ref='Nocellara|IM|olio GDO|IM|PK07';
+  async function horecaOffer(p:P,units:number,due:Date,reference=ref) {
+    const cu=await one<{id:string}>(pool,`INSERT INTO com_customers(world_id,district_id,customer_type,size_class,oil_l_annata,origin) VALUES ($1,'IT-NOCELLARA-01','Ristorante','small',100000,'test_fixture') RETURNING id`,[worldId]);
+    return (await one<{id:string}>(pool,`INSERT INTO com_b2b_orders(world_id,company_id,customer_id,channel,reference_key,units,unit_price_eur,offered_at,due_at,origin)
+      VALUES ($1,$2,$3,'HoReCa',$4,$5,'30.0000',$6,$7,'test_fixture') RETURNING id`,[worldId,p.companyId,cu.id,reference,units,clock.now(),due])).id;
+  }
+  it('due lotti, verifica prima di accettare, rollback, copertura distinta dal pianificato, commit e replay atomici',async()=>{
+    const p=await player('Produzione HoReCa');await capital(p.companyId,'150000.00');const {s,oil}=await oilSite(p,25,'100.00');
+    const loc=(await one<{id:string}>(pool,'SELECT location_id AS id FROM inventory_lots WHERE id=$1',[oil])).id;
+    const another=await withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters:25,bookValueEur:'120.00',analysis:ANALYSIS,at:clock.now()}));
+    const due=at(now+72);const oid=await horecaOffer(p,10,due);
+    const path=`/api/v1/commercial/b2b/orders/${oid}/production`;const body={siteId:s,units:10};
+    const read=async()=>{
+      const res=await get(p,path);expect(res.statusCode,res.body).toBe(200);
+      return res.json() as {status:string;requiredUnits:number;reservedUnits:number;plannedUnits:number;unplannedUnits:number;requiredNet:number;authorizable:boolean;previewable:boolean;candidates:Array<{siteId:string;stockUnits:number}>};
+    };
+    const snapshot=()=>one<{jobs:string;res:string;cash:string;movements:string;outbox:string;status:string}>(pool,`SELECT
+      (SELECT count(*) FROM ind_jobs WHERE company_id=$1)::text AS jobs,
+      (SELECT count(*) FROM inventory_reservations WHERE company_id=$1)::text AS res,
+      (SELECT count(*) FROM cash_reservations WHERE company_id=$1)::text AS cash,
+      (SELECT count(*) FROM stock_movements WHERE company_id=$1)::text AS movements,
+      (SELECT count(*) FROM outbox WHERE company_id=$1)::text AS outbox,
+      (SELECT status FROM com_b2b_orders WHERE id=$2) AS status`,[p.companyId,oid]);
+    expect(await read()).toMatchObject({status:'offered',requiredUnits:10,reservedUnits:0,plannedUnits:0,unplannedUnits:10,requiredNet:50,previewable:true,authorizable:false,candidates:[{siteId:s,stockUnits:10}]});
+    const noPkg=await post(p,path+'/preview',body,null);expect(noPkg.statusCode,noPkg.body).toBe(409);expect(err(noPkg).error.details?.reason).toBe('NO_PACKAGING');
+    for(const [sku,n] of [['PK07',10],['carton',4],['pallet',2]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    await goTo(now+1.01);
+    const before=await snapshot();const beforeCash=await cashFree(p.companyId);
+    const pv=await post(p,path+'/preview',body,null);expect(pv.statusCode,pv.body).toBe(200);
+    const quote=(pv.json() as {quote:{token:string;units:number;rows:Array<{lotId:string;units:number;netQty:number}>;materials:Record<string,number>;grossOrderValueEur:string;contentEur:string;cashEur:string}}).quote;
+    expect(quote).toMatchObject({units:10,materials:{PK07:10,carton:4,pallet:2},grossOrderValueEur:'300.00',contentEur:'220.00'});
+    expect(quote.rows.map(x=>x.lotId).sort()).toEqual([oil,another].sort());expect(quote.rows.map(x=>[x.units,x.netQty])).toEqual([[5,25],[5,25]]);
+    expect(await snapshot()).toEqual(before);expect(await cashFree(p.companyId)).toBe(beforeCash);
+    const unauthorized=await post(p,path,{...body,expectedToken:quote.token});expect(unauthorized.statusCode).toBe(409);expect(err(unauthorized).error.details?.reason).toBe('ORDER_NOT_OPEN');
+    expect(await snapshot()).toEqual(before);
+    expect((await post(p,`/api/v1/commercial/b2b/offers/${oid}/accept`,{})).statusCode).toBe(201);
+    expect(await read()).toMatchObject({status:'accepted',reservedUnits:0,plannedUnits:0,authorizable:true});
+    const ap=await post(p,path+'/preview',body,null);expect(ap.statusCode,ap.body).toBe(200);
+    const aq=(ap.json() as {quote:typeof quote}).quote;expect(aq.token).not.toBe(quote.token);
+    const accepted=await snapshot();
+    const stale=await post(p,path,{...body,expectedToken:quote.token});expect(stale.statusCode,stale.body).toBe(409);expect(err(stale).error.code).toBe('QUOTE_EXPIRED');expect(await snapshot()).toEqual(accepted);
+    const k=key();const [a,b]=await Promise.all([post(p,path,{...body,expectedToken:aq.token},k),post(p,path,{...body,expectedToken:aq.token},k)]);
+    expect([a.statusCode,b.statusCode].sort(),`${a.body}\n${b.body}`).toEqual([200,201]);
+    const jobIds=(a.json() as {jobIds:string[]}).jobIds;expect(jobIds).toHaveLength(2);expect(b.json()).toMatchObject({jobIds});
+    expect(await read()).toMatchObject({status:'accepted',reservedUnits:0,plannedUnits:10,unplannedUnits:0,authorizable:false});
+    const again=await post(p,path+'/preview',{siteId:s,units:1},null);expect(again.statusCode).toBe(409);expect(err(again).error.details?.reason).toBe('ORDER_QUANTITY');
+    const different=await post(p,path,{...body,units:9,expectedToken:aq.token},k);expect(different.statusCode).toBe(409);expect(err(different).error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    const linked=await many<{id:string;orderId:string}>(pool,`SELECT id,detail->>'productionOrderId' AS "orderId" FROM ind_jobs WHERE id=ANY($1::uuid[])`,[jobIds]);
+    expect(linked.map(x=>x.orderId)).toEqual([oid,oid]);
+    // Le confezioni in coda non producono ricavi né riserve commerciali; il worker esegue il percorso ordinario.
+    expect((await one<{n:string}>(pool,`SELECT count(*)::text AS n FROM com_receivables WHERE company_id=$1`,[p.companyId])).n).toBe('0');
+    await goTo(now+48);
+    expect(await read()).toMatchObject({status:'covered',reservedUnits:10,plannedUnits:0,unplannedUnits:0});
+    const done=await many<{status:string}>(pool,`SELECT status FROM ind_jobs WHERE id=ANY($1::uuid[])`,[jobIds]);expect(done.map(x=>x.status)).toEqual(['completed','completed']);
+    const outputs=await many<{q:string;ref:string}>(pool,`SELECT quantity::text AS q,attributes->>'reference' AS ref FROM inventory_lots WHERE company_id=$1 AND attributes->>'packJobId'=ANY($2::text[])`,[p.companyId,jobIds]);
+    expect(outputs.map(x=>x.ref)).toEqual([ref,ref]);expect(outputs.reduce((n,x)=>n+Number(x.q),0)).toBe(50);
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  },180000);
+
+  it('isola le aziende, esclude un riferimento incompatibile e impedisce l’avvio oltre scadenza',async()=>{
+    const p=await player('Produzione isolata');await capital(p.companyId,'150000.00');const {s}=await oilSite(p,100,'400.00');
+    const other=await player('Altra azienda');const oid=await horecaOffer(p,10,at(now+72));const path=`/api/v1/commercial/b2b/orders/${oid}/production`;
+    expect((await get(other,path)).statusCode).toBe(404);
+    expect((await post(other,path+'/preview',{siteId:s,units:10},null)).statusCode).toBe(404);
+    const wrong=await horecaOffer(p,10,at(now+72),'Coratina|IM|olio GDO|IM|PK07');
+    const res=await get(p,`/api/v1/commercial/b2b/orders/${wrong}/production`);expect(res.statusCode,res.body).toBe(200);expect(res.json()).toMatchObject({candidates:[{siteId:s,stockUnits:0}]});
+    expect(err(await post(p,`/api/v1/commercial/b2b/orders/${wrong}/production/preview`,{siteId:s,units:10},null)).error.details?.reason).toBe('NO_STOCK');
+    const expired=await horecaOffer(p,10,at(now+0.01));await goTo(now+0.02);
+    const late=await post(p,`/api/v1/commercial/b2b/orders/${expired}/production/preview`,{siteId:s,units:10},null);expect(late.statusCode,late.body).toBe(409);expect(err(late).error.details?.reason).toBe('ORDER_EXPIRED');
+    expect((await one<{n:string}>(pool,`SELECT count(*)::text AS n FROM ind_jobs WHERE company_id=$1 AND kind='pack'`,[p.companyId])).n).toBe('0');
+  },180000);
+});

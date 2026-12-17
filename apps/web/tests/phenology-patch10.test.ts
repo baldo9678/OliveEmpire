@@ -1,0 +1,3 @@
+import { describe, expect, it } from 'vitest';
+import { calendarPosition, duration, windowStatus } from '../src/features/pages/land/PhenologyCalendar';
+describe('Patch 10C calendar presentation',()=>{it('uses half-open windows',()=>{const w={startH:10,endH:20};expect([9,10,19,20].map(h=>windowStatus(w,h))).toEqual(['future','open','open','closed']);});it('distinguishes real and biological weeks',()=>{expect(calendarPosition(24,168,360)).toMatchObject({day:2,biologicalDay:52,biologicalWeek:8});expect(calendarPosition(167.99,168,360).day).toBe(7);});it('rounds remaining time up to minutes',()=>{expect(duration(0.001)).toBe('0 h 1 min');expect(duration(-1)).toBe('0 h 0 min');});});

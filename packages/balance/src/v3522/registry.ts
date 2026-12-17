@@ -84,6 +84,10 @@ export function semanticIssues(doc: BalanceDocument, allowHistorical = false): s
   if (meta.version !== SUPPORTED_VERSION && !historical) issues.push(`meta.version ${meta.version} non supportata (atteso ${SUPPORTED_VERSION})`);
   if (meta.schema_version !== SUPPORTED_SCHEMA_VERSION) issues.push(`meta.schema_version ${meta.schema_version} non supportato (atteso ${SUPPORTED_SCHEMA_VERSION})`);
 
+  if (meta.version === "3.5.22.17" && !doc.agriculture.harvest_maturity) {
+    issues.push("agriculture.harvest_maturity: obbligatorio dalla versione 3.5.22.17");
+  }
+
   // Pending: se il percorso esiste deve valere null (un valore calibrato va tolto da pending_notes con una nuova versione).
   for (const key of Object.keys(meta.pending_notes)) {
     const v = resolvePath(doc, key);

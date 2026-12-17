@@ -34,6 +34,11 @@ interface Overview {
 }
 const COLLATERAL: Record<string, string> = { land_plot: 'Terreno acquistato', site: 'Complesso industriale', site_expansion: 'Ampliamento della sede', ind_asset: 'Macchina o silos', asset_upgrade: 'Upgrade dell’asset', grove_renewal: 'Nuovo impianto arboreo' };
 const SOURCE: Record<string, string> = { retail_build: 'Cantiere centro vendita', construction: 'Costruzioni', auction_bid: 'Offerte d’asta', market_order: 'Ordini di mercato' };
+function FinanceBars({items}:{items:Array<{label:string;value:string|undefined}>}) {
+ const valid=items.filter(x=>x.value!==undefined&&Number.isFinite(Number(x.value)));
+ const scale=Math.max(1,...valid.map(x=>Math.abs(Number(x.value))));
+ return <div className="oe-fin-bars">{items.map(x=>{const n=Number(x.value);return <div key={x.label}><div className="oe-fin-line"><span>{x.label}</span><strong>{x.value!==undefined&&Number.isFinite(n)?<Money value={x.value}/>: 'n.d.'}</strong></div>{x.value!==undefined&&Number.isFinite(n)?<div className="oe-fin-track" aria-hidden="true"><div className={n<0?'oe-fin-negative':'oe-fin-positive'} style={{width:`${Math.abs(n)/scale*100}%`}}/></div>:null}</div>})}</div>;
+}
 export function FinancePage() {
   const v = useApi<Overview>('/finance/overview');
   const [loanOpen, setLoanOpen] = useState(false); const ref = useRef<HTMLButtonElement>(null);
@@ -50,6 +55,7 @@ export function FinancePage() {
         <KPI label="Liquidità disponibile" value={av(<Money value={d.liquidity.availableEur} />)} scope="Contabile − prenotata" />
         <KPI label="Patrimonio netto contabile" value={av(<Money value={d.equity.bookEur} />)} scope="Attivo − passività" />
       </div>
+      <div className="oe-grid oe-grid--2"><Card title="Cassa e impegni"><FinanceBars items={[{label:'Liquidità contabile',value:d.liquidity.bookEur},{label:'Riservata',value:d.liquidity.reservedEur},{label:'Disponibile',value:d.liquidity.availableEur}]}/><Link to="/finanza/previsione">Controlla i prossimi flussi</Link></Card><Card title="Solidità e credito"><FinanceBars items={[{label:'Attivo contabile',value:d.equity.assetsEur},{label:'Passività',value:d.equity.liabilitiesEur},{label:'Patrimonio netto',value:d.equity.bookEur},{label:'Margine cap bancario',value:bc.capHeadroomEur}]}/><p>Rating {bc.rating} · {bc.ratingReason}</p></Card></div>
       {d.liquidity.reservations.length ? <Card title="Liquidità prenotata">
         <DataTable caption="Prenotazioni attive" rowId={(r) => r.source} rows={d.liquidity.reservations} columns={[
           { key: 's', header: 'Origine', render: (r) => SOURCE[r.source] ?? r.source }, { key: 'n', header: 'Impegni', align: 'right', render: (r) => r.count },
@@ -96,6 +102,7 @@ export function FinancePage() {
       <Card title="Crediti verso clienti">
         <p>Crediti commerciali aperti (lordo, conto 1100): <Money value={d.receivables.commercialGrossEur} /> · incasso netto atteso <Money value={d.receivables.commercialNetExpectedEur} /> · incassi retail da riscuotere (1110): <Money value={d.receivables.retailToCollectEur} /></p>
       </Card>
+      {d.schedule.length>0?<Card title="Prossimi impegni e incassi"><div className="oe-fin-timeline">{[...d.schedule].sort((a,b)=>(a.dueAt??'9999').localeCompare(b.dueAt??'9999')).slice(0,8).map(r=><article key={r.kind+r.id} className="oe-fin-event"><span>{r.dueAt?formatDateTimeUtc(r.dueAt):'Senza scadenza'} · {r.overdue?'Scaduto':r.direction==='in'?'Incasso atteso':'Uscita'}</span><strong>{r.label}</strong><span>{r.direction==='in'?'+':'−'}<Money value={r.amountEur}/></span></article>)}</div><small>Prime 8 voci in ordine di scadenza; registro completo sotto.</small></Card>:null}
       <Card title={`Scadenziario crediti e debiti · prossime ${d.forecast.horizonH} h: entrate ${formatDecimal(d.forecast.inEur, 2)} €, uscite ${formatDecimal(d.forecast.outEur, 2)} €`}>
         {d.schedule.length === 0 ? <EmptyState title="Nessuna scadenza" message="Nessun credito verso clienti né debito verso fornitori aperto." /> :
           <DataTable caption="Scadenziario" rowId={(r) => r.id} rows={d.schedule} columns={[
@@ -209,6 +216,7 @@ export function BalancePage() {
         { id: 'season', label: 'Periodo', value: season, options: [{ value: 'current', label: 'Annata in corso' }, ...s.seasons.filter((x) => x.closed).map((x) => ({ value: String(x.seasonNo), label: `Annata ${x.seasonNo} (chiusa)` }))] },
         { id: 'account', label: 'Conto', value: account, options: ACCOUNTS.map(([v, lab]) => ({ value: v, label: lab })) }]} />
       {s.baseline === 'cumulative_missing_history' ? <Banner tone="warning">Annate precedenti chiuse prima della contabilità d’annata: il conto economico e i flussi sono cumulati dall’avvio dell’azienda.</Banner> : null}
+      <div className="oe-grid oe-grid--2"><Card title="Composizione dell’attivo"><FinanceBars items={[{label:'Liquidità',value:a.liquidity},{label:'Crediti',value:a.receivables},{label:'Scorte e colture',value:a.inventory},{label:'Depositi',value:a.deposits},{label:'Immobilizzazioni lorde',value:a.fixedGross},{label:'Fondi ammortamento',value:neg(a.accumulatedDepreciation)},{label:'Altre attività',value:a.other}]}/><small>Valori contabili, non stime di mercato. Barre su scala comune.</small></Card><Card title="Risultato economico del periodo"><FinanceBars items={[{label:'Ricavi operativi',value:is.operatingRevenue},{label:'Margine lordo',value:is.grossMargin},{label:'EBITDA',value:is.ebitda},{label:'EBIT',value:is.ebit},{label:'Risultato netto',value:is.netResult}]}/><small>Annata selezionata; valori cumulati se manca lo storico iniziale.</small></Card></div>
       {!s.balanceSheet.balanced ? <Banner tone="danger">Stato patrimoniale non in quadratura: differenza <Money value={s.balanceSheet.difference} />.</Banner> : null}
       <div className="oe-grid oe-grid--2">
         <Card title="Stato patrimoniale — attivo">
@@ -240,10 +248,10 @@ export function BalancePage() {
         </Card>
       </div>
       <NrvCard />
-      <Card title="Indicatori economici e finanziari">
+      <Card title="Indicatori economici e finanziari"><div className="oe-trade-grid">{[...s.indicators.economic,...s.indicators.financial].map(i=><article className="oe-trade-card" key={i.key}><h3>{i.label}</h3><strong className="oe-trade-price">{indValue(i)}</strong><small>{i.value===null?i.reason??'Non disponibile':i.formula}</small></article>)}</div><details><summary>Definizioni e tabella tecnica</summary>
         <DataTable caption="Indicatori" rowId={(i) => i.key} rows={[...s.indicators.economic, ...s.indicators.financial]} columns={[
           { key: 'l', header: 'Indicatore', render: (i) => i.label }, { key: 'v', header: 'Valore', align: 'right', render: indValue }, { key: 'f', header: 'Definizione', render: (i) => i.formula }]} />
-        <p className="oe-meta">Indicatori contabili senza giudizio; il rating usa la propria formula (P0-21, Finanza). Liquidità disponibile: {s.availableCashBasis}.</p>
+        </details><p className="oe-meta">Indicatori contabili senza giudizio; il rating usa la propria formula (P0-21, Finanza). Liquidità disponibile: {s.availableCashBasis}.</p>
       </Card>
       <Card title="Storico contabile">
         {led.error && !led.data ? <ErrorState message={led.error.message} onRetry={led.reload} /> : !led.data ? <LoadingState label="Carico i movimenti" /> : led.data.total === 0 ? <EmptyState title="Nessun movimento" message="Nessuna registrazione per il filtro scelto." /> : <>
@@ -297,6 +305,7 @@ export function ForecastPage() {
         <p>Concesso <Money value={f.revolving.grantedEur} /> · utilizzato <Money value={f.revolving.usedEur} /> · disponibile <Money value={f.revolving.availableEur} /> · saturazione {f.revolving.saturation === null ? 'n.d.' : `${formatDecimal((f.revolving.saturation * 100).toFixed(1))}%`}</p>
         <LockedAction label="Richiesta di fido" kind="parameter" reason={f.revolving.reason} />
       </Card>
+      <Card title="Saldo previsto dopo ogni movimento"><FinanceBars items={[{label:'Saldo iniziale',value:f.openingEur},...f.timeline.map((r,i)=>({label:`${i+1}. ${formatDateTimeUtc(r.at)} · ${r.label}`,value:r.balanceEur})),{label:'Saldo finale previsto',value:f.closingEur}]}/><small>Solo flussi contrattuali del server; non una previsione di vendite future.</small></Card>
       <Card title="Flussi contrattuali">
         {f.timeline.length === 0 ? <EmptyState title="Nessun flusso nella finestra" message="Nessun credito, debito, rata o imposta con scadenza nelle prossime ore." /> :
           <DataTable caption="Flussi" rowId={(r) => r.at + r.label + r.amountEur} rows={f.timeline} columns={[
