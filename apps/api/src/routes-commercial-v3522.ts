@@ -11,21 +11,25 @@ import type { IndustryRouteDeps } from './routes-industry-v3522';
 const Price = z.string().regex(/^\d+(\.\d{1,4})?$/);
 export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteDeps & { worldId: string }) {
   const { pool, clock, worldId } = d;
-  app.get('/api/v1/commercial/overview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.commercialOverview(pool, worldId, companyId); });
+  app.get('/api/v1/commercial/overview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.commercialOverview(pool, worldId, companyId,clock.now()); });
   app.get<{ Querystring: { product?: string; onlyReal?: string } }>('/api/v1/commercial/catalog', async (req) => {
     const { companyId } = await d.requireOnboarded(req);
     const product = req.query.product === 'oil' || req.query.product === 'table' ? req.query.product : undefined;
     return v3522.catalogView(pool, worldId, companyId, { ...(product ? { product } : {}), onlyReal: req.query.onlyReal === '1' }, clock.now());
   });
-  const ItemBody = z.object({ referenceKey: z.string().min(5).max(120), status: z.enum(['active', 'inactive']), unitPriceEur: Price, channels: z.array(z.string().min(2).max(30)).min(1).max(10), expectedVersion: z.number().int().min(1).optional() });
+  const ItemBody = z.object({ referenceKey: z.string().min(5).max(120), status: z.enum(['active', 'inactive']), unitPriceEur: Price, horecaPriceEur: Price.optional(), distributorPriceEur: Price.optional(), channels: z.array(z.string().min(2).max(30)).min(1).max(10), expectedVersion: z.number().int().min(1).optional(), b2bReadyFrom: z.string().datetime({offset:true}).nullable().optional() });
   app.post('/api/v1/commercial/catalog/items', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req);
     const b = ItemBody.parse(req.body);
-    const r = await v3522.upsertCatalogItem(pool, { worldId, companyId, request: { referenceKey: b.referenceKey, status: b.status, unitPriceEur: b.unitPriceEur, channels: b.channels, ...(b.expectedVersion !== undefined ? { expectedVersion: b.expectedVersion } : {}) }, now: clock.now() });
+    const r = await v3522.upsertCatalogItem(pool, { worldId, companyId, request: { referenceKey: b.referenceKey, status: b.status, unitPriceEur: b.unitPriceEur, ...(b.horecaPriceEur !== undefined ? {horecaPriceEur:b.horecaPriceEur}:{}), ...(b.distributorPriceEur !== undefined ? {distributorPriceEur:b.distributorPriceEur}:{}), channels: b.channels, ...(b.b2bReadyFrom !== undefined ? { b2bReadyFrom: b.b2bReadyFrom } : {}), ...(b.expectedVersion !== undefined ? { expectedVersion: b.expectedVersion } : {}) }, now: clock.now() });
     return reply.code(r.created ? 201 : 200).send(r);
   });
   const CampBody = z.object({ kind: z.enum(['social', 'search']), budgetEur: z.number().min(0).max(1e8), district: z.string().min(3).max(40), geoIndex: z.number().int().min(0).max(20) });
-  app.post('/api/v1/commercial/campaigns/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.campaignPlan(pool, worldId, companyId, CampBody.parse(req.body)); });
+  app.post('/api/v1/commercial/campaigns/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.campaignPlan(pool, worldId, companyId, CampBody.parse(req.body),clock.now()); });
+  const MarketingBody = z.object({kind:z.enum(['awareness','visual_identity','design_packaging','rebrand']),budgetEur:z.number().min(0).max(1e8)});
+  app.get('/api/v1/commercial/retail-marketing',async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.retailMarketingView(pool,worldId,companyId,clock.now());});
+  app.post('/api/v1/commercial/retail-marketing/preview',async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.retailMarketingInvestment(pool,{worldId,companyId,...MarketingBody.parse(req.body),now:clock.now(),commit:false,idempotencyKey:'preview'});});
+  app.post('/api/v1/commercial/retail-marketing',async req=>{const {companyId}=await d.requireOnboarded(req);const b=MarketingBody.extend({expectedSpendEur:z.string().regex(/^\d+\.\d{2}$/),expectedPointsAfter:z.number().min(0).max(100)}).parse(req.body);return v3522.retailMarketingInvestment(pool,{worldId,companyId,...b,now:clock.now(),commit:true,idempotencyKey:d.idem(req)});});
   // ---------------------------------------------------------------------------------------------- M12-B04 acquisizione B2B
   const LeadBody = z.object({ district: z.string().min(3).max(40), budgetEur: z.number().min(0).max(1e8) });
   app.post('/api/v1/commercial/campaigns/leads/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); const b = LeadBody.parse(req.body); return v3522.leadCampaignPreview(pool, worldId, companyId, { ...b, now: clock.now() }); });
@@ -52,6 +56,8 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   app.get('/api/v1/commercial/agents/b09', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.agentsView(pool, worldId, companyId, clock.now()); });
   app.post('/api/v1/commercial/agents/hire/preview', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.hireAgent(pool, { worldId, companyId, ...AgentHire.parse(req.body), idempotencyKey: 'preview', now: clock.now(), commit: false }); });
   app.post('/api/v1/commercial/agents/hire', async (req, reply) => { const { companyId } = await d.requireOnboarded(req); const r = await v3522.hireAgent(pool, { worldId, companyId, ...AgentHire.parse(req.body), idempotencyKey: d.idem(req), now: clock.now(), commit: true }); return reply.code('created' in r && r.created === false ? 200 : 201).send(r); });
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/agents/:id/followup', async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.setAgentFollowup(pool,{worldId,companyId,agentId:z.string().uuid().parse(req.params.id),pct:z.object({pct:z.number().int().min(0).max(100)}).parse(req.body).pct});});
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/crm/:id/ko', async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.markLeadKo(pool,{worldId,companyId,entryId:z.string().uuid().parse(req.params.id)});});
   app.post<{ Params: { id: string } }>('/api/v1/commercial/agents/:id/dismiss', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.dismissAgent(pool, { worldId, companyId, agentId: z.string().uuid().parse(req.params.id), now: clock.now() }); });
   const FairReg = z.object({ fair: z.string().min(2).max(60), stand: z.number().int().min(1).max(4), category: z.enum(['oil', 'table']).nullable().optional() });
   app.get('/api/v1/commercial/fairs/b09', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.fairsB09View(pool, worldId, companyId, clock.now()); });
@@ -87,10 +93,10 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
     });
   }
   // Patch 7 D: pianificazione HoReCa, preventivo senza effetti e autorizzazione esplicita.
-  const ProductionBody = z.object({ siteId: Id, units: z.number().int().min(1).max(10_000_000) });
+  const ProductionBody = z.object({ lineNo:z.number().int().min(0).max(2).optional(), siteId: Id, units: z.number().int().min(1).max(10_000_000) });
   app.get<{ Params: { id: string } }>('/api/v1/commercial/b2b/orders/:id/production', async req => {
     const { companyId } = await d.requireOnboarded(req);
-    return v3522.orderProductionView(pool, worldId, companyId, Id.parse(req.params.id), clock.now());
+    return v3522.orderProductionView(pool, worldId, companyId, Id.parse(req.params.id), clock.now(),z.coerce.number().int().min(0).max(2).default(0).parse((req.query as {lineNo?:unknown})?.lineNo));
   });
   app.post<{ Params: { id: string } }>('/api/v1/commercial/b2b/orders/:id/production/preview', async req => {
     const { companyId, user } = await d.requireOnboarded(req); const b = ProductionBody.parse(req.body);

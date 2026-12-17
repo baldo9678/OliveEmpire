@@ -88,3 +88,20 @@ export async function districtPoolView(q: Queryable, w: WorldV3522, districtId: 
       WHERE c.world_id = $1 AND c.district_id = $2 AND c.origin = 'world_seed' GROUP BY 1, 2 ORDER BY 1, 2`, [w.id, districtId, season]);
   return { season, generated: rows.length > 0, rows: rows.map((r) => ({ type: r.t, size: r.s, customers: Number(r.n), oilL: money(D(r.oil)), tableKg: money(D(r.tab)), oilLeftL: money(D(r.oil_left)), tableLeftKg: money(D(r.tab_left)) })) };
 }
+
+/** Global, finite refill only when a company has exhausted the segment; one batch/annata/district/type for all companies. */
+export async function refreshAudience(tx:Tx,w:WorldV3522,companyId:string,districts:string[],types:string[],at:Date):Promise<void>{
+ const season=seasonPosition(w.clock,w.epoch,at).season;const pool=w.reg.param<Record<string,number>>('commercial.pool_per_district');
+ for(const district of [...districts].sort()){await ensureDistrictPool(tx,w,district,at);for(const type of [...types].sort()){
+  const n=pool[type]??0;if(type==='Privato'||n<=0)continue;
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`audience:${w.id}:${district}:${type}`]);
+  if(await maybeOne(tx,`SELECT 1 FROM com_customers c WHERE c.world_id=$1 AND c.district_id=$2 AND c.customer_type=$3 AND c.origin='world_seed' AND NOT EXISTS(SELECT 1 FROM com_crm_entries e WHERE e.company_id=$4 AND e.customer_id=c.id) LIMIT 1`,[w.id,district,type,companyId]))continue;
+  const add=Math.max(1,Math.floor(n*0.1));
+  if(!await maybeOne(tx,`INSERT INTO com_audience_refresh(world_id,district_id,customer_type,season_no,added) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING added`,[w.id,district,type,season,add]))continue;
+  const seed=(await one<{seed:string}>(tx,'SELECT seed FROM worlds WHERE id=$1',[w.id])).seed;
+  const counts=sizeCounts(w.reg,type,add);const sizes=assignSizes(seed,`${district}:refresh:${season}`,type,counts,uniform);
+  const next=await one<{n:number}>(tx,`SELECT coalesce(max(ordinal),-1)+1 AS n FROM com_customers WHERE world_id=$1 AND district_id=$2 AND customer_type=$3 AND origin='world_seed'`,[w.id,district,type]);
+  for(const [idx,size] of sizes.entries()){const needs=customerNeeds(w.reg,type,size);await tx.query(`INSERT INTO com_customers(world_id,district_id,customer_type,size_class,oil_l_annata,table_kg_annata,origin,ordinal,headcount,created_at) VALUES ($1,$2,$3,$4,$5,$6,'world_seed',$7,1,$8)`,[w.id,district,type,size,needs.oilL,needs.tableKg,next.n+idx,at]);}
+  await tx.query('UPDATE com_district_pools SET customers=customers+$3 WHERE world_id=$1 AND district_id=$2',[w.id,district,sizes.length]);
+ }}
+}

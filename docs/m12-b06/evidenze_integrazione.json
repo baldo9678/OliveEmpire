@@ -1,6 +1,6 @@
 {
  "generatedBy": "tests/integration/m12-b06.test.ts",
- "balance": "3.5.22.16",
+ "balance": "3.5.22.17",
  "scenario": "b05_v1",
  "n3": {
   "quotesRepeated": 5,
@@ -30,7 +30,7 @@
    "blocked": null,
    "tanks": [
     {
-     "locationId": "058b69a1-9aea-4174-b9da-b0d9127d6b37",
+     "locationId": "4cec80be-86b0-46c1-8059-18c81e85bebe",
      "kg": 1500
     }
    ],
@@ -195,8 +195,8 @@
  },
  "nrv": {
   "adjustment": {
-   "id": "e66445c1-ecc3-4fa0-b820-2de8a0283581",
-   "lotId": "34f577ba-9922-4ad1-a994-a00fa4f87a26",
+   "id": "2f662ac4-af03-4918-afe6-6610c84590d8",
+   "lotId": "c69a4e00-0022-4407-a832-eb5fa834bd55",
    "season": 3,
    "kind": "writedown",
    "kindLabel": "svalutazione",

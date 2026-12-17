@@ -1,3 +1,5 @@
+import { commercialV11C } from './commercial-policy';
+import { retailBrandFactor } from './retail-marketing';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { crefFor, eventSpec, packFormat, retailDemandMultiplier, retailLevels, seasonPosition } from '@olive/simulation/v3522';
@@ -59,6 +61,7 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
   const district = (await one<{ d: string }>(tx, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
   const tickH = w.reg.param<number>('clock.market_update_h'); const seasonH = w.reg.param<number>('clock.season_real_h');
   const pos = seasonPosition(w.clock, w.epoch, at);
+  if(commercialV11C(w)&&pos.season<2)return {orders:0};
   const ticksLeft = Math.max(1, Math.ceil((pos.endsAt.getTime() - at.getTime()) / (tickH * H)));
   const prices = await many<{ reference_key: string; ecom_price_eur: string; ecom_carry: string }>(tx, `SELECT reference_key, ecom_price_eur::text, ecom_carry::text FROM com_retail_prices WHERE center_id = $1 AND ecom_active AND ecom_price_eur IS NOT NULL ORDER BY reference_key FOR UPDATE`, [c.id]);
   const stock = new Map((await many<{ ref: string; q: string }>(tx, `SELECT attributes->>'reference' AS ref, sum(quantity - reserved_quantity)::text AS q FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 AND (expires_at IS NULL OR expires_at > $2) GROUP BY 1`, [c.location_id, at])).map((r) => [r.ref, Number(r.q)]));
@@ -70,6 +73,7 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
     .reduce((a, r) => a + r.units / (packFormat(w.reg, r.reference_key.split('|')[4]!)?.unita_pallet || 1), 0);
   let capPe = Math.max(0, lv.throughputPalletAnnata * tickH / seasonH - usedPe);
   const left = { oil: await acquiredPrivateLeft(tx, w, c.company_id, district, 'oil', at, 'ecommerce'), table: await acquiredPrivateLeft(tx, w, c.company_id, district, 'table', at, 'ecommerce') };
+  const brandFactor=await retailBrandFactor(tx,w,c.company_id,at);
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
   const aov = await aovOf(tx, w, c.company_id, district, pos.season);
   let orders = 0;
@@ -78,7 +82,7 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
     const f = packFormat(w.reg, p.reference_key.split('|')[4]!)!; const product = p.reference_key.split('|')[3] === 'IM' ? 'oil' as const : 'table' as const;
     const price = Number(p.ecom_price_eur);
     const quota = left[product].reduce((a, x) => a + Number(x.left), 0);
-    const demandUnits = quota / ticksLeft / Math.max(1, byProduct[product]) * retailDemandMultiplier(w.reg, price, ref) / f.netto;
+    const demandUnits = quota / ticksLeft / Math.max(1, byProduct[product]) * retailDemandMultiplier(w.reg, price, ref * brandFactor) / f.netto;
     const basket = Math.max(1, Math.round(aov / price));
     const x = demandUnits / basket + Number(p.ecom_carry);
     let n = Math.floor(x + 1e-9);

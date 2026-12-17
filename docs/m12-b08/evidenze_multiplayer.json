@@ -1,14 +1,14 @@
 {
  "generatedBy": "tests/integration/m12-b08-multiplayer.test.ts",
- "balance": "3.5.22.16",
+ "balance": "3.5.22.17",
  "scenario": "b07_v1",
  "horecaOffers": {
   "A": 19,
-  "B": 26,
-  "C": 26
+  "B": 21,
+  "C": 28
  },
- "horecaSharedCustomers": 2,
- "horecaConservationRows": 135,
+ "horecaSharedCustomers": 8,
+ "horecaConservationRows": 126,
  "gdoTender": [
   {
    "company": "B",

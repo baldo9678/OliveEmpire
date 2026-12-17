@@ -17,20 +17,21 @@ const AG_STATE: Record<string, 'running' | 'completed' | 'locked'> = { active: '
 const AG_LABEL: Record<string, string> = { active: 'in servizio', notice: 'in recesso (fine periodo)', ended: 'concluso' };
 
 interface AgType { type: string; fixed_eur_annate: number; commission: number; prospects_annate: number; conversion: number; segment: string; customerTypes: string[]; scope: string; expectedConversion: number; blocked: string | null }
-interface Agent { id: string; type: string; homeDistrict: string; category: string | null; status: string; fixedEur: string; commission: number; prospectsAnnata: number; periodNo: number; periodEndsAt: string; endReason: string | null;
+interface Agent { followupPct?:number; id: string; type: string; homeDistrict: string; category: string | null; status: string; fixedEur: string; commission: number; prospectsAnnata: number; periodNo: number; periodEndsAt: string; endReason: string | null;
   coverage: { districts: string[]; note: string | null }; prospects: Record<string, number>; commissionsEur: string }
-interface AgentsV { active: boolean; reputation: number; activeDistricts: string[]; crm: { clients: number; prospects: number; usedClients: number; usedProspects: number; freeClients: number; freeProspects: number }; types: AgType[]; agents: Agent[]; rules: string[] }
+interface AgentsV { active: boolean; industrialActive?:boolean; reputation: number; activeDistricts: string[]; crm: { clients: number; prospects: number; usedClients: number; usedProspects: number; freeClients: number; freeProspects: number }; types: AgType[]; agents: Agent[]; rules: string[] }
 interface HirePv { preview: { fixedEur: string; coverage: { districts: string[]; note: string | null }; prospectsAnnata: number; conversion: number; blocked: string[] } }
 
 export function AgentsB09Card() {
   const a = useApi<AgentsV>('/commercial/agents/b09'); const { refresh } = useSession();
   const [type, setType] = useState(''); const [home, setHome] = useState(''); const [cat, setCat] = useState<'oil' | 'table'>('oil');
+  const [industrial,setIndustrial]=useState(false);
   const [pv, setPv] = useState<HirePv | null>(null); const [msg, setMsg] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null); const [busy, setBusy] = useState(false);
   const k = useRef(`agent-${crypto.randomUUID()}`);
   const d = a.data; if (!d || !d.active) return null;
   const t = type || d.types.find((x) => !x.blocked)?.type || ''; const h = home || d.activeDistricts[0] || '';
   const sel = d.types.find((x) => x.type === t); const gdo = sel?.segment === 'gdo_pl';
-  const body = () => ({ type: t, homeDistrict: h, category: gdo ? cat : null });
+  const body = () => ({ type: t, homeDistrict: h, category: gdo ? cat : d.industrialActive&&sel?.segment==='horeca_dist'&&industrial?'table':null });
   async function run<T>(f: () => Promise<T>, ok: string) { setBusy(true); setMsg(null); try { await f(); setMsg({ tone: 'info', text: ok }); setPv(null); k.current = `agent-${crypto.randomUUID()}`; a.reload(); void refresh(); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Operazione non riuscita') }); } finally { setBusy(false); } }
   return (
     <Card title="Agenti in servizio (N11-A)">
@@ -42,11 +43,13 @@ export function AgentsB09Card() {
         { key: 'p', header: 'Periodo', render: (x) => `n. ${x.periodNo}, fine ${when(x.periodEndsAt)}` },
         { key: 'r', header: 'Prospect (clienti / persi / CRM pieno)', align: 'right', render: (x) => `${fmt(x.prospects.client ?? 0)} / ${fmt(x.prospects.lost ?? 0)} / ${fmt(x.prospects.skipped_crm ?? 0)}` },
         { key: 'm', header: 'Commissioni', align: 'right', render: (x) => <Money value={x.commissionsEur} /> },
+        {key:'fu',header:'Follow-up %',render:x=>x.status==='ended'?'—':<select aria-label="Percentuale follow-up" value={x.followupPct??50} disabled={busy} onChange={e=>void run(()=>post(`/commercial/agents/${x.id}/followup`,{pct:Number(e.target.value)}),'Allocazione aggiornata')}>{Array.from(new Set([0,10,20,30,40,50,60,70,80,90,100,x.followupPct??50])).sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n}%</option>)}</select>},
         { key: 'a', header: 'Azioni', render: (x) => (x.status === 'active' ? <Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void run(() => post(`/commercial/agents/${x.id}/dismiss`, {}), 'Recesso registrato: efficace alla fine del periodo, nessun rimborso del fisso.')}>Recedi</Button> : '—') }]} />
         : <EmptyState title="Nessun agente" kind="no_data" message="Gli agenti operano solo nei distretti con sede attiva." />}
       <div className="oe-row">
         <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Tipo<select aria-label="Tipo di agente" style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setType(e.target.value); setPv(null); }}>{d.types.map((x) => <option key={x.type} value={x.type} disabled={!!x.blocked}>{`${x.type} · ${fmt(x.fixed_eur_annate)} €/annata${x.blocked ? ' (bloccato)' : ''}`}</option>)}</select></label>
         <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Distretto di riferimento<select aria-label="Distretto di riferimento" style={{ maxWidth: "100%" }} value={h} onChange={(e) => { setHome(e.target.value); setPv(null); }}>{d.activeDistricts.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        {d.industrialActive&&sel?.segment==='horeca_dist'?<label className="oe-field">Pubblico<select value={industrial?'industrial':'mixed'} onChange={e=>{setIndustrial(e.target.value==='industrial');setPv(null);}}><option value="mixed">HoReCa e industriali</option><option value="industrial">Solo grossisti e distributori (fusti e confezionati)</option></select></label>:null}
         {gdo ? <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Categoria<select aria-label="Categoria delle gare" style={{ maxWidth: "100%" }} value={cat} onChange={(e) => { setCat(e.target.value as 'oil' | 'table'); setPv(null); }}><option value="oil">Olio</option><option value="table">Olive da mensa</option></select></label> : null}
       </div>
       {sel ? <p className="oe-meta">{sel.customerTypes.join(', ') || 'esteri'} · commissione {pct(sel.commission)} sull’incassato · {fmt(sel.prospects_annate)} prospect per annata · conversione attesa {pct(sel.expectedConversion)}</p> : null}
@@ -124,7 +127,7 @@ export function DistributorsCard() {
         { key: 'c', header: 'Commissione', align: 'right', render: (x) => (x.commission === null ? '—' : pct(x.commission)) }]} />
       <p className="oe-meta">{d.referencePrice}</p>
       {d.crm.length ? <p className="oe-meta">Nel tuo CRM: {d.crm.map((x) => `${x.type} ${x.stage} ${x.n}`).join(' · ')}</p> : null}
-      <LockedAction label="Ordini dei distributori" kind="parameter" reason={d.orders.reason} />
+      {d.orders.active?<p>{d.orders.reason}</p>:<LockedAction label="Ordini dei distributori" kind="parameter" reason={d.orders.reason} />}
       <p className="oe-meta">Mancano: {d.missing.join('; ')}.</p>
       {d.generalRules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
     </Card>

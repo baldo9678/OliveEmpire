@@ -97,7 +97,7 @@ export function EcommerceCard({ centerId, stockRefs }: { centerId: string; stock
 
 // ----------------------------------------------------------------------------------------------- N9
 interface Bid { reference_key: string; unit_price_eur: string; units_per_delivery: number; eligible: boolean | null; reasons: string[] | null; score: string | null }
-interface Gdo { active: boolean; districts: string[]; now: string;
+interface Gdo { active: boolean; reorganized?:boolean; nationalAgent?:boolean; districts: string[]; now: string;
   tenders: Array<{ id: string; district: string; channel: string; category: string; annualNeed: number; tier: string; minReputation: number; durationAnnate: number; opensAt: string; closesAt: string; status: string; myBid: Bid | null }>;
   contracts: Array<{ id: string; channel: string; referenceKey: string; unitPriceEur: string; unitsPerDelivery: number; palletsPerDelivery: number; durationAnnate: number; startsAt: string; endsAt: string; status: string; failures: number; terminatedReason: string | null;
     deliveries: Array<{ seq: number; opensAt: string; deadlineAt: string; failAt: string; status: string; orderStatus: string | null; penaltyEur: string | null; satisfaction: number | null; receivable: { amountEur: string; dueAt: string; status: string } | null }> }>; rules: string[] }
@@ -126,11 +126,11 @@ function RiskBlock({ r, confirmed, onConfirm }: { r: Risk; confirmed: boolean; o
     </div>
   );
 }
-interface LeadPv { plan: { contacts: number; spendEur: string; conversion: number; expectedTenders: number; candidates: number; blocked: string | null } }
 const TSTATUS: Record<string, string> = { open: 'aperta', awarded: 'aggiudicata', void: 'deserta' };
 const KSTATUS: Record<string, string> = { active: 'attivo', terminated: 'risolto', expired: 'scaduto', renewed: 'rinnovato' };
 const DSTATUS: Record<string, string> = { scheduled: 'programmata', open: 'in corso', delivered: 'consegnata', failed: 'fallita', cancelled: 'annullata' };
 interface CatRef { key: string; oil: boolean; allowedChannels: Array<{ id: string }>; stock: { freeUnits: number; bestQ: number } | null }
+interface LeadPv { plan: { contacts: number; spendEur: string; conversion: number; expectedTenders: number; candidates: number; blocked: string | null } }
 export function GdoPanel() {
   const g = useApi<Gdo>('/commercial/gdo');
   const cat = useApi<{ references: CatRef[] }>('/commercial/catalog?onlyReal=1');
@@ -146,11 +146,12 @@ export function GdoPanel() {
   if (!d.active) return <Card title="GDO e private label"><LockedAction label="Gare e contratti GDO/PL" kind="parameter" reason="Attivi solo nei mondi sandbox con scenario b07_v1 (N9 sperimentale)." /></Card>;
   const dis = busy ? { disabledReason: 'Operazione in corso' } : {};
   const district = lead.district || d.districts[0] || '';
-  async function act(id: string, fn: () => Promise<unknown>, ok: string) { setBusy(true); setMsg(null); try { await fn(); keys.current.delete(id); setMsg({ tone: 'info', text: ok }); g.reload(); await refresh(); } catch (x) { setMsg({ tone: 'warning', text: msgOf(x, 'Operazione non riuscita') }); } finally { setBusy(false); } }
   const leadBody = () => ({ district, customerType: lead.customerType, category: lead.category, budgetEur: Number(lead.budgetEur) });
+  async function act(id: string, fn: () => Promise<unknown>, ok: string) { setBusy(true); setMsg(null); try { await fn(); keys.current.delete(id); setMsg({ tone: 'info', text: ok }); g.reload(); await refresh(); } catch (x) { setMsg({ tone: 'warning', text: msgOf(x, 'Operazione non riuscita') }); } finally { setBusy(false); } }
   return (
     <Card title="GDO e private label: gare, contratti, consegne">
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      {d.reorganized ? <Banner tone={d.nationalAgent?"info":"warning"}>Acquisisci gare tramite agenti nazionali e fiere Private Label. {d.nationalAgent?"Agente nazionale in servizio.":"Serve un agente nazionale in servizio per presentare offerte."}</Banner> : <>
       <h3>Campagna lead GDO/PL</h3>
       {d.districts.length ? <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <label className="oe-field">Distretto<select aria-label="Distretto lead GDO" value={district} onChange={(e) => { setLead({ ...lead, district: e.target.value }); setLpv(null); }}>{d.districts.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
@@ -161,7 +162,8 @@ export function GdoPanel() {
       </div> : <EmptyState title="Nessuna sede attiva" kind="no_data" message="Le gare sono aperte solo alle aziende con sede nel distretto del cliente." />}
       {lpv ? <div className="oe-stack"><p>{lpv.contacts} contatti su {lpv.candidates} clienti liberi, spesa <Money value={lpv.spendEur} />, conversione {fmt(lpv.conversion * 100)}% per contatto, gare attese {formatDecimal(String(lpv.expectedTenders))}.</p>
         {lpv.blocked ? <Banner tone="warning">{lpv.blocked}</Banner> : <Button onClick={() => void act('lead', () => post('/commercial/gdo/leads', leadBody(), { 'Idempotency-Key': k('lead') }), 'Campagna registrata: le gare aperte compaiono qui sotto.')} {...dis}>Avvia campagna</Button>}</div> : null}
-      <DataTable caption="Gare nei distretti delle tue sedi" rows={d.tenders} rowId={(t) => t.id} emptyMessage="Nessuna gara: una campagna lead convertita apre una gara di 48 h" columns={[
+      </>}
+      <DataTable caption="Gare nei distretti delle tue sedi" rows={d.tenders} rowId={(t) => t.id} emptyMessage="Nessuna gara: usa agenti nazionali e fiere di settore" columns={[
         { key: 'c', header: 'Cliente', render: (t) => `${t.channel === 'GDO' ? 'GDO' : 'Private label'} · ${t.district} · fascia ${t.tier}` },
         { key: 'n', header: 'Fabbisogno annuo', align: 'right', render: (t) => `${fmt(Number(t.annualNeed))} ${t.category === 'oil' ? 'L' : 'kg'}` },
         { key: 'r', header: 'Requisiti', render: (t) => `reputazione ≥ ${fmt(Number(t.minReputation))}, durata ${t.durationAnnate} annat${t.durationAnnate === 1 ? 'a' : 'e'}` },

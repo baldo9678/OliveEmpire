@@ -35,6 +35,8 @@ import { consumeSupply, supplyPrice, supplyState } from './alpha-npc-supply';
 import { inventoryOutflowCents } from './agri-ops';
 import { consumeReservedLot, reserveLot } from './reservations';
 import { repayFromCollection } from './revolving';
+import { npcLiquidationActive } from './npc-liquidation-curve';
+import { lockNpcLiquidationCompany, npcSemiCompanyView, npcSemiDistrictView, npcSemiSaleState, assertNpcSemiQuantity, npcSemiSalePrice, npcSemiQuotaKg, consumeNpcSemiDemand } from './npc-liquidation';
 import type pg from 'pg';
 
 const REVENUE: Record<AlphaNpcProduct, string> = { fresh_oil: '4000', fresh_table: '4000', bulk_oil: '4100', table_semi: '4100', lampante_nf: '4100' };
@@ -212,6 +214,7 @@ export async function npcSell(pool: pg.Pool, i: NpcSellInput) { return withTx(po
 async function npcSellTx(tx: Tx, i: NpcSellInput) {
   {
     const params = await alphaMarketParams(tx, i.worldId); const w = await loadWorldV3522(tx, i.worldId);
+    if (npcLiquidationActive(params.scenario)) await lockNpcLiquidationCompany(tx, i.worldId, i.companyId);
     if (i.commit) { const prev = await maybeOne<{ lot_id: string; goods_eur: string }>(tx, `SELECT lot_id, goods_eur::text FROM alpha_npc_trades WHERE company_id = $1 AND idempotency_key = $2`, [i.companyId, i.idempotencyKey]); if (prev) return { replay: true, lotId: prev.lot_id, goodsEur: prev.goods_eur }; }
     if (!(i.quantity > 0) || !Number.isFinite(i.quantity)) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');
     const l = await maybeOne<SellLot>(tx, `SELECT l.id, l.company_id, l.world_id, l.product_code, l.category_code, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at, l.produced_at, l.decay_per_hour::text, l.cultivar_code, l.status::text, l.attributes,
@@ -262,14 +265,19 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
     if (i.quantity > free + 1e-9) throw blockedError('INSUFFICIENT_QUANTITY', `Disponibile ${n(free)}`);
     if (!pBase) throw blockedError('NO_REFERENCE_PRICE', `Nessun prezzo di riferimento per ${product} ${l.cultivar_code}`);
     const season = seasonOf(w, i.now).season;
-    const dp = await demandPool(tx, w, params, l.district, product, season, i.now);
+    const residualMarket = product === 'table_semi' && npcLiquidationActive(params.scenario);
+    // A standalone quote must not initialize or consume any new industrial demand.
+    if (residualMarket && !i.commit) await tx.query('SAVEPOINT npc_liquidation_quote');
+    const liquidation = residualMarket ? await npcSemiSaleState(tx,w,i.companyId,l.district,season,i.now) : null;
+    if (liquidation) assertNpcSemiQuantity(liquidation,i.quantity);
+    const dp = liquidation ? { d0:liquidation.district.capKg, remaining:liquidation.district.remainingKg, key:'table_semi' } : await demandPool(tx, w, params, l.district, product, season, i.now);
     if (i.quantity > dp.remaining + 1e-9) throw blockedError('NPC_DEMAND_EXHAUSTED', `Domanda NPC residua ${n(dp.remaining)} ${product === 'bulk_oil' || product === 'lampante_nf' ? 'L' : 'kg'}`);
-    const curve = npcDemandTotal(w.reg, segment ?? product, pBase, dp.d0, dp.remaining, i.quantity);
+    const curve = liquidation ? npcSemiSalePrice(pBase,liquidation.company.soldKg,i.quantity) : npcDemandTotal(w.reg, segment ?? product, pBase, dp.d0, dp.remaining, i.quantity);
     // DEC-255: bid NPC dello sfuso scontato di `bulkBidDiscount` (sperimentale), dopo la curva e la guardia, una sola volta
     const goods = product === 'bulk_oil' && Number(params.bulkBidDiscount ?? 0) > 0 ? curve.times(1 - Number(params.bulkBidDiscount)).toDecimalPlaces(2) : curve;
     if (!goods.gt(0)) throw blockedError('QUANTITY_TOO_SMALL', 'Quantità troppo piccola: incasso inferiore a un centesimo');
-    const quote = { product, segment: segment ?? ALPHA_SEGMENT[product], priceDetail: detail, cultivar: l.cultivar_code, quantity: i.quantity, unit: product === 'bulk_oil' || product === 'lampante_nf' ? 'l' : 'kg', quality: quality === undefined ? null : Math.round(quality * 100) / 100, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), avgEur: goods.div(i.quantity).toFixed(4), demandD0: dp.d0, demandRemaining: n(dp.remaining), freightEur: '0.00', pickup: 'ritiro presso il venditore', season };
-    if (!i.commit) return { quote };
+    const quote = { product, segment: segment ?? ALPHA_SEGMENT[product], priceDetail: detail, liquidation: liquidation ? { ...liquidation.company, districtRemainingKg: liquidation.district.remainingKg, maxKg: liquidation.maxKg, quotaKg: npcSemiQuotaKg(i.quantity), afterKg: liquidation.company.soldKg+npcSemiQuotaKg(i.quantity) } : null, cultivar: l.cultivar_code, quantity: i.quantity, unit: product === 'bulk_oil' || product === 'lampante_nf' ? 'l' : 'kg', quality: quality === undefined ? null : Math.round(quality * 100) / 100, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), avgEur: goods.div(i.quantity).toFixed(4), demandD0: dp.d0, demandRemaining: n(dp.remaining), freightEur: '0.00', pickup: 'ritiro presso il venditore', season };
+    if (!i.commit) { if (liquidation) await tx.query('ROLLBACK TO SAVEPOINT npc_liquidation_quote'); return { quote }; }
     if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.goodsEur) throw blockedError('QUOTE_CHANGED', `Il totale è cambiato: ${quote.goodsEur} €`);
     const tradeId = (await one<{ id: string }>(tx, 'SELECT gen_random_uuid() AS id')).id; const ev = `alpha-npc-sell:${i.companyId}:${i.idempotencyKey}`;
     await lockOwnCash(tx, i.companyId); // serializza le operazioni contabili dell'azienda prima di misurare magazzino e conti
@@ -284,9 +292,10 @@ async function npcSellTx(tx: Tx, i: NpcSellInput) {
     else if (cogs.lt(0)) await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'cogs', effectiveAt: i.now, description: 'ALPHA — rettifica di arrotondamento del costo del venduto', lines: [{ accountCode: INVENTORY_ACCOUNT, debit: toMoneyString(cogs.neg()) }, { accountCode: COGS, credit: toMoneyString(cogs.neg()) }] });
     if(l.loc_type==='container') {const c=await maybeOne<{id:string}>(tx,`SELECT c.id FROM pkg_containers c JOIN inventory_lots l ON l.location_id=c.location_id WHERE l.id=$1 AND c.company_id=$2`,[l.id,i.companyId]);if(c)await containerEmptied(tx,c.id,i.companyId,i.now,{tradeId});}
     await repayFromCollection(tx, { companyId: i.companyId, collectedEur: goods, ref: `alpha-npc:${tradeId}`, at: i.now });
-    await tx.query(`UPDATE alpha_npc_demand_pools SET remaining = remaining - $5 WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [i.worldId, l.district, dp.key, season, String(i.quantity)]);
+    if (liquidation) await consumeNpcSemiDemand(tx,w,{companyId:i.companyId,district:l.district,cultivar:l.cultivar_code,season,quantity:i.quantity,at:i.now,tradeId},liquidation);
+    else await tx.query(`UPDATE alpha_npc_demand_pools SET remaining = remaining - $5 WHERE world_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [i.worldId, l.district, dp.key, season, String(i.quantity)]);
     await tx.query(`INSERT INTO alpha_npc_trades(id, world_id, company_id, side, product, district_id, season_no, cultivar, lot_id, quantity, unit, pbase_eur, goods_eur, idempotency_key, created_at, detail) VALUES ($1,$2,$3,'sell',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [tradeId, i.worldId, i.companyId, product, l.district, season, l.cultivar_code, l.id, String(i.quantity), quote.unit, pBase.toFixed(6), quote.goodsEur, i.idempotencyKey, i.now, JSON.stringify({ segment: quote.segment, quality: quote.quality, ...detail })]);
+      [tradeId, i.worldId, i.companyId, product, l.district, season, l.cultivar_code, l.id, String(i.quantity), quote.unit, pBase.toFixed(6), quote.goodsEur, i.idempotencyKey, i.now, JSON.stringify({ segment: quote.segment, quality: quote.quality, ...detail, ...(liquidation ? { liquidation:quote.liquidation } : {}) })]);
     return { replay: false, lotId: l.id, goodsEur: quote.goodsEur, cogsEur: toMoneyString(cogs), quote };
   }
 }
@@ -301,8 +310,18 @@ class BatchPreview extends Error { constructor(readonly payload: unknown) { supe
  * lotto. Il preventivo esegue le stesse vendite e annulla la transazione: totale identico al commit (prezzi additivi
  * lungo la domanda). Idempotenza per lotto con chiave derivata; le tranche restano lotti distinti (tracciabilità).
  */
+async function replayLiquidationBatch(q: Queryable, i: NpcSellBatchInput) {
+  if (!i.commit) return null;
+  const rows = await many<{lot_id:string; quantity:string; goods_eur:string; quality:string|null}>(q, `SELECT lot_id,quantity::text,goods_eur::text,detail->>'quality' AS quality FROM alpha_npc_trades
+    WHERE world_id=$1 AND company_id=$2 AND side='sell' AND product='table_semi' AND detail ? 'liquidation'
+    AND left(idempotency_key,length($3::text)+1)=$3::text||':' ORDER BY created_at,lot_id`, [i.worldId,i.companyId,i.idempotencyKey]);
+  if (!rows.length) return null;
+  const sold=rows.reduce((s,r)=>s+Number(r.quantity),0);
+  return {groupKey:i.groupKey??'',product:'table_semi',unit:'kg',requested:i.quantity,sold:n(sold),totalEur:toMoneyString(rows.reduce((s,r)=>s.plus(r.goods_eur),D(0))),lines:rows.map(r=>({lotId:r.lot_id,quantity:Number(r.quantity),quality:Number(r.quality??0),ok:true,goodsEur:r.goods_eur,avgEur:D(r.goods_eur).div(r.quantity).toFixed(4),replay:true}))};
+}
 export async function npcSellBatch(pool: pg.Pool, i: NpcSellBatchInput) {
   if (!(i.quantity > 0) || !Number.isFinite(i.quantity)) throw new DomainError('VALIDATION_ERROR', 'Quantità non valida');
+  const replay = await replayLiquidationBatch(pool,i); if (replay) return replay;
   const view = await npcMarketView(pool, i.worldId, i.companyId, i.now);
   const pick = view.sellable.filter((l) => !l.blocked && (i.lotIds ? i.lotIds.includes(l.lotId) : l.groupKey === i.groupKey));
   if (!pick.length) throw blockedError('NO_LOTS', 'Nessun lotto vendibile nel gruppo selezionato');
@@ -312,6 +331,14 @@ export async function npcSellBatch(pool: pg.Pool, i: NpcSellBatchInput) {
   const available = pick.reduce((s, l) => s + l.freeQty, 0);
   if (i.quantity > available + 1e-9) throw blockedError('INSUFFICIENT_QUANTITY', `Disponibile nel gruppo ${n(available)}`);
   const run = async (tx: Tx) => {
+    const params = await alphaMarketParams(tx,i.worldId);
+    if (npcLiquidationActive(params.scenario)) { await lockNpcLiquidationCompany(tx,i.worldId,i.companyId); const replay=await replayLiquidationBatch(tx,i); if(replay) return replay; }
+    const head=pick[0]!;
+    if (head.product==='table_semi' && head.districtId && npcLiquidationActive(params.scenario)) {
+      const w=await loadWorldV3522(tx,i.worldId); const season=seasonOf(w,i.now).season;
+      // Reject oversized requests before the first lot, not after a partial unauthorized sale.
+      assertNpcSemiQuantity(await npcSemiSaleState(tx,w,i.companyId,head.districtId,season,i.now),i.quantity);
+    }
     let left = i.quantity; const lines: Array<{ lotId: string; quantity: number; quality: number; ok: boolean; goodsEur?: string; avgEur?: string; error?: string; replay?: boolean }> = []; let total = D(0);
     for (const l of pick) {
       if (left <= 1e-9) break;
@@ -370,14 +397,17 @@ export async function npcMarketView(pool: pg.Pool, worldId: string, companyId: s
       groupKey: [product, l.category_code, l.cultivar_code, l.district, l.harvest_season, l.method ?? '', l.semi ?? ''].join('|') };
   }));
   const demand = await many<{ district_id: string; product: string; d0: string; remaining: string; unit: string; basis: string | null }>(pool, `SELECT district_id, product, d0::text, remaining::text, unit, basis FROM alpha_npc_demand_pools WHERE world_id = $1 AND season_no = $2`, [worldId, pos.season]);
+  const liquidation = npcLiquidationActive(params.scenario) ? await npcSemiCompanyView(pool,worldId,companyId,pos.season) : null;
+  const liquidationDistricts = liquidation ? await Promise.all([...new Set([...sites.map(x=>x.district_id),...sellable.filter(x=>x.product==='table_semi').map(x=>x.districtId),...demand.filter(x=>x.product==='table_semi').map(x=>x.district_id)].filter((x):x is string=>!!x))].map(async districtId=>({districtId,...await npcSemiDistrictView(pool,w,districtId,pos.season)}))) : [];
   const trades = await many<{ side: string; product: string; quantity: string; unit: string; goods_eur: string; freight_eur: string; created_at: Date; season_no: number }>(pool, `SELECT side, product, quantity::text, unit, goods_eur::text, freight_eur::text, created_at, season_no FROM alpha_npc_trades WHERE company_id = $1 ORDER BY created_at DESC LIMIT 50`, [companyId]);
   return { experimental: true, params, season: pos.season, offers,
+    liquidation: liquidation ? {...liquidation, districts:liquidationDistricts} : null,
     sellable,
-    demand: demand.map((d) => ({ districtId: d.district_id, product: d.product, d0: Number(d.d0), remaining: Number(d.remaining), unit: d.unit, basis: d.basis })),
+    demand: [...demand.filter(d=>!liquidation || d.product!=='table_semi').map((d) => ({ districtId: d.district_id, product: d.product, d0: Number(d.d0), remaining: Number(d.remaining), unit: d.unit, basis: d.basis })), ...liquidationDistricts.map(d=>({districtId:d.districtId,product:'table_semi',d0:d.capKg,remaining:d.remainingKg,unit:'kg',basis:'industrial_liquidation_5pct'}))],
     trades: trades.map((t) => ({ side: t.side, product: t.product, quantity: Number(t.quantity), unit: t.unit, goodsEur: t.goods_eur, freightEur: t.freight_eur, at: t.created_at.toISOString(), season: t.season_no })),
     rules: ['SPERIMENTALE — solo alpha privata (P0-12 approvato per la sandbox: k, f, m); fuori dal Balance ufficiale.', 'Acquisto: olive fresche solo nella finestra di raccolta, consegna locale con trasporto capitalizzato, prezzo ≥ Pbase e crescente col consumo della riserva.',
-      'Vendita: ritiro presso il venditore, prezzo ≤ Pbase e decrescente col consumo della domanda condivisa del distretto; merce NPC non trasformata non rivendibile.',
-      'Sfuso: ancora seed_bulk_Q90 della cultivar + pass-through, qualità una volta (DEC-242); vergine con segmento vergine; lampante non vendibile. Domanda dello sfuso e dei semilavorati dal potenziale NPC del distretto (λ sperimentale).', 'Riserve e domanda annuali, senza riporto.'] };
+      liquidation ? 'Vendita: ritiro presso il venditore; semilavorati con curva individuale cumulativa, altri prodotti con curva distrettuale. Merce NPC non trasformata non rivendibile.' : 'Vendita: ritiro presso il venditore, prezzo ≤ Pbase e decrescente col consumo della domanda condivisa del distretto; merce NPC non trasformata non rivendibile.',
+      liquidation ? 'Sfuso: ancora seed_bulk_Q90 della cultivar + pass-through, qualità una volta (DEC-242); domanda dello sfuso dal potenziale NPC del distretto (λ sperimentale).' : 'Sfuso: ancora seed_bulk_Q90 della cultivar + pass-through, qualità una volta (DEC-242); vergine con segmento vergine; lampante non vendibile. Domanda dello sfuso e dei semilavorati dal potenziale NPC del distretto (λ sperimentale).', 'Riserve e domanda annuali, senza riporto.', ...(liquidation ? ['Semilavorati da mensa: canale residuale. Tetto 24.000 kg per azienda e annata, cumulativo in tutti i distretti. Prezzo marginale 95% fino a 6 t, poi 85% a 12 t, 65% a 18 t, 40% a 24 t. Domanda anonima fino al 5% del fabbisogno industriale di grossisti e distributori, condivisa fra aziende.'] : [])] };
 }
 
 /** M12-B10: deliberazioni sperimentali attive nel mondo (scenario b10_v1); mondi precedenti invariati. */

@@ -52,6 +52,7 @@ export const EVENT_ORDER_V3522 = {
   AGRI_SLOT_UPDATE: 181,
   MARKET_PRICE_UPDATE: 185,
   B2B_ARRIVAL: 184,
+  B2B_OFFER_EXPIRE: 183, // Alpha 11D: expire unanswered offers before new draws
   B2B_SHIP_CHECK: 185, // M12-B07-B (N10): verifica del fallimento 48 h dopo la scadenza di spedizione
   GDO_DELIVERY_DUE: 186, // M12-B07-B (N9): apertura del periodo di consegna contrattuale
   GDO_DELIVERY_CHECK: 187, // M12-B07-B (N9): verifica della consegna contrattuale

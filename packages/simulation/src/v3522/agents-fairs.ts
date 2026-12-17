@@ -7,7 +7,8 @@ import type { BalanceRegistry } from '@olive/balance/v3522';
 export const AGENT_HORECA_DIST = ['Ristorante', 'Bar', 'Hotel', 'Distributore'] as const;
 export const AGENT_GDO_PL = ['GDO', 'Private label'] as const;
 /** A1: specializzazione per tipo. `foreign` = clienti esteri, bloccati finché manca il mercato estero. */
-export function agentSegment(type: string): { kind: 'horeca_dist' | 'gdo_pl' | 'foreign'; customerTypes: readonly string[]; scope: 'district' | 'country' } {
+export function agentSegment(type: string, reorganized = false): { kind: 'horeca_dist' | 'gdo_pl' | 'foreign'; customerTypes: readonly string[]; scope: 'district' | 'country' } {
+  if (reorganized && type === 'Nazionale') return { kind: 'gdo_pl', customerTypes: AGENT_GDO_PL, scope: 'country' };
   if (type === 'Locale') return { kind: 'horeca_dist', customerTypes: AGENT_HORECA_DIST, scope: 'district' };
   if (type === 'Regionale' || type === 'Nazionale') return { kind: 'horeca_dist', customerTypes: AGENT_HORECA_DIST, scope: 'country' };
   if (type === 'Key Account GDO' || type === 'Direttore grandi clienti') return { kind: 'gdo_pl', customerTypes: AGENT_GDO_PL, scope: 'country' };
@@ -56,3 +57,13 @@ export function segmentBaseConversion(reg: BalanceRegistry, base: 'horeca' | 'gd
 }
 /** F1: la fiera si tiene nelle annate multiple della periodicità, nella finestra [apertura, chiusura) ore dall'inizio dell'annata. */
 export function fairHeld(periodAnnate: number, seasonNo: number): boolean { return seasonNo >= 1 && seasonNo % periodAnnate === 0; }
+
+/** Alpha 11C: stand economics unchanged, target audiences explicitly separated. */
+export function fairSegment(name: string, reorganized = false) {
+  if (reorganized) {
+    if (name === 'Regionale') return { customerTypes: ['Ristorante','Bar','Hotel','Grossista','Distributore'], base: 'horeca' as const, note: 'B2B regionale' };
+    if (name === 'Agroalimentare nazionale') return { customerTypes: ['Grossista','Distributore'], base: 'horeca' as const, note: 'B2B distribuzione' };
+    if (name === 'Salone EVO') return { customerTypes: ['Grossista','Distributore','Ristorante','Hotel'], base: 'horeca' as const, note: 'Operatori con domanda di olio' };
+  }
+  return FAIR_SEGMENTS[name];
+}

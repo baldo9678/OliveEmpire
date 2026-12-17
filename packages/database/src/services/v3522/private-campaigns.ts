@@ -1,3 +1,4 @@
+import { retailMarketingState } from './retail-marketing';
 import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
@@ -36,10 +37,11 @@ export async function privateCampaignPreview(q: Queryable, worldId: string, comp
   const season = seasonPosition(w.clock, w.epoch, r.now).season;
   const pool = Object.entries(w.reg.param<Record<string, number>>('commercial.pool_per_district')).find(([t]) => t === 'Privato')![1];
   const reach = Number((await maybeOne<{ r: string }>(q, 'SELECT reach::text AS r FROM com_private_reach WHERE company_id = $1 AND district_id = $2 AND kind = $3 AND season_no = $4', [companyId, r.district, r.kind, season]))?.r ?? 0);
-  const p = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: 1, awareness: 0, rep: await companyReputation(q, w, companyId), reachFrom: reach });
+  const p = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: 1, awareness: (await retailMarketingState(q,w,companyId,r.now)).awareness, rep: await companyReputation(q, w, companyId), reachFrom: reach });
   const acquired = await one<{ p: string }>(q, `SELECT coalesce(sum(persons),0)::text AS p FROM com_private_customers pc JOIN com_customers c ON c.id = pc.customer_id WHERE pc.company_id = $1 AND c.district_id = $2 AND pc.season_no = $3`, [companyId, r.district, season]);
   const min = w.reg.param<Record<string, { min_budget: number }>>('commercial.campaign_types')[r.kind]!.min_budget;
-  const blocked = [...(r.budgetEur < min ? [`Budget minimo ${min} €`] : []), ...(p.clicks <= 0 ? [p.saturated ? 'Pubblico già raggiunto in questa annata (saturazione)' : 'Budget insufficiente per un clic'] : [])];
+  const hasSite=!w.alpha||!String(w.alpha.scenario??'').startsWith('m13_v1')||!!await maybeOne(q,`SELECT 1 FROM ind_sites WHERE company_id=$1 AND district_id=$2 AND status='active' LIMIT 1`,[companyId,r.district]);
+  const blocked = [...(!hasSite?['Serve una sede attiva nel distretto']:[]), ...(r.budgetEur < min ? [`Budget minimo ${min} €`] : []), ...(p.clicks <= 0 ? [p.saturated ? 'Pubblico già raggiunto in questa annata (saturazione)' : 'Budget insufficiente per un clic'] : [])];
   return { preview: p, reachFrom: reach, acquiredPersons: Number(acquired.p), season, blocked, active: privateAcquisitionActive(w),
     rules: ['Clienti privati acquisiti come coorti del bacino condiviso: nessuna persona nuova, nessun fabbisogno duplicato fra aziende o fra vendita diretta ed e-commerce.', 'La saturazione raggiunta resta per tutta l’annata: ripetere la campagna costa al CPC marginale.', 'Fidelizzazione all’annata successiva non attiva: i fattori di soddisfazione non sono definiti.'] };
 }

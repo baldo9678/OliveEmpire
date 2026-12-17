@@ -1,3 +1,5 @@
+import { commercialV11C } from './commercial-policy';
+import { b2bAlphaActive,scheduleOrderWindow } from './b2b-pipeline';
 import { seasonCommercialClose } from './satisfaction';
 import { chargeManagementForSeason } from './management';
 import { reviewRevolvingForSeason } from './revolving';
@@ -7,7 +9,7 @@ import { balance, type BalanceRegistry } from '@olive/balance/v3522';
 import { clockModel, eventSpec, isMondayUtcMidnight, seasonBounds } from '@olive/simulation/v3522';
 import { toMoneyString } from '@olive/simulation';
 import { V3522_ENGINE_VERSION } from '../../guards';
-import { maybeOne, one, withTx, type Tx } from '../../db';
+import { many, maybeOne, one, withTx, type Tx } from '../../db';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent, type HandlerRegistry } from '../scheduler';
 import { registerBalanceVersion } from '../balance-v3522';
@@ -76,6 +78,10 @@ export async function openSeasonV3522(tx: Tx, worldId: string, seasonNo: number,
   if (!inserted) return false;
   await onSeasonOpenAgri(tx, worldId, seasonNo, startsAt);
   await onSeasonOpenIndustry(tx, worldId, seasonNo, startsAt);
+  if(seasonNo===2&&commercialV11C(w)){
+    if(await b2bAlphaActive(tx,w.id))for(const c of await many<{company_id:string}>(tx,`SELECT DISTINCT company_id FROM com_crm_entries WHERE world_id=$1 AND stage='client' ORDER BY company_id`,[worldId]))await scheduleOrderWindow(tx,w,c.company_id,startsAt);
+    for(const c of await many<{id:string}>(tx,`SELECT id FROM com_retail_centers WHERE world_id=$1 AND status='active' ORDER BY id`,[worldId]))await scheduleEvent(tx,{worldId,type:'RETAIL_TICK',...eventSpec('RETAIL_TICK'),priority:310,executeAt:startsAt,payload:{centerId:c.id},idempotencyKey:`retail-tick:${c.id}:${startsAt.toISOString()}`});
+  }
   await scheduleEvent(tx, { worldId, type: 'SEASON_CLOSE', ...eventSpec('SEASON_CLOSE'), executeAt: endsAt, payload: { seasonNo }, idempotencyKey: `season-close:${seasonNo}` });
   await writeOutbox(tx, { worldId, type: 'SEASON_OPENED', aggregateType: 'season', aggregateId: `${worldId}:${seasonNo}`,
     payload: { seasonNo, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }, actor });

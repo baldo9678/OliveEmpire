@@ -41,22 +41,22 @@
    2.54,
    2.54
   ],
-  "tableKg": 123,
+  "tableKg": 124,
   "oilKg": 6355,
-  "rejectKg": 92,
+  "rejectKg": 91,
   "tableShare": 0.019
  },
  "B_harvest": {
   "tranches": 8,
-  "harvestedKg": 60549,
+  "harvestedKg": 60548,
   "avgWeightG": 7.32,
   "weightRangeG": [
    7.32,
    7.32
   ],
-  "tableKg": 56395,
-  "oilKg": 3306,
-  "rejectKg": 848,
+  "tableKg": 56394,
+  "oilKg": 3304,
+  "rejectKg": 850,
   "tableShare": 0.931
  }
 }

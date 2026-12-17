@@ -1,3 +1,5 @@
+import { commercialV11C } from './commercial-policy';
+import { b2bTiming, promisedDeadline } from './order-timing';
 import { createHash, randomUUID } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { verifiedQuantity } from './verified-quantity';
@@ -407,13 +409,13 @@ export async function packSources(q: Queryable, worldId: string, companyId: stri
 
 // Patch 7 D: autorizzazione esplicita di confezionamento per una commessa HoReCa.
 // Il job è tracciato sulla commessa, ma l'output continua ad essere assegnato dalla coda B2B ordinaria.
-interface OrderProductionRow {
+interface OrderProductionRow { timing_version: number; ready_from_at: Date | null;
   id:string; status:string; channel:string; reference_key:string; units:number; unit_price_eur:string;
   q_min:string|null; due_at:Date; ship_deadline_at:Date|null; sub_pallet:boolean; window_ends_at:Date|null;
   district_id:string; version:number; priority:number|null;
 }
 interface OrderProductionJob { id:string; site_id:string; status:string; units:string; end_at:Date|null; blocked_reason:string|null }
-interface OrderProductionInput { worldId:string; companyId:string; userId:string; orderId:string; siteId:string; units:number; now:Date; idempotencyKey:string }
+interface OrderProductionInput { worldId:string; companyId:string; userId:string; orderId:string; lineNo?:number; siteId:string; units:number; now:Date; idempotencyKey:string }
 interface OrderProductionLine { lotId:string; units:number; netQty:number; contentEur:string; packagingEur:string; processEur:string; totalEur:string; durationH:number; queueH:number; needs:Record<string,number>; expiresAt:string|null; estimatedQ:number }
 interface OrderProductionQuote { orderId:string; siteId:string; referenceKey:string; formatId:string; units:number; reservedUnits:number; plannedUnits:number; unplannedUnits:number; rows:OrderProductionLine[]; materials:Record<string,number>; contentEur:string; packagingEur:string; cashEur:string; totalEur:string; grossOrderValueEur:string; contributionBeforeCommercialEur:string; estimatedReadyAt:string; deadlineAt:string; token:string; notes:string[] }
 class OrderProductionRollback extends Error { constructor(readonly quote:OrderProductionQuote) { super('order production preview rollback'); } }
@@ -427,26 +429,27 @@ const PRODUCTION_NOTES = [
 function orderDeadline(o:OrderProductionRow) {
   return o.ship_deadline_at ? (o.sub_pallet && o.window_ends_at && o.window_ends_at>o.ship_deadline_at ? o.window_ends_at : o.ship_deadline_at) : o.due_at;
 }
-async function orderProductionState(q:Queryable,worldId:string,companyId:string,orderId:string,lock=false) {
+async function orderProductionState(q:Queryable,worldId:string,companyId:string,orderId:string,now:Date,lock=false,lineNo=0) {
   const w=await loadWorldV3522(q,worldId);
-  const o=await maybeOne<OrderProductionRow>(q,`SELECT o.id,o.status,o.channel,o.reference_key,o.units,o.unit_price_eur::text,o.q_min::text,o.due_at,o.ship_deadline_at,o.sub_pallet,o.window_ends_at,o.version,o.priority,c.district_id
-    FROM com_b2b_orders o JOIN com_customers c ON c.id=o.customer_id WHERE o.id=$1 AND o.world_id=$2 AND o.company_id=$3 ${lock?'FOR UPDATE OF o':''}`,[orderId,worldId,companyId]);
+  const o=await maybeOne<OrderProductionRow>(q,`SELECT o.id,o.status,o.channel,l.reference_key,l.units,l.unit_price_eur::text,o.q_min::text,o.due_at,o.timing_version,o.ready_from_at,o.ship_deadline_at,o.sub_pallet,o.window_ends_at,o.version,o.priority,c.district_id
+    FROM com_b2b_orders o JOIN com_b2b_order_lines_v l ON l.order_id=o.id AND l.line_no=$4 JOIN com_customers c ON c.id=o.customer_id WHERE o.id=$1 AND o.world_id=$2 AND o.company_id=$3 ${lock?'FOR UPDATE OF o':''}`,[orderId,worldId,companyId,lineNo]);
   if(!o)throw new DomainError('NOT_FOUND','Commessa inesistente');
-  if(o.channel!=='HoReCa')throw blockedError('CHANNEL_NOT_ALLOWED','Produzione su commessa disponibile per HoReCa');
+  const channel=o.channel==='HoReCa'?'HoReCa':commercialV11C(w)&&['grossista','distributore'].includes(o.channel)?'distributore':null;
+  if(!channel)throw blockedError('CHANNEL_NOT_ALLOWED','Produzione su commessa disponibile per HoReCa e distribuzione confezionata');
   const formatId=o.reference_key.split('|')[4]??'';const f=packFormat(w.reg,formatId);
-  if(!f||f.netto<=0||f.unita_pallet<=0||!w.reg.param<Record<string,string[]>>('packaging.allowed_channels_by_reference')[o.reference_key]?.includes('HoReCa'))throw blockedError('REFERENCE_NOT_ALLOWED','Referenza non producibile per HoReCa nello snapshot');
-  const reserved=await one<{qty:string}>(q,`SELECT coalesce(sum(quantity),0)::text AS qty FROM inventory_reservations WHERE company_id=$1 AND source_type='b2b_order' AND state='active' AND split_part(source_id,'#',1)=$2`,[companyId,orderId]);
-  const jobs=await many<OrderProductionJob>(q,`SELECT id,site_id,status,detail->>'units' AS units,end_at,blocked_reason FROM ind_jobs WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail->>'productionOrderId'=$3 ORDER BY seq`,[worldId,companyId,orderId]);
+  if(!f||formatId==='PK04'||formatId==='PK08'||f.netto<=0||f.unita_pallet<=0||!w.reg.param<Record<string,string[]>>('packaging.allowed_channels_by_reference')[o.reference_key]?.includes(channel))throw blockedError('REFERENCE_NOT_ALLOWED','Referenza non producibile con la linea packaging: per i fusti usa il travaso dal magazzino');
+  const reserved=await one<{qty:string}>(q,`SELECT coalesce(sum(quantity),0)::text AS qty FROM inventory_reservations WHERE company_id=$1 AND source_type='b2b_order' AND state='active' AND split_part(source_id,'#',1)=$2 AND coalesce(nullif(split_part(source_id,'#',3),''),'0')=$3::text`,[companyId,orderId,lineNo]);
+  const jobs=await many<OrderProductionJob>(q,`SELECT id,site_id,status,detail->>'units' AS units,end_at,blocked_reason FROM ind_jobs WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail->>'productionOrderId'=$3 AND coalesce(detail->>'productionOrderLine','0')=$4::text ORDER BY seq`,[worldId,companyId,orderId,lineNo]);
   const reservedUnits=D(reserved.qty).div(f.netto).floor().toNumber();
   const plannedUnits=jobs.reduce((a,j)=>a+Number(j.units),0);
   const gap=productionGap(o.units,reservedUnits,plannedUnits);
   // Il cliente in testa può assorbire l'output appena prodotto: informazione, non una nuova regola di allocazione.
-  const prior=await one<{n:string}>(q,`SELECT coalesce(sum(greatest(0,o.units-floor(coalesce(r.qty,0)/$4::numeric))),0)::text AS n
-    FROM com_b2b_orders o LEFT JOIN LATERAL (SELECT sum(quantity) AS qty FROM inventory_reservations WHERE company_id=$2 AND source_type='b2b_order' AND state='active' AND split_part(source_id,'#',1)=o.id::text) r ON true
-    WHERE o.world_id=$1 AND o.company_id=$2 AND o.reference_key=$3 AND o.status IN ('accepted','covered') AND ($5::integer IS NULL OR o.priority<$5::integer)`,[worldId,companyId,o.reference_key,f.netto,o.priority]);
+  const prior=await one<{n:string}>(q,`SELECT coalesce(sum(greatest(0,l.units-floor(coalesce(r.qty,0)/$4::numeric))),0)::text AS n
+    FROM com_b2b_orders o JOIN com_b2b_order_lines_v l ON l.order_id=o.id LEFT JOIN LATERAL (SELECT sum(quantity) AS qty FROM inventory_reservations WHERE company_id=$2 AND source_type='b2b_order' AND state='active' AND split_part(source_id,'#',1)=o.id::text AND coalesce(nullif(split_part(source_id,'#',3),''),'0')=l.line_no::text) r ON true
+    WHERE o.world_id=$1 AND o.company_id=$2 AND l.reference_key=$3 AND o.status IN ('accepted','covered') AND ($5::integer IS NULL OR o.priority<$5::integer)`,[worldId,companyId,o.reference_key,f.netto,o.priority]);
   const higherPriorityUncovered=Number(prior.n);
   const notes=[...PRODUCTION_NOTES,...(higherPriorityUncovered>0?[`Attenzione: ordini di priorità superiore della stessa referenza hanno ancora ${higherPriorityUncovered} confezioni non riservate. Potrebbero assorbire l’output.`]:[])];
-  return {w,o,f,formatId,reservedUnits,plannedUnits,gap,jobs,deadline:orderDeadline(o),higherPriorityUncovered,notes};
+  return {w,o,f,formatId,reservedUnits,plannedUnits,gap,jobs,deadline:o.status==='offered'&&o.timing_version===1?promisedDeadline(now,o.ready_from_at,b2bTiming(o.channel).shipH):orderDeadline(o),higherPriorityUncovered,notes};
 }
 function productionQuality(w:WorldV3522,l:SrcLot,at:Date):number|null {
   if(l.product_code==='OIL') {
@@ -475,8 +478,8 @@ async function productionSources(q:Queryable,worldId:string,companyId:string,sit
     WHERE l.world_id=$1 AND l.company_id=$2 AND l.status='available' AND l.product_code IN ('OIL','TABLE_OLIVES') AND st.type IN ('inox_tank','mensa_silo','container')
     AND coalesce(a.site_id,st.site_ref,(SELECT t.site_id FROM ind_silo_tanks t WHERE t.location_id=st.id))=$3 AND l.quantity>l.reserved_quantity ORDER BY l.expires_at NULLS LAST,l.produced_at,l.id`,[worldId,companyId,siteId]);
 }
-export async function orderProductionView(q:Queryable,worldId:string,companyId:string,orderId:string,now:Date) {
-  const s=await orderProductionState(q,worldId,companyId,orderId);
+export async function orderProductionView(q:Queryable,worldId:string,companyId:string,orderId:string,now:Date,lineNo=0) {
+  const s=await orderProductionState(q,worldId,companyId,orderId,now,false,lineNo);
   const sites=await many<{id:string;district_id:string;is_hq:boolean}>(q,`SELECT id,district_id,is_hq FROM ind_sites WHERE world_id=$1 AND company_id=$2 AND district_id=$3 AND status='active' ORDER BY is_hq DESC,acquired_at,id`,[worldId,companyId,s.o.district_id]);
   const candidates=[];
   for(const site of sites) {
@@ -486,14 +489,14 @@ export async function orderProductionView(q:Queryable,worldId:string,companyId:s
   }
   return {orderId,status:s.o.status,referenceKey:s.o.reference_key,formatId:s.formatId,unit:s.f.famiglia==='olio'?'L':'kg',netPerUnit:s.f.netto,requiredUnits:s.o.units,reservedUnits:s.reservedUnits,plannedUnits:s.plannedUnits,uncoveredUnits:s.gap.uncovered,unplannedUnits:s.gap.unplanned,requiredNet:D(s.gap.unplanned).times(s.f.netto).toNumber(),deadlineAt:s.deadline.toISOString(),candidates,
     jobs:s.jobs.map(j=>({id:j.id,siteId:j.site_id,status:j.status,units:Number(j.units),endAt:j.end_at?.toISOString()??null,blockedReason:j.blocked_reason})),
-    previewable:['offered','accepted'].includes(s.o.status)&&s.gap.unplanned>0&&s.deadline>now,authorizable:s.o.status==='accepted'&&s.gap.unplanned>0&&s.deadline>now,higherPriorityUncovered:s.higherPriorityUncovered,notes:s.notes};
+    previewable:['offered','accepted'].includes(s.o.status)&&s.gap.unplanned>0&&s.deadline>now&&(s.o.status!=='offered'||s.o.due_at>now),authorizable:s.o.status==='accepted'&&s.gap.unplanned>0&&s.deadline>now,higherPriorityUncovered:s.higherPriorityUncovered,notes:s.notes};
 }
 /** Preventivo transazionale (rollback) e commit atomico, con verifica di disponibilità e token.
  * Non forza l'assegnazione delle scorte né crea ordini commerciali. Tutti i prelievi passano da startPackTx.
  */
 export async function orderProduction(pool:pg.Pool,i:OrderProductionInput,commit:boolean,expectedToken?:string) {
   if(!Number.isSafeInteger(i.units)||i.units<1||i.units>10_000_000)throw new DomainError('VALIDATION_ERROR','Indica un numero intero di confezioni');
-  const signature=packDigest([i.worldId,i.orderId,i.siteId,i.units]);
+  const signature=packDigest([i.worldId,i.orderId,i.siteId,i.units,...(i.lineNo?[i.lineNo]:[])]);
   const prefix=`order-pack:${packDigest(commit?i.idempotencyKey:randomUUID())}`;
   try {return await withTx(pool,async tx=>{
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`${i.companyId}:${prefix}`]);
@@ -507,9 +510,9 @@ export async function orderProduction(pool:pg.Pool,i:OrderProductionInput,commit
     // Stesso ordine di lock del confezionamento (cassa, sede, merce). La riga commessa serializza le richieste concorrenti;
     // withTx gestisce rollback e retry per deadlock con il worker di riallocazione.
     await lockOwnCash(tx,i.companyId);
-    const s=await orderProductionState(tx,i.worldId,i.companyId,i.orderId,true);
+    const s=await orderProductionState(tx,i.worldId,i.companyId,i.orderId,i.now,true,i.lineNo??0);
     if(s.o.status!=='accepted'&&(commit||s.o.status!=='offered'))throw blockedError('ORDER_NOT_OPEN','Accetta prima la commessa; solo ordini ancora da coprire sono producibili');
-    if(s.deadline<=i.now)throw blockedError('ORDER_EXPIRED','Scadenza della commessa già raggiunta');
+    if(s.deadline<=i.now||(s.o.status==='offered'&&s.o.due_at<=i.now))throw blockedError('ORDER_EXPIRED','Scadenza della commessa già raggiunta');
     if(i.units>s.gap.unplanned)throw blockedError('ORDER_QUANTITY','Quantità oltre il fabbisogno non ancora pianificato; ricarica la commessa');
     const site=await siteFor(tx,i.worldId,i.companyId,i.siteId,true);
     if(site.district_id!==s.o.district_id)throw blockedError('SOURCE_SITE','Sede fuori dal distretto del cliente: trasporto non definito (P0-09)');
@@ -535,7 +538,7 @@ export async function orderProduction(pool:pg.Pool,i:OrderProductionInput,commit
       const q=productionQuality(s.w,l,ready);
       if(q===null||(s.o.q_min!==null&&q<Number(s.o.q_min)))throw blockedError('QUALITY','Qualità prevista insufficiente al completamento');
       const job=await startPackTx(tx,{...i,request,idempotencyKey:`${prefix}:${rows.length}`,expectedCashEur:pv.cost.processEur});
-      await tx.query(`UPDATE ind_jobs SET detail=detail || $2::jsonb WHERE id=$1`,[job.jobId,JSON.stringify({productionOrderId:i.orderId})]);
+      await tx.query(`UPDATE ind_jobs SET detail=detail || $2::jsonb WHERE id=$1`,[job.jobId,JSON.stringify({productionOrderId:i.orderId,productionOrderLine:i.lineNo??0})]);
       jobIds.push(job.jobId);
       const line={lotId:l.id,units,netQty:pv.netQty,contentEur:pv.cost.contentEur,packagingEur:pv.cost.packagingEur,processEur:pv.cost.processEur,totalEur:pv.cost.totalEur,durationH,queueH,needs:pv.bom.needs,expiresAt:pv.expiresAt,estimatedQ:q};
       rows.push(line);for(const [sku,n] of Object.entries(line.needs))materials[sku]=(materials[sku]??0)+n;

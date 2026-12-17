@@ -6,7 +6,7 @@ import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
 import { Link } from '../../../routes/router';
 import { ApiError, post } from '../../api';
-import { useApi } from '../../session';
+import { useApi, useSession } from '../../session';
 import { FairButton } from './CommercialS03Pages';
 
 /**
@@ -20,7 +20,7 @@ interface Blocked { reason: string; key?: string; message: string }
 
 // ------------------------------------------------------------------------------------------------ OE-006
 interface Bound { small: number; medium: number; large: number; minTotal: number; maxTotal: number }
-interface Overview { company: { districts: string[]; rep: number; brand: number }; catalog: { active: number; total: number }; revenueEur: string;
+interface Overview { company: { commercial11C?:boolean; districts: string[]; rep: number; brand: number }; catalog: { active: number; total: number }; revenueEur: string;
   demand: { perDistrict: Array<{ district: string; types: Array<{ type: string; prospects: number; oilL: Bound | null; tableKg: Bound | null }> }>; blocked: Blocked | null; unit: string;
     pool: { customers: number; oilL: number; tableKg: number; types: Array<{ type: string; customers: number; shares: number[]; counts: { small: number; medium: number; large: number }; oilL: number; tableKg: number; channel: string | null }> } };
   channels: Array<{ id: string; commission: number }>; geoFactors: number[]; sections: Array<{ id: string; label: string; href?: string; status: string; reason?: string }>; rules: string[] }
@@ -74,13 +74,13 @@ interface ReferenceEstimate { blocked: string | null; contentEur?: number; bomEu
 interface DemandDistrict { district: string; season: number; generated: boolean; rows: Array<{type:string; size:string; oilLeftL:string; tableLeftKg:string}> }
 interface Ref { key: string; cultivar: string; method: string; product: string; formatId: string; formatLabel: string; netPerUnit: number; unit: string; oil: boolean;
   allowedChannels: Array<{ id: string; label: string; commission: number | null; referenceMargin: number | null }>; stock: { units: number; freeUnits: number; bestQ: number; cls: string | null } | null;
-  item: { id: string; status: string; unitPriceEur: string; channels: string[]; version: number } | null; activatable: boolean; blockedReason: string | null;
-  fulfillment: 'ready' | 'on_order'; productionUnits:number; referenceEstimate: ReferenceEstimate;
+  item: { id: string; status: string; unitPriceEur: string; horecaPriceEur?: string|null; distributorPriceEur?: string|null; channels: string[]; version: number; b2bReadyFrom?: string | null } | null; activatable: boolean; blockedReason: string | null;
+  fulfillment: 'ready' | 'on_order'; harvestWindow?:{start:string;end:string}|null; productionUnits:number; referenceEstimate: ReferenceEstimate;
   compatibility: { segments: Segment[]; tableReferenceEurKg: number | null; note: string | null } }
 export function CatalogPage() {
   const [f, setF] = useState({ product: '', onlyReal: '' });
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-  const c = useApi<{ references: Ref[]; rules: string[]; demand: DemandDistrict[] }>(`/commercial/catalog${qs ? `?${qs}` : ''}`, [qs]);
+  const c = useApi<{ references: Ref[]; rules: string[]; demand: DemandDistrict[]; orderTimingEnabled?: boolean }>(`/commercial/catalog${qs ? `?${qs}` : ''}`, [qs]);
   const [limit,setLimit]=useState(24);
   const [search,setSearch] = useState(''); const [assistantKey,setAssistantKey] = useState('');
   const [edit, setEdit] = useState<Ref | null>(null); const editRef = useRef<HTMLElement | null>(null);
@@ -100,8 +100,8 @@ export function CatalogPage() {
         <label className="oe-field">Confronta una referenza<select value={selected?.key ?? ''} onChange={e => setAssistantKey(e.target.value)}><option value="">Scegli una referenza dal Balance</option>{rows.map(r => <option key={r.key} value={r.key}>{r.cultivar} · {r.method} · {r.product} · {r.formatLabel}</option>)}</select></label>
         {selected ? <><ReferencePanel r={selected} /><EconomicComparator selected={selected} references={all} demand={c.data.demand} /><Button variant="secondary" onClick={e => { editRef.current=e.currentTarget; setEdit(selected); }}>Configura referenza</Button></> : null}
       </Card>
-      {edit ? <CatalogItemDialog r={edit} onClose={() => setEdit(null)} onDone={c.reload} returnFocusRef={editRef} /> : null}
-      {rows.length ? <><div className="oe-trade-grid">{rows.slice(0,limit).map(r=><article className="oe-trade-card" key={r.key}><StockArt product={r.oil?'OIL':'TABLE_OLIVES'} format={r.formatId}/><h3>{r.cultivar} · {r.product}</h3><span>{r.method} · {r.formatLabel}</span><strong className="oe-trade-price">{r.item?`${formatDecimal(r.item.unitPriceEur)} €/pz`:'Prezzo da configurare'}</strong><span>{r.fulfillment==='ready'?'Pronta consegna':'Su ordinazione (da verificare)'}</span><span>{r.stock?`${fmt(r.stock.freeUnits)} pz liberi · Q ${fmt(r.stock.bestQ,1)}`:'Nessuna giacenza reale'} · {fmt(r.productionUnits)} pz in produzione</span><span>{r.item?r.item.channels.join(', '):r.allowedChannels.map(x=>x.id).join(', ')}</span><span>{r.item?.status==='active'?'Attiva':r.item?'Disattiva':r.activatable?'Attivabile':'Non attivabile'}</span>{r.blockedReason?<p>{r.blockedReason}</p>:null}<details><summary>Stime economiche per canale</summary><ReferencePanel r={r}/></details><Button onClick={e=>{editRef.current=e.currentTarget;setEdit(r);}} {...(!r.activatable&&!r.item?{disabledReason:r.blockedReason??'Non attivabile'}:{})}>{r.item?'Modifica':'Attiva'}</Button></article>)}</div>{rows.length>limit?<Button variant="secondary" onClick={()=>setLimit(n=>n+24)}>Mostra altre referenze ({rows.length-limit} rimanenti)</Button>:null}<details><summary>Tabella tecnica completa</summary><DataTable caption="Referenze" rows={rows} rowId={(r) => r.key} columns={[
+      {edit ? <CatalogItemDialog timingEnabled={!!c.data.orderTimingEnabled} r={edit} onClose={() => setEdit(null)} onDone={c.reload} returnFocusRef={editRef} /> : null}
+      {rows.length ? <><div className="oe-trade-grid">{rows.slice(0,limit).map(r=><article className="oe-trade-card" key={r.key}><StockArt product={r.oil?'OIL':'TABLE_OLIVES'} format={r.formatId}/><h3>{r.cultivar} · {r.product}</h3><span>{r.method} · {r.formatLabel}</span><strong className="oe-trade-price">{r.item?`${formatDecimal(r.item.unitPriceEur)} €/pz`:'Prezzo da configurare'}</strong>{r.item&&r.item.channels.includes('HoReCa')?<span>HoReCa: {formatDecimal(r.item.horecaPriceEur??r.item.unitPriceEur)} €/pz</span>:null}{r.item&&r.item.channels.includes('distributore')?<span>Distributore: {formatDecimal(r.item.distributorPriceEur??r.item.unitPriceEur)} €/pz</span>:null}<span>{r.fulfillment==='ready'?'Pronta consegna':'Su ordinazione (da verificare)'}</span>{r.item?.b2bReadyFrom?<span>Disponibilità B2B programmata: {new Date(r.item.b2bReadyFrom).toLocaleString('it-IT')}</span>:null}<span>{r.stock?`${fmt(r.stock.freeUnits)} pz liberi · Q ${fmt(r.stock.bestQ,1)}`:'Nessuna giacenza reale'} · {fmt(r.productionUnits)} pz in produzione</span><span>{r.item?r.item.channels.join(', '):r.allowedChannels.map(x=>x.id).join(', ')}</span><span>{r.item?.status==='active'?'Attiva':r.item?'Disattiva':r.activatable?'Attivabile':'Non attivabile'}</span>{r.blockedReason?<p>{r.blockedReason}</p>:null}<details><summary>Stime economiche per canale</summary><ReferencePanel r={r}/></details><Button onClick={e=>{editRef.current=e.currentTarget;setEdit(r);}} {...(!r.activatable&&!r.item?{disabledReason:r.blockedReason??'Non attivabile'}:{})}>{r.item?'Modifica':'Attiva'}</Button></article>)}</div>{rows.length>limit?<Button variant="secondary" onClick={()=>setLimit(n=>n+24)}>Mostra altre referenze ({rows.length-limit} rimanenti)</Button>:null}<details><summary>Tabella tecnica completa</summary><DataTable caption="Referenze" rows={rows} rowId={(r) => r.key} columns={[
         { key: 'r', header: 'Referenza', render: (r) => `${r.cultivar} · ${r.method} · ${r.product} · ${r.formatLabel}` },
         { key: 's', header: 'Prodotto reale', align: 'right', render: (r) => (r.stock ? `${fmt(r.stock.freeUnits)} pz liberi · Q ${fmt(r.stock.bestQ, 1)}${r.stock.cls ? ` ${r.stock.cls}` : ''}` : '—') },
         { key: 'f', header: 'Disponibilità', render: (r) => `${r.fulfillment === 'ready' ? 'Pronta consegna (stock libero)' : 'Su ordinazione (da verificare)'}${r.productionUnits>0 ? ` · ${formatDecimal(String(r.productionUnits))} pz in produzione` : ''}` },
@@ -121,7 +121,7 @@ function ReferencePanel({r, price}: {r: Ref; price?: number}) {
   if (!e || e.blocked) return <Banner tone="info">{e?.blocked ?? 'Riferimento non disponibile'}</Banner>;
   return <div className="oe-stack">
     <p className="oe-meta">Per confezione, qualità di riferimento del Balance: contenuto {eur(e.contentEur)} · imballaggio {eur(e.bomEur)} · processo {eur(e.processEur)}. Non sono costi storici o preventivi esecutivi.</p>
-    <DataTable caption="Confronto canali (€/confezione)" rows={e.rows} rowId={x=>x.channel} columns={[
+    <DataTable mobileCards caption="Confronto canali (€/confezione)" rows={e.rows} rowId={x=>x.channel} columns={[
       {key:'ch',header:'Canale',render:x=>x.channel}, {key:'p',header:'Prezzo rif.',render:x=>eur(x.priceEur)},
       {key:'c',header:'Costo rif.',render:x=>eur(x.costEur)}, {key:'b',header:'Pareggio rif.',render:x=>eur(x.breakEvenEur)},
       {key:'n',header:'Ricavo netto commissione',render:x=>eur(price && x.commission !== null ? price*(1-x.commission) : x.netRevenueEur)},
@@ -151,22 +151,24 @@ function EconomicComparator({selected,references,demand}: {selected:Ref; referen
     <label className="oe-field">Costi ulteriori ipotizzati per scenario (€)<input type="number" min="0" value={extra} onChange={e=>setExtra(e.target.value)}/></label>
     <label className="oe-field">Distretto per domanda residua<select value={d?.district??''} onChange={e=>setDistrict(e.target.value)}>{demand.map(x=><option key={x.district} value={x.district}>{x.district}</option>)}</select></label>
     <p className="oe-meta">{left===null?'Bacino residuo non disponibile (non inizializzato).':`Domanda residua condivisa annata ${d?.season}: ${fmt(left,2)} ${selected.unit}. Tutti i tipi di clienti, non domanda della singola referenza né vendite garantite.`}</p>
-    {!valid?<Banner tone="info">Inserisci quantità positiva e costi/prezzo validi.</Banner>:<DataTable caption="Alternative di confezionamento e canale" rows={rows} rowId={r=>r.key} columns={[
+    {!valid?<Banner tone="info">Inserisci quantità positiva e costi/prezzo validi.</Banner>:<DataTable mobileCards caption="Alternative di confezionamento e canale" rows={rows} rowId={r=>r.key} columns={[
       {key:'f',header:'Formato / canale',render:r=>`${r.format} · ${r.channel}`},{key:'u',header:'Pezzi / residuo',render:r=>`${fmt(r.units)} / ${fmt(r.residual,3)} ${selected.unit}`},
       {key:'m',header:'Valore sfuso rif.',render:r=>eur(r.material)},{key:'i',header:'Costi aggiuntivi',render:r=>eur(r.incremental)},{key:'g',header:'Ricavi lordi',render:r=>eur(r.gross)},{key:'fee',header:'Commissione',render:r=>eur(r.fee)},
       {key:'b',header:'Pareggio €/pz',render:r=>eur(r.breakEven)},{key:'c',header:'Contributo stimato',render:r=>eur(r.contribution)},{key:'p',header:'Margine',render:r=>r.margin===null?'—':pct(r.margin)},{key:'h',header:'Incasso dalla partenza',render:r=>r.paymentH===null?'—':`${fmt(r.paymentH,1)} h reali`}]} />}
     <p className="oe-meta">Prezzi mancanti restano non calcolabili. Costi di trasporto, agente, investimenti, imposte e tempi di produzione non inclusi salvo ipotesi esplicite; nessun costo non normato viene inventato.</p>
   </div>;
 }
-function CatalogItemDialog({ r, onClose, onDone, returnFocusRef }: { r: Ref; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+function CatalogItemDialog({ r, timingEnabled, onClose, onDone, returnFocusRef }: { r: Ref; timingEnabled:boolean; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+  const [readyFrom,setReadyFrom]=useState(()=>{if(!r.item?.b2bReadyFrom)return '';const d=new Date(r.item.b2bReadyFrom);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);});
   const [price, setPrice] = useState(r.item?.unitPriceEur ? Number(r.item.unitPriceEur).toFixed(2) : '');
+  const [hp,setHp]=useState(r.item?.horecaPriceEur??''); const [dp,setDp]=useState(r.item?.distributorPriceEur??'');
   const [channels, setChannels] = useState<string[]>(r.item?.channels ?? r.allowedChannels.map((c) => c.id));
   const [status, setStatus] = useState<'active' | 'inactive'>(r.item?.status === 'inactive' ? 'inactive' : 'active');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null);
   const perUnit = Number(price) > 0 && r.netPerUnit > 0 ? Number(price) / r.netPerUnit : null;
   async function save() {
     setBusy(true); setErr(null);
-    try { await post('/commercial/catalog/items', { referenceKey: r.key, status, unitPriceEur: Number(price).toFixed(4), channels, ...(r.item ? { expectedVersion: r.item.version } : {}) }); setDone(status === 'active' ? 'Referenza attiva nel catalogo.' : 'Referenza disattivata.'); onDone(); }
+    try { await post('/commercial/catalog/items', { referenceKey: r.key, status, unitPriceEur: Number(price).toFixed(4), ...(hp?{horecaPriceEur:Number(hp).toFixed(4)}:{}), ...(dp?{distributorPriceEur:Number(dp).toFixed(4)}:{}), channels, ...(timingEnabled?{b2bReadyFrom:readyFrom?new Date(readyFrom).toISOString():null}:{}), ...(r.item ? { expectedVersion: r.item.version } : {}) }); setDone(status === 'active' ? 'Referenza attiva nel catalogo.' : 'Referenza disattivata.'); onDone(); }
     catch (e) { setErr(msgOf(e, 'Salvataggio non riuscito')); } finally { setBusy(false); }
   }
   const seg = r.compatibility.segments;
@@ -175,7 +177,12 @@ function CatalogItemDialog({ r, onClose, onDone, returnFocusRef }: { r: Ref; onC
       confirmDisabledReason={done ? done : !(Number(price) > 0) ? 'Prezzo positivo obbligatorio' : !channels.length ? 'Almeno un canale' : status === 'active' && !r.activatable ? (r.blockedReason ?? 'Non attivabile') : undefined}
       summary={<div className="oe-stack">
         <label className="oe-field">Stato<select value={status} onChange={(e) => { setStatus(e.target.value as 'active' | 'inactive'); setDone(null); }}><option value="active">attiva</option><option value="inactive">disattiva</option></select></label>
+        {timingEnabled&&r.harvestWindow?<p className="oe-meta">Finestra raccolta dei tuoi terreni (annata corrente): {new Date(r.harvestWindow.start).toLocaleString('it-IT')} – {new Date(r.harvestWindow.end).toLocaleString('it-IT')}. Non è la data di fine trasformazione.</p>:null}
+        {timingEnabled&&r.allowedChannels.some(c=>['HoReCa','distributore'].includes(c.id))?<><label className="oe-field">Disponibilità prevista B2B (facoltativa, data e ora locali)<input type="datetime-local" value={readyFrom} onChange={e=>{setReadyFrom(e.target.value);setDone(null);}}/></label><p className="oe-meta">Puoi ricevere ordini prima della raccolta: il termine di spedizione parte dalla data prevista, o dall’accettazione se successiva. Indica quando prevedi che il prodotto sia pronto, includendo trasformazione e maturazione. Non modifica ordini già ricevuti. Lascia vuoto per ordini ordinari, oppure disattiva la referenza se non vuoi offerte.</p></>:null}
         <label className="oe-field">Prezzo per confezione (€)<input type="number" min={0.01} step={0.01} value={price} onChange={(e) => { setPrice(e.target.value); setDone(null); }} /></label>
+        {r.allowedChannels.some(c=>c.id==='HoReCa')?<label className="oe-field">Prezzo HoReCa €/pz<input type="number" min="0.0001" step="0.0001" value={hp} onChange={e=>{setHp(e.target.value);setDone(null);}}/></label>:null}
+        {r.allowedChannels.some(c=>c.id==='distributore')?<label className="oe-field">Prezzo distributore €/pz<input type="number" min="0.0001" step="0.0001" value={dp} onChange={e=>{setDp(e.target.value);setDone(null);}}/></label>:null}
+        <p className="oe-meta">Prezzi per confezione. Per attivare entrambi i canali imposta un prezzo distributore inferiore a HoReCa. I vecchi ordini non cambiano.</p>
         <fieldset className="oe-field"><legend>Canali ammessi</legend>{r.allowedChannels.map((c) => (
           <label key={c.id} style={{ display: 'block' }}><input type="checkbox" checked={channels.includes(c.id)} onChange={(e) => { setChannels(e.target.checked ? [...channels, c.id] : channels.filter((x) => x !== c.id)); setDone(null); }} /> {c.label}{c.commission !== null ? ` · commissione ${pct(c.commission)}` : ''}</label>))}</fieldset>
         <ReferencePanel r={r} {...(Number(price)>0 ? {price:Number(price)} : {})} />
@@ -204,6 +211,7 @@ export function CampaignsPage() {
   return (
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Campagne marketing</h1><p className="oe-meta">Preventivo Social e Search sul bacino del distretto: costo crescente con la quota raggiunta.</p></div><div className="oe-row" style={{ gap: 12 }}><FairButton /><Link to="/commerciale">Torna al commerciale</Link></div></div>
+      {!o.data.company.commercial11C ? <>
       <Card title="Configura campagna">
         <div className="oe-stack">
           <label className="oe-field">Tipo<select value={kind} onChange={(e) => { setKind(e.target.value as 'social' | 'search'); setPlan(null); }}><option value="social">Social</option><option value="search">Search</option></select></label>
@@ -223,8 +231,9 @@ export function CampaignsPage() {
           {plan ? <LockedAction label="Autorizza campagna" kind="parameter" reason={plan.authorize.message} /> : null}
         </div>
       </Card>
-      {dist ? <PrivateCampaignCard district={dist} /> : null}
-      {dist ? <LeadCampaignCard district={dist} /> : null}
+      </> : <><RetailMarketingCard /><label className="oe-field">Distretto campagne Social/Search<select value={dist} onChange={e=>setDistrict(e.target.value)}>{ds.map(x=><option key={x}>{x}</option>)}</select></label></>}
+      {dist ? <PrivateCampaignCard key={dist} district={dist} /> : null}
+      {o.data.company.commercial11C ? <Card title="B2B e GDO"><p>Acquisizione tramite agenti commerciali e fiere di settore. Le campagne pubblicitarie sono riservate al retail.</p><Link to="/commerciale">Gestisci rete commerciale</Link></Card> : dist ? <LeadCampaignCard district={dist} /> : null}
     </div>
   );
 }
@@ -297,4 +306,28 @@ function PrivateCampaignCard({ district }: { district: string }) {
       </div>
     </Card>
   );
+}
+
+interface MarketingState {active:boolean;brand:number;awareness:number;minAwarenessBudget:number;actions:Array<{kind:string;points:number;costEur:number;completed:boolean}>}
+interface MarketingQuote {kind:string;spendEur:string;pointsAfter:number;blocked:string[]}
+function RetailMarketingCard(){
+  const {refresh}=useSession();
+  const m=useApi<MarketingState>('/commercial/retail-marketing');
+  const [kind,setKind]=useState('awareness'); const [budget,setBudget]=useState('5000');
+  const [quote,setQuote]=useState<MarketingQuote|null>(null); const [busy,setBusy]=useState(false);const [message,setMessage]=useState<string|null>(null); const key=useRef('');
+  async function preview(){setBusy(true);setMessage(null);setQuote(null);try{const r=await post<{preview:MarketingQuote}>('/commercial/retail-marketing/preview',{kind,budgetEur:Number(budget)});setQuote(r.preview);key.current=`retail-marketing-${crypto.randomUUID()}`;}catch(e){setMessage(msgOf(e,'Preventivo non disponibile'));}finally{setBusy(false);}}
+  async function commit(){if(!quote)return;setBusy(true);setMessage(null);try{await post('/commercial/retail-marketing',{kind:quote.kind,budgetEur:Number(budget),expectedSpendEur:quote.spendEur,expectedPointsAfter:quote.pointsAfter},{'Idempotency-Key':key.current});setQuote(null);setMessage('Investimento registrato.');m.reload();await refresh();}catch(e){setMessage(msgOf(e,'Investimento non riuscito'));}finally{setBusy(false);}}
+  if(m.error&&!m.data)return <ErrorState message={m.error.message} onRetry={m.reload}/>;
+  if(!m.data)return <LoadingState label="Carico marketing retail"/>;
+  const data=m.data;
+  const names:Record<string,string>={visual_identity:'Identità visiva',design_packaging:'Design packaging',rebrand:'Rebranding'};
+  return <Card title="Retail · Branding e notorietà"><div className="oe-stack">
+    <p>Brand {data.brand.toFixed(1)}/100 · Awareness {data.awareness.toFixed(1)}/100</p>
+    <p className="oe-meta">Awareness riduce il CPC Social/Search. Il brand migliora la disponibilità a pagare nel retail; nessun aumento della qualità del prodotto. Rebranding dopo identità visiva e design packaging.</p>
+    <label className="oe-field">Intervento<select value={kind} onChange={e=>{setKind(e.target.value);setQuote(null);}}><option value="awareness">Campagna awareness</option>{data.actions.map(a=><option key={a.kind} value={a.kind} disabled={a.completed}>{names[a.kind]} · {a.costEur} € · +{a.points}{a.completed?' (completato)':''}</option>)}</select></label>
+    {kind==='awareness'?<label className="oe-field">Budget (€)<input type="number" min={data.minAwarenessBudget} value={budget} onChange={e=>{setBudget(e.target.value);setQuote(null);}}/></label>:null}
+    <Button variant="secondary" onClick={()=>void preview()} {...(busy?{disabledReason:'Operazione in corso'}:{})}>Calcola preventivo</Button>
+    {quote?<><QuoteSummary state="ready" lines={[{label:'Spesa effettiva',amount:quote.spendEur},{label:'Punteggio risultante',quantity:quote.pointsAfter.toFixed(2),unit:'/100'}]} warnings={quote.blocked}/><Button onClick={()=>void commit()} {...(busy||quote.blocked.length?{disabledReason:quote.blocked.join('; ')||'Operazione in corso'}:{})}>Conferma investimento</Button></>:null}
+    {message?<Banner tone="info">{message}</Banner>:null}
+  </div></Card>;
 }

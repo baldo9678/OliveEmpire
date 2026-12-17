@@ -55,9 +55,11 @@ export interface DataTableProps<R> {
   caption: string; columns: Column<R>[]; rows: R[]; rowId: (r: R) => string; state?: Extract<UiState, 'loading' | 'ready' | 'empty' | 'unavailable' | 'failed'>;
   emptyMessage?: string; errorMessage?: string; selectedId?: string | null; onSelect?: (id: string) => void;
   searchValue?: (row: R) => string;
+  /** Vista mobile a schede per confronti di sola lettura. */
+  mobileCards?: boolean;
 }
 /** Tabella con intestazioni semantiche, ordinamento locale per colonna e stati loading/empty/error. Le righe arrivano dal server. */
-export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', emptyMessage = 'Nessuna riga da mostrare', errorMessage = 'Dati non disponibili', selectedId, onSelect, searchValue }: DataTableProps<R>) {
+export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', emptyMessage = 'Nessuna riga da mostrare', errorMessage = 'Dati non disponibili', selectedId, onSelect, searchValue, mobileCards = false }: DataTableProps<R>) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [query, setQuery] = useState('');
   if (state === 'loading') return <div role="status" aria-busy="true" className="oe-card">Caricamento…</div>;
@@ -67,19 +69,19 @@ export function DataTable<R>({ caption, columns, rows, rowId, state = 'ready', e
   const filtered = searchValue ? rows.filter((r) => matchesSearch(query, searchValue(r))) : rows;
   const data = col?.sortValue ? [...filtered].sort((a, b) => { const x = col.sortValue!(a), y = col.sortValue!(b); return (x < y ? -1 : x > y ? 1 : 0) * sort!.dir; }) : filtered;
   const table = (
-    <div className="oe-table-wrap oe-operational-table" tabIndex={0} role="region" aria-label={caption}>
-      <table className="oe-table">
+    <div className={`oe-table-wrap oe-operational-table${mobileCards ? ' oe-table-wrap--cards' : ''}`} tabIndex={0} role="region" aria-label={caption}>
+      <table className="oe-table" role="table">
         <caption className="oe-sr-only">{caption}</caption>
-        <thead><tr>{columns.map((c) => (
-          <th key={c.key} scope="col" className={c.align === 'right' ? 'oe-right' : undefined} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+        <thead role="rowgroup"><tr role="row">{columns.map((c) => (
+          <th key={c.key} role="columnheader" scope="col" className={c.align === 'right' ? 'oe-right' : undefined} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
             {c.sortValue ? <button type="button" className="oe-btn oe-btn--tertiary" style={{ minHeight: 24, padding: 0 }} onClick={() => setSort((s) => (s?.key === c.key ? { key: c.key, dir: (s.dir * -1) as 1 | -1 } : { key: c.key, dir: 1 }))}>{c.header}</button> : c.header}
           </th>))}</tr></thead>
-        <tbody>{data.map((r) => {
+        <tbody role="rowgroup">{data.map((r) => {
           const id = rowId(r);
           return (
-            <tr key={id} aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? (e) => { if (!(e.target instanceof Element) || !e.target.closest('button, a, input, select, textarea, label, summary, [role="button"], [contenteditable="true"]')) onSelect(id); } : undefined}
+            <tr key={id} role="row" aria-selected={onSelect ? selectedId === id : undefined} onClick={onSelect ? (e) => { if (!(e.target instanceof Element) || !e.target.closest('button, a, input, select, textarea, label, summary, [role="button"], [contenteditable="true"]')) onSelect(id); } : undefined}
               {...(onSelect ? { tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(id); } } } : {})}>
-              {columns.map((c) => <td key={c.key} className={c.align === 'right' ? 'oe-right' : undefined}>{c.render(r)}</td>)}
+              {columns.map((c) => <td key={c.key} role="cell" className={c.align === 'right' ? 'oe-right' : undefined}>{mobileCards ? <><span className="oe-mobile-cell-label" aria-hidden="true">{c.header}</span><div className="oe-mobile-cell-value">{c.render(r)}</div></> : c.render(r)}</td>)}
             </tr>);
         })}</tbody>
       </table>

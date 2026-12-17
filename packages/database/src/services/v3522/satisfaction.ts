@@ -1,3 +1,6 @@
+import { linesOf, orderValue } from './basket';
+import type { BasketLine } from './basket-rules';
+import { b2bTiming, promisedDeadline, spotLateRate } from './order-timing';
 import { createHash } from 'node:crypto';
 import { D, toMoneyString } from '@olive/simulation';
 import { eventSpec } from '@olive/simulation/v3522';
@@ -54,11 +57,14 @@ const uDraw = (...parts: string[]) => parseInt(createHash('sha256').update(parts
 /** Scadenza di spedizione HoReCa all'accettazione (idempotente) ed evento di verifica del fallimento. */
 export async function setShipDeadline(tx: Tx, w: WorldV3522, orderId: string, acceptedAt: Date) {
   if (!(await satisfactionActive(tx, w.id))) return;
-  const p = await alphaMarketParams(tx, w.id); const dl = Number(p.b2bShipDeadlineH ?? 72); const fail = Number(p.b2bFailureAfterH ?? 48);
-  const o = await one<{ ship_deadline_at: Date | null; contract_delivery_id: string | null }>(tx, 'SELECT ship_deadline_at, contract_delivery_id FROM com_b2b_orders WHERE id = $1', [orderId]);
+  const p = await alphaMarketParams(tx, w.id);
+  const o = await one<{ ship_deadline_at: Date | null; contract_delivery_id: string | null; channel: string; ready_from_at: Date | null; timing_version: number }>(tx, 'SELECT ship_deadline_at, contract_delivery_id, channel, ready_from_at, timing_version FROM com_b2b_orders WHERE id = $1', [orderId]);
   if (o.ship_deadline_at || o.contract_delivery_id) return;
-  const deadline = new Date(acceptedAt.getTime() + dl * H);
-  await tx.query('UPDATE com_b2b_orders SET ship_deadline_at = $2, fail_at = $3 WHERE id = $1', [orderId, deadline, new Date(deadline.getTime() + fail * H)]);
+  const timing = o.timing_version === 1 ? b2bTiming(o.channel) : null;
+  const dl = timing?.shipH ?? Number(p.b2bShipDeadlineH ?? 72);
+  const fail = timing?.graceH ?? Number(p.b2bFailureAfterH ?? 48);
+  const deadline = promisedDeadline(acceptedAt, timing ? o.ready_from_at : null, dl);
+  await tx.query('UPDATE com_b2b_orders SET ship_deadline_at = $2, fail_at = $3, due_at = CASE WHEN timing_version=1 THEN $2 ELSE due_at END WHERE id = $1', [orderId, deadline, new Date(deadline.getTime() + fail * H)]);
   await scheduleEvent(tx, { worldId: w.id, type: 'B2B_SHIP_CHECK', ...eventSpec('B2B_SHIP_CHECK'), executeAt: new Date(deadline.getTime() + fail * H), payload: { orderId }, idempotencyKey: `b2b-ship-check:${orderId}` });
 }
 /** Scadenza effettiva: per i sotto pallet al più la chiusura della finestra d'aggregazione normata (DEC-261 c). */
@@ -72,10 +78,10 @@ async function effectiveDeadline(q: Queryable, orderId: string): Promise<Date | 
 export async function applyDispatchPenalty(tx: Tx, w: WorldV3522, orderId: string, at: Date) {
   if (!(await satisfactionActive(tx, w.id))) return;
   const dl = await effectiveDeadline(tx, orderId); if (!dl) return;
-  const o = await one<{ company_id: string; units: number; unit_price_eur: string; penalty_eur: string | null }>(tx, 'SELECT company_id, units, unit_price_eur::text, penalty_eur::text FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
+  const o = await one<{ company_id: string; units: number; unit_price_eur: string; penalty_eur: string | null; timing_version: number; reference_key:string; basket_lines:BasketLine[]|null }>(tx, 'SELECT company_id, units, unit_price_eur::text, penalty_eur::text, timing_version,reference_key,basket_lines FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
   if (o.penalty_eur !== null) return;
-  const lateH = Math.max(0, (at.getTime() - dl.getTime()) / H); const rate = penaltyRateFor(w.reg, lateH);
-  const value = D(o.unit_price_eur).times(o.units); const pen = value.times(rate).toDecimalPlaces(2);
+  const lateH = Math.max(0, (at.getTime() - dl.getTime()) / H); const rate = o.timing_version===1 ? spotLateRate(lateH) : penaltyRateFor(w.reg, lateH);
+  const value = orderValue(o); const pen = value.times(rate).toDecimalPlaces(2);
   await tx.query('UPDATE com_b2b_orders SET penalty_rate = $2, penalty_eur = $3, late_h = $4 WHERE id = $1', [orderId, rate, toMoneyString(pen), lateH.toFixed(3)]);
   if (pen.gt(0)) {
     await postEntry(tx, { companyId: o.company_id, eventId: `b2b-penalty:${orderId}`, postingKey: 'late_penalty', effectiveAt: at, description: `Penale di ritardo ${(rate * 100).toFixed(0)}% (partenza ${lateH.toFixed(1)} h oltre la scadenza)`, lines: [{ accountCode: PENALTY_ACCOUNT, debit: toMoneyString(pen) }, { accountCode: '1100', credit: toMoneyString(pen) }] });
@@ -85,19 +91,19 @@ export async function applyDispatchPenalty(tx: Tx, w: WorldV3522, orderId: strin
 
 /** Verifica di fallimento (evento): ordine accettato non partito entro scadenza + 48 h → 10%, annullato, riserve liberate. */
 export async function b2bShipCheck(tx: Tx, orderId: string, at: Date): Promise<boolean> {
-  const o = await maybeOne<{ world_id: string; company_id: string; status: string; units: number; unit_price_eur: string; customer_district: string; company_has_site: boolean }>(tx,
-    `SELECT o.world_id, o.company_id, o.status, o.units, o.unit_price_eur::text, c.district_id AS customer_district,
+  const o = await maybeOne<{ world_id: string; company_id: string; status: string; units: number; unit_price_eur: string; customer_district: string; company_has_site: boolean; timing_version: number; fail_at: Date | null; reference_key:string;basket_lines:BasketLine[]|null }>(tx,
+    `SELECT o.world_id, o.company_id, o.status, o.units, o.unit_price_eur::text, o.timing_version, o.fail_at,o.reference_key,o.basket_lines, c.district_id AS customer_district,
        EXISTS (SELECT 1 FROM ind_sites s WHERE s.company_id = o.company_id AND s.district_id = c.district_id AND s.status = 'active') AS company_has_site
        FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.id = $1 FOR UPDATE OF o`, [orderId]);
-  if (!o || !['accepted', 'covered'].includes(o.status)) return false;
+  if (!o || !['accepted', 'covered'].includes(o.status) || (o.timing_version===1 && o.fail_at && at<o.fail_at)) return false;
   const w = await loadWorldV3522(tx, o.world_id);
   if (!o.company_has_site) { // blocco geografico non imputabile (P0-09): annullamento senza penale né valutazione
     await cancelOrder(tx, orderId, at, 'cancelled_no_fault', 'Annullato senza penale: consegna fuori distretto non eseguibile (P0-09)'); return true;
   }
   const rate = w.reg.param<number>('commercial.b2b_failure_penalty');
-  const pen = D(o.unit_price_eur).times(o.units).times(rate).toDecimalPlaces(2);
+  const pen = orderValue(o).times(rate).toDecimalPlaces(2);
   const isContract = (await one<{ c: string | null }>(tx, 'SELECT contract_delivery_id::text AS c FROM com_b2b_orders WHERE id = $1', [orderId])).c !== null;
-  await cancelOrder(tx, orderId, at, 'failed_seller', isContract ? `Consegna contrattuale fallita: nessuna partenza entro il periodo successivo (penale ${(rate * 100).toFixed(0)}%)` : `Fallito: nessuna partenza entro 48 h dalla scadenza (penale ${(rate * 100).toFixed(0)}%)`);
+  await cancelOrder(tx, orderId, at, 'failed_seller', isContract ? `Consegna contrattuale fallita: nessuna partenza entro il periodo successivo (penale ${(rate * 100).toFixed(0)}%)` : `Fallito: nessuna partenza entro ${o.timing_version===1?24:48} h dalla scadenza (penale ${(rate * 100).toFixed(0)}%)`);
   await tx.query('UPDATE com_b2b_orders SET penalty_rate = $2, penalty_eur = $3 WHERE id = $1', [orderId, rate, toMoneyString(pen)]);
   if (pen.gt(0)) await postEntry(tx, { companyId: o.company_id, eventId: `b2b-failure:${orderId}`, postingKey: 'failure_penalty', effectiveAt: at, description: `Penale di fallimento ${(rate * 100).toFixed(0)}% (ordine non spedito)`, lines: [{ accountCode: PENALTY_ACCOUNT, debit: toMoneyString(pen) }, { accountCode: '1000', credit: toMoneyString(pen) }] });
   await evaluateOrder(tx, w, orderId, at);
@@ -111,22 +117,22 @@ async function cancelOrder(tx: Tx, orderId: string, at: Date, outcome: string, r
   for (const r of await many<{ lot_id: string; source_id: string }>(tx, `SELECT lot_id, source_id FROM inventory_reservations WHERE company_id = $1 AND source_type = 'b2b_order' AND state = 'active' AND split_part(source_id, '#', 1) = $2`, [o.company_id, orderId]))
     await releaseLotReservation(tx, o.company_id, r.lot_id, 'b2b_order', r.source_id);
   // il fabbisogno impegnato e non servito torna al bacino condiviso (nessuna perdita né duplicazione della domanda)
-  await tx.query(`DELETE FROM com_demand_consumptions WHERE source_type = 'b2b_order' AND source_id = $1`, [orderId]);
+  await tx.query(`WITH d AS (DELETE FROM com_demand_consumptions WHERE source_type='b2b_order' AND source_id=$1 RETURNING customer_id,season_no,product,quantity), x AS (SELECT customer_id,season_no,sum(CASE WHEN product='oil' THEN quantity ELSE 0 END) AS oil,sum(CASE WHEN product='table' THEN quantity ELSE 0 END) AS tab FROM d GROUP BY 1,2) UPDATE com_customer_season s SET oil_l_remaining=s.oil_l_remaining+x.oil,table_kg_remaining=s.table_kg_remaining+x.tab FROM x WHERE s.customer_id=x.customer_id AND s.season_no=x.season_no`,[orderId]);
   await tx.query(`UPDATE com_b2b_orders SET status = $3, priority = NULL, outcome = $4, blocked_reason = $5, decided_at = coalesce(decided_at, $2), version = version + 1 WHERE id = $1 AND status IN ('accepted','covered')`, [orderId, at, outcome === 'failed_seller' ? 'failed' : 'cancelled', outcome, reason]);
 }
 
 /** Valutazione dell'ordine (consegnato o fallito): fattori, soddisfazione, qualità consegnata. Idempotente. */
 export async function evaluateOrder(tx: Tx, w: WorldV3522, orderId: string, at: Date, opts: { completeness?: number } = {}) {
   if (!(await satisfactionActive(tx, w.id))) return null;
-  const o = await one<{ company_id: string; customer_id: string; status: string; units: number; unit_price_eur: string; penalty_rate: string | null; satisfaction: string | null; offered_at: Date; origin: string; contract_delivery_id: string | null }>(tx,
-    'SELECT company_id, customer_id, status, units, unit_price_eur::text, penalty_rate::text, satisfaction::text, offered_at, origin, contract_delivery_id FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
+  const o = await one<{ company_id: string; customer_id: string; status: string; units: number; unit_price_eur: string; penalty_rate: string | null; satisfaction: string | null; offered_at: Date; origin: string; contract_delivery_id: string | null; reference_key:string;basket_lines:BasketLine[]|null }>(tx,
+    'SELECT company_id, customer_id, status, units, unit_price_eur::text, penalty_rate::text, satisfaction::text, offered_at, origin, contract_delivery_id,reference_key,basket_lines FROM com_b2b_orders WHERE id = $1 FOR UPDATE', [orderId]);
   if (o.satisfaction !== null || !['delivered', 'failed'].includes(o.status)) return null;
   const cust = await one<{ origin: string }>(tx, 'SELECT origin FROM com_customers WHERE id = $1', [o.customer_id]);
   const failRate = w.reg.param<number>('commercial.b2b_failure_penalty');
   const delivered = o.status === 'delivered';
   const pen = Number(o.penalty_rate ?? 0);
   const wtp = await maybeOne<{ w: string | null }>(tx, 'SELECT wtp_median_eur::text AS w FROM com_b2b_order_draws WHERE order_id = $1', [orderId]);
-  const price = Number(o.unit_price_eur); const wtpEur = wtp?.w ? Number(wtp.w) : null;
+  const price=o.basket_lines?orderValue(o).toNumber():Number(o.unit_price_eur);const wtpEur=o.basket_lines?linesOf(o).reduce((s,l)=>s+(l.wtpEur??Number(l.unitPriceEur))*l.units,0):wtp?.w?Number(wtp.w):null;
   const q = await maybeOne<{ q: string | null }>(tx, `SELECT (sum(l.quality_score * r.quantity) / NULLIF(sum(r.quantity),0))::text AS q FROM inventory_reservations r JOIN inventory_lots l ON l.id = r.lot_id
      WHERE r.source_type = 'b2b_order' AND split_part(r.source_id, '#', 1) = $1 AND r.state = 'consumed'`, [orderId]);
   const pos = await one<{ s: number }>(tx, `SELECT season_no AS s FROM seasons WHERE world_id = (SELECT world_id FROM com_b2b_orders WHERE id = $1) AND starts_at <= $2 AND ends_at > $2`, [orderId, at]);

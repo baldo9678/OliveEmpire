@@ -1,4 +1,7 @@
+import { commercialV11C } from './commercial-policy';
+import { firstOrderAt,alignedOrderWindow } from './commercial-start';
 import { ecomTick } from './ecommerce';
+import { retailBrandFactor } from './retail-marketing';
 import { DomainError } from '@olive/shared';
 import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
@@ -119,8 +122,9 @@ export async function completeRetailBuild(tx: Tx, centerId: string, at: Date): P
 }
 
 async function scheduleTick(tx: Tx, w: WorldV3522, centerId: string, from: Date) {
-  const next = new Date(from.getTime() + w.reg.param<number>('clock.market_update_h') * H);
-  await scheduleEvent(tx, { worldId: w.id, type: 'RETAIL_TICK', ...eventSpec('RETAIL_TICK'), executeAt: next, payload: { centerId }, idempotencyKey: `retail-tick:${centerId}:${next.toISOString()}` });
+  const tickH=w.reg.param<number>('clock.market_update_h');
+  const next=new Date(commercialV11C(w)?alignedOrderWindow(firstOrderAt(w.epoch.getTime(),w.clock.seasonSeconds),from.getTime()+tickH*H,tickH):from.getTime()+tickH*H);
+  await scheduleEvent(tx, { worldId: w.id, type: 'RETAIL_TICK', ...eventSpec('RETAIL_TICK'), ...(commercialV11C(w)&&seasonPosition(w.clock,w.epoch,next).elapsedH.eq(0)?{priority:310}:{}), executeAt: next, payload: { centerId }, idempotencyKey: `retail-tick:${centerId}:${next.toISOString()}` });
 }
 
 /** Posti pallet occupati dallo stock del centro (formati confezionati). */
@@ -204,6 +208,8 @@ export async function alphaCrefActive(q: Queryable, worldId: string): Promise<bo
 }
 /** Tick del centro: vendita fisica, poi e-commerce (M12-B07-B N8) sulla capacità residua del tick. */
 export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null; ecomOrders?: number }> {
+  const row=await maybeOne<{world_id:string}>(tx,'SELECT world_id FROM com_retail_centers WHERE id=$1',[centerId]);
+  if(row){const w=await loadWorldV3522(tx,row.world_id);if(commercialV11C(w)){const first=firstOrderAt(w.epoch.getTime(),w.clock.seasonSeconds);const tick=w.reg.param<number>('clock.market_update_h');const next=alignedOrderWindow(first,at.getTime(),tick);if(at.getTime()!==next){await scheduleTick(tx,w,centerId,new Date(next-tick*H));return {sold:0,blocked:'Vendite dal Day 1 della seconda annata o prossimo tick commerciale'};}}}
   const r = await retailTickPhysical(tx, centerId, at, resolveArg);
   const e = await ecomTick(tx, centerId, at);
   return { ...r, ...(e ? { ecomOrders: e.orders } : {}) };
@@ -231,6 +237,7 @@ async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg
   const leftOf = (p: 'oil' | 'table') => (acq ? acquiredPrivateLeft(tx, w, c.company_id, district, p, at, 'diretta') : privateDemandLeft(tx, w, district, p, at));
   const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await leftOf('oil'), table: await leftOf('table') };
   if (acq && left.oil.every((x) => Number(x.left) <= 0) && left.table.every((x) => Number(x.left) <= 0)) return { sold: 0, blocked: 'Nessun cliente privato acquisito con fabbisogno residuo: serve una campagna Social/Search (DEC-258)' };
+  const brandFactor=await retailBrandFactor(tx,w,c.company_id,at);
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
   const unresolved: string[] = [];
   for (const p of offered) {
@@ -239,7 +246,7 @@ async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg
     try { ref = resolve(w, p.reference_key); } catch (e) { unresolved.push((e as Error).message); continue; }
     const f = packFormat(w.reg, p.reference_key.split('|')[4]!)!; const product = p.reference_key.split('|')[3] === 'IM' ? 'oil' : 'table';
     const need = left[product].reduce((a, x) => a + Number(x.left), 0) / ticksLeft / Math.max(1, byProduct[product]);
-    const mult = retailDemandMultiplier(w.reg, Number(p.unit_price_eur), ref);
+    const mult = retailDemandMultiplier(w.reg, Number(p.unit_price_eur), ref * brandFactor);
     items.push({ key: p.reference_key, price: Number(p.unit_price_eur), npu: f.netto, perPallet: f.unita_pallet || 1, product, demandUnits: need * mult / f.netto, stockUnits: Math.floor((stock.get(p.reference_key)! + 1e-9) / f.netto), carry: Number(p.carry) });
   }
   if (!items.length) return { sold: 0, blocked: unresolved[0] ?? 'Nessuna referenza vendibile' };

@@ -1,3 +1,5 @@
+import { commercialV11C } from './commercial-policy';
+import { lockNpcLiquidationCompany } from './npc-liquidation';
 import { DomainError } from '@olive/shared';
 import { randomUUID } from 'node:crypto';
 import { runIdempotent, requestHash } from '../idempotency';
@@ -218,7 +220,7 @@ export async function previewFill(q: Queryable, worldId: string, companyId: stri
       'Olio in IBC: conservazione drum_ibc dal riempimento. Qualità, istantanea e scadenza non si rinnovano.'] };
 }
 export async function fillContainer(pool: pg.Pool, i: { worldId: string; companyId: string; request: FillRequest; idempotencyKey: string; now: Date }) {
-  return withTx(pool,tx=>fillContainerTx(tx,i));
+  return withTx(pool,async tx=>{const w=await loadWorldV3522(tx,i.worldId);const dispatch=i.request.formatId==='PK04'&&commercialV11C(w);if(dispatch)await lockNpcLiquidationCompany(tx,w.id,i.companyId);const r=await fillContainerTx(tx,i);if(dispatch&&r.created){const {onPackagedOutput}=await import('./commercial-s02');await onPackagedOutput(tx,w,i.companyId,i.now);}return r;});
 }
 async function fillContainerTx(tx:Tx,i:{worldId:string;companyId:string;request:FillRequest;idempotencyKey:string;now:Date}) {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pkg-fill:${i.companyId}:${i.idempotencyKey}`]);
@@ -271,7 +273,7 @@ export async function fillGroup(pool:pg.Pool,i:{worldId:string;companyId:string;
   if(!Number.isInteger(wanted)||wanted<1||wanted>MAX_FILL_BATCH||(!i.preview&&(r.count===undefined||!i.expectedToken)))throw new DomainError('VALIDATION_ERROR','Indica quantità e preventivo validi');
   try{return await withTx(pool,async tx=>{
     const execute=async()=>{
-      const w=await loadWorldV3522(tx,i.worldId);await lockOwnCash(tx,i.companyId);
+      const w=await loadWorldV3522(tx,i.worldId);const dispatch=r.formatId==='PK04'&&commercialV11C(w);if(dispatch)await lockNpcLiquidationCompany(tx,w.id,i.companyId);await lockOwnCash(tx,i.companyId);
       const anchor=(await fillPlan(tx,w,i.companyId,{...r,count:1},i.now,true)).l;
       if(!anchor||anchor.site_id!==r.siteId||!((r.formatId==='PK08'&&anchor.product_code==='OIL'&&anchor.loc_type==='inox_tank')||(r.formatId==='PK04'&&anchor.product_code==='TABLE_OLIVES'&&anchor.loc_type==='mensa_silo'))||anchor.attributes.wip||anchor.attributes.blocked||anchor.expires_at&&anchor.expires_at<=i.now)throw blockedError('FILL','Lotto iniziale non disponibile nella vasca selezionata');
       const signature=(l:Pick<SrcLot,'product_code'|'category_code'|'unit'|'cultivar_code'|'harvest_season'|'expires_at'|'attributes'>)=>requestHash([l.product_code,l.category_code,l.unit,l.cultivar_code,l.harvest_season,l.expires_at?.toISOString()??null,l.attributes.method??null,l.attributes.product??null,l.attributes.maturity??null,l.attributes.calibre??null,l.attributes.tech??null,l.attributes.cls??null,!!l.attributes.wip,!!l.attributes.blocked]);
@@ -290,6 +292,7 @@ export async function fillGroup(pool:pg.Pool,i:{worldId:string;companyId:string;
       if(r.count!==undefined&&left!==0)throw blockedError('FILL',`Disponibili solo ${count} contenitori interi: ricalcola MAX`);
       if(i.preview)throw new FillGroupRollback(quote);
       if(count===0||quote.token!==i.expectedToken)throw new DomainError('QUOTE_EXPIRED','Preventivo di gruppo cambiato: ricalcola');
+      if(dispatch){const {onPackagedOutput}=await import('./commercial-s02');await onPackagedOutput(tx,w,i.companyId,i.now);}
       return {statusCode:201,body:{created:true,quote,filled}};
     };
     if(i.preview)return (await execute()).body;

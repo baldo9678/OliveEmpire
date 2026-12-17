@@ -31,7 +31,7 @@ import { completeCampaign, completeIndustryJob, constructionStep, queueRecheck }
 import { loadWorldV3522 } from './context';
 import { completeRetailBuild, retailTick } from './retail';
 import { closeAggregation, collectReceivable } from './receivables';
-import { b2bArrival, b2bLocalDispatch, b2bOrderWindow } from './b2b-pipeline';
+import { b2bArrival, b2bLocalDispatch, b2bOrderWindow, expireB2BOffer } from './b2b-pipeline';
 import { payInstallment } from './loans';
 import { payTax } from './taxes';
 import { refreshCreditStatus } from './credit';
@@ -125,6 +125,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     GDO_DELIVERY_DUE: async ({ tx, event, logicalNow }) => { await gdoDeliveryDue(tx, String(event.payload.deliveryId), logicalNow); },
     GDO_DELIVERY_CHECK: async ({ tx, event, logicalNow }) => { await gdoDeliveryCheck(tx, event.payload as { deliveryId?: string; contractId?: string; kind: string }, logicalNow); },
     ECOM_ARRIVAL: async ({ tx, event, logicalNow }) => { await ecomArrival(tx, String(event.payload.orderId), logicalNow); },
+    B2B_OFFER_EXPIRE: async ({ tx, event, logicalNow }) => { await expireB2BOffer(tx, String(event.payload.orderId), logicalNow); },
     B2B_SHIP_CHECK: async ({ tx, event, logicalNow }) => { await b2bShipCheck(tx, String(event.payload.orderId), logicalNow); },
     B2B_ARRIVAL: async ({ tx, event, logicalNow }) => { await b2bArrival(tx, String(event.payload.orderId), logicalNow); },
     B2B_ORDER_WINDOW: async ({ tx, event, logicalNow }) => { await b2bOrderWindow(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
@@ -153,6 +154,7 @@ export * from './distributors';
 export * from './alpha-npc-supply';
 export * from './nrv';
 export * from './private-campaigns';
+export * from './retail-marketing';
 export * from './finance';
 export * from './loans';
 export * from './taxes';

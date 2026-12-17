@@ -1,4 +1,10 @@
-import { setShipDeadline } from './satisfaction';
+import { linesOf, orderValue, assertBasket, lineNet, lineProduct, basketPallets } from './basket';
+import type { BasketLine } from './basket-rules';
+import { industrialB2bActive, isDrumReference, drumLots, drumPallets } from './industrial-b2b';
+import { lockOwnCash } from '../context';
+import { lockNpcLiquidationCompany } from './npc-liquidation';
+import { b2bTiming, promisedDeadline, spotLateRate } from './order-timing';
+import { setShipDeadline, penaltyRateFor } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { agentPlan, agentTypes, allocateB2B, b2bPenaltyFraction, officeCrmCapacity, packFormat, retailLevels, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
@@ -73,8 +79,8 @@ export async function agentsPreview(q: Queryable, worldId: string, companyId: st
 }
 
 // ------------------------------------------------------------------------------------------------ OE-028
-interface OrderRow { aggregation_status: string | null; window_ends_at: Date | null; id: string; world_id: string; company_id: string; customer_id: string; channel: string; reference_key: string; units: number; unit_price_eur: string; q_min: string | null; offered_at: Date; due_at: Date; status: string; priority: number | null; decision_key: string | null; blocked_reason: string | null; version: number }
-const ORDER_COLS = 'id, world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur::text, q_min::text, offered_at, due_at, status, priority, decision_key, blocked_reason, version, aggregation_status, window_ends_at';
+interface OrderRow { basket_lines:BasketLine[]|null; timing_version: number; offer_expires_at: Date | null; ready_from_at: Date | null; ship_deadline_at: Date | null; fail_at: Date | null; aggregation_status: string | null; window_ends_at: Date | null; id: string; world_id: string; company_id: string; customer_id: string; channel: string; reference_key: string; units: number; unit_price_eur: string; q_min: string | null; offered_at: Date; due_at: Date; status: string; priority: number | null; decision_key: string | null; blocked_reason: string | null; version: number }
+const ORDER_COLS = 'basket_lines, id, world_id, company_id, customer_id, channel, reference_key, units, unit_price_eur::text, q_min::text, offered_at, due_at, status, priority, decision_key, blocked_reason, version, aggregation_status, window_ends_at, timing_version, offer_expires_at, ready_from_at, ship_deadline_at, fail_at';
 const netPerUnit = (w: WorldV3522, key: string): number => {
   const formatId = key.split('|')[4]!;
   const f = packFormat(w.reg, formatId);
@@ -96,22 +102,25 @@ export async function reallocateB2B(tx: Tx, w: WorldV3522, companyId: string): P
   const qrow = await lockQueue(tx, companyId);
   const orders = await many<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId]);
   // lock dei lotti candidati in ordine di id (nessun deadlock con altre riserve), poi rilascio e nuova allocazione
-  await tx.query(`SELECT id FROM inventory_lots WHERE company_id = $1 AND attributes ? 'reference' ORDER BY id FOR UPDATE`, [companyId]);
+  await tx.query(`SELECT id FROM inventory_lots WHERE company_id = $1 AND (attributes ? 'reference' OR ($2::boolean AND attributes->>'formatId'='PK04')) ORDER BY id FOR UPDATE`, [companyId,industrialB2bActive(w)]);
   await tx.query(`UPDATE inventory_reservations SET state = 'released', updated_at = now() WHERE company_id = $1 AND source_type = $2 AND state = 'active'`, [companyId, B2B_RES]);
   const epoch = qrow.alloc_epoch + 1;
   await tx.query('UPDATE com_b2b_queue SET alloc_epoch = $2 WHERE company_id = $1', [companyId, epoch]);
   if (!orders.length) return { covered: [] };
-  const lots = await many<{ id: string; ref: string; free: string; quality: string; expires_at: Date | null }>(tx,
-    `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.quality_score::text AS quality, l.expires_at
-       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id
+  const lots = await many<{ id: string; ref: string; free: string; quality: string; expires_at: Date | null; district:string }>(tx,
+    `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.quality_score::text AS quality, l.expires_at, si.district_id AS district
+       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id LEFT JOIN ind_sites si ON si.id=s.site_ref
       WHERE l.company_id = $1 AND l.status = 'available' AND l.attributes ? 'reference' AND l.quantity > l.reserved_quantity AND s.type <> 'retail_center'
       ORDER BY l.expires_at NULLS LAST, l.produced_at, l.created_at, l.id`, [companyId]);
-  const res = allocateB2B(orders.map((o) => ({ id: o.id, priority: o.priority!, referenceKey: o.reference_key, units: o.units, netPerUnit: netPerUnit(w, o.reference_key), qMin: o.q_min === null ? null : Number(o.q_min), dueAt: o.due_at.getTime() })),
-    lots.map((l) => ({ id: l.id, referenceKey: l.ref, free: Number(l.free), quality: Number(l.quality), expiresAt: l.expires_at?.getTime() ?? null })));
-  for (const a of res.assignments) await reserveLot(tx, { worldId: w.id, companyId, lotId: a.lotId, sourceType: B2B_RES, sourceId: `${a.orderId}#${epoch}`, quantity: a.quantity.toFixed(6) });
+  const drums=await drumLots(tx,w,companyId);
+  const districts=new Map((await many<{id:string;district_id:string}>(tx,`SELECT DISTINCT c.id,c.district_id FROM com_customers c JOIN com_b2b_orders o ON o.customer_id=c.id WHERE o.company_id=$1 AND o.status IN ('accepted','covered')`,[companyId])).map(x=>[x.id,x.district_id]));
+  const allLots=[...lots.filter(l=>!isDrumReference(w,l.ref)).map(l=>({...l,ref:industrialB2bActive(w)?`${l.ref}::${l.district}`:l.ref})),...drums.filter(l=>Number(l.free)>=150).map(l=>({...l,ref:`${l.ref}::${l.district}`}))];
+  const res = allocateB2B(orders.flatMap(o=>linesOf(o).map((l,i)=>({id:`${o.id}:${i}`,priority:o.priority!,referenceKey:industrialB2bActive(w)?`${l.referenceKey}::${districts.get(o.customer_id)}`:l.referenceKey,units:l.units,netPerUnit:netPerUnit(w,l.referenceKey),qMin:o.q_min===null?null:Number(o.q_min),dueAt:(o.ship_deadline_at??o.due_at).getTime()}))),
+    allLots.map((l) => ({ id: l.id, referenceKey: l.ref, free: Number(l.free), quality: Number(l.quality), expiresAt: l.expires_at?.getTime() ?? null })));
+  for(const a of res.assignments){const [id,i]=a.orderId.split(':');await reserveLot(tx,{worldId:w.id,companyId,lotId:a.lotId,sourceType:B2B_RES,sourceId:`${id}#${epoch}#${i}`,quantity:a.quantity.toFixed(6)});}
   const covered: string[] = [];
   for (const o of orders) {
-    const full = (res.coverage[o.id] ?? 0) >= o.units;
+    const full=linesOf(o).every((l,i)=>(res.coverage[`${o.id}:${i}`]??0)>=l.units);
     const status = full ? 'covered' : 'accepted';
     if (full) covered.push(o.id);
     await tx.query(`UPDATE com_b2b_orders SET status = $2, blocked_reason = $3, version = version + CASE WHEN status <> $2 THEN 1 ELSE 0 END WHERE id = $1`, [o.id, status, full ? DISPATCH_BLOCK : null]);
@@ -120,13 +129,17 @@ export async function reallocateB2B(tx: Tx, w: WorldV3522, companyId: string): P
 }
 
 async function coverageOf(q: Queryable, companyId: string): Promise<Map<string, number>> {
-  const rows = await many<{ order_id: string; qty: string }>(q, `SELECT split_part(source_id, '#', 1) AS order_id, sum(quantity)::text AS qty FROM inventory_reservations
+  const rows = await many<{ order_id: string; qty: string }>(q, `SELECT split_part(source_id, '#', 1)||':'||coalesce(nullif(split_part(source_id,'#',3),''),'0') AS order_id, sum(quantity)::text AS qty FROM inventory_reservations
      WHERE company_id = $1 AND source_type = $2 AND state = 'active' GROUP BY 1`, [companyId, B2B_RES]);
   return new Map(rows.map((r) => [r.order_id, Number(r.qty)]));
 }
 
 /** M13: costo di trasporto a carico del compratore (tariffa minima del pallet equivalente) mostrato già in offerta. */
 function freightInfo(w: WorldV3522, o: { reference_key: string; units: number; district_id: string }) {
+  if(isDrumReference(w,o.reference_key)) {
+    const f=freightQuote(w,{kind:'pallets',fromDistrict:o.district_id,toDistrict:o.district_id,palletEq:drumPallets(w,o.units),purpose:'sale'});
+    return {freightEur:f.ok?f.eur.toFixed(2):null,freightNote:f.ok?'Trasporto a carico cliente; fusti a rendere.':f.reason};
+  }
   const per = packFormat(w.reg, o.reference_key.split('|')[4]!)?.unita_pallet ?? 0;
   if (!per || o.units >= per) return { freightEur: null, freightNote: null as string | null };
   const f = freightQuote(w, { kind: 'pallets', fromDistrict: o.district_id, toDistrict: o.district_id, palletEq: 1, purpose: 'sale' });
@@ -139,51 +152,62 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
   const rows = await many<OrderRow & { customer_type: string; district_id: string }>(q, `SELECT ${ORDER_COLS.split(', ').map((c) => `o.${c}`).join(', ')}, c.customer_type, c.district_id
      FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.company_id = $1 ORDER BY (o.status IN ('accepted','covered')) DESC, o.priority NULLS LAST, o.due_at, o.offered_at, o.id`, [companyId]);
   const cov = await coverageOf(q, companyId);
-  const planned = new Map((await many<{order_id:string;units:string}>(q,`SELECT detail->>'productionOrderId' AS order_id,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
+  const planned = new Map((await many<{order_id:string;units:string}>(q,`SELECT (detail->>'productionOrderId')||':'||coalesce(detail->>'productionOrderLine','0') AS order_id,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
     WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail ? 'productionOrderId' GROUP BY 1`,[worldId,companyId])).map(x=>[x.order_id,Number(x.units)]));
   const queue = await maybeOne<{ version: number }>(q, 'SELECT version FROM com_b2b_queue WHERE company_id = $1', [companyId]);
+  const stock = await many<{ ref: string; district: string; free: string }>(q, `SELECT l.attributes->>'reference' AS ref, s.district_id AS district, sum(l.quantity-l.reserved_quantity)::text AS free FROM inventory_lots l JOIN storage_locations sl ON sl.id=l.location_id JOIN ind_sites s ON s.id=sl.site_ref WHERE l.company_id=$1 AND s.status='active' AND sl.type<>'retail_center' AND l.status='available' AND l.attributes ? 'reference' AND l.quantity>l.reserved_quantity AND (l.expires_at IS NULL OR l.expires_at>$2) GROUP BY 1,2`,[companyId,now]);
+  const drums = await drumLots(q,w,companyId,now);
+  const legacy = w.alpha ?? {};
   const dto = (o: (typeof rows)[number]) => {
-    const npu = netPerUnit(w, o.reference_key); const reservedUnits = Math.floor(((cov.get(o.id) ?? 0) + 1e-9) / npu);
-    const delayH = (now.getTime() - o.due_at.getTime()) / 3_600_000;
-    const plannedUnits=planned.get(o.id)??0;const gap=productionGap(o.units,reservedUnits,plannedUnits);
-    return { id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: o.units, reservedUnits, plannedUnits, unplannedUnits:gap.unplanned,
-      unitPriceEur: o.unit_price_eur, valueEur: (Number(o.unit_price_eur) * o.units).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: o.due_at.toISOString(),
-      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? b2bPenaltyFraction(w.reg, delayH) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null, ...freightInfo(w, o) };
+    const npu = netPerUnit(w, o.reference_key); const reservedUnits = Math.floor(((cov.get(`${o.id}:0`) ?? 0) + 1e-9) / npu);
+    const timing = o.timing_version===1 ? b2bTiming(o.channel) : null;
+    const offerExpires = o.offer_expires_at ?? o.due_at;
+    const previewShip = o.status==='offered' && Number(legacy.satisfaction??0)===1 ? promisedDeadline(now,timing?o.ready_from_at:null,timing?.shipH??Number(legacy.b2bShipDeadlineH??72)) : null;
+    const shipDeadline = o.channel==='HoReCa' && o.ship_deadline_at && o.window_ends_at && o.window_ends_at>o.ship_deadline_at ? o.window_ends_at : o.ship_deadline_at;
+    const delayH = (now.getTime() - (shipDeadline??o.due_at).getTime()) / 3_600_000;
+    const freeUnits = isDrumReference(w,o.reference_key) ? drums.filter(l=>l.ref===o.reference_key&&l.district===o.district_id&&Number(l.free)>=150&&(o.q_min===null||Number(l.quality)>=Number(o.q_min))).length : Math.floor((Number(stock.find(l=>l.ref===o.reference_key&&l.district===o.district_id)?.free??0)+1e-9)/npu);
+    const otherCommittedUnits=rows.filter(x=>x.id!==o.id&&x.reference_key===o.reference_key&&x.district_id===o.district_id&&['accepted','covered'].includes(x.status)).reduce((sum,x)=>sum+Math.max(0,x.units-Math.floor(((cov.get(`${x.id}:0`)??0)+1e-9)/npu)),0);
+    const plannedUnits=planned.get(`${o.id}:0`)??0;const gap=productionGap(o.units,reservedUnits,plannedUnits);
+    const lineViews=linesOf(o).map((l,i)=>{const n=netPerUnit(w,l.referenceKey);const reserved=Math.floor(((cov.get(`${o.id}:${i}`)??0)+1e-9)/n);const free=isDrumReference(w,l.referenceKey)?drums.filter(x=>x.ref===l.referenceKey&&x.district===o.district_id&&Number(x.free)>=150).length:Math.floor((Number(stock.find(x=>x.ref===l.referenceKey&&x.district===o.district_id)?.free??0)+1e-9)/n);return {...l,reservedUnits:reserved,freeUnits:free,plannedUnits:planned.get(`${o.id}:${i}`)??0};});
+    const multi=lineViews.length>1;
+    return { lines:lineViews, id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: multi?lineViews.reduce((s,l)=>s+l.units,0):o.units, reservedUnits:multi?lineViews.reduce((s,l)=>s+l.reservedUnits,0):reservedUnits, plannedUnits:multi?lineViews.reduce((s,l)=>s+l.plannedUnits,0):plannedUnits, unplannedUnits:multi?lineViews.reduce((s,l)=>s+Math.max(0,l.units-l.reservedUnits-l.plannedUnits),0):gap.unplanned,
+      unitPriceEur: o.unit_price_eur, valueEur: orderValue(o).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: (o.status==='offered'?offerExpires:shipDeadline??o.due_at).toISOString(), offerExpiresAt: offerExpires.toISOString(), offerRemainingH: Math.max(0,(offerExpires.getTime()-now.getTime())/3600000), shipDeadlineAt: shipDeadline?.toISOString()??null, previewShipDeadlineAt: previewShip?.toISOString()??null, readyFromAt: o.ready_from_at?.toISOString()??null, shipH: timing?.shipH??Number(legacy.b2bShipDeadlineH??72), graceH: timing?.graceH??Number(legacy.b2bFailureAfterH??48), failAt: o.fail_at?.toISOString()??null, freeUnits:multi?lineViews.reduce((s,l)=>s+l.freeUnits,0):freeUnits, otherCommittedUnits:multi?0:otherCommittedUnits, timingVersion:o.timing_version,
+      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? (timing ? spotLateRate(delayH) : o.ship_deadline_at ? penaltyRateFor(w.reg, delayH) : b2bPenaltyFraction(w.reg,delayH)) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null, ...(multi?{freightEur:null,freightNote:`Ordine multiprodotto · ${basketPallets(w,linesOf(o))} pallet equivalenti (trasporto a carico cliente)`}:freightInfo(w,o)) };
   };
   return {
-    offers: rows.filter((o) => o.status === 'offered').map(dto),
+    offers: rows.filter((o) => o.status === 'offered' && o.due_at>now).map(dto),
     queue: rows.filter((o) => o.status === 'accepted' || o.status === 'covered').map(dto),
-    closed: rows.filter((o) => !['offered', 'accepted', 'covered'].includes(o.status)).map(dto),
+    closed: rows.filter((o) => !['offered', 'accepted', 'covered'].includes(o.status) || (o.status==='offered'&&o.due_at<=now)).map(o=>dto(o.status==='offered'?{...o,status:'cancelled',blocked_reason:'Offerta scaduta senza decisione (nessuna penale)'}:o)),
     queueVersion: queue?.version ?? 1,
-    penalties: { tiers: w.reg.param<Array<{ after_h: number; fraction: number }>>('commercial.b2b_penalty'), failure: w.reg.param<number>('commercial.b2b_failure_penalty') },
+    penalties: { tiers: w.reg.param<Array<{ after_h: number; fraction: number }>>('commercial.b2b_penalty'), failure: w.reg.param<number>('commercial.b2b_failure_penalty'), spotTiers: [{after_h:6,fraction:.02},{after_h:12,fraction:.05}], orderTimingEnabled: rows.some(o=>o.timing_version===1) },
     blocks: await (async () => { const alpha = await b2bAlphaActive(q, worldId); return { offers: alpha ? [] : [COMMERCIAL_BLOCKS.orders], dispatch: alpha ? { ...COMMERCIAL_BLOCKS.freight, message: 'Partenza automatica solo verso clienti dello stesso distretto della merce (sperimentale alpha); arrivo non calcolabile senza P0-09' } : { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } }; })(),
     aggregation: { windowH: w.reg.param<number>('commercial.b2b_aggregation_min_window_h') },
     receivables: await receivablesView(q, companyId),
-    rules: ['Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
-      'Partenza automatica solo a ordine integralmente coperto. Produzione autorizzabile manualmente per HoReCa; i lavori in coda non sono merce riservata.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
+    rules: [...(industrialB2bActive(w)?['Minimo distributori/grossisti: 50 fusti interi da 150 kg; HoReCa: 250 € di merce.']:[]), 'Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
+      'Partenza automatica solo a ordine integralmente coperto. Produzione autorizzabile manualmente per HoReCa e distribuzione confezionata abilitata; per i fusti usa il travaso. I lavori in coda non sono merce riservata.', 'Per nuove offerte Alpha: la disponibilità programmata dal catalogo resta fissata; il termine di spedizione è la data più tarda fra accettazione e disponibilità, più il tempo del canale.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
   };
 }
 
 async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; orderId: string; decision: 'accept' | 'reject'; idempotencyKey: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
+    if(industrialB2bActive(w)){await lockNpcLiquidationCompany(tx,w.id,i.companyId);await lockOwnCash(tx,i.companyId);}
     const qrow = await lockQueue(tx, i.companyId);
     const o = await maybeOne<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE id = $1 AND world_id = $2 FOR UPDATE`, [i.orderId, i.worldId]);
     if (!o || o.company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Offerta inesistente');
-    const target = i.decision === 'accept' ? ['accepted', 'covered'] : ['rejected'];
+    const target = i.decision === 'accept' ? ['accepted', 'covered','dispatched','delivered'] : ['rejected'];
     if (o.decision_key === i.idempotencyKey) {
       if (!target.includes(o.status)) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un’altra decisione');
       return { created: false, orderId: o.id, status: o.status };
     }
     if (o.status !== 'offered') throw new DomainError('VALIDATION_ERROR', 'Offerta già decisa');
     if (i.decision === 'accept') {
-      if (o.due_at.getTime() <= i.now.getTime()) throw new DomainError('ACTION_BLOCKED', 'Consegna già scaduta: offerta non accettabile', { reason: 'OFFER_EXPIRED' });
-      const allowed = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference')[o.reference_key];
-      if (!allowed) throw new DomainError('ACTION_BLOCKED', 'Referenza non prevista nel registro', { reason: 'REFERENCE_NOT_ALLOWED' });
-      if (!allowed.includes(o.channel === 'grossista' ? 'distributore' : o.channel)) throw new DomainError('ACTION_BLOCKED', `Canale ${o.channel} non ammesso per la referenza`, { reason: 'CHANNEL_NOT_ALLOWED' });
-      // P0-15: l'accettazione impegna il fabbisogno annuo del cliente (bacino condiviso, nessuna duplicazione)
-      const product = o.reference_key.split('|')[3] === 'IM' ? 'oil' : 'table';
-      await consumeDemand(tx, w, { customerId: o.customer_id, companyId: i.companyId, product, quantity: (o.units * netPerUnit(w, o.reference_key)).toFixed(3), sourceType: 'b2b_order', sourceId: o.id, at: i.now, exact: true });
+      if (o.due_at.getTime() <= i.now.getTime()) throw new DomainError('ACTION_BLOCKED', 'Tempo per accettare scaduto: offerta non accettabile', { reason: 'OFFER_EXPIRED' });
+      const lines=linesOf(o);
+      if(industrialB2bActive(w))assertBasket(w,o.channel,lines);
+      else for(const l of lines){const allowed=w.reg.param<Record<string,string[]>>('packaging.allowed_channels_by_reference')[l.referenceKey];if(!allowed?.includes(o.channel==='grossista'?'distributore':o.channel))throw new DomainError('ACTION_BLOCKED','Canale non ammesso per la referenza');}
+      // A single atomic consumption per product family; multiple references cannot multiply demand.
+      for(const product of ['oil','table'] as const){const qty=lines.filter(l=>lineProduct(l.referenceKey)===product).reduce((sum,l)=>sum+l.units*lineNet(w,l.referenceKey),0);if(qty>0)await consumeDemand(tx,w,{customerId:o.customer_id,companyId:i.companyId,product,quantity:qty.toFixed(3),sourceType:'b2b_order',sourceId:o.id,at:i.now,exact:true});}
       const next = await one<{ p: number }>(tx, `SELECT coalesce(max(priority), 0) + 1 AS p FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`, [i.companyId]);
       await tx.query(`UPDATE com_b2b_orders SET status = 'accepted', priority = $2, decided_at = $3, decision_key = $4, version = version + 1 WHERE id = $1`, [o.id, next.p, i.now, i.idempotencyKey]);
       await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);

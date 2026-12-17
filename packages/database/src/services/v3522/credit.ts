@@ -34,11 +34,11 @@ export interface PrudentialPosition { bookEquityEur: string; bookAssetsEur: stri
 /** Svalutazione prudenziale: scorte impegnate su contratti B2B accettati con NRV (prezzo netto di commissione) < costo. */
 async function nrvWriteDown(q: Queryable, w: WorldV3522, companyId: string): Promise<{ eur: Decimal; n: number }> {
   const rows = await many<{ channel: string; revenue: string; reserved_value: string | null }>(q,
-    `SELECT o.channel, (o.units * o.unit_price_eur)::text AS revenue, sum(l.book_value * r.quantity / nullif(l.quantity, 0))::text AS reserved_value
+    `SELECT o.channel, v.value_eur::text AS revenue, sum(l.book_value * r.quantity / nullif(l.quantity, 0))::text AS reserved_value
        FROM inventory_reservations r JOIN inventory_lots l ON l.id = r.lot_id
-       JOIN com_b2b_orders o ON o.id::text = split_part(r.source_id, '#', 1)
+       JOIN com_b2b_orders o ON o.id::text = split_part(r.source_id, '#', 1) JOIN com_b2b_order_values_v v ON v.order_id=o.id
       WHERE r.company_id = $1 AND r.source_type = 'b2b_order' AND r.state = 'active'
-      GROUP BY o.id, o.channel, o.units, o.unit_price_eur ORDER BY o.id`, [companyId]);
+      GROUP BY o.id,o.channel,v.value_eur ORDER BY o.id`, [companyId]);
   let wd = D(0);
   for (const r of rows) {
     const nrv = D(r.revenue).times(D(1).minus(channelCommissionRate(w.reg, r.channel)));
@@ -222,7 +222,7 @@ export async function refreshCreditStatus(tx: Tx, worldId: string, companyId: st
 export async function startupContractualFlows(q: Queryable, w: WorldV3522, companyId: string, at: Date) {
   const horizon = new Date(at.getTime() + w.reg.param<number>('clock.season_real_h') * 3_600_000);
   const rec = await many<{ amount: string; channel: string }>(q, `SELECT amount_eur::text AS amount, channel FROM com_receivables WHERE company_id = $1 AND status = 'open' AND due_at <= $2`, [companyId, horizon]);
-  const ord = await many<{ amount: string; channel: string }>(q, `SELECT (units * unit_price_eur)::text AS amount, channel FROM com_b2b_orders o WHERE company_id = $1 AND status IN ('accepted','covered') AND due_at <= $2
+  const ord = await many<{ amount: string; channel: string }>(q, `SELECT v.value_eur::text AS amount, o.channel FROM com_b2b_orders o JOIN com_b2b_order_values_v v ON v.order_id=o.id WHERE o.company_id = $1 AND status IN ('accepted','covered') AND due_at <= $2
     AND NOT EXISTS (SELECT 1 FROM com_receivables r WHERE r.order_id = o.id)`, [companyId, horizon]);
   const net = (rows: Array<{ amount: string; channel: string }>) => rows.reduce((a, r) => a.plus(D(r.amount).times(1 - channelCommissionRate(w.reg, r.channel))), D(0));
   const inflow = net(rec).plus(net(ord));

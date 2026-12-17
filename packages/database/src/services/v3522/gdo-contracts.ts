@@ -1,3 +1,4 @@
+import { commercialV11C, hasNationalAgent } from './commercial-policy';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
@@ -61,6 +62,7 @@ function durationOf(w: WorldV3522, channel: string, size: string) {
 export async function gdoLeadCampaign(pool: pg.Pool, i: { worldId: string; companyId: string; district: string; customerType: 'GDO' | 'Private label'; category: 'oil' | 'table'; budgetEur: number; idempotencyKey: string; now: Date; commit: boolean }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId); const gp = await gdoParams(tx, i.worldId);
+    if (commercialV11C(w)) throw blocked('CAMPAIGN_DISABLED','Campagne GDO disattivate: usa agenti nazionali e fiere');
     if (!gp) throw blocked('GDO_DISABLED', 'Contratti GDO e private label non attivi in questo mondo (N9 sperimentale, solo sandbox)');
     const site = await maybeOne(tx, `SELECT 1 FROM ind_sites WHERE company_id = $1 AND district_id = $2 AND status = 'active'`, [i.companyId, i.district]);
     if (!site) throw blocked('NO_SITE', 'Serve una sede attiva nel distretto del cliente (nessuna vendita fuori distretto)');
@@ -130,8 +132,8 @@ async function commercialCapacity(q: Queryable, w: WorldV3522, gp: { intervalH: 
      WHERE k.company_id = $1 AND k.status = 'active' AND cu.district_id = $2 AND EXISTS (SELECT 1 FROM com_gdo_deliveries d WHERE d.contract_id = k.id AND d.status = 'scheduled')
        AND NOT EXISTS (SELECT 1 FROM com_gdo_deliveries d WHERE d.contract_id = k.id AND d.status = 'open')`, [c.companyId, c.district]);
   // ordini accettati non partiti: solo la quota non ancora riservata (la quota riservata è già fuori dalla scorta libera)
-  const acc = await many<{ reference_key: string; units: number; reserved: string }>(q, `SELECT o.reference_key, o.units, coalesce((SELECT sum(r.quantity) FROM inventory_reservations r WHERE r.company_id = o.company_id AND r.source_type = 'b2b_order' AND r.state = 'active' AND split_part(r.source_id, '#', 1) = o.id::text),0)::text AS reserved
-       FROM com_b2b_orders o JOIN com_customers cu ON cu.id = o.customer_id WHERE o.company_id = $1 AND cu.district_id = $2 AND o.status IN ('accepted','covered')`, [c.companyId, c.district]);
+  const acc = await many<{ reference_key: string; units: number; reserved: string }>(q, `SELECT l.reference_key,l.units,coalesce((SELECT sum(r.quantity) FROM inventory_reservations r WHERE r.company_id=o.company_id AND r.source_type='b2b_order' AND r.state='active' AND split_part(r.source_id,'#',1)=o.id::text AND coalesce(nullif(split_part(r.source_id,'#',3),''),'0')=l.line_no::text),0)::text AS reserved
+       FROM com_b2b_orders o JOIN com_b2b_order_lines_v l ON l.order_id=o.id JOIN com_customers cu ON cu.id = o.customer_id WHERE o.company_id = $1 AND cu.district_id = $2 AND o.status IN ('accepted','covered')`, [c.companyId, c.district]);
   let sameL = 0; let otherL = 0;
   for (const x of sched) if (sameFam(x.reference_key)) { const l = x.units * nettoOf(x.reference_key); if (x.reference_key === c.referenceKey) sameL += l; else otherL += l; }
   for (const x of acc) if (sameFam(x.reference_key)) { const l = Math.max(0, x.units * nettoOf(x.reference_key) - Number(x.reserved)); if (x.reference_key === c.referenceKey) sameL += l; else otherL += l; }
@@ -244,8 +246,9 @@ async function assessBid(q: Queryable, w: WorldV3522, gp: { deliveries: number; 
 export async function gdoBid(pool: pg.Pool, i: { worldId: string; companyId: string; tenderId: string; referenceKey: string; unitPriceEur: number; now: Date; commit: boolean; confirmRisk?: boolean }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId); const gp = await gdoParams(tx, i.worldId); if (!gp) throw blocked('GDO_DISABLED', 'Contratti GDO non attivi');
-    const t = await maybeOne<{ id: string; status: string; channel: string; category: string; annual_need: string; min_reputation: number; district_id: string; closes_at: Date; duration_annate: number }>(tx, `SELECT id, status, channel, category, annual_need::text, min_reputation, district_id, closes_at, duration_annate FROM com_gdo_tenders WHERE id = $1 ${i.commit ? 'FOR UPDATE' : ''}`, [i.tenderId]);
+    const t = await maybeOne<{ id: string; status: string; channel: string; category: string; annual_need: string; min_reputation: number; district_id: string; closes_at: Date; duration_annate: number }>(tx, `SELECT id, status, channel, category, annual_need::text, min_reputation, district_id, closes_at, duration_annate FROM com_gdo_tenders WHERE id = $1 AND world_id=$2 ${i.commit ? 'FOR UPDATE' : ''}`, [i.tenderId,i.worldId]);
     if (!t) throw new DomainError('NOT_FOUND', 'Gara inesistente');
+    if (commercialV11C(w) && !(await hasNationalAgent(tx,i.companyId,i.now,t.district_id))) throw blocked('NATIONAL_AGENT_REQUIRED','Serve un agente nazionale in servizio nel paese del cliente');
     if (t.status !== 'open' || t.closes_at <= i.now) throw blocked('TENDER_CLOSED', 'Gara chiusa');
     if (!(await maybeOne(tx, `SELECT 1 FROM ind_sites WHERE company_id = $1 AND district_id = $2 AND status = 'active'`, [i.companyId, t.district_id]))) throw blocked('NO_SITE', 'Serve una sede attiva nel distretto del cliente');
     const a = await assessBid(tx, w, gp, t, i.companyId, i.referenceKey, i.unitPriceEur);
@@ -269,7 +272,7 @@ export async function closeTender(tx: Tx, tenderId: string, at: Date): Promise<s
   const w = await loadWorldV3522(tx, t.world_id); const gp = (await gdoParams(tx, t.world_id))!;
   const bids = await many<{ id: string; company_id: string; reference_key: string; unit_price_eur: string }>(tx, 'SELECT id, company_id, reference_key, unit_price_eur::text FROM com_gdo_bids WHERE tender_id = $1 ORDER BY at, id', [t.id]);
   const assessed = [];
-  for (const b of bids) { const a = await assessBid(tx, w, gp, t, b.company_id, b.reference_key, Number(b.unit_price_eur)); assessed.push({ b, a }); }
+  for (const b of bids) { const a = await assessBid(tx, w, gp, t, b.company_id, b.reference_key, Number(b.unit_price_eur)); if(commercialV11C(w)&&!(await hasNationalAgent(tx,b.company_id,at,t.district_id))){a.eligible=false;a.reasons.push('Agente nazionale non in servizio alla chiusura');} assessed.push({ b, a }); }
   const ok = assessed.filter((x) => x.a.eligible);
   const flags = await b10Flags(tx, t.world_id);
   const minP = Math.min(...ok.map((x) => Number(x.b.unit_price_eur))); const maxQ = Math.max(...ok.map((x) => x.a.quality ?? 0));
@@ -292,6 +295,7 @@ export async function closeTender(tx: Tx, tenderId: string, at: Date): Promise<s
 
 async function startContract(tx: Tx, w: WorldV3522, gp: { deliveries: number; intervalH: number }, c: { tenderId: string; companyId: string; customerId: string; channel: string; referenceKey: string; price: string; units: number; pallets: number; durationAnnate: number; at: Date; renewalOf: string | null }) {
   const seasonH = w.reg.param<number>('clock.season_real_h');
+  if(commercialV11C(w)){const pos=seasonPosition(w.clock,w.epoch,c.at);if(pos.season<2)c={...c,at:pos.endsAt};}
   const k = await one<{ id: string }>(tx, `INSERT INTO com_gdo_contracts(world_id, company_id, customer_id, tender_id, channel, reference_key, unit_price_eur, deliveries_per_annata, interval_h, units_per_delivery, pallets_per_delivery, duration_annate, starts_at, ends_at, renewal_of)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, [w.id, c.companyId, c.customerId, c.tenderId, c.channel, c.referenceKey, c.price, gp.deliveries, gp.intervalH, c.units, c.pallets, c.durationAnnate, c.at, new Date(c.at.getTime() + c.durationAnnate * seasonH * H), c.renewalOf]);
   const total = gp.deliveries * c.durationAnnate;
@@ -299,7 +303,7 @@ async function startContract(tx: Tx, w: WorldV3522, gp: { deliveries: number; in
     const from = new Date(c.at.getTime() + ((Math.ceil(s / gp.deliveries) - 1) * seasonH + ((s - 1) % gp.deliveries) * gp.intervalH) * H);
     const dl = new Date(from.getTime() + gp.intervalH * H);
     const d = await one<{ id: string }>(tx, `INSERT INTO com_gdo_deliveries(contract_id, seq, opens_at, deadline_at, fail_at, status) VALUES ($1,$2,$3,$4,$5,'scheduled') RETURNING id`, [k.id, s, from, dl, new Date(dl.getTime() + gp.intervalH * H)]);
-    await scheduleEvent(tx, { worldId: w.id, type: 'GDO_DELIVERY_DUE', ...eventSpec('GDO_DELIVERY_DUE'), executeAt: from, payload: { deliveryId: d.id }, idempotencyKey: `gdo-delivery-due:${d.id}` });
+    await scheduleEvent(tx, { worldId: w.id, type: 'GDO_DELIVERY_DUE', ...eventSpec('GDO_DELIVERY_DUE'), ...(commercialV11C(w)&&seasonPosition(w.clock,w.epoch,from).elapsedH.eq(0)?{priority:310}:{}), executeAt: from, payload: { deliveryId: d.id }, idempotencyKey: `gdo-delivery-due:${d.id}` });
   }
   await scheduleEvent(tx, { worldId: w.id, type: 'GDO_DELIVERY_CHECK', ...eventSpec('GDO_DELIVERY_CHECK'), executeAt: new Date(c.at.getTime() + c.durationAnnate * seasonH * H), payload: { contractId: k.id, kind: 'end' }, idempotencyKey: `gdo-contract-end:${k.id}` });
   await writeOutbox(tx, { worldId: w.id, companyId: c.companyId, type: 'GDO_CONTRACT_STARTED', aggregateType: 'com_gdo_contract', aggregateId: k.id, payload: { channel: c.channel, units: c.units }, actor: 'engine:3.5.22' });
@@ -400,6 +404,8 @@ export async function withdrawContract(pool: pg.Pool, i: { worldId: string; comp
 
 export async function gdoView(q: Queryable, worldId: string, companyId: string, now: Date) {
   const gp = await gdoParams(q, worldId);
+  const w = await loadWorldV3522(q,worldId);
+  const reorganized=commercialV11C(w);
   const districts = (await many<{ d: string }>(q, `SELECT DISTINCT district_id AS d FROM ind_sites WHERE company_id = $1 AND status = 'active'`, [companyId])).map((r) => r.d);
   const tenders = await many<{ id: string; district_id: string; channel: string; category: string; annual_need: string; tier: string; min_reputation: number; duration_annate: number; opens_at: Date; closes_at: Date; status: string; customer_id: string }>(q,
     `SELECT id, district_id, channel, category, annual_need::text, tier, min_reputation, duration_annate, opens_at, closes_at, status, customer_id FROM com_gdo_tenders WHERE world_id = $1 AND district_id = ANY($2::text[]) ORDER BY opens_at DESC LIMIT 50`, [worldId, districts]);
@@ -410,7 +416,7 @@ export async function gdoView(q: Queryable, worldId: string, companyId: string, 
   const deliveries = await many<{ contract_id: string; seq: number; opens_at: Date; deadline_at: Date; fail_at: Date; status: string; order_status: string | null; penalty_eur: string | null; satisfaction: string | null; receivable_due: Date | null; receivable_status: string | null; amount: string | null }>(q,
     `SELECT d.contract_id, d.seq, d.opens_at, d.deadline_at, d.fail_at, d.status, o.status AS order_status, o.penalty_eur::text, o.satisfaction::text, r.due_at AS receivable_due, r.status AS receivable_status, r.amount_eur::text AS amount
        FROM com_gdo_deliveries d JOIN com_gdo_contracts k ON k.id = d.contract_id LEFT JOIN com_b2b_orders o ON o.id = d.order_id LEFT JOIN com_receivables r ON r.order_id = d.order_id WHERE k.company_id = $1 ORDER BY d.contract_id, d.seq`, [companyId]);
-  return { active: gp !== null, params: gp, districts, now: now.toISOString(),
+  return { active: gp !== null, reorganized, nationalAgent:!reorganized||await hasNationalAgent(q,companyId,now), params: gp, districts, now: now.toISOString(),
     tenders: tenders.map((t) => ({ id: t.id, district: t.district_id, channel: t.channel, category: t.category, annualNeed: Number(t.annual_need), tier: t.tier, minReputation: Number(t.min_reputation), durationAnnate: t.duration_annate, opensAt: t.opens_at.toISOString(), closesAt: t.closes_at.toISOString(), status: t.status,
       myBid: bids.find((b) => b.tender_id === t.id) ?? null })),
     contracts: contracts.map((k) => ({ id: k.id, channel: k.channel, referenceKey: k.reference_key, unitPriceEur: k.unit_price_eur, unitsPerDelivery: k.units_per_delivery, palletsPerDelivery: k.pallets_per_delivery, durationAnnate: k.duration_annate, startsAt: k.starts_at.toISOString(), endsAt: k.ends_at.toISOString(), status: k.status, failures: k.failures, terminatedReason: k.terminated_reason,

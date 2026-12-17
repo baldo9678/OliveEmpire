@@ -1,11 +1,18 @@
 {
  "generatedBy": "tests/integration/m12-b07b-commerciale.test.ts",
- "balance": "3.5.22.16",
+ "balance": "3.5.22.17",
  "scenario": "b07_v1",
  "onTime": {
-  "orders": 19,
-  "units": 670,
+  "orders": 26,
+  "units": 856,
   "satisfaction": [
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
    100,
    100,
    100,
@@ -28,19 +35,13 @@
   ]
  },
  "failed": {
-  "orders": 29,
-  "penaltyEur": 3619.969999999999
+  "orders": 16,
+  "penaltyEur": 2745.98
  },
  "late": {
-  "orders": 30,
-  "penaltyEur": 1205.1099999999997,
+  "orders": 24,
+  "penaltyEur": 610.6100000000001,
   "rates": [
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
-   0.02,
    0.02,
    0.02,
    0.02,
@@ -68,8 +69,8 @@
   ]
  },
  "season": {
-  "retention": 78,
-  "kept": 50,
+  "retention": 66,
+  "kept": 46,
   "reputations": [
    {
     "company": "B",
@@ -121,7 +122,7 @@
    "commissionRate": 0.015,
    "crefUnitEur": 51.2503,
    "ownUnitCostEur": 45,
-   "stockUnits": 5730,
+   "stockUnits": 5544,
    "unitNetEur": 52.9916,
    "marginRefUnitEur": 1.7413,
    "marginRefPct": 0.0323674036127334,
@@ -167,15 +168,15 @@
   "contractValueAnnataEur": "206586.62"
  },
  "tenders": {
-  "awarded": "af18d19b-2843-4e25-9949-b6b9dc25da2c",
-  "voidSingleIneligible": "24588337-e24a-45b7-bfc0-e5cbb1d6692f",
+  "awarded": "a37a0522-e9e3-4e2f-a988-71ae02e685c8",
+  "voidSingleIneligible": "9614a793-3a76-4a52-bf1c-6513d4544ad0",
   "reasonsE": [
    "Reputazione 50.0 sotto la minima della fascia 60.00"
   ]
  },
  "gdoPaymentRealH": 27.616438333333335,
  "contract": {
-  "id": "e6e78a88-1973-4aae-aade-4bba8c287107",
+  "id": "2cf44e27-a180-4fe8-a41e-b73d5399f4ca",
   "unitsPerDelivery": 960,
   "failures": 2,
   "failPenalties": [

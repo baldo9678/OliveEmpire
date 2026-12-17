@@ -1,8 +1,12 @@
+import { commercialV11C } from './commercial-policy';
+import { validReadyDate } from './order-timing';
+import { retailMarketingState } from './retail-marketing';
+import { drumReferences, drumLots, drumBenchmark, isDrumReference } from './industrial-b2b';
 import { districtPoolView } from './customers';
 import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
-import { campaignPreview, crefFor, paymentTermRealH, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
+import { seasonPosition, cultivarHarvestWindows, campaignPreview, crefFor, paymentTermRealH, districtDemandBounds, districtPoolTotals, oilSegments, packFormat, purchaseProbability, segmentEligibility, wtpChannel, wtpMedianEurL } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable } from '../../db';
 import { loadWorldV3522, type WorldV3522 } from './context';
@@ -28,16 +32,17 @@ export const COMMERCIAL_BLOCKS = {
   orders: { reason: 'DECISION_PENDING', key: 'DEC-253', message: 'Occasioni d’ordine dei clienti acquisiti (frequenza, quantità, accettazione del prezzo) non approvate (DEC-253): attive solo nell’alpha che le abilita' },
 } as const;
 
-async function companyState(q: Queryable, w: WorldV3522, companyId: string) {
+async function companyState(q: Queryable, w: WorldV3522, companyId: string, now?:Date) {
   const districts = (await many<{ d: string }>(q, `SELECT DISTINCT d FROM (SELECT district_id AS d FROM agri_plots WHERE company_id = $1 UNION SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active') x ORDER BY d`, [companyId])).map((r) => r.d);
-  return { districts, rep: await companyReputation(q, w, companyId), brand: 0, awareness: 0 }; // M12-B07-B N1-bis
+  const marketing=await retailMarketingState(q,w,companyId,now);
+  return { districts, rep: await companyReputation(q, w, companyId), brand: marketing.brand, awareness: marketing.awareness, commercial11C:marketing.active }; // M12-B07-B N1-bis
 }
 
 // ------------------------------------------------------------------------------------------------ referenze
 interface RefInfo { key: string; cultivar: string; method: string; product: string; line: string; formatId: string; oil: boolean; formatLabel: string; netPerUnit: number; unit: 'L' | 'kg'; allowed: string[] }
 function references(w: WorldV3522): RefInfo[] {
   const table = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference');
-  return Object.entries(table).map(([key, allowed]) => {
+  return [...Object.entries(table), ...drumReferences(w).map(r => [r.key, ['distributore']] as [string,string[]])].map(([key, allowed]) => {
     const [cultivar, method, product, line, formatId] = key.split('|') as [string, string, string, string, string];
     const f = packFormat(w.reg, formatId);
     const oil = line === 'IM';
@@ -66,7 +71,7 @@ function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string |
     segments: oilSegments(w.reg).map((seg) => {
       const reasons = segmentEligibility(seg, { q: st.q, cls: st.cls, rep: cs.rep, brand: cs.brand });
       const byChannel = channels.map((ch) => wtpChannel(ch)).filter((c): c is string => !!c).filter((c, i, a) => a.indexOf(c) === i).map((ch) => {
-        const wtp = wtpMedianEurL(w.reg, seg, ch, { q: st.q, rep: cs.rep, brand: cs.brand });
+        const wtp = wtpMedianEurL(w.reg, seg, ch, { q: st.q, rep: cs.rep, brand: ['diretta','ecommerce'].includes(ch)?cs.brand:0 });
         return { channel: ch, wtpMedianEurL: Number(wtp.toFixed(4)), probability: perL ? Number(purchaseProbability(w.reg, perL, wtp).toFixed(4)) : null };
       });
       return { segment: seg.name, eligible: reasons.length === 0, reasons, audienceFraction: seg.audience_fraction, byChannel };
@@ -76,6 +81,10 @@ function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string |
 
 /** Preventivo informativo per confezione, basato sullo snapshot del mondo; non è il costo storico del player. */
 function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<string, number>) {
+  if (isDrumReference(w,r.key)) {
+    const price=drumBenchmark(w,r.key); const rate=commission.distributore??0.02;
+    return {blocked:null, rows:[{channel:'distributore', paymentH:paymentTermRealH(w.reg,'distributore'), costEur:null, priceEur:price, commission:rate, breakEvenEur:null, netRevenueEur:price===null?null:price*(1-rate), contributionEur:null, note:'Fusto a rendere. Minimo 50 fusti. Prezzo indicativo alpha; costo effettivo non stimato.'}],open:[]};
+  }
   try {
     const cr = crefFor(w.reg, r.key, { consumerAllFamilies: !!w.alpha && w.alpha.cref !== '0' });
     if ('blocked' in cr) return { blocked: cr.blocked, rows: [] };
@@ -103,34 +112,44 @@ function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<strin
 }
 
 export async function catalogView(q: Queryable, worldId: string, companyId: string, f: { product?: string; onlyReal?: boolean }, now: Date) {
-  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId); const stock = await realStock(q, companyId, now);
-  const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; channels: string[]; version: number; updated_at: Date }>(q,
-    'SELECT id, reference_key, status, unit_price_eur::text, channels, version, updated_at FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId,now); const stock = await realStock(q, companyId, now);
+  for (const l of await drumLots(q,w,companyId,now)) {
+    const st=stock.get(l.ref)??{units:0,free:0,q:0,cls:null};
+    st.units++; if(Number(l.free)>=150)st.free++; st.q=Math.max(st.q,Number(l.quality)); stock.set(l.ref,st);
+  }
+  const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; horeca_price_eur: string | null; distributor_price_eur: string | null; channels: string[]; version: number; updated_at: Date; b2b_ready_from: Date | null }>(q,
+    'SELECT id, reference_key, status, unit_price_eur::text, horeca_price_eur::text, distributor_price_eur::text, channels, version, updated_at, b2b_ready_from FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
   const production = new Map((await many<{ref:string;units:string}>(q,`SELECT detail->>'reference' AS ref,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
     WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail->>'reference' IS NOT NULL GROUP BY 1`,[worldId,companyId])).map(x=>[x.ref,Number(x.units)]));
+  const ownCultivars= new Set((await many<{cultivar:string}>(q,'SELECT DISTINCT cultivar FROM agri_plots WHERE world_id=$1 AND company_id=$2',[worldId,companyId])).map(x=>x.cultivar));
+  const season=seasonPosition(w.clock,w.epoch,now);
+  const harvests=new Map([...ownCultivars].map(cv=>[cv,cultivarHarvestWindows(w.reg,cv)]));
   const commission = w.reg.param<Record<string, number>>('packaging.commission');
   const margin = w.reg.param<Record<string, number>>('oil.blend.reference_margin');
   const rows = references(w).filter((r) => (!f.product || (f.product === 'oil' ? r.oil : !r.oil)) && (!f.onlyReal || stock.has(r.key) || items.has(r.key) || production.has(r.key))).map((r) => {
     const st = stock.get(r.key); const it = items.get(r.key);
+    const harvest=harvests.get(r.cultivar);const hw=harvest?(r.oil?harvest.oil:harvest.table):null;
+    const harvestWindow=hw?{start:new Date(season.startsAt.getTime()+hw[0]*3600000).toISOString(),end:new Date(season.startsAt.getTime()+hw[1]*3600000).toISOString()}:null;
     return {
       key: r.key, cultivar: r.cultivar, method: r.method, product: r.product, line: r.line, formatId: r.formatId, formatLabel: r.formatLabel, netPerUnit: r.netPerUnit, unit: r.unit, oil: r.oil,
       allowedChannels: r.allowed.map((c) => ({ id: c, label: CHANNELS_LABEL[c] ?? c, commission: commission[c === 'HoReCa' ? 'HoReCa_agent' : c] ?? null, referenceMargin: margin[wtpChannel(c) ?? ''] ?? null })),
       stock: st ? { units: st.units, freeUnits: st.free, bestQ: st.q, cls: st.cls } : null,
-      item: it ? { id: it.id, status: it.status, unitPriceEur: it.unit_price_eur, channels: it.channels, version: it.version, updatedAt: it.updated_at.toISOString() } : null,
-      activatable: true, blockedReason: null, fulfillment: st && st.free > 0 ? 'ready' : 'on_order', productionUnits:production.get(r.key)??0,
+      item: it ? { id: it.id, status: it.status, unitPriceEur: it.unit_price_eur, horecaPriceEur: it.horeca_price_eur, distributorPriceEur: it.distributor_price_eur, channels: it.channels, version: it.version, updatedAt: it.updated_at.toISOString(), b2bReadyFrom: it.b2b_ready_from?.toISOString() ?? null } : null,
+      harvestWindow, activatable: true, blockedReason: null, fulfillment: st && st.free > 0 ? 'ready' : 'on_order', productionUnits:production.get(r.key)??0,
       referenceEstimate: commercialReference(w, r, commission),
       compatibility: compatibility(w, r, st, cs, it ? Number(it.unit_price_eur) : null, it?.channels ?? r.allowed),
     };
   }).sort((a, b) => Number(!!b.item) - Number(!!a.item) || Number(!!b.stock) - Number(!!a.stock) || a.key.localeCompare(b.key));
   const demand = await Promise.all(cs.districts.map(async district => ({district, ...await districtPoolView(q,w,district,now)})));
-  return { references: rows, company: cs, demand, rules: [
+  return { references: rows, company: cs, demand, orderTimingEnabled: commercialV11C(w), rules: [
     'Catalogo = offerta, non possesso: attivabile anche a scorte zero. Pronta consegna indica solo scorta libera attuale; su ordinazione richiede verifica della fattibilità. Il catalogo non crea merci, consegne o ricavi. Le unità in produzione sono lavori reali in coda, non preordini né scorta garantita.',
     'Prezzo per confezione libero e positivo; canali tra quelli ammessi dalla referenza; commissioni di canale dal registro (packaging.commission).',
+    ...(drumReferences(w).length?['Fusti PK04 a rendere: prezzo per fusto da 150 kg, ordini grossisti/distributori da almeno 50 fusti; HoReCa minimo 250 € di merce.']:[]),
     'Compatibilità per segmento da Q, classe, reputazione e brand; Premium e Luxury richiedono EVO. WTP e probabilità d’acquisto sono stime, non vendite.',
     `Reputazione attuale ${cs.rep} (iniziale del registro: storico non ancora tracciato); brand 0 (nessun investimento).`] };
 }
 
-export interface CatalogRequest { referenceKey: string; status: 'active' | 'inactive'; unitPriceEur: string; channels: string[]; expectedVersion?: number }
+export interface CatalogRequest { referenceKey: string; status: 'active' | 'inactive'; unitPriceEur: string; channels: string[]; expectedVersion?: number; b2bReadyFrom?: string | null; horecaPriceEur?: string; distributorPriceEur?: string }
 export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; companyId: string; request: CatalogRequest; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
@@ -141,20 +160,26 @@ export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; com
     const ch = [...new Set(i.request.channels)];
     if (!ch.length || ch.some((c) => !r.allowed.includes(c))) throw new DomainError('VALIDATION_ERROR', 'Canali non ammessi per la referenza', { allowed: r.allowed });
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`catalog:${i.companyId}:${r.key}`]);
-    const prev = await maybeOne<{ id: string; status: string; unit_price_eur: string; channels: string[]; version: number }>(tx, 'SELECT id, status, unit_price_eur::text, channels, version FROM com_catalog_items WHERE company_id = $1 AND reference_key = $2 FOR UPDATE', [i.companyId, r.key]);
+    const prev = await maybeOne<{ id: string; status: string; unit_price_eur: string; horeca_price_eur: string | null; distributor_price_eur: string | null; channels: string[]; version: number; b2b_ready_from: Date | null }>(tx, 'SELECT id, status, unit_price_eur::text, horeca_price_eur::text, distributor_price_eur::text, channels, version, b2b_ready_from FROM com_catalog_items WHERE company_id = $1 AND reference_key = $2 FOR UPDATE', [i.companyId, r.key]);
     if (prev && i.request.expectedVersion !== undefined && prev.version !== i.request.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Referenza modificata nel frattempo: ricarica e conferma di nuovo', { version: prev.version });
-    const same = prev && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
+    const ready = i.request.b2bReadyFrom === undefined ? prev?.b2b_ready_from ?? null : i.request.b2bReadyFrom === null ? null : new Date(i.request.b2bReadyFrom);
+    if (i.request.b2bReadyFrom !== undefined && ready && (!commercialV11C(w) || !validReadyDate(ready,i.now,2*w.reg.param<number>('clock.season_real_h')))) throw new DomainError('VALIDATION_ERROR','Disponibilità B2B non valida: massimo due annate da oggi');
+    const hp = i.request.horecaPriceEur ?? prev?.horeca_price_eur ?? null;
+    const dp = i.request.distributorPriceEur ?? prev?.distributor_price_eur ?? null;
+    for (const value of [hp,dp]) if (value !== null && (!D(value).isFinite() || !D(value).gt(0))) throw new DomainError('VALIDATION_ERROR','Prezzo B2B positivo obbligatorio');
+    if (commercialV11C(w) && i.request.status==='active' && !r.key.endsWith('|PK04') && (ch.includes('HoReCa') && ch.includes('distributore') || hp!==null && dp!==null) && !D(D(dp??price).toFixed(4)).lt(D(D(hp??price).toFixed(4)))) throw new DomainError('VALIDATION_ERROR','Il prezzo distributore deve essere inferiore al prezzo HoReCa');
+    const same = prev && prev.horeca_price_eur === hp && prev.distributor_price_eur === dp && (prev.b2b_ready_from?.getTime() ?? null) === (ready?.getTime() ?? null) && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
     if (same) return { id: prev.id, version: prev.version, created: false };
     const row = prev
-      ? await one<{ id: string; version: number }>(tx, 'UPDATE com_catalog_items SET status = $2, unit_price_eur = $3, channels = $4, version = version + 1, updated_at = $5 WHERE id = $1 RETURNING id, version', [prev.id, i.request.status, price.toFixed(4), ch, i.now])
-      : await one<{ id: string; version: number }>(tx, 'INSERT INTO com_catalog_items(world_id, company_id, reference_key, status, unit_price_eur, channels, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id, version', [w.id, i.companyId, r.key, i.request.status, price.toFixed(4), ch, i.now]);
+      ? await one<{ id: string; version: number }>(tx, 'UPDATE com_catalog_items SET status = $2, unit_price_eur = $3, channels = $4, version = version + 1, updated_at = $5, b2b_ready_from = $6, horeca_price_eur=$7, distributor_price_eur=$8 WHERE id = $1 RETURNING id, version', [prev.id, i.request.status, price.toFixed(4), ch, i.now, ready, hp, dp])
+      : await one<{ id: string; version: number }>(tx, 'INSERT INTO com_catalog_items(world_id, company_id, reference_key, status, unit_price_eur, channels, created_at, updated_at, b2b_ready_from, horeca_price_eur, distributor_price_eur) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10) RETURNING id, version', [w.id, i.companyId, r.key, i.request.status, price.toFixed(4), ch, i.now, ready, hp, dp]);
     return { id: row.id, version: row.version, created: true };
   });
 }
 
 // ------------------------------------------------------------------------------------------------ OE-006
-export async function commercialOverview(q: Queryable, worldId: string, companyId: string) {
-  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId);
+export async function commercialOverview(q: Queryable, worldId: string, companyId: string, now?:Date) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId,now);
   const cat = await one<{ active: string; total: string }>(q, `SELECT count(*) FILTER (WHERE status = 'active')::text AS active, count(*)::text AS total FROM com_catalog_items WHERE company_id = $1`, [companyId]);
   const revenue = await one<{ r: string }>(q, `SELECT coalesce(sum(balance),0)::text AS r FROM accounts WHERE company_id = $1 AND code IN ('4000','4100','4200')`, [companyId]);
   return {
@@ -165,10 +190,10 @@ export async function commercialOverview(q: Queryable, worldId: string, companyI
     geoFactors: w.reg.param<number[]>('commercial.geo_factor'),
     sections: [
       { id: 'catalog', label: 'Catalogo', href: '/commerciale/catalogo', status: 'available' },
-      { id: 'campaigns', label: 'Campagne', href: '/commerciale/campagne', status: 'available' },
-      { id: 'crm', label: 'CRM e agenti', href: '/commerciale/crm', status: 'available', reason: 'Capienza uffici e agenti consultabili; assunzioni bloccate: acquisizione dei prospect non implementata' },
-      { id: 'b2b', label: 'Commesse B2B', href: '/commerciale/commesse', status: 'available', reason: 'Coda, priorità, aggregazione 24 h e crediti; nuove offerte dall’acquisizione (non implementata), spedizioni da P0-09' },
-      { id: 'retail', label: 'Vendita diretta', href: '/commerciale/retail', status: 'available', reason: 'Costruzione 12 h anche su sedi in affitto; vendita al tick bloccata dal riferimento NPC (MIG-DISC-27)' },
+      { id: 'campaigns', label: 'Retail · Marketing', href: '/commerciale/campagne', status: 'available' },
+      { id: 'crm', label: 'B2B e GDO · Rete commerciale', href: '/commerciale/crm', status: 'available', reason: cs.commercial11C?'Agenti locali/regionali B2B; nazionali GDO/PL.':'Capienza uffici e agenti consultabili' },
+      { id: 'b2b', label: 'B2B · Ordini', href: '/commerciale/commesse', status: 'available', reason: 'Coda, priorità, aggregazione e crediti; ordini dal CRM' },
+      { id: 'retail', label: 'Retail · Vendita diretta ed e-commerce', href: '/commerciale/retail', status: 'available', reason: 'Centro vendita e e-commerce; acquisti da clienti privati acquisiti' },
     ],
     rules: ['Bacini finiti e persistenti per distretto e tipo di cliente, non moltiplicati per cultivar, SKU, campagne o sede.', 'Nessuna vendita, cliente o domanda inventati: bacino finito per annata, condiviso tra le aziende, senza riporto del residuo.'],
   };
@@ -176,8 +201,8 @@ export async function commercialOverview(q: Queryable, worldId: string, companyI
 
 // ------------------------------------------------------------------------------------------------ OE-026
 export interface MarketingCampaignRequest { kind: 'social' | 'search'; budgetEur: number; district: string; geoIndex: number }
-export async function campaignPlan(q: Queryable, worldId: string, companyId: string, r: MarketingCampaignRequest) {
-  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId);
+export async function campaignPlan(q: Queryable, worldId: string, companyId: string, r: MarketingCampaignRequest, now?:Date) {
+  const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId,now);
   const types = w.reg.param<Record<string, { min_budget: number; duration_annate?: number; aov_reference_eur?: number }>>('commercial.campaign_types');
   const geo = w.reg.param<number[]>('commercial.geo_factor');
   const blocked: string[] = [];
