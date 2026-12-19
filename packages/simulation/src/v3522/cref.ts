@@ -55,7 +55,7 @@ export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFa
   const unitSeed = unitContent; if (opts.unitContentNow !== undefined) unitContent = opts.unitContentNow;
   const deltaContentEur = (unitContent - unitSeed) * f.netto;
   const contentEur = unitContent * f.netto;
-  const bomEur = f.prezzo_imballo + (f.unita_cartone > 0 ? reg.param<number>('packaging.carton_eur') / f.unita_cartone : 0) + (f.unita_pallet > 0 ? reg.param<number>('packaging.pallet_eur') / f.unita_pallet : 0);
+  const bomEur = f.prezzo_imballo;
   const procUnit = reg.optional<number>(`industry.machines.${line}.reference_process_eur`);
   if (procUnit === null) return { blocked: `reference_process_eur assente per la linea ${line}` };
   const processEur = procUnit * f.netto;
@@ -69,7 +69,7 @@ export function crefFor(reg: BalanceRegistry, key: string, opts: { consumerAllFa
   // PK02 (1 kg sgocciolato), patè PK10 (1 kg; M12-B07-B: corretto l'uso improprio di PK09). La provenienza storica delle 62 ancore non è documentata nel repository.
   const refId = gdoReferenceFormat(line, product);
   const fr = reg.param<Fmt[]>('packaging.formats').find((x) => x.id === refId)!;
-  const bomOf = (x: Fmt) => x.prezzo_imballo + (x.unita_cartone > 0 ? reg.param<number>('packaging.carton_eur') / x.unita_cartone : 0) + (x.unita_pallet > 0 ? reg.param<number>('packaging.pallet_eur') / x.unita_pallet : 0);
+  const bomOf = (x: Fmt) => x.prezzo_imballo;
   const anchorFmt = anchorNet === undefined ? null : anchorNet * f.netto + (bomEur - bomOf(fr) * f.netto / fr.netto) + (processEur - procUnit * fr.netto * f.netto / fr.netto) + deltaContentEur;
   const gdoRef = anchorFmt === null ? null : Math.max(anchorFmt, floor);
   if (anchorNet === undefined) open.push(`Ancora GDO storica assente per ${cultivar}|${method}|${productGdo}|${line}`);

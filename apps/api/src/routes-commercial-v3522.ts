@@ -58,6 +58,10 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   app.post('/api/v1/commercial/agents/hire', async (req, reply) => { const { companyId } = await d.requireOnboarded(req); const r = await v3522.hireAgent(pool, { worldId, companyId, ...AgentHire.parse(req.body), idempotencyKey: d.idem(req), now: clock.now(), commit: true }); return reply.code('created' in r && r.created === false ? 200 : 201).send(r); });
   app.post<{ Params: { id: string } }>('/api/v1/commercial/agents/:id/followup', async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.setAgentFollowup(pool,{worldId,companyId,agentId:z.string().uuid().parse(req.params.id),pct:z.object({pct:z.number().int().min(0).max(100)}).parse(req.body).pct});});
   app.post<{ Params: { id: string } }>('/api/v1/commercial/crm/:id/ko', async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.markLeadKo(pool,{worldId,companyId,entryId:z.string().uuid().parse(req.params.id)});});
+  app.post<{ Params: { id: string } }>('/api/v1/commercial/agents/:id/renew', async req => {
+    const {companyId}=await d.requireOnboarded(req);
+    return v3522.renewAgent(pool,{worldId,companyId,agentId:z.string().uuid().parse(req.params.id),expectedPeriodNo:z.object({expectedPeriodNo:z.number().int().positive()}).parse(req.body).expectedPeriodNo,now:clock.now()});
+  });
   app.post<{ Params: { id: string } }>('/api/v1/commercial/agents/:id/dismiss', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.dismissAgent(pool, { worldId, companyId, agentId: z.string().uuid().parse(req.params.id), now: clock.now() }); });
   const FairReg = z.object({ fair: z.string().min(2).max(60), stand: z.number().int().min(1).max(4), category: z.enum(['oil', 'table']).nullable().optional() });
   app.get('/api/v1/commercial/fairs/b09', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.fairsB09View(pool, worldId, companyId, clock.now()); });
@@ -81,6 +85,7 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
     await d.requireOnboarded(req);
     throw new DomainError('ACTION_BLOCKED', v3522.COMMERCIAL_BLOCKS.agents.message, { reason: v3522.COMMERCIAL_BLOCKS.agents.reason, key: v3522.COMMERCIAL_BLOCKS.agents.key });
   });
+  app.post('/api/v1/commercial/b2b/dispatch',async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.retryB2BDispatch(pool,worldId,companyId,clock.now());});
   app.get('/api/v1/commercial/b2b', async (req) => { const { companyId } = await d.requireOnboarded(req); return v3522.b2bView(pool, worldId, companyId, clock.now()); });
   const Id = z.string().uuid();
   for (const decision of ['accept', 'reject'] as const) {
@@ -118,6 +123,12 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
     const r = await v3522.startRetailBuild(pool, { worldId, companyId, siteId: b.siteId, level: b.level, expectedCapexEur: b.expectedCapexEur, idempotencyKey: d.idem(req), now: clock.now() });
     return reply.code(r.created ? 201 : 200).send(r);
   });
+  const RetailExpandBody=z.object({expectedLevel:z.number().int().min(1),expectedCostEur:z.string().regex(/^\d+(\.\d{1,2})?$/)});
+  app.post<{Params:{id:string}}>('/api/v1/commercial/retail/centers/:id/expand',async(req,reply)=>{
+    const {companyId}=await d.requireOnboarded(req);const b=RetailExpandBody.parse(req.body);
+    const result=await v3522.startRetailExpansion(pool,{worldId,companyId,centerId:Id.parse(req.params.id),...b,idempotencyKey:d.idem(req),now:clock.now()});
+    return reply.code(result.created?201:200).send(result);
+  });
   const TransferBody = z.object({ lotId: Id, units: z.number().int().min(1).max(10_000_000) });
   app.post<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/transfer', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req); const b = TransferBody.parse(req.body);
@@ -127,7 +138,7 @@ export function registerCommercialRoutes(app: FastifyInstance, d: IndustryRouteD
   const PriceBody = z.object({ referenceKey: z.string().min(5).max(200), unitPriceEur: z.string().regex(/^\d+(\.\d{1,4})?$/), active: z.boolean(), expectedVersion: z.number().int().min(1).optional() });
   app.put<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/prices', async (req) => {
     const { companyId } = await d.requireOnboarded(req); const b = PriceBody.parse(req.body);
-    return v3522.setRetailPrice(pool, { worldId, companyId, centerId: Id.parse(req.params.id), referenceKey: b.referenceKey, unitPriceEur: b.unitPriceEur, active: b.active, ...(b.expectedVersion ? { expectedVersion: b.expectedVersion } : {}) });
+    return v3522.setRetailPrice(pool, { now: clock.now(), worldId, companyId, centerId: Id.parse(req.params.id), referenceKey: b.referenceKey, unitPriceEur: b.unitPriceEur, active: b.active, ...(b.expectedVersion ? { expectedVersion: b.expectedVersion } : {}) });
   });
   app.post<{ Params: { id: string } }>('/api/v1/commercial/retail/centers/:id/collect', async (req, reply) => {
     const { companyId } = await d.requireOnboarded(req);

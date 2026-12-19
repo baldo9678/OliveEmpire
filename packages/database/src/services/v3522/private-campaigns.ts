@@ -1,8 +1,10 @@
+import {oilAudience} from './oil-direct';
+import {commercialV11C} from './commercial-policy';
 import { retailMarketingState } from './retail-marketing';
 import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
 import { D } from '@olive/simulation';
-import { ACCOUNT, campaignPreview, seasonPosition } from '@olive/simulation/v3522';
+import { ACCOUNT, campaignPreview, customerNeeds, sizeCounts, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
@@ -40,10 +42,29 @@ export async function privateCampaignPreview(q: Queryable, worldId: string, comp
   const p = campaignPreview(w.reg, { kind: r.kind, budgetEur: r.budgetEur, poolProspects: pool, geoFactor: 1, awareness: (await retailMarketingState(q,w,companyId,r.now)).awareness, rep: await companyReputation(q, w, companyId), reachFrom: reach });
   const acquired = await one<{ p: string }>(q, `SELECT coalesce(sum(persons),0)::text AS p FROM com_private_customers pc JOIN com_customers c ON c.id = pc.customer_id WHERE pc.company_id = $1 AND c.district_id = $2 AND pc.season_no = $3`, [companyId, r.district, season]);
   const min = w.reg.param<Record<string, { min_budget: number }>>('commercial.campaign_types')[r.kind]!.min_budget;
-  const hasSite=!w.alpha||!String(w.alpha.scenario??'').startsWith('m13_v1')||!!await maybeOne(q,`SELECT 1 FROM ind_sites WHERE company_id=$1 AND district_id=$2 AND status='active' LIMIT 1`,[companyId,r.district]);
-  const blocked = [...(!hasSite?['Serve una sede attiva nel distretto']:[]), ...(r.budgetEur < min ? [`Budget minimo ${min} €`] : []), ...(p.clicks <= 0 ? [p.saturated ? 'Pubblico già raggiunto in questa annata (saturazione)' : 'Budget insufficiente per un clic'] : [])];
+  const hasSite=!w.alpha||!String(w.alpha.scenario??'').startsWith('m13_v1')||!!await maybeOne(q,`SELECT 1 FROM ind_sites WHERE company_id=$1 AND district_id=$2 AND status='active' UNION ALL SELECT 1 FROM com_retail_centers WHERE company_id=$1 AND district_id=$2 AND status='active' LIMIT 1`,[companyId,r.district]);
+  const online=!hasSite && !!await maybeOne(q,`SELECT 1 FROM com_retail_centers c WHERE c.company_id=$1 AND c.ecommerce_enabled AND c.status='active' AND EXISTS (SELECT 1 FROM agri_plots WHERE company_id=$1 AND district_id=$2)`,[companyId,r.district]);
+  const blocked = [...(!hasSite&&!online?['Serve una sede attiva nel distretto oppure un terreno locale con e-commerce attivo']:[]), ...(r.budgetEur < min ? [`Budget minimo ${min} €`] : []), ...(p.clicks <= 0 ? [p.saturated ? 'Pubblico già raggiunto in questa annata (saturazione)' : 'Budget insufficiente per un clic'] : [])];
+  const counts=sizeCounts(w.reg,'Privato',pool);
+  const mean=(['small','medium','large'] as const).reduce((sum,k)=>sum+counts[k]*(customerNeeds(w.reg,'Privato',k).oilL??0),0)/Math.max(1,pool);
+  const potential=Math.min(Math.max(0,pool-Number(acquired.p)),p.expectedConversions)*mean;
+  const e=Number(w.alpha?.ecommerceShare??0);
+  const direct=potential*(1-e);
+  const outreach=await one<{local:boolean;web:boolean;ready:boolean}>(q,`SELECT
+    coalesce(bool_or(c.district_id=$2),false) AS local,
+    coalesce(bool_or(c.ecommerce_enabled),false) AS web,
+    coalesce(bool_or(c.district_id=$2 AND EXISTS(
+      SELECT 1 FROM inventory_lots l JOIN com_retail_prices p ON p.center_id=c.id AND p.reference_key=l.attributes->>'reference' AND p.active
+      WHERE l.location_id=c.location_id AND l.product_code='OIL' AND l.status='available'
+      AND l.quantity>l.reserved_quantity AND (l.expires_at IS NULL OR l.expires_at>$3))),false) AS ready
+    FROM com_retail_centers c WHERE c.company_id=$1 AND c.status='active'`,[companyId,r.district,r.now]);
+  const oilWarning= commercialV11C(w)?[
+    ...(season===1?['Le vendite iniziano in annata 2. I contatti per l’olio della prima annata restano validi al lancio.']:[]),
+    ...(!outreach.local?['Nessun punto vendita attivo nel distretto. La quota fisica resta inutilizzata.']:!outreach.ready?['Prima di spendere, trasferisci olio confezionato al centro e salva il prezzo.']:[]),
+    ...(p.expectedConversions>0?[`Olio · costo per privato ${(p.spendEur/p.expectedConversions).toFixed(2)} €. Potenziale teorico in annata prima dei vincoli di prezzo e scorte: ${outreach.local?direct.toFixed(0):0} L in negozio, ${outreach.web?(potential*e).toFixed(0):0} L online. Nessuna vendita garantita.`]:[])
+  ]:[];
   return { preview: p, reachFrom: reach, acquiredPersons: Number(acquired.p), season, blocked, active: privateAcquisitionActive(w),
-    rules: ['Clienti privati acquisiti come coorti del bacino condiviso: nessuna persona nuova, nessun fabbisogno duplicato fra aziende o fra vendita diretta ed e-commerce.', 'La saturazione raggiunta resta per tutta l’annata: ripetere la campagna costa al CPC marginale.', 'Fidelizzazione all’annata successiva non attiva: i fattori di soddisfazione non sono definiti.'] };
+    rules: [...oilWarning,'Clienti privati acquisiti come coorti del bacino condiviso: nessuna persona nuova, nessun fabbisogno duplicato fra aziende o fra vendita diretta ed e-commerce.', 'La saturazione raggiunta resta per tutta l’annata: ripetere la campagna costa al CPC marginale.', 'Nella vendita diretta di olio i riacquisti dipendono dai litri venduti e dalla reputazione. Fuori sede serve un centro con e-commerce attivo per vendere online.'] };
 }
 
 export async function authorizePrivateCampaign(pool: pg.Pool, i: { worldId: string; companyId: string; district: string; kind: 'social' | 'search'; budgetEur: number; expectedSpendEur: string; idempotencyKey: string; now: Date }) {
@@ -91,11 +112,17 @@ export async function acquiredPrivateLeft(tx: Tx, w: WorldV3522, companyId: stri
   const split = Number.isFinite(e) && e > 0 && e < 1;
   await ensureDistrictPool(tx, w, district, at);
   const season = seasonPosition(w.clock, w.epoch, at).season;
+  if(product==='oil' && channel==='diretta' && commercialV11C(w)) {
+    for(const k of await cohorts(tx,w,district)) await seasonRow(tx,k.id,season);
+    return (await oilAudience(tx,w,companyId,district,at)).pool;
+  }
   const out: Array<{ customerId: string; left: string }> = [];
   for (const k of await cohorts(tx, w, district)) {
     const acq = await maybeOne<{ p: string }>(tx, 'SELECT persons::text AS p FROM com_private_customers WHERE company_id = $1 AND customer_id = $2 AND season_no = $3', [companyId, k.id, season]);
+    const launch=season===2 && product==='oil' && channel==='ecommerce' && commercialV11C(w)
+      ?await maybeOne<{p:string}>(tx,'SELECT persons::text AS p FROM com_private_customers WHERE company_id=$1 AND customer_id=$2 AND season_no=1',[companyId,k.id]):null;
     const per = Number(product === 'oil' ? k.oil ?? 0 : k.tab ?? 0);
-    const own = (acq ? Number(acq.p) : 0) * per * (split ? (channel === 'ecommerce' ? e : 1 - e) : 1);
+    const own = Math.min(Number(k.headcount),Number(acq?.p??0)+Number(launch?.p??0)) * per * (split ? (channel === 'ecommerce' ? e : 1 - e) : 1);
     const sold = Number((await one<{ q: string }>(tx, `SELECT coalesce(sum(quantity),0)::text AS q FROM com_demand_consumptions WHERE company_id = $1 AND customer_id = $2 AND season_no = $3 AND product = $4
       AND (NOT $5::boolean OR source_type = $6)`, [companyId, k.id, season, product, split, channel === 'ecommerce' ? 'ecom_order' : 'retail_sale'])).q);
     const r = await seasonRow(tx, k.id, season);

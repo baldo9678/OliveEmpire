@@ -252,8 +252,8 @@ export function packagingQuote(reg: BalanceRegistry, clock: ClockModel, i: { for
   const cartons = f.unita_cartone > 0 ? units.div(f.unita_cartone).ceil() : D(0);
   const pallets = units.div(f.unita_pallet).ceil();
   const packEur = roundCent(units.times(f.prezzo_imballo));
-  const cartonEur = roundCent(cartons.times(reg.param<number>('packaging.carton_eur')));
-  const palletEur = roundCent(pallets.times(reg.param<number>('packaging.pallet_eur')));
+  const cartonEur = D(0);
+  const palletEur = D(0); // supporto logistico implicito
   const cLevel = secondaryProcessEur(reg, i.family, i.level);
   const perNet = packProcessCostPerNet(reg, cLevel, speed);
   const rate = machineRatePerRealH(reg, clock, i.family, i.level, i.condition ?? 100, i.usedFraction ?? 0, speed);

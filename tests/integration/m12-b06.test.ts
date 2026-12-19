@@ -193,7 +193,7 @@ describe('M12-B06 — regole già approvate', () => {
     const ANALYSIS = { phenols: 300, oleic: 72, linoleic: 9, palmitic: 13, fruity: 6, bitter: 3, pungent: 3, acidity: 0.2, pv: 6, k232: 1.8, k270: 0.12, deltaK: 0.003, defects: 0, retentionPhenols: 0.9, retentionAroma: 0.9, harmony: 0.9, oxidation: 0.1 };
     const oil = await withTx(pool, (tx) => v3522.insertOilLotForTest(tx, { worldId, companyId: S.companyId, locationId: loc, cultivar: 'Nocellara', liters: 1000, bookValueEur: '3000.00', analysis: ANALYSIS, at: clock.now() }));
     expect((await post(S, `/api/v1/warehouse/sites/${S.siteId}/packaging`, { sku: 'PK08', units: 1, supplierTier: 'regionale', useSupplierCredit: false })).statusCode).toBe(201);
-    for (const [sku, n] of [['PK07', 200], ['carton', 50], ['pallet', 2]] as const) expect((await post(B, `/api/v1/warehouse/sites/${B.siteId}/packaging`, { sku, units: n, supplierTier: 'regionale', useSupplierCredit: false })).statusCode).toBe(201);
+    for (const [sku, n] of [['PK07', 200], ['carton', 50]] as const) expect((await post(B, `/api/v1/warehouse/sites/${B.siteId}/packaging`, { sku, units: n, supplierTier: 'regionale', useSupplierCredit: false })).statusCode).toBe(201);
     await goTo(nowH + 1.01);
     const f = (await post(S, `/api/v1/warehouse/sites/${S.siteId}/fill`, { sourceLotId: oil, formatId: 'PK08' })).json() as { lotId: string; containerId: string };
     const lst = (await post(S, '/api/v1/market/p2p/listings', { lotId: f.lotId, quantity: 1000, unitPriceEur: '4.10', containerTerms: 'returnable' })).json() as { listingId: string };

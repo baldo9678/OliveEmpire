@@ -115,13 +115,12 @@ describe('M12-B04 — pipeline B2B HoReCa', () => {
     for (const o of offers) expect((await post(B, `/api/v1/commercial/b2b/offers/${o.id}/accept`, {})).statusCode).toBe(201);
     const used = await one<{ q: string }>(pool, `SELECT coalesce(sum(quantity),0)::text q FROM com_demand_consumptions WHERE company_id = $1 AND source_type = 'b2b_order'`, [B.companyId]);
     expect(Number(used.q)).toBeCloseTo(offers.reduce((a, o) => a + o.units * 5, 0), 3);
-    // chiusura della finestra di aggregazione (24 h dalla prima accettazione)
-    await goTo(nowH + 24.1);
+    // La partenza è immediata quando la merce è coperta.
     const st = await many<{ status: string; agg: string | null; sub: boolean; blocked_reason: string | null }>(pool, `SELECT status, aggregation_status AS agg, sub_pallet AS sub, blocked_reason FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
     const units = offers.reduce((a, o) => a + o.units, 0);
     const dispatched = st.filter((x) => x.status === 'dispatched');
-    expect(units).toBeGreaterThanOrEqual(160); // con 1.000 lead il volume della finestra supera un pallet di latte da 5 L
-    if (units >= 160) {
+    expect(st.every(x=>x.agg===null&&!x.sub)).toBe(true);
+    {
       expect(dispatched.length).toBe(st.length);
       for (const x of dispatched) expect(x.blocked_reason).toMatch(/P0-09/);
       const recs = await many<{ amount: string; status: string; due_at: Date }>(pool, `SELECT amount_eur::text AS amount, status, due_at FROM com_receivables WHERE company_id = $1`, [B.companyId]);
@@ -138,10 +137,6 @@ describe('M12-B04 — pipeline B2B HoReCa', () => {
       expect(net).toBeCloseTo(gross - comm, 2); // commissione di canale del registro (HoReCa: nessuna voce → 0)
       void cash1;
       expect(await acct(B.companyId, '1100')).toBeCloseTo(0, 2);
-    } else {
-      // sotto pallet: in attesa senza penalità e senza partenza
-      expect(dispatched.length).toBe(0);
-      expect(st.every((x) => x.agg === 'below_pallet')).toBe(true);
     }
     void lot;
     const rec = ((await app.inject({ method: 'GET', url: '/api/v1/finance/reconciliation', headers: auth(B.token) })).json() as { checks: Array<{ ok: boolean }> }).checks.filter((x) => !x.ok);

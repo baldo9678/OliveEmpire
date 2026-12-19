@@ -115,3 +115,13 @@ describe('M07-S03 — funzioni pure fiere e certificazioni', async () => {
     expect(s.districtPoolTotals(r)).toMatchObject({ customers: 20785, oilL: 7099600, tableKg: 4517800 });
   });
 });
+
+
+it('HoReCa può riservare le scorte del negozio soltanto nel proprio distretto',async()=>{
+ const s=await import('@olive/simulation/v3522');
+ const base={referenceKey:'ref',units:3,netPerUnit:1,qMin:null,dueAt:10};
+ const lot={referenceKey:'ref',quality:90,expiresAt:null};
+ const r=s.allocateB2B([{...base,id:'gdo',priority:1},{...base,id:'foreign',priority:2,retailDistrict:'other'},{...base,id:'local',priority:3,retailDistrict:'d'}],[{...lot,id:'wh',free:1},{...lot,id:'shop',free:5,retailDistrict:'d'}]);
+ expect(r.coverage).toEqual({gdo:1,foreign:0,local:3});
+ expect(r.assignments.map(x=>[x.orderId,x.lotId,x.units])).toEqual([['gdo','wh',1],['local','shop',3]]);
+});

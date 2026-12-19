@@ -51,21 +51,25 @@ export function SandboxBar() {
   };
   const busy = s.busy || !s.paused;
   return (
-    <section className="oe-card" aria-label="Pannello temporale dell'alpha sandbox" style={{ borderColor: 'var(--oe-color-warning, #c58b00)' }}>
+    <section className="oe-card rv-time" aria-label="Pannello temporale dell'alpha sandbox">
       <div className="oe-row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <strong>Alpha sandbox</strong>
-        <span className="oe-meta">Mondo «{s.world}» · {formatDateTimeUtc(s.now)} · annata {s.season}, ora {s.elapsedH.toLocaleString('it-IT')} di {s.seasonRealH}
-          {s.nextEvent ? ` · prossimo evento ${s.nextEvent.type} ${formatDateTimeUtc(s.nextEvent.at)}` : ' · nessun evento in coda'}</span>
+        <strong>{s.busy?"Avanzamento":s.paused?"In pausa":s.speed?s.speed+"×":"In corso"} · {s.world}</strong>
+        <span className="oe-meta">{formatDateTimeUtc(s.now)} · annata {s.season}, ora {s.elapsedH.toLocaleString('it-IT')} di {s.seasonRealH}
+</span>
       </div>
       <div className="oe-row" style={{ flexWrap: 'wrap', gap: 6 }}>
         {s.paused ? null : <Button variant="secondary" onClick={() => void act('/sandbox/pause', {})}>Pausa</Button>}
         {STEPS.map(([k, l]) => <Button key={k} variant="secondary" {...(busy ? { disabledReason: 'Avanzamento in corso o velocità attiva' } : !s.targets[k] ? { disabledReason: 'Nessun evento in coda' } : {})}
           onClick={() => void act('/sandbox/advance', { step: k })}>{l}</Button>)}
         {s.speeds.map((v) => <Button key={v} variant={s.speed === v ? 'primary' : 'tertiary'} {...(s.busy && s.paused ? { disabledReason: 'Avanzamento in corso' } : {})} onClick={() => void act('/sandbox/play', { speed: v })}>{v}×</Button>)}
+      </div>
+      <details><summary>Partite e dettagli simulazione</summary><div className="oe-row" style={{flexWrap:"wrap"}}>
         <Button variant="tertiary" {...(busy ? { disabledReason: 'Metti in pausa' } : {})} onClick={() => { setName(''); setConfirm(''); setDlg({ resume: false }); }}>Nuova partita</Button>
         {s.worlds.length > 1 ? <Button variant="tertiary" {...(busy ? { disabledReason: 'Metti in pausa' } : {})} onClick={() => { setName(s.worlds.find((x) => !x.active)?.name ?? ''); setConfirm(''); setDlg({ resume: true }); }}>Riprendi partita</Button> : null}
       </div>
+      <p className="oe-meta">{s.nextEvent ? `Prossimo evento · ${s.nextEvent.type} · ${formatDateTimeUtc(s.nextEvent.at)}` : "Nessun evento in coda"}</p>
       {s.climate === 'synthetic_test' ? <p className="oe-meta" role="note"><strong>Clima SINTETICO DI TEST</strong> (approvato solo per l’alpha privata; P0-01 aperto per il multiplayer){s.npcMarket ? ' · mercato NPC sperimentale attivo (Mercato)' : ''}.</p> : null}
+      </details>
       {s.run ? <p className="oe-meta" role="status">Avanzamento verso {formatDateTimeUtc(s.run.target)}: {formatDateTimeUtc(s.run.current)}, {s.run.events} eventi elaborati</p>
         : s.last ? <p className="oe-meta" role="status">Ultimo avanzamento ({s.last.label}): {s.last.events} eventi in {s.last.seconds} s{s.last.dead ? `, ${s.last.dead} falliti` : ''}</p> : null}
       {s.last?.error ? <Banner tone="danger" role="alert">{s.last.error}</Banner> : null}

@@ -27,11 +27,11 @@ import { agriSlotUpdate } from './agri-season';
 import { completeRenewal } from './agri-planning';
 import { assetReady, completeAssetUpgrade, completeExpansion } from './industry';
 import { completeBlend } from './industry-oil';
-import { completeCampaign, completeIndustryJob, constructionStep, queueRecheck } from './industry-pipeline';
+import { completeCampaign, completeIndustryJob, constructionStep, queueRecheck, scrapSmallOliveSilosWorldTx } from './industry-pipeline';
 import { loadWorldV3522 } from './context';
-import { completeRetailBuild, retailTick } from './retail';
-import { closeAggregation, collectReceivable } from './receivables';
-import { b2bArrival, b2bLocalDispatch, b2bOrderWindow, expireB2BOffer } from './b2b-pipeline';
+import { completeRetailBuild, completeRetailExpansion, retailTick } from './retail';
+import { collectReceivable } from './receivables';
+import { b2bArrival, refreshB2BDispatch, b2bOrderWindow, expireB2BOffer } from './b2b-pipeline';
 import { payInstallment } from './loans';
 import { payTax } from './taxes';
 import { refreshCreditStatus } from './credit';
@@ -96,7 +96,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONTAINER_RETURN: async ({ tx, event, logicalNow }) => { await processContainerReturns(tx, event.world_id, logicalNow); },
     IND_CAMPAIGN_COMPLETE: async ({ tx, event, logicalNow }) => { await completeCampaign(tx, String(event.payload.campaignId), logicalNow); },
     // 3.5.22.9: centro vendita, crediti verso clienti, aggregazione B2B (idempotenti, offline)
-    RETAIL_BUILD_COMPLETE: async ({ tx, event, logicalNow }) => { await completeRetailBuild(tx, String(event.payload.centerId), logicalNow); },
+    RETAIL_BUILD_COMPLETE: async ({ tx, event, logicalNow }) => { if(event.payload.expansionId) await completeRetailExpansion(tx,String(event.payload.expansionId),logicalNow); else await completeRetailBuild(tx, String(event.payload.centerId), logicalNow); },
     RETAIL_TICK: async ({ tx, event, logicalNow }) => { await retailTick(tx, String(event.payload.centerId), logicalNow); },
     IND_QUEUE_RECHECK: async ({ tx, event, logicalNow }) => { await queueRecheck(tx, await loadWorldV3522(tx, event.world_id), event.payload as never, logicalNow); },
     RECEIVABLE_DUE: async ({ tx, event, logicalNow }) => { await collectReceivable(tx, String(event.payload.receivableId), logicalNow); },
@@ -113,7 +113,8 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     CONS_BOARD_INACTIVITY: async ({ tx, event, logicalNow }) => { await councillorActivityCheck(tx, String(event.payload.memberId), logicalNow); },
     CONS_ELECTION_CLOSE: async ({ tx, event, logicalNow }) => { await closeElection(tx, String(event.payload.electionId), logicalNow); },
     CREDIT_STATUS_CHECK: async ({ tx, event, logicalNow }) => { await refreshCreditStatus(tx, event.world_id, String(event.payload.companyId), logicalNow); },
-    B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { const r = await closeAggregation(tx, String(event.payload.companyId), String(event.payload.group), new Date(String(event.payload.windowEndsAt))); if (r?.status === 'pallet_ready' || r?.status === 'partial_ready') await b2bLocalDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
+    // Eventi già in calendario: il vecchio raggruppamento non è più necessario.
+    B2B_AGGREGATION_CLOSE: async ({ tx, event, logicalNow }) => { await refreshB2BDispatch(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
     CONTAINER_RETURN_ARRIVAL: async ({ tx, event, logicalNow }) => { await containerReturnArrived(tx, String(event.payload.returnId), logicalNow); },
     SITE_TRANSFER_ARRIVAL: async ({ tx, event, logicalNow }) => { await siteTransferArrival(tx, String(event.payload.transferId), logicalNow); },
     AGENT_PROSPECT: async ({ tx, event, logicalNow }) => { await agentProspect(tx, event.payload as { agentId: string; periodNo: number; idx: number }, logicalNow); },
@@ -129,7 +130,7 @@ export function handlersV3522(kinds: JobKindRegistry = {}): HandlerRegistry {
     B2B_SHIP_CHECK: async ({ tx, event, logicalNow }) => { await b2bShipCheck(tx, String(event.payload.orderId), logicalNow); },
     B2B_ARRIVAL: async ({ tx, event, logicalNow }) => { await b2bArrival(tx, String(event.payload.orderId), logicalNow); },
     B2B_ORDER_WINDOW: async ({ tx, event, logicalNow }) => { await b2bOrderWindow(tx, await loadWorldV3522(tx, event.world_id), String(event.payload.companyId), logicalNow); },
-    AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); },
+    AGRI_SLOT_UPDATE: async ({ tx, event, logicalNow }) => { await agriSlotUpdate(tx, event.world_id, Number(event.payload.seasonNo), Number(event.payload.slot), logicalNow); await scrapSmallOliveSilosWorldTx(tx,event.world_id,logicalNow); },
     // M11-S02 (3.5.22.14)
     VACATION_END: async ({ tx, event, logicalNow }) => { await returnFromVacation(tx, String(event.payload.vacationId), logicalNow, 'auto'); },
     FIN_SATURATION_PLAN_DEADLINE: async ({ tx, event, logicalNow }) => { await saturationPlanDeadline(tx, String(event.payload.revolvingId), logicalNow); },

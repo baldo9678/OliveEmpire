@@ -167,7 +167,7 @@ export function LoanDialog({ onClose, returnFocusRef }: { onClose: () => void; r
         <Card title="Fido revolving operativo">
           {!rv.data ? <LoadingState label="Carico i termini del fido" /> : <>
             <p className="oe-meta">Quota del patrimonio prudenziale <Money value={rv.data.equityTermEur} /> · {rv.data.revenueBasis === 'startup' ? 'limite startup' : `quota del fatturato medio (${rv.data.annateUsed} annate)`} <Money value={rv.data.revenueTermEur} /> · margine del cap <Money value={rv.data.capTermEur} /> · {rv.data.dscrTermEur ? <>limite DSCR <Money value={rv.data.dscrTermEur} /></> : 'limite DSCR non calcolabile (nessuna annata chiusa)'}</p>
-            <p className="oe-meta">Fido non superiore a <Money value={rv.data.upperBoundEur} /> (tasso {rv.data.rate === null ? '—' : `${formatDecimal((rv.data.rate * 100).toFixed(2))}%`}); non concedibile: costi operativi ammessi al draw e soglia di saturazione non definiti (MIG-DISC-31).</p>
+            <p className="oe-meta">Fido non superiore a <Money value={rv.data.upperBoundEur} /> (tasso {rv.data.rate === null ? '—' : `${formatDecimal((rv.data.rate * 100).toFixed(2))}%`}); richiesta nella <Link to="/finanza">scheda Fido operativo</Link>.</p>
             {rv.data.blocks.map((b) => <LockedAction key={b.code} label="Conferma del fido" kind="parameter" reason={b.reason} />)}
           </>}
         </Card>
@@ -303,7 +303,7 @@ export function ForecastPage() {
       {f.firstShortfallAt ? <Banner tone="danger">Scopertura prevista dal {formatDateTimeUtc(f.firstShortfallAt)}: la liquidità propria non copre le uscite contrattuali.{Number(f.revolving.availableEur) > 0 ? '' : ' Nessun fido disponibile.'}</Banner> : null}
       <Card title="Fido">
         <p>Concesso <Money value={f.revolving.grantedEur} /> · utilizzato <Money value={f.revolving.usedEur} /> · disponibile <Money value={f.revolving.availableEur} /> · saturazione {f.revolving.saturation === null ? 'n.d.' : `${formatDecimal((f.revolving.saturation * 100).toFixed(1))}%`}</p>
-        <LockedAction label="Richiesta di fido" kind="parameter" reason={f.revolving.reason} />
+        <Link to="/finanza">Richiedi o consulta il fido operativo</Link>
       </Card>
       <Card title="Saldo previsto dopo ogni movimento"><FinanceBars items={[{label:'Saldo iniziale',value:f.openingEur},...f.timeline.map((r,i)=>({label:`${i+1}. ${formatDateTimeUtc(r.at)} · ${r.label}`,value:r.balanceEur})),{label:'Saldo finale previsto',value:f.closingEur}]}/><small>Solo flussi contrattuali del server; non una previsione di vendite future.</small></Card>
       <Card title="Flussi contrattuali">

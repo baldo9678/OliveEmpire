@@ -21,6 +21,7 @@ import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
 import { scheduleEvent } from '../scheduler';
 import { closings, liveBalances } from './finance';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { commissionChannel } from './commercial-policy';
 
 const money = (d: Decimal) => toMoneyString(d);
 const H = 3_600_000;
@@ -41,7 +42,7 @@ async function nrvWriteDown(q: Queryable, w: WorldV3522, companyId: string): Pro
       GROUP BY o.id,o.channel,v.value_eur ORDER BY o.id`, [companyId]);
   let wd = D(0);
   for (const r of rows) {
-    const nrv = D(r.revenue).times(D(1).minus(channelCommissionRate(w.reg, r.channel)));
+    const nrv = D(r.revenue).times(D(1).minus(channelCommissionRate(w.reg, commissionChannel(w,r.channel))));
     const cost = D(r.reserved_value ?? 0);
     if (cost.gt(nrv)) wd = wd.plus(cost.minus(nrv));
   }
@@ -224,7 +225,7 @@ export async function startupContractualFlows(q: Queryable, w: WorldV3522, compa
   const rec = await many<{ amount: string; channel: string }>(q, `SELECT amount_eur::text AS amount, channel FROM com_receivables WHERE company_id = $1 AND status = 'open' AND due_at <= $2`, [companyId, horizon]);
   const ord = await many<{ amount: string; channel: string }>(q, `SELECT v.value_eur::text AS amount, o.channel FROM com_b2b_orders o JOIN com_b2b_order_values_v v ON v.order_id=o.id WHERE o.company_id = $1 AND status IN ('accepted','covered') AND due_at <= $2
     AND NOT EXISTS (SELECT 1 FROM com_receivables r WHERE r.order_id = o.id)`, [companyId, horizon]);
-  const net = (rows: Array<{ amount: string; channel: string }>) => rows.reduce((a, r) => a.plus(D(r.amount).times(1 - channelCommissionRate(w.reg, r.channel))), D(0));
+  const net = (rows: Array<{ amount: string; channel: string }>) => rows.reduce((a, r) => a.plus(D(r.amount).times(1 - channelCommissionRate(w.reg, commissionChannel(w,r.channel)))), D(0));
   const inflow = net(rec).plus(net(ord));
   const payables = D((await one<{ v: string }>(q, `SELECT coalesce(sum(residual_eur),0)::text AS v FROM v3522_supplier_payables WHERE company_id = $1 AND residual_eur > 0 AND (due_at IS NULL OR due_at <= $2)`, [companyId, horizon])).v);
   const taxes = D((await one<{ v: string }>(q, `SELECT coalesce((SELECT balance FROM accounts WHERE company_id = $1 AND code = '2200'),0)::text AS v`, [companyId])).v);

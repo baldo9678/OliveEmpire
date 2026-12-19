@@ -120,8 +120,8 @@ describe('P0-15 — bacino clienti del distretto', () => {
   });
 });
 
-describe('P0-16 — aggregazione HoReCa sotto pallet (24 h reali)', () => {
-  it('ordini compatibili nello stesso gruppo e finestra; chiusura offline: pallet pronto o in attesa senza arrotondare', async () => {
+describe('PALLET02 — HoReCa senza aggregazione', () => {
+  it('ordini sotto pallet senza gruppo né finestra, quantità inalterate', async () => {
     const rs = await many<{ id: string }>(pool, `SELECT id FROM com_customers WHERE world_id = $1 AND district_id = 'IT-NOCELLARA-01' AND customer_type = 'Hotel' AND size_class = 'large' ORDER BY ordinal LIMIT 3`, [worldId]);
     clock.set(at(3));
     const x = await offer(A.companyId, rs[0]!.id, { units: 250, channel: 'HoReCa', dueH: 80 });
@@ -130,15 +130,13 @@ describe('P0-16 — aggregazione HoReCa sotto pallet (24 h reali)', () => {
     clock.set(at(5));
     const z = await offer(B.companyId, rs[2]!.id, { units: 450, channel: 'HoReCa', dueH: 80 }); // azienda diversa: gruppo separato
     expect((await post(B, `/api/v1/commercial/b2b/offers/${z}/accept`, {})).statusCode).toBe(201);
-    const g = await many<{ id: string; g: string; e: Date; s: string }>(pool, 'SELECT id, aggregation_group AS g, window_ends_at AS e, aggregation_status AS s FROM com_b2b_orders WHERE id = ANY($1::uuid[]) ORDER BY units DESC', [[x, y]]);
-    expect(g[0]!.g).toBe(g[1]!.g);
-    expect(g.map((r) => r.e.toISOString())).toEqual([at(3 + 24).toISOString(), at(3 + 24).toISOString()]);
-    await goTo(3 + 24.01);
-    // 250 + 200 = 450 < 600 per pallet: resta sotto pallet, nessun arrotondamento
-    expect((await many<{ s: string; u: number }>(pool, 'SELECT aggregation_status AS s, units AS u FROM com_b2b_orders WHERE id = ANY($1::uuid[])', [[x, y]])).map((r) => [r.s, r.u]).sort()).toEqual([['below_pallet', 200], ['below_pallet', 250]]);
-    expect((await one<{ s: string }>(pool, 'SELECT aggregation_status AS s FROM com_b2b_orders WHERE id = $1', [z])).s).toBe('open'); // finestra di B fino alle 29
-    await goTo(5 + 24.01);
-    expect((await one<{ s: string }>(pool, 'SELECT aggregation_status AS s FROM com_b2b_orders WHERE id = $1', [z])).s).toBe('below_pallet');
+    const check = async()=> {
+      const rows=await many<{g:string|null;e:Date|null;s:string|null;u:number;sub:boolean}>(pool,'SELECT aggregation_group AS g,window_ends_at AS e,aggregation_status AS s,units AS u,sub_pallet AS sub FROM com_b2b_orders WHERE id = ANY($1::uuid[]) ORDER BY units',[[x,y,z]]);
+      expect(rows).toEqual([200,250,450].map(u=>({g:null,e:null,s:null,u,sub:false})));
+    };
+    await check();
+    await goTo(5 + 24.01); // nessun evento aggregazione altera gli ordini
+    await check();
   });
 });
 
@@ -200,14 +198,14 @@ describe('Crediti verso clienti e incassi a 30, 45 e 60 giorni simulati', () => 
 });
 
 describe('Centro vendita: costruzione 12 h senza SAL, affitto (variante A), ammortamenti, cessazione, vendite al tick', () => {
-  it('su complesso in affitto: prenotazione integrale, pagamento unico al completamento, ammortamento entro il contratto, residuo a 5950 alla cessazione', async () => {
+  it('su complesso in affitto: negozio indipendente, ammortamento ordinario e continuità alla cessazione', async () => {
     const now = SEASON + 31;
     const r = await post(B, '/api/v1/industry/sites/rent', { districtId: 'IT-NOCELLARA-01', level: 1 });
     expect(r.statusCode, r.body).toBe(201);
     const siteId = (r.json() as { siteId: string }).siteId;
     const v = (await get(B, '/api/v1/commercial/retail')).json() as { sites: Array<{ siteId: string; tenure: string; build: Array<{ level: number; capexEur: string; buildRealH: number; lifeAnnate: number; blocked: unknown[] }> }> };
     const lv1 = v.sites.find((s) => s.siteId === siteId)!.build[0]!;
-    expect(lv1, JSON.stringify(lv1)).toMatchObject({ level: 1, capexEur: '15000.00', buildRealH: 12, lifeAnnate: 4, blocked: [] }); // contratto: annate 2…5
+    expect(lv1, JSON.stringify(lv1)).toMatchObject({ level: 1, capexEur: '15000.00', buildRealH: 12, lifeAnnate: 30, blocked: [] }); // contratto: annate 2…5
     const cash0 = await acct(B.companyId, '1000');
     const k = key();
     const [s1, s2] = await Promise.all([post(B, '/api/v1/commercial/retail/centers', { siteId, level: 1, expectedCapexEur: '15000.00' }, k), post(B, '/api/v1/commercial/retail/centers', { siteId, level: 1, expectedCapexEur: '15000.00' }, k)]);
@@ -220,7 +218,7 @@ describe('Centro vendita: costruzione 12 h senza SAL, affitto (variante A), ammo
     expect(await acct(B.companyId, '1520')).toBe(0); // nessun pagamento intermedio
     await goTo(now + 12.01);
     const c = await one<{ status: string; life: number }>(pool, 'SELECT status, life_annate AS life FROM com_retail_centers WHERE id = $1', [centerId]);
-    expect(c).toEqual({ status: 'active', life: 4 });
+    expect(c).toEqual({ status: 'active', life: 30 });
     expect(await acct(B.companyId, '1520')).toBe(15000);
     expect(await acct(B.companyId, '1000')).toBeCloseTo(cash0 - 15000, 2);
     // stock e prezzo; vendita al tick bloccata senza riferimento NPC (MIG-DISC-27)
@@ -237,29 +235,42 @@ describe('Centro vendita: costruzione 12 h senza SAL, affitto (variante A), ammo
     expect(notice.statusCode).toBe(200);
     await goTo(5 * SEASON + 1);
     const dep = Number((await one<{ d: string }>(pool, 'SELECT depreciated_eur::text AS d FROM com_retail_centers WHERE id = $1', [centerId])).d);
-    expect(dep).toBe(15000); // 4 annate × 3.750
+    expect(dep).toBe(2000); // 4 annate × 500
     const ch = await many<{ s: number; d: string; o: string }>(pool, 'SELECT season_no AS s, depreciation_eur::text AS d, opex_eur::text AS o FROM com_retail_season_charges WHERE center_id = $1 ORDER BY season_no', [centerId]);
-    expect(ch.map((x) => [x.s, Number(x.d), Number(x.o)])).toEqual([[2, 3750, 1000], [3, 3750, 1000], [4, 3750, 1000], [5, 3750, 1000]]);
+    expect(ch.map((x) => [x.s, Number(x.d), Number(x.o)])).toEqual([[2, 500, 1000], [3, 500, 1000], [4, 500, 1000], [5, 500, 1000]]);
     await goTo(5 * SEASON + 2);
-    expect((await one<{ s: string; r: string }>(pool, 'SELECT status AS s, closed_reason AS r FROM com_retail_centers WHERE id = $1', [centerId]))).toEqual({ s: 'closed', r: 'lease_end' });
-    expect(await acct(B.companyId, '1520')).toBe(0);
-    // stock del centro riportato al magazzino della sede (nessuna perdita di massa)
-    expect(Number((await one<{ q: string }>(pool, `SELECT coalesce(sum(l.quantity),0)::text AS q FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE s.site_ref = $1 AND s.type = 'site_warehouse' AND l.status = 'available'`, [siteId])).q)).toBe(3600);
+    expect((await one<{ s: string; r: string }>(pool, 'SELECT status AS s, closed_reason AS r FROM com_retail_centers WHERE id = $1', [centerId]))).toEqual({ s: 'active', r: null });
+    expect(await acct(B.companyId, '1520')).toBe(15000);
+    // Il negozio conserva la propria ubicazione, scorta e prezzi.
+    expect(Number((await one<{ q: string }>(pool, `SELECT coalesce(sum(l.quantity),0)::text AS q FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE s.site_ref = $1 AND s.type = 'site_warehouse' AND l.status = 'available'`, [siteId])).q)).toBe(2400);
+    expect(Number((await one<{q:string}>(pool,`SELECT sum(l.quantity)::text q FROM inventory_lots l JOIN com_retail_centers c ON c.location_id=l.location_id WHERE c.id=$1`,[centerId])).q)).toBe(1200);
+    const view=await get(B,'/api/v1/commercial/retail');expect(view.statusCode,view.body).toBe(200);expect(view.json().centers.find((c:{id:string})=>c.id===centerId)).toMatchObject({status:'active',district:'IT-NOCELLARA-01',level:1,expansion:{costEur:'20000.00',to:2}});
+    const expand=await post(B,`/api/v1/commercial/retail/centers/${centerId}/expand`,{expectedLevel:1,expectedCostEur:'20000.00'});expect(expand.statusCode,expand.body).toBe(201);
+    expect((await one<{level:number}>(pool,'SELECT level FROM com_retail_centers WHERE id=$1',[centerId])).level).toBe(1);
+    const er=expand.json();await withTx(pool,tx=>v3522.completeRetailExpansion(tx,er.expansionId,new Date(er.readyAt)));
+    expect(await withTx(pool,tx=>v3522.completeRetailExpansion(tx,er.expansionId,new Date(er.readyAt)))).toBe(false);
+    expect(await one(pool,`SELECT level,capex_eur::text capex FROM com_retail_centers WHERE id=$1`,[centerId])).toEqual({level:2,capex:'35000.00'});
     expect(await balanced(B.companyId)).toBe('0.00');
   });
 
-  it('cessazione anticipata: valore residuo a 5950, nessun rimborso', async () => {
+  it('cessazione anticipata: il nuovo negozio conserva il valore', async () => {
     clock.set(at(5 * SEASON + 3));
     const rr = await post(B, '/api/v1/industry/sites/rent', { districtId: 'IT-NOCELLARA-01', level: 1 });
     expect(rr.statusCode, rr.body).toBe(201);
     const site = rr.json() as { siteId: string };
+    const original=await one<{id:string}>(pool,`SELECT id FROM com_retail_centers WHERE company_id=$1 AND status='active' ORDER BY started_at LIMIT 1`,[B.companyId]);
+    const freshLot=await packagedAtSite(B.companyId,site.siteId,600);
+    const available=await get(B,`/api/v1/commercial/retail/centers/${original.id}/warehouse-lots`);
+    expect(available.statusCode,available.body).toBe(200);expect(available.json().lots.find((l:{id:string})=>l.id===freshLot)).toMatchObject({maxUnits:600});
+    const refill=await post(B,`/api/v1/commercial/retail/centers/${original.id}/transfer`,{lotId:freshLot,units:600});expect(refill.statusCode,refill.body).toBe(201);
     const s = await post(B, '/api/v1/commercial/retail/centers', { siteId: site.siteId, level: 2, expectedCapexEur: '35000.00' });
     expect(s.statusCode, s.body).toBe(201);
     await goTo(5 * SEASON + 16);
     const id = (s.json() as { centerId: string }).centerId;
     const loss0 = await acct(B.companyId, '5950'); const cash0 = await acct(B.companyId, '1000');
     await withTx(pool, (tx) => v3522.closeRetailForLeaseEnd(tx, site.siteId, clock.now())); // cessazione prima di ogni ammortamento
-    expect(await acct(B.companyId, '5950')).toBeCloseTo(loss0 + 35000, 2);
+    expect(await acct(B.companyId, '5950')).toBe(loss0);
+    expect((await one<{status:string}>(pool,'SELECT status FROM com_retail_centers WHERE id=$1',[id])).status).toBe('active');
     expect(await acct(B.companyId, '1000')).toBe(cash0); // nessun rimborso
     expect(await balanced(B.companyId)).toBe('0.00');
     void id;

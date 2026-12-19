@@ -20,7 +20,7 @@ import { currentAnalysis } from './industry-oil';
 import { decayedQuality } from './agri-planning';
 import { consumeCashReservation, consumeReservedLot, releaseCashReservation, releaseLotReservation, reserveCashV3522, reserveLot } from './reservations';
 import { freightQuote, type FreightQuote } from './freight';
-import { siteWarehouseLocation } from './warehouse';
+import { siteWarehouseLocation, storedOilPacks } from './warehouse';
 import type pg from 'pg';
 
 /**
@@ -44,11 +44,11 @@ export const MARKET_BLOCKS = {
 // ------------------------------------------------------------------------------------------------ lotti vendibili
 interface SrcLot {
   id: string; company_id: string; world_id: string; location_id: string; product_code: string; category_code: string; unit: string; quantity: string; reserved_quantity: string; book_value: string; quality_score: string;
-  last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null; status: string; attributes: Record<string, unknown>;
+  last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null; origin_region_id: string | null; status: string; attributes: Record<string, unknown>;
   loc_type: string; site_id: string | null; district: string | null; container_id: string | null; container_status: string | null; container_format: string | null;
 }
 const SRC = `l.id, l.company_id, l.world_id, l.location_id, l.product_code, l.category_code, l.unit::text AS unit, l.quantity::text, l.reserved_quantity::text, l.book_value::text, l.quality_score::text, l.last_quality_at,
-  l.decay_per_hour::text, l.produced_at, l.expires_at, l.cultivar_code, l.harvest_season, l.status::text AS status, l.attributes, st.type AS loc_type, coalesce(a.site_id, st.site_ref) AS site_id,
+  l.decay_per_hour::text, l.produced_at, l.expires_at, l.cultivar_code, l.harvest_season, l.origin_region_id, l.status::text AS status, l.attributes, st.type AS loc_type, coalesce(a.site_id, st.site_ref) AS site_id,
   coalesce(st.district_code, s.district_id) AS district, c.id AS container_id, c.status AS container_status, c.format_id AS container_format`;
 const SRC_FROM = `FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id LEFT JOIN ind_assets a ON a.id = st.asset_ref
   LEFT JOIN ind_sites s ON s.id = coalesce(a.site_id, st.site_ref) LEFT JOIN pkg_containers c ON c.location_id = l.location_id AND l.product_code <> 'CONTAINER'`;
@@ -240,7 +240,7 @@ async function purchasePlan(q: Queryable, w: WorldV3522, buyerId: string, r: Pur
   // destinazione: sede dell'acquirente
   const dest = /^[0-9a-f-]{36}$/i.test(r.destSiteId) ? await maybeOne<{ id: string; world_id: string; company_id: string; district_id: string; tenure: string; status: string; production_level: number; intake_policy: 'table' | 'oil' | 'both'; oil_filter: boolean; cr: string; fr: string }>(q,
     `SELECT s.id, s.world_id, s.company_id, s.district_id, s.tenure, s.status, s.production_level, s.intake_policy, s.oil_filter,
-      (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status = 'active')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'FR' AND a.status = 'active')::text AS fr
+      (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status = 'active')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND (a.family='FR' AND a.status='active' OR s.intake_policy='oil' AND a.kind='inox' AND a.status='active' AND NOT EXISTS(SELECT 1 FROM ind_assets b WHERE b.site_id=s.id AND b.family='FR' AND b.status<>'retired')))::text AS fr
      FROM ind_sites s WHERE s.id = $1 ${lock ? 'FOR UPDATE OF s' : ''}`, [r.destSiteId]) : null;
   if (!dest || dest.company_id !== buyerId || dest.status !== 'active') b('DESTINATION', 'Sede di destinazione inesistente, non tua o non attiva');
   // trasporto: unità logistiche effettive
@@ -251,7 +251,7 @@ async function purchasePlan(q: Queryable, w: WorldV3522, buyerId: string, r: Pur
     if (kind === 'fresh') {
       const table = calibreGroup(l.category_code) !== null;
       const ok = table ? dest.intake_policy !== 'oil' && dest.cr !== '0' : l.category_code === 'oil' && dest.intake_policy !== 'table' && dest.fr !== '0';
-      if (!ok) b('DESTINATION', table ? 'Olive da mensa: serve una crivellatrice (CR) attiva e la politica d’ingresso mensa nella sede' : 'Olive da olio: serve un frantoio (FR) attivo e la politica d’ingresso olio nella sede');
+      if (!ok) b('DESTINATION', table ? 'Olive da mensa: serve una crivellatrice (CR) attiva e la politica d’ingresso mensa nella sede' : 'Olive da olio: attiva un frantoio oppure scegli Solo olio con cisterna inox per il conto terzi');
       freight = freightQuote(w, { kind: 'fresh', fromDistrict: l.district ?? '', toDistrict: dest.district_id, kg: qty, purpose: 'sale' });
     } else if (kind === 'bulk_container') {
       palletEq = palletEquivalents(w.reg, l.container_format === 'PK08' ? { ibcs: 1 } : { drums: 1 });
@@ -272,7 +272,7 @@ async function purchasePlan(q: Queryable, w: WorldV3522, buyerId: string, r: Pur
 async function packagingPlacesDelta(q: Queryable, w: WorldV3522, siteId: string, sku: string, add: Decimal) {
   const present = Number((await one<{ u: string }>(q, `SELECT coalesce(sum(l.quantity),0)::text AS u FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE s.site_ref = $1 AND s.type = 'site_warehouse' AND l.product_code = 'PACKAGING' AND l.category_code = $2 AND l.status = 'available'`, [siteId, sku])).u);
   const incoming = Number((await one<{ u: string }>(q, `SELECT coalesce(sum(units),0)::text AS u FROM pkg_orders WHERE site_id = $1 AND sku = $2 AND status = 'in_transit'`, [siteId, sku])).u);
-  return pkgPlacesDelta(w.reg, sku, present, incoming, add);
+  return pkgPlacesDelta(w.reg, sku, present + await storedOilPacks(q, siteId, sku), incoming, add);
 }
 export async function purchasePreview(q: Queryable, worldId: string, buyerId: string, r: PurchaseRequest, now: Date) {
   const w = await loadWorldV3522(q, worldId);
@@ -378,9 +378,9 @@ export async function departContract(tx: Tx, contractId: string, at: Date): Prom
     lines: [{ accountCode: INVENTORY_ACCOUNT, debit: c.total_eur }, { accountCode: ACCOUNT.CASH, credit: c.total_eur }] });
   const loc = containerLoc ?? await transitLocation(tx, c.world_id, c.buyer_company_id);
   const attrs = { ...src.attributes, p2pContractId: c.id, purchasedFrom: c.seller_company_id, freightEur: c.freight_eur, status: 'in_transit' };
-  const bl = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-    [c.world_id, c.buyer_company_id, loc, src.product_code, src.category_code, src.unit, c.quantity, c.total_eur, src.quality_score, src.last_quality_at, src.decay_per_hour, src.produced_at, src.expires_at, src.cultivar_code, src.harvest_season, JSON.stringify(attrs)]);
+  const bl = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes, origin_region_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+    [c.world_id, c.buyer_company_id, loc, src.product_code, src.category_code, src.unit, c.quantity, c.total_eur, src.quality_score, src.last_quality_at, src.decay_per_hour, src.produced_at, src.expires_at, src.cultivar_code, src.harvest_season, JSON.stringify(attrs),src.origin_region_id]);
   await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'trade_in',$5,$6,$7,$8)`,
     [c.world_id, c.buyer_company_id, ev, bl.id, c.quantity, c.total_eur, Math.max(0, Math.min(100, Number(src.quality_score))).toFixed(4), at]);
   await tx.query(`INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit) VALUES ($1,$2,$3,$4)`, [src.id, bl.id, c.quantity, src.unit]);

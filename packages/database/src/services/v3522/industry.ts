@@ -20,7 +20,6 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 import { consumeCashReservation, reserveCashV3522 } from './reservations';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACCOUNT, MACHINE_ASSET_ACCOUNT, SUPPLIER_PAYABLE_ACCOUNT } from './agri-assets';
 import { openPayable } from './supplier-credit';
-import { closeRetailForLeaseEnd } from './retail';
 import { commitFinancing, settlePurchase, type FinancingRequest } from './loans';
 import { checkTanksEndOfLife, logMaintenance } from './industry-lifecycle';
 import type pg from 'pg';
@@ -45,14 +44,14 @@ export const blockedError = (reason: string, message: string) => new DomainError
 
 export interface SiteRow {
   id: string; world_id: string; company_id: string; district_id: string; tenure: 'owned' | 'rented'; is_hq: boolean; production_level: number; warehouse_level: number;
-  office_level: number; status: string; land_eur: string; building_eur: string; depreciated_eur: string; underground_prepared_m2: string; acquired_at: Date; acquired_season_no: number;
+  office_level: number; site_kind: 'industrial' | 'oil_depot'; status: string; land_eur: string; building_eur: string; depreciated_eur: string; underground_prepared_m2: string; acquired_at: Date; acquired_season_no: number;
 }
 export interface AssetRow {
   id: string; site_id: string; company_id: string; world_id: string; kind: 'machine' | 'silo_block' | 'inox'; family: string | null; level: number; underground: boolean;
   area_m2: string; underground_m2: string; status: string; ready_at: Date | null; condition: string; work_h: string; structural_used_h: string; revisions: number;
   capacity_counted: string; technical_eur: string; capex_eur: string; premium_factor: string; depreciated_eur: string; acquired_at: Date; acquired_season_no: number; in_level?: number;
 }
-export const SITE_COLS = `id, world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, status, land_eur::text, building_eur::text,
+export const SITE_COLS = `id, world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, site_kind, status, land_eur::text, building_eur::text,
   depreciated_eur::text, underground_prepared_m2::text, acquired_at, acquired_season_no`;
 export const ASSET_COLS = `id, site_id, company_id, world_id, kind, family, level, underground, area_m2::text, underground_m2::text, status, ready_at, condition::text, work_h::text,
   structural_used_h::text, revisions, capacity_counted::text, technical_eur::text, capex_eur::text, premium_factor::text, depreciated_eur::text, acquired_at, acquired_season_no, in_level`;
@@ -79,6 +78,21 @@ export async function footprint(q: Queryable, siteId: string): Promise<{ surface
        FROM ind_assets a LEFT JOIN ind_upgrades u ON u.asset_id = a.id AND u.status = 'running' WHERE a.site_id = $1 AND a.status <> 'retired'`, [siteId]);
   return { surfaceM2: D(r.s), undergroundM2: D(r.u) };
 }
+// Deposito da 50 m²: 30 m² di zona macchine (25,5 utili con margine di servizio) + 20 m² scorte.
+const DEPOT_WORK_M2 = 30, DEPOT_STOCK_M2 = 20;
+export function depotPallets(w: WorldV3522) { return Math.floor(DEPOT_STOCK_M2 * w.reg.param<number>('property.warehouse_usable_fraction') / w.reg.param<number>('property.warehouse_ground_m2_per_pallet')); }
+export function siteUsableM2(w: WorldV3522, s: SiteRow) { return s.site_kind === 'oil_depot' ? D(DEPOT_WORK_M2).times(w.reg.param<number[]>('property.production_usable_fraction')[0]!) : productionUsableM2(w.reg, s.production_level); }
+function depotRent(w: WorldV3522) {
+  const full = rentQuote(w.reg, 1); const c = buildingCost(w.reg, 'warehouse', 1);
+  const valueEur = c.totalEur.times(50).div(c.areaM2).toDecimalPlaces(2);
+  const rentEurSeason = valueEur.times(w.reg.param<number>('property.rent_fraction')).toDecimalPlaces(2);
+  const depositEur = rentEurSeason.times(w.reg.param<number>('property.deposit_rent_fraction')).toDecimalPlaces(2);
+  return {...full, valueEur, rentEurSeason, depositEur, upfrontEur: rentEurSeason.plus(depositEur)};
+}
+function depotBuildings(w: WorldV3522) { return [
+  {...buildingDto(w,'production',1), areaM2: DEPOT_WORK_M2, usableM2: siteUsableM2(w, {site_kind:'oil_depot'} as SiteRow).toNumber(), valueEur:'0.00'},
+  {...buildingDto(w,'warehouse',1), areaM2: DEPOT_STOCK_M2, palletPlaces: depotPallets(w), valueEur:'0.00'},
+]; }
 const levelsOf = (s: SiteRow): Levels => ({ production: s.production_level, warehouse: s.warehouse_level, office: s.office_level });
 async function hqOfficeLevel(q: Queryable, companyId: string): Promise<number> {
   const hq = await maybeOne<{ office_level: number }>(q, `SELECT office_level FROM ind_sites WHERE company_id = $1 AND is_hq AND status = 'active'`, [companyId]);
@@ -104,10 +118,11 @@ async function assetDto(w: WorldV3522, a: AssetRow, now: Date) {
   if (a.kind === 'machine') {
     const s = machineSpec(w.reg, a.family!); const used = Number(a.structural_used_h) / s.life_work_h;
     const op = a.status === 'active'; const inb = machineInBenefit(w.reg, a.in_level ?? 0); // retrofit installato (livelli senza componente fisica: vedi pipeline)
-    return { ...base, nominal: machineNominal(w.reg, a.family!, a.level), unit: s.capacity_unit, workH: Number(a.work_h), structuralUsedH: Number(a.structural_used_h), lifeWorkH: s.life_work_h,
+    const micro=isMicro(a);
+    return { ...base, micro, nominal: micro?250:machineNominal(w.reg, a.family!, a.level), unit: s.capacity_unit, workH: Number(a.work_h), structuralUsedH: Number(a.structural_used_h), lifeWorkH: s.life_work_h,
       inLevel: a.in_level ?? 0, inBenefit: inb,
-      residualLifeFraction: Math.max(0, 1 - used), ratePerRealH: op ? machineRatePerRealH(w.reg, w.clock, a.family!, a.level, Number(a.condition), used).times(1 + inb.capacity).toNumber() : 0,
-      processEurPerInput: s.process_eur_per_input ? s.process_eur_per_input[a.level - 1] : null, operational: op, now: now.toISOString() };
+      residualLifeFraction: Math.max(0, 1 - used), ratePerRealH: op ? machineRatePerRealH(w.reg, w.clock, a.family!, a.level, Number(a.condition), used).times(micro?0.5:1).times(1 + inb.capacity).toNumber() : 0,
+      processEurPerInput: micro?0.18:s.process_eur_per_input ? s.process_eur_per_input[a.level - 1] : null, operational: op, now: now.toISOString() };
   }
   if (a.kind === 'silo_block') { const b = siloBlockSpec(w.reg, a.level, a.underground); return { ...base, tanks: b.tanks, tankKg: b.tankKg.toNumber(), totalKg: b.totalKg.toNumber(), lifeAnnate: w.reg.param<number>('industry.silo.life_annate') }; }
   const t = inoxSpec(w.reg, a.level);
@@ -118,13 +133,13 @@ export async function industryOverview(q: Queryable, worldId: string, companyId:
   const sites = await activeSites(q, companyId);
   const out = [];
   for (const s of sites) {
-    const fp = await footprint(q, s.id); const usable = productionUsableM2(w.reg, s.production_level);
+    const fp = await footprint(q, s.id); const usable = siteUsableM2(w, s);
     const assets = await Promise.all((await siteAssets(q, s.id)).map((a) => assetDto(w, a, now)));
     const exp = await many<{ building: string; to_level: number; ready_at: Date }>(q, `SELECT building, to_level, ready_at FROM ind_expansions WHERE site_id = $1 AND status = 'running'`, [s.id]);
     const lease = s.tenure === 'rented' ? await maybeOne<{ rent_eur_season: string; deposit_eur: string; start_season_no: number; min_end_season_no: number; notice_season_no: number | null; end_season_no: number | null; unpaid_eur: string }>(q,
       'SELECT rent_eur_season::text, deposit_eur::text, start_season_no, min_end_season_no, notice_season_no, end_season_no, unpaid_eur::text FROM ind_leases WHERE site_id = $1', [s.id]) : null;
-    out.push({ id: s.id, districtId: s.district_id, tenure: s.tenure, isHq: s.is_hq, acquiredAt: s.acquired_at.toISOString(),
-      buildings: BUILDING_KINDS.map((k) => buildingDto(w, k, levelsOf(s)[k])),
+    out.push({ id: s.id, siteKind: s.site_kind, districtId: s.district_id, tenure: s.tenure, isHq: s.is_hq, acquiredAt: s.acquired_at.toISOString(),
+      buildings: s.site_kind === 'oil_depot' ? depotBuildings(w) : BUILDING_KINDS.map((k) => buildingDto(w, k, levelsOf(s)[k])),
       area: { usableM2: usable.toNumber(), usedM2: fp.surfaceM2.toNumber(), freeM2: Math.max(0, usable.minus(fp.surfaceM2).toNumber()), undergroundPreparedM2: Number(s.underground_prepared_m2), undergroundUsedM2: fp.undergroundM2.toNumber() },
       assets, expansions: exp.map((e) => ({ building: e.building, toLevel: e.to_level, readyAt: e.ready_at.toISOString() })),
       lease: lease ? { rentEurSeason: lease.rent_eur_season, depositEur: lease.deposit_eur, startSeasonNo: lease.start_season_no, minEndSeasonNo: lease.min_end_season_no,
@@ -132,7 +147,7 @@ export async function industryOverview(q: Queryable, worldId: string, companyId:
       bookValueEur: money(D(s.land_eur).plus(s.building_eur).minus(s.depreciated_eur)) });
   }
   return { playerLevel: pl, playerLevelNote: 'Progressione (XP) non ancora attiva: livello giocatore iniziale (M09)', sites: out, limits: await siteLimit(q, w, companyId, pl),
-    notes: ['Ogni sede ha tre edifici: produzione, magazzino, ufficio. Area esterna implicita nel prezzo del terreno.', 'Manutenzione ordinaria automatica a fine annata; usura e vita strutturale separate.'] };
+    notes: ['Il complesso industriale comprende tre edifici; il deposito olio è una sede commerciale compatta.', 'Manutenzione ordinaria automatica a fine annata; usura e vita strutturale separate.'] };
 }
 
 /** OE-016 / OE-058: offerte di complessi pronti e in affitto, ampliamenti per sede, con blocchi motivati. */
@@ -156,8 +171,11 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
     rental.push({ level: L, valueEur: money(r.valueEur), rentEurSeason: money(r.rentEurSeason), depositEur: money(r.depositEur), upfrontEur: money(r.upfrontEur), minAnnate: r.minAnnate, noticeAnnate: r.noticeAnnate,
       buildings: BUILDING_KINDS.map((k) => buildingDto(w, k, L)), blocked: b });
   }
+  const dep = depotRent(w);
+  const oilDepot = { level: 1, buildings: depotBuildings(w), valueEur: money(dep.valueEur), rentEurSeason: money(dep.rentEurSeason), depositEur: money(dep.depositEur), upfrontEur: money(dep.upfrontEur), minAnnate: dep.minAnnate, noticeAnnate: dep.noticeAnnate, blocked: siteGate ?? (avail.lt(dep.upfrontEur) ? block('INSUFFICIENT_FUNDS', 'Liquidità insufficiente') : null) };
   const expansions = [];
   for (const s of await activeSites(q, companyId)) {
+    if (s.site_kind === "oil_depot") continue;
     const running = await many<{ building: string }>(q, `SELECT building FROM ind_expansions WHERE site_id = $1 AND status = 'running'`, [s.id]);
     for (const k of BUILDING_KINDS) {
       const L = levelsOf(s)[k];
@@ -172,13 +190,13 @@ export async function propertyOffers(q: Queryable, worldId: string, companyId: s
     }
   }
   return {
-    playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, expansions,
+    playerLevel: pl, unlocked: unl, limits: lim, availableEur: money(avail), ready, rental, oilDepot, expansions,
     districts: reg.param<Array<{ district_id: string; localita: string; cultivar: string }>>('land.districts').map(d => ({ id: d.district_id, name: d.localita, cultivar: d.cultivar })),
     construction: { blocked: null, route: '/stabilimenti/costruzione' },
     financing: { blocked: null, note: 'Mutuo o finanziamento strumentale richiesto nella conferma dell’acquisto (sede, ampliamento, macchina, silos, upgrade): garanzia il bene acquistato, erogazione diretta al fornitore al completamento.' },
     sale: { blocked: block('MODULE', 'Vendita di sedi e asset tramite asta (M06)') },
     retailOnRental: { blocked: null, route: '/commerciale/retail', note: 'Centro vendita consentito anche su complesso in affitto (3.5.22.9, variante A): ammortamento entro la durata residua, residuo a 5950 alla cessazione' },
-    rules: ['Affitto solo di complessi completi con tre edifici dello stesso livello; nessun affitto di edificio singolo, nessuna proprietà mista, nessun riscatto.',
+    rules: ['Affitto di complessi completi oppure deposito olio 50 m²; nessuna proprietà mista o riscatto.',
       'Ampliamento: si paga la differenza; la capacità esistente resta attiva durante i lavori, la nuova dopo il completamento.'],
   };
 }
@@ -217,28 +235,30 @@ export async function buySite(pool: pg.Pool, i: { worldId: string; companyId: st
 }
 
 /** Affitto NPC di un complesso completo (OE-058): canone anticipato dell'annata (5200) e deposito (1300). */
-export async function rentSite(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; level: number; idempotencyKey: string; now: Date; expectedUpfrontEur?: string }) {
+export async function rentSite(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; districtId: string; level: number; idempotencyKey: string; now: Date; expectedUpfrontEur?: string; siteKind?: "industrial" | "oil_depot" }) {
   return withTx(pool, async (tx) => {
+    const depot = i.siteKind === "oil_depot";
+    if (depot && i.level !== 1) throw new DomainError("VALIDATION_ERROR", "Deposito olio disponibile a livello 1");
     await lockOwnCash(tx, i.companyId); // serialize before idempotency check, as buySite does
-    const prev = await maybeOne<{ id: string; district_id: string; production_level: number; tenure: string }>(tx, 'SELECT id, district_id, production_level, tenure FROM ind_sites WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
-    if (prev) { if (prev.district_id !== i.districtId || prev.production_level !== i.level || prev.tenure !== 'rented') throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro contratto'); return { created: false, siteId: prev.id }; }
+    const prev = await maybeOne<{ id: string; district_id: string; production_level: number; tenure: string; site_kind: string }>(tx, 'SELECT id, district_id, production_level, tenure, site_kind FROM ind_sites WHERE company_id = $1 AND idempotency_key = $2', [i.companyId, i.idempotencyKey]);
+    if (prev) { if (prev.district_id !== i.districtId || prev.production_level !== i.level || prev.tenure !== 'rented' || prev.site_kind !== (depot ? 'oil_depot' : 'industrial')) throw new DomainError('IDEMPOTENCY_KEY_REUSED', 'Chiave già usata per un altro contratto'); return { created: false, siteId: prev.id }; }
     const w = await loadWorldV3522(tx, i.worldId); await requireDistrict(w, i.districtId);
     const pl = await playerLevel(tx, i.companyId); const unl = unlockedLevels(w.reg, pl);
     if (!Number.isInteger(i.level) || i.level < 1 || i.level > w.reg.param<number>('property.rental_max_level')) throw new DomainError('VALIDATION_ERROR', 'Livello non disponibile in affitto');
     if (i.level > Math.max(2, Math.min(unl.production, unl.warehouse, unl.office))) throw blockedError('LEVEL_LOCKED', `Livello ${i.level} non sbloccato al livello giocatore ${pl}`);
     const lim = await siteLimit(tx, w, i.companyId, pl);
     if (lim.count >= lim.max) throw blockedError('SITE_LIMIT', `Limite sedi raggiunto (${lim.count}/${lim.max})`);
-    const r = rentQuote(w.reg, i.level);
+    const r = depot ? depotRent(w) : rentQuote(w.reg, i.level);
     if (i.expectedUpfrontEur && i.expectedUpfrontEur !== money(r.upfrontEur)) throw new DomainError('QUOTE_EXPIRED', 'Importo cambiato: ricalcolato, conferma di nuovo');
     const avail = await lockOwnCash(tx, i.companyId);
     if (avail.lt(r.upfrontEur)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: money(r.upfrontEur), available: money(avail) });
     const season = seasonPosition(w.clock, w.epoch, i.now).season;
-    const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, acquired_at, acquired_season_no, balance_version_id, idempotency_key)
-      VALUES ($1,$2,$3,'rented',$4,$5,$5,$5,$6,$7,$8,$9) RETURNING id`, [i.worldId, i.companyId, i.districtId, lim.count === 0, i.level, i.now, season, w.balanceVersionId, i.idempotencyKey]);
+    const s = await one<{ id: string }>(tx, `INSERT INTO ind_sites(world_id, company_id, district_id, tenure, is_hq, production_level, warehouse_level, office_level, acquired_at, acquired_season_no, balance_version_id, idempotency_key, site_kind, intake_policy)
+      VALUES ($1,$2,$3,'rented',$4,$5,$5,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [i.worldId, i.companyId, i.districtId, lim.count === 0, i.level, i.now, season, w.balanceVersionId, i.idempotencyKey, depot ? "oil_depot" : "industrial", depot ? "oil" : "both"]);
     await createIntakeLocation(tx, s.id);
     await tx.query(`INSERT INTO ind_leases(world_id, company_id, site_id, level, rent_eur_season, deposit_eur, start_season_no, min_end_season_no, paid_through_season_no) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7)`,
       [i.worldId, i.companyId, s.id, i.level, money(r.rentEurSeason), money(r.depositEur), season, season + r.minAnnate - 1]);
-    await postEntry(tx, { companyId: i.companyId, eventId: `ind-lease:${s.id}:${season}`, postingKey: 'rent', effectiveAt: i.now, description: `Canone e deposito complesso in affitto livello ${i.level} (annata ${season})`,
+    await postEntry(tx, { companyId: i.companyId, eventId: `ind-lease:${s.id}:${season}`, postingKey: 'rent', effectiveAt: i.now, description: `Canone e deposito ${depot ? "deposito olio" : "complesso in affitto"} livello ${i.level} (annata ${season})`,
       lines: [{ accountCode: RENT_ACCOUNT, debit: money(r.rentEurSeason) }, { accountCode: DEPOSIT_ACCOUNT, debit: money(r.depositEur) }, { accountCode: ACCOUNT.CASH, credit: money(r.upfrontEur) }] });
     await writeOutbox(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_SITE_RENTED', aggregateType: 'ind_site', aggregateId: s.id, payload: { level: i.level, rentEurSeason: money(r.rentEurSeason) }, actor: `user:${i.userId}` });
     return { created: true, siteId: s.id, upfrontEur: money(r.upfrontEur) };
@@ -268,7 +288,6 @@ export async function onSeasonOpenIndustry(tx: Tx, worldId: string, seasonNo: nu
     if (l.end_season_no !== null && seasonNo > l.end_season_no) {
       await postEntry(tx, { companyId: l.company_id, eventId: `ind-lease-end:${l.id}`, postingKey: 'deposit_refund', effectiveAt: at, description: 'Fine locazione: restituzione deposito',
         lines: [{ accountCode: ACCOUNT.CASH, debit: l.deposit_eur }, { accountCode: DEPOSIT_ACCOUNT, credit: l.deposit_eur }] });
-      await closeRetailForLeaseEnd(tx, l.site_id, at); // P0-17 variante A: residuo del centro vendita a 5950, nessun rimborso
       await tx.query(`UPDATE ind_leases SET status = 'ended' WHERE id = $1`, [l.id]);
       await tx.query(`UPDATE ind_sites SET status = 'closed', is_hq = false, version = version + 1 WHERE id = $1`, [l.site_id]);
       continue;
@@ -346,6 +365,7 @@ export async function historicalCapacity(q: Queryable, companyId: string, family
   return D((await one<{ c: string }>(q, `SELECT coalesce(sum(capacity_counted),0)::text AS c FROM ind_assets WHERE company_id = $1 AND family = $2`, [companyId, family])).c);
 }
 function machineBuyGate(w: WorldV3522, s: SiteRow, family: string, level: number, pl: number, assets: AssetRow[], free: Decimal): Blocked {
+  if (s.site_kind === "oil_depot" && family !== "IM") return block("SITE_KIND", "Deposito olio: solo imbottigliatrice e cisterna inox");
   const off = npcOffer(w.reg, level, pl); const lim = slotLimits(w.reg, s.production_level);
   if (!off.direct) return block('NOT_NPC_LEVEL', `Livello ${level} non venduto dagli NPC (solo ${w.reg.param<number[]>('industry.npc_direct_levels').join('/')}); altri livelli con upgrade o asta P2P (M06)`);
   if (!off.unlocked) return block('LEVEL_LOCKED', `Livello ${level} dal livello giocatore ${off.requiredPlayerLevel}`);
@@ -357,10 +377,11 @@ function machineBuyGate(w: WorldV3522, s: SiteRow, family: string, level: number
 }
 export async function siteLayout(q: Queryable, worldId: string, companyId: string, siteId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId); const s = await siteFor(q, worldId, companyId, siteId); const pl = await playerLevel(q, companyId);
-  const assets = await siteAssets(q, s.id); const fp = await footprint(q, s.id); const usable = productionUsableM2(w.reg, s.production_level);
+  const assets = await siteAssets(q, s.id); const fp = await footprint(q, s.id); const usable = siteUsableM2(w, s);
   const free = usable.minus(fp.surfaceM2); const lim = slotLimits(w.reg, s.production_level);
   const catalog = [];
   for (const f of MACHINE_FAMILIES) {
+    if (s.site_kind === "oil_depot" && f !== "IM") continue;
     const hist = await historicalCapacity(q, companyId, f);
     const levels = w.reg.param<number[]>('industry.npc_direct_levels').map((L) => {
       const qte = machinePurchaseQuote(w.reg, f, L, hist);
@@ -377,7 +398,7 @@ export async function siteLayout(q: Queryable, worldId: string, companyId: strin
       const to = a.level + 1;
       if (a.kind === 'machine') {
         const area = machineArea(w.reg, a.family!, to); const delta = area.minus(a.area_m2);
-        upgrade = { to, costEur: money(machineUpgradeCost(w.reg, a.family!, to)), durationH: upgradeDurationH(w.reg, to), areaAfterM2: area.toNumber(),
+        upgrade = { to, costEur: money(machineUpgradeCost(w.reg, a.family!, to).plus(isMicro(a)?70000:0)), durationH: upgradeDurationH(w.reg, to), areaAfterM2: area.toNumber(),
           blocked: a.status === 'end_of_life' ? block('END_OF_LIFE', 'Fine vita: arresto obbligatorio, solo dismissione o sostituzione (OE-073)') : a.status !== 'active' ? block('BUSY', 'Macchina non operativa (installazione o upgrade in corso)') : to > lim.maxMachineLevel ? block('BUILDING_CAP', `Limite dell’edificio: livello ${lim.maxMachineLevel}`) : delta.gt(free) ? block('NO_SPACE', 'Area libera insufficiente per il nuovo ingombro') : null };
       } else {
         const u = a.kind === 'silo_block' ? siloUpgradeQuote(w.reg, a.level, to, a.underground) : inoxUpgradeQuote(w.reg, a.level, to);
@@ -390,7 +411,7 @@ export async function siteLayout(q: Queryable, worldId: string, companyId: strin
     const rev = a.kind === 'machine' ? revisionQuote(w.reg, { family: a.family!, level: a.level, usedH: a.structural_used_h, revisions: a.revisions }) : null;
     dtos.push({ ...d, upgrade, revision: rev ? { costEur: money(rev.costEur), usedAfterH: rev.usedAfterH.toNumber(), blocked: rev.blocked ? block('REVISION', rev.blocked) : null } : null });
   }
-  return { siteId: s.id, districtId: s.district_id, tenure: s.tenure, productionLevel: s.production_level, playerLevel: pl,
+  return { siteId: s.id, siteKind: s.site_kind, districtId: s.district_id, tenure: s.tenure, productionLevel: s.production_level, playerLevel: pl,
     area: { usableM2: usable.toNumber(), usedM2: fp.surfaceM2.toNumber(), freeM2: Math.max(0, free.toNumber()), undergroundPreparedM2: Number(s.underground_prepared_m2), undergroundUsedM2: fp.undergroundM2.toNumber() },
     slots: { perFamily: lim.perFamily, maxMachineLevel: lim.maxMachineLevel }, assets: dtos, catalog,
     notes: ['Silos e serbatoi non usano slot macchina, solo area effettiva.', 'Più unità della stessa famiglia lavorano in parallelo con coda unica (pipeline dalle tranche successive).'] };
@@ -436,6 +457,11 @@ export async function payCapexFinanced(tx: Tx, worldId: string, companyId: strin
 
 /** Acquisto NPC di una macchina (OE-018): livelli diretti sbloccati, slot, limite d'edificio, area; prezzo tecnico × premio storico. */
 export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; siteId: string; family: string; level: number; idempotencyKey: string; now: Date; expectedTotalEur?: string; financing?: FinancingRequest }) {
+  const micro=i.family==='MF';
+  if(micro){
+    if(i.level!==1||i.financing||i.expectedTotalEur!=='30000.00')throw new DomainError('VALIDATION_ERROR','Microfrantoio disponibile solo a 30.000 € in contanti');
+    i={...i,family:'FR'};
+  }
   return withTx(pool, async (tx) => {
     const p = await prevAsset(tx, i.companyId, i.idempotencyKey, { siteId: i.siteId, kind: 'machine', family: i.family, level: i.level });
     if (p) return { created: false, assetId: p.id };
@@ -443,15 +469,15 @@ export async function buyIndustrialMachine(pool: pg.Pool, i: { worldId: string; 
     if (!(MACHINE_FAMILIES as readonly string[]).includes(i.family)) throw new DomainError('VALIDATION_ERROR', 'Famiglia inesistente');
     await lockOwnCash(tx, i.companyId);
     const pl = await playerLevel(tx, i.companyId); const assets = await siteAssets(tx, s.id);
-    const free = productionUsableM2(w.reg, s.production_level).minus((await footprint(tx, s.id)).surfaceM2);
+    const free = siteUsableM2(w, s).minus((await footprint(tx, s.id)).surfaceM2);
     const g = machineBuyGate(w, s, i.family, i.level, pl, assets, free);
     if (g) throw blockedError(g.code, g.reason);
-    const qte = machinePurchaseQuote(w.reg, i.family, i.level, await historicalCapacity(tx, i.companyId, i.family));
+    const qte = micro?{technicalEur:D(30000),totalEur:D(30000),premiumFactor:D(1)}:machinePurchaseQuote(w.reg, i.family, i.level, await historicalCapacity(tx, i.companyId, i.family));
     if (i.expectedTotalEur && i.expectedTotalEur !== money(qte.totalEur)) throw new DomainError('QUOTE_EXPIRED', 'Prezzo cambiato: ricalcolato, conferma di nuovo');
     const installH = npcOffer(w.reg, i.level, pl).installH!;
     const readyAt = installH > 0 ? new Date(i.now.getTime() + installH * H_MS) : null;
     const a = await insertAsset(tx, w, { companyId: i.companyId, siteId: s.id, kind: 'machine', family: i.family, level: i.level, areaM2: machineArea(w.reg, i.family, i.level), status: readyAt ? 'installing' : 'active',
-      readyAt, capacityCounted: D(machineNominal(w.reg, i.family, i.level)), technical: qte.technicalEur, capex: qte.totalEur, premium: qte.premiumFactor, now: i.now, idempotencyKey: i.idempotencyKey });
+      readyAt, capacityCounted: D(micro?250:machineNominal(w.reg, i.family, i.level)), technical: qte.technicalEur, capex: qte.totalEur, premium: qte.premiumFactor, now: i.now, idempotencyKey: i.idempotencyKey });
     await payCapexFinanced(tx, i.worldId, i.companyId, a.id, i.now, qte.totalEur, `Acquisto macchina ${i.family}${i.level} (premio storico ×${qte.premiumFactor.toFixed(4)})`, i.financing,
       { purpose: 'new_machine', ...(await machineLifeFor(tx, w, i.companyId, i.family, '0')) });
     if (readyAt) await scheduleEvent(tx, { worldId: i.worldId, companyId: i.companyId, type: 'IND_ASSET_READY', ...eventSpec('IND_ASSET_READY'), executeAt: readyAt, payload: { assetId: a.id }, idempotencyKey: `ind-asset-ready:${a.id}` });
@@ -485,9 +511,10 @@ export async function buyTank(pool: pg.Pool, i: { worldId: string; companyId: st
     const p = await prevAsset(tx, i.companyId, i.idempotencyKey, { siteId: i.siteId, kind: i.kind, family: null, level: i.level });
     if (p) return { created: false, assetId: p.id };
     const w = await loadWorldV3522(tx, i.worldId); const s = await siteFor(tx, i.worldId, i.companyId, i.siteId, true);
+    if (s.site_kind === "oil_depot" && i.kind !== "inox") throw blockedError("SITE_KIND", "Deposito olio: solo serbatoi inox");
     if (!Number.isInteger(i.level) || i.level < 1 || i.level > w.reg.param<number>('industry.level_count')) throw new DomainError('VALIDATION_ERROR', 'Livello inesistente');
     await lockOwnCash(tx, i.companyId);
-    const fp = await footprint(tx, s.id); const free = productionUsableM2(w.reg, s.production_level).minus(fp.surfaceM2);
+    const fp = await footprint(tx, s.id); const free = siteUsableM2(w, s).minus(fp.surfaceM2);
     const ug = i.kind === 'silo_block' && !!i.underground;
     const spec = i.kind === 'silo_block' ? siloBlockSpec(w.reg, i.level, ug) : null; const inox = i.kind === 'inox' ? inoxSpec(w.reg, i.level) : null;
     const area = spec ? spec.surfaceM2 : inox!.areaM2;
@@ -521,13 +548,14 @@ export async function startAssetUpgrade(pool: pg.Pool, i: { worldId: string; com
     const w = await loadWorldV3522(tx, i.worldId); const s = await siteFor(tx, i.worldId, i.companyId, a.site_id, true);
     if (a.status === 'end_of_life') throw blockedError('END_OF_LIFE', 'Fine vita: arresto obbligatorio, nessun upgrade; solo dismissione o sostituzione (OE-073)');
     if (a.status !== 'active') throw blockedError('BUSY', 'Asset non operativo: installazione o upgrade in corso');
+    if(a.kind==='machine'&&await maybeOne(tx,`SELECT 1 FROM ind_jobs WHERE site_id=$1 AND kind='secondary' AND status IN ('queued','running') AND EXISTS (SELECT 1 FROM jsonb_array_elements(detail->'secondary'->'steps') st WHERE st->'machineIds' ? $2)`,[a.site_id,a.id]))throw blockedError('BUSY','Macchina prenotata da lavorazioni in corso o in coda');
     const to = a.level + 1;
     if (to > w.reg.param<number>('industry.level_count')) throw blockedError('MAX_LEVEL', 'Livello massimo raggiunto');
-    const free = productionUsableM2(w.reg, s.production_level).minus((await footprint(tx, s.id)).surfaceM2);
+    const free = siteUsableM2(w, s).minus((await footprint(tx, s.id)).surfaceM2);
     let cost: Decimal; let area: Decimal; let durationH: number;
     if (a.kind === 'machine') {
       if (to > slotLimits(w.reg, s.production_level).maxMachineLevel) throw blockedError('BUILDING_CAP', 'Limite dell’edificio di produzione');
-      cost = machineUpgradeCost(w.reg, a.family!, to); area = machineArea(w.reg, a.family!, to); durationH = upgradeDurationH(w.reg, to);
+      cost = machineUpgradeCost(w.reg, a.family!, to).plus(isMicro(a)?70000:0); area = machineArea(w.reg, a.family!, to); durationH = upgradeDurationH(w.reg, to);
     } else {
       if (!(await tankEmpty(tx, a.id))) throw blockedError('NOT_EMPTY', 'Upgrade solo a serbatoio interamente vuoto');
       const u = a.kind === 'silo_block' ? siloUpgradeQuote(w.reg, a.level, to, a.underground) : inoxUpgradeQuote(w.reg, a.level, to);
@@ -660,3 +688,5 @@ export async function createIntakeLocation(tx: Tx, siteId: string): Promise<void
      WHERE s.id = $1 AND NOT EXISTS (SELECT 1 FROM storage_locations l WHERE l.company_id = s.company_id AND l.type = 'intake_queue' AND l.name = 'Coda ' || s.id)`, [siteId]);
 }
 // Integrazione M03 (destinazione «stabilimento proprio» e coda automatica): `industry-pipeline.ts`.
+
+function isMicro(a:{family:string|null;level:number;technical_eur:string}){return a.family==='FR'&&a.level===1&&Number(a.technical_eur)===30000}

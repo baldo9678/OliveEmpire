@@ -113,7 +113,7 @@ describe('M04-S03 confezionamento e travaso (P0-03, P0-04)', () => {
     const q = packagingQuote(reg, clock, { formatId: 'PK05', netQty: 6000, family: 'IM', level: 1 });
     if (q.blocked) throw new Error(q.blocked);
     expect([n(q.units), n(q.cartons), n(q.pallets), n(q.fullPallets), n(q.partialUnits)]).toEqual([12000, 1000, 10, 10, 0]);
-    expect([n(q.materials.packEur), n(q.materials.cartonEur), n(q.materials.palletEur)]).toEqual([4200, 200, 50]);
+    expect([n(q.materials.packEur), n(q.materials.cartonEur), n(q.materials.palletEur)]).toEqual([4200, 0, 0]);
     // c_level IM1 = 0,12 × 1; speed 0,5 → 0,12·(0,6 + 0,4/0,5) = 0,168 €/L
     expect(n(q.process.perNet)).toBeCloseTo(0.168, 12);
     expect(n(q.process.totalEur)).toBe(1008);

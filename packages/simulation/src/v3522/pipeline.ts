@@ -120,9 +120,11 @@ export function compatibleTableMethods(reg: BalanceRegistry, cultivar: string, m
   return TABLE_METHODS.filter(method => campaignBlock(reg, { method, cultivar, maturity, ...(tech !== undefined ? { tech } : {}) }) === null);
 }
 
-export function campaignQuote(reg: BalanceRegistry, method: string, kg: DecimalLike) {
+export function campaignQuote(reg: BalanceRegistry, method: string, kg: DecimalLike, tanks: readonly DecimalLike[] = [kg]) {
   const c = methodCfg(reg, method);
-  return { method, kg: D(kg), outputKg: D(kg).times(c.yield), wasteKg: D(kg).minus(D(kg).times(c.yield)), costEur: roundCent(D(kg).times(c.process_eur_kg)), durationH: c.duration_real_h, expiryMonth: c.expiry_month };
+  // Round once per physical tank, never per technical lot. Floor avoids creating product.
+  const outputKg=tanks.reduce<Decimal>((sum,input)=>sum.plus(D(input).times(c.yield).floor()),D(0));
+  return { method, kg: D(kg), outputKg, wasteKg: D(kg).minus(outputKg), costEur: roundCent(D(kg).times(c.process_eur_kg)), durationH: c.duration_real_h, expiryMonth: c.expiry_month };
 }
 /** Q mensa conservata: `Q_snapshot·retention^(elapsed/season)` con la modalità effettiva (ordinaria: nessuna dotazione clima). */
 export function tableQualityNow(reg: BalanceRegistry, method: string, qSnapshot: number, elapsedRealH: number, climate = false): number {
@@ -162,6 +164,8 @@ export function secondaryChain(reg: BalanceRegistry, clock: ClockModel, steps: A
     out.push({ family: s.family, level: s.level, inKg: kg, outKg, wasteKg: waste, processEur: roundCent(kg.times(secondaryProcessEur(reg, s.family, s.level))), ingredientKg: ing, ingredientEur: ingEur, oilL, workH, realH });
     kg = outKg;
   }
+  // Only final output is stored. Fractional kg are technical loss, not rounded at each intermediate step.
+  if(out.length){const final=out[out.length-1]!;const rounded=kg.floor();final.wasteKg=final.wasteKg.plus(kg.minus(rounded));final.outKg=rounded;kg=rounded;}
   return { steps: out, outKg: kg, processEur: out.reduce((a, s) => a.plus(s.processEur), D(0)), ingredientEur: out.reduce((a, s) => a.plus(s.ingredientEur), D(0)),
     oilL: out.reduce((a, s) => a.plus(s.oilL), D(0)), wasteKg: out.reduce((a, s) => a.plus(s.wasteKg), D(0)), realH: out.reduce((a, s) => a.plus(s.realH), D(0)) };
 }

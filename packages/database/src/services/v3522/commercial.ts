@@ -1,7 +1,9 @@
+import { unitsPerCollo } from "./industrial-order-rules";
 import { commercialV11C } from './commercial-policy';
 import { validReadyDate } from './order-timing';
 import { retailMarketingState } from './retail-marketing';
-import { drumReferences, drumLots, drumBenchmark, isDrumReference } from './industrial-b2b';
+import {channelWtpFactor} from '@olive/simulation/v3522';
+import { ibcReferences,isIbc,ibcPrice,drumReferences, containerLots as drumLots, drumBenchmark, isDrumReference } from './industrial-b2b';
 import { districtPoolView } from './customers';
 import { companyReputation } from './satisfaction';
 import { DomainError } from '@olive/shared';
@@ -33,20 +35,20 @@ export const COMMERCIAL_BLOCKS = {
 } as const;
 
 async function companyState(q: Queryable, w: WorldV3522, companyId: string, now?:Date) {
-  const districts = (await many<{ d: string }>(q, `SELECT DISTINCT d FROM (SELECT district_id AS d FROM agri_plots WHERE company_id = $1 UNION SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active') x ORDER BY d`, [companyId])).map((r) => r.d);
+  const districts = (await many<{ d: string }>(q, `SELECT DISTINCT d FROM (SELECT district_id AS d FROM agri_plots WHERE company_id = $1 UNION SELECT district_id FROM ind_sites WHERE company_id = $1 AND status = 'active' UNION SELECT district_id FROM com_retail_centers WHERE company_id=$1 AND status='active') x ORDER BY d`, [companyId])).map((r) => r.d);
   const marketing=await retailMarketingState(q,w,companyId,now);
   return { districts, rep: await companyReputation(q, w, companyId), brand: marketing.brand, awareness: marketing.awareness, commercial11C:marketing.active }; // M12-B07-B N1-bis
 }
 
 // ------------------------------------------------------------------------------------------------ referenze
-interface RefInfo { key: string; cultivar: string; method: string; product: string; line: string; formatId: string; oil: boolean; formatLabel: string; netPerUnit: number; unit: 'L' | 'kg'; allowed: string[] }
+interface RefInfo { key: string; cultivar: string; method: string; product: string; line: string; formatId: string; oil: boolean; formatLabel: string; netPerUnit: number; b2bColloUnits: number; unit: 'L' | 'kg'; allowed: string[] }
 function references(w: WorldV3522): RefInfo[] {
   const table = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference');
-  return [...Object.entries(table), ...drumReferences(w).map(r => [r.key, ['distributore']] as [string,string[]])].map(([key, allowed]) => {
+  return [...Object.entries(table), ...ibcReferences(w).map(k=>[k,['distributore']] as [string,string[]]), ...drumReferences(w).map(r => [r.key, ['distributore']] as [string,string[]])].map(([key, allowed]) => {
     const [cultivar, method, product, line, formatId] = key.split('|') as [string, string, string, string, string];
     const f = packFormat(w.reg, formatId);
     const oil = line === 'IM';
-    return { key, cultivar, method, product, line, formatId, oil, formatLabel: f?.formato ?? formatId, netPerUnit: Number(f?.netto ?? 0), unit: oil ? 'L' : 'kg', allowed };
+    return { key, cultivar, method, product, line, formatId, oil, formatLabel: f?.formato ?? formatId, netPerUnit: Number(f?.netto ?? 0), b2bColloUnits: unitsPerCollo(f?.unita_cartone), unit: oil ? 'L' : 'kg', allowed };
   });
 }
 /** Scorte reali vendibili all'istante logico del mondo (mai l'orologio del database: riproducibilità). */
@@ -61,7 +63,7 @@ async function realStock(q: Queryable, companyId: string, now: Date) {
 }
 function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string | null } | undefined, cs: { rep: number; brand: number }, priceEur: number | null, channels: string[]) {
   if (!r.oil) {
-    const ref = w.reg.param<Array<{ cultivar: string; method: string; product: string; seed_output_eur_kg: number }>>('mensa.reference_prices').find((x) => x.cultivar === r.cultivar && x.method === r.method);
+    const ref = w.reg.param<Array<{ cultivar: string; method: string; product: string; seed_output_eur_kg: number }>>('mensa.reference_prices').find((x) => x.cultivar === r.cultivar && x.method === r.method && x.product === (r.product==='intere'?'intere sfuse':r.product));
     return { segments: [], tableReferenceEurKg: ref?.seed_output_eur_kg ?? null, note: 'Segmenti WTP definiti solo per l’olio (oil.blend.segments): per le olive il riferimento è il prezzo sfuso del registro' };
   }
   if (!st) return { segments: [], tableReferenceEurKg: null, note: 'Nessun prodotto reale: compatibilità calcolata sul lotto disponibile' };
@@ -81,9 +83,9 @@ function compatibility(w: WorldV3522, r: RefInfo, st: { q: number; cls: string |
 
 /** Preventivo informativo per confezione, basato sullo snapshot del mondo; non è il costo storico del player. */
 function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<string, number>) {
-  if (isDrumReference(w,r.key)) {
-    const price=drumBenchmark(w,r.key); const rate=commission.distributore??0.02;
-    return {blocked:null, rows:[{channel:'distributore', paymentH:paymentTermRealH(w.reg,'distributore'), costEur:null, priceEur:price, commission:rate, breakEvenEur:null, netRevenueEur:price===null?null:price*(1-rate), contributionEur:null, note:'Fusto a rendere. Minimo 50 fusti. Prezzo indicativo alpha; costo effettivo non stimato.'}],open:[]};
+  if (isDrumReference(w,r.key)||isIbc(w,r.key)) {
+    const price=isIbc(w,r.key)?ibcPrice(w,r.key):drumBenchmark(w,r.key); const rate=commission.distributore??0.02;
+    return {blocked:null, rows:[{channel:'distributore', paymentH:paymentTermRealH(w.reg,'distributore'), costEur:null, priceEur:price, commission:rate, breakEvenEur:null, netRevenueEur:price===null?null:price*(1-rate), contributionEur:null, note:isIbc(w,r.key)?'IBC a rendere da 1.000 L. Prezzo sfuso Q90 per contenitore. Minimo 1 IBC.':'Fusto a rendere. Minimo 50 fusti. Prezzo indicativo alpha; costo effettivo non stimato.'}],open:[]};
   }
   try {
     const cr = crefFor(w.reg, r.key, { consumerAllFamilies: !!w.alpha && w.alpha.cref !== '0' });
@@ -93,7 +95,7 @@ function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<strin
       const rate = commission[channel === 'HoReCa' ? 'HoReCa_agent' : channel] ?? null;
       let paymentH: number | null = null;
       try { paymentH = paymentTermRealH(w.reg, channel); } catch { /* termine non normato */ }
-      const price = channel === 'diretta' ? cr.consumer.diretta : channel === 'ecommerce' ? cr.consumer.ecommerce : channel === 'GDO' ? cr.gdo.referenceEur : channel === 'distributore' ? cr.distributore?.priceEur ?? null : channel === 'private_label' ? cr.privateLabel?.priceEur ?? null : null;
+      const price = channel==='HoReCa'&&r.oil&&cr.consumer.diretta ? cr.consumer.diretta*(channelWtpFactor(w.reg,'Ristorante')??0) : channel === 'diretta' ? cr.consumer.diretta : channel === 'ecommerce' ? cr.consumer.ecommerce : channel === 'GDO' ? cr.gdo.referenceEur : channel === 'distributore' ? cr.distributore?.priceEur ?? null : channel === 'private_label' ? cr.privateLabel?.priceEur ?? null : null;
       const valid = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0;
       const validRate = valid(rate) && rate < 1;
       const validCost = valid(cost) && cost > 0;
@@ -102,7 +104,7 @@ function commercialReference(w: WorldV3522, r: RefInfo, commission: Record<strin
         breakEvenEur: validRate && validCost ? cost / (1 - rate) : null,
         netRevenueEur: validRate && p !== null ? p * (1 - rate) : null,
         contributionEur: validRate && validCost && p !== null ? p * (1 - rate) - cost : null,
-        note: channel === 'HoReCa' ? 'Riferimento di vendita non definito; commissione di canale del registro, eventuale agente da verificare.' : channel === 'diretta' || channel === 'ecommerce' ? cr.consumer.basis : 'Riferimento B2B del registro; trasporto e costi effettivi da verificare.' };
+        note: channel==='HoReCa'&&r.oil ? 'Prezzo mediano per ristorante, per confezione. La domanda dipende da prezzo e litri residui.' : channel === 'HoReCa' ? 'Riferimento di vendita non definito; commissione di canale del registro, eventuale agente da verificare.' : channel === 'diretta' || channel === 'ecommerce' ? cr.consumer.basis : 'Riferimento B2B del registro; trasporto e costi effettivi da verificare.' };
     });
     return { blocked: null, rows, contentEur: cr.contentEur, bomEur: cr.bomEur, processEur: cr.processEur, prepEcommerceEur: cr.prep.ecommerce, open: cr.open };
   } catch (e) {
@@ -115,7 +117,7 @@ export async function catalogView(q: Queryable, worldId: string, companyId: stri
   const w = await loadWorldV3522(q, worldId); const cs = await companyState(q, w, companyId,now); const stock = await realStock(q, companyId, now);
   for (const l of await drumLots(q,w,companyId,now)) {
     const st=stock.get(l.ref)??{units:0,free:0,q:0,cls:null};
-    st.units++; if(Number(l.free)>=150)st.free++; st.q=Math.max(st.q,Number(l.quality)); stock.set(l.ref,st);
+    st.units++; if(Number(l.free)>=(l.ref.endsWith("|PK08")?1000:150))st.free++; if("cls" in l)st.cls=String(l.cls); st.q=Math.max(st.q,Number(l.quality)); stock.set(l.ref,st);
   }
   const items = new Map((await many<{ id: string; reference_key: string; status: string; unit_price_eur: string; horeca_price_eur: string | null; distributor_price_eur: string | null; channels: string[]; version: number; updated_at: Date; b2b_ready_from: Date | null }>(q,
     'SELECT id, reference_key, status, unit_price_eur::text, horeca_price_eur::text, distributor_price_eur::text, channels, version, updated_at, b2b_ready_from FROM com_catalog_items WHERE company_id = $1', [companyId])).map((i) => [i.reference_key, i]));
@@ -131,7 +133,7 @@ export async function catalogView(q: Queryable, worldId: string, companyId: stri
     const harvest=harvests.get(r.cultivar);const hw=harvest?(r.oil?harvest.oil:harvest.table):null;
     const harvestWindow=hw?{start:new Date(season.startsAt.getTime()+hw[0]*3600000).toISOString(),end:new Date(season.startsAt.getTime()+hw[1]*3600000).toISOString()}:null;
     return {
-      key: r.key, cultivar: r.cultivar, method: r.method, product: r.product, line: r.line, formatId: r.formatId, formatLabel: r.formatLabel, netPerUnit: r.netPerUnit, unit: r.unit, oil: r.oil,
+      key: r.key, cultivar: r.cultivar, method: r.method, product: r.product, line: r.line, formatId: r.formatId, formatLabel: r.formatLabel, netPerUnit: r.netPerUnit, b2bColloUnits: r.b2bColloUnits, unit: r.unit, oil: r.oil,
       allowedChannels: r.allowed.map((c) => ({ id: c, label: CHANNELS_LABEL[c] ?? c, commission: commission[c === 'HoReCa' ? 'HoReCa_agent' : c] ?? null, referenceMargin: margin[wtpChannel(c) ?? ''] ?? null })),
       stock: st ? { units: st.units, freeUnits: st.free, bestQ: st.q, cls: st.cls } : null,
       item: it ? { id: it.id, status: it.status, unitPriceEur: it.unit_price_eur, horecaPriceEur: it.horeca_price_eur, distributorPriceEur: it.distributor_price_eur, channels: it.channels, version: it.version, updatedAt: it.updated_at.toISOString(), b2bReadyFrom: it.b2b_ready_from?.toISOString() ?? null } : null,
@@ -141,12 +143,18 @@ export async function catalogView(q: Queryable, worldId: string, companyId: stri
     };
   }).sort((a, b) => Number(!!b.item) - Number(!!a.item) || Number(!!b.stock) - Number(!!a.stock) || a.key.localeCompare(b.key));
   const demand = await Promise.all(cs.districts.map(async district => ({district, ...await districtPoolView(q,w,district,now)})));
-  return { references: rows, company: cs, demand, orderTimingEnabled: commercialV11C(w), rules: [
+  const oilClients=await one<{horeca:number;bulk:number}>(q,`SELECT count(*) FILTER(WHERE c.customer_type IN ('Ristorante','Hotel'))::int horeca,
+ count(*) FILTER(WHERE c.customer_type IN ('Grossista','Distributore'))::int bulk
+ FROM com_crm_entries e JOIN com_customers c ON c.id=e.customer_id WHERE e.company_id=$1 AND e.stage='client' AND c.oil_l_annata>0
+ AND EXISTS(SELECT 1 FROM ind_sites s WHERE s.company_id=e.company_id AND s.status='active' AND s.district_id=c.district_id)`,[companyId]);
+  const next=await one<{at:Date|null}>(q,`SELECT min(execute_at) at FROM scheduled_events WHERE world_id=$1 AND type='B2B_ORDER_WINDOW' AND payload->>'companyId'=$2 AND status IN ('pending','running')`,[worldId,companyId]);
+  const recent=await one<{rejected:number}>(q,`SELECT count(*)::int rejected FROM com_b2b_order_draws WHERE company_id=$1 AND window_at>$2 AND window_at<=$3 AND outcome='declined_price' AND split_part(reference_key,'|',4)='IM'`,[companyId,new Date(now.getTime()-86400000),now]);
+  return {oilClients:{...oilClients,next:next.at,rejected:recent.rejected}, references: rows, company: cs, demand, orderTimingEnabled: commercialV11C(w), rules: [
     'Catalogo = offerta, non possesso: attivabile anche a scorte zero. Pronta consegna indica solo scorta libera attuale; su ordinazione richiede verifica della fattibilità. Il catalogo non crea merci, consegne o ricavi. Le unità in produzione sono lavori reali in coda, non preordini né scorta garantita.',
-    'Prezzo per confezione libero e positivo; canali tra quelli ammessi dalla referenza; commissioni di canale dal registro (packaging.commission).',
+    'Prezzi unitari per canale, liberi e positivi; canali tra quelli ammessi dalla referenza; commissioni di canale dal registro (packaging.commission).',
     ...(drumReferences(w).length?['Fusti PK04 a rendere: prezzo per fusto da 150 kg, ordini grossisti/distributori da almeno 50 fusti; HoReCa minimo 250 € di merce.']:[]),
     'Compatibilità per segmento da Q, classe, reputazione e brand; Premium e Luxury richiedono EVO. WTP e probabilità d’acquisto sono stime, non vendite.',
-    `Reputazione attuale ${cs.rep} (iniziale del registro: storico non ancora tracciato); brand 0 (nessun investimento).`] };
+    `Reputazione attuale ${cs.rep} (iniziale del registro: storico non ancora tracciato); brand ${cs.brand}.`] };
 }
 
 export interface CatalogRequest { referenceKey: string; status: 'active' | 'inactive'; unitPriceEur: string; channels: string[]; expectedVersion?: number; b2bReadyFrom?: string | null; horecaPriceEur?: string; distributorPriceEur?: string }
@@ -169,6 +177,12 @@ export async function upsertCatalogItem(pool: pg.Pool, i: { worldId: string; com
     for (const value of [hp,dp]) if (value !== null && (!D(value).isFinite() || !D(value).gt(0))) throw new DomainError('VALIDATION_ERROR','Prezzo B2B positivo obbligatorio');
     if (commercialV11C(w) && i.request.status==='active' && !r.key.endsWith('|PK04') && (ch.includes('HoReCa') && ch.includes('distributore') || hp!==null && dp!==null) && !D(D(dp??price).toFixed(4)).lt(D(D(hp??price).toFixed(4)))) throw new DomainError('VALIDATION_ERROR','Il prezzo distributore deve essere inferiore al prezzo HoReCa');
     const same = prev && prev.horeca_price_eur === hp && prev.distributor_price_eur === dp && (prev.b2b_ready_from?.getTime() ?? null) === (ready?.getTime() ?? null) && prev.status === i.request.status && D(prev.unit_price_eur).eq(price) && [...prev.channels].sort().join() === [...ch].sort().join();
+    if(r.oil&&commercialV11C(w)&&i.request.status==='active'&&ch.some(k=>k==='HoReCa'||k==='distributore')){
+      const {b2bAlphaActive,scheduleOrderWindow}=await import('./b2b-pipeline');
+      if(await b2bAlphaActive(tx,w.id)&&!await maybeOne(tx,`SELECT 1 FROM scheduled_events WHERE world_id=$1 AND type='B2B_ORDER_WINDOW' AND payload->>'companyId'=$2 AND status IN ('pending','running') LIMIT 1`,[w.id,i.companyId])){
+        await scheduleOrderWindow(tx,w,i.companyId,new Date(i.now.getTime()+1000));
+      }
+    }
     if (same) return { id: prev.id, version: prev.version, created: false };
     const row = prev
       ? await one<{ id: string; version: number }>(tx, 'UPDATE com_catalog_items SET status = $2, unit_price_eur = $3, channels = $4, version = version + 1, updated_at = $5, b2b_ready_from = $6, horeca_price_eur=$7, distributor_price_eur=$8 WHERE id = $1 RETURNING id, version', [prev.id, i.request.status, price.toFixed(4), ch, i.now, ready, hp, dp])

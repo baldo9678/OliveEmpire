@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -71,8 +71,8 @@ export function ConstructionsCard() {
 
 // ------------------------------------------------------------------------------------------------ OE-061 / OE-062
 interface OperationalGroup { key: string; lotIds: string[]; count: number; quantity: string; available: string; bookValueEur: string; minQ: number | null; maxQ: number | null }
-interface Queue { activeGroups?: OperationalGroup[]; siteId: string; districtId: string; intakePolicy: string; oilFilter: boolean; families: Array<{ family: string; machines: number; ratePerRealH: number; backlogKg: number; backlogRealH: number | null }>;
-  jobs: Array<{ id: string; kind: string; family: string; kg: number; status: string; queuedAt: string; startAt: string | null; endAt: string | null; costEur: string; blockedReason: string | null; cultivar: string | null; category: string | null; outputs: Array<{ lotId: string; qty: number }> | null }>; notes: string[] }
+interface Queue { siteKind?: string; activeGroups?: OperationalGroup[]; siteId: string; districtId: string; intakePolicy: string; oilFilter: boolean; families: Array<{ outsourced?:boolean; family: string; machines: number; ratePerRealH: number; backlogKg: number; backlogRealH: number | null }>;
+  jobs: Array<{ id: string; kind: string; family: string; kg: number; status: string; contract?:MillOffer; queuedAt: string; startAt: string | null; endAt: string | null; costEur: string; blockedReason: string | null; cultivar: string | null; category: string | null; outputs: Array<{ lotId: string; qty: number }> | null }>; notes: string[] }
 export function ReceptionPage() {
   const { path } = useRouter(); const siteId = seg(path, 1);
   const q = useApi<Queue>(siteId ? `/industry/sites/${siteId}/queue` : null); const a = useAction();
@@ -87,7 +87,7 @@ export function ReceptionPage() {
         { key: 'l', header: 'Lotto', render: (j) => `${j.cultivar ?? ''} · ${cat(j.category)}` },
         { key: 'k', header: 'kg', align: 'right', render: (j) => fmt(j.kg, 0) },
         { key: 's', header: 'Stato', render: (j) => j.blockedReason ? <StatusLabel state="locked" label="Fermo" reason={j.blockedReason} /> : <StatusLabel state={j.status === 'completed' ? 'completed' : j.status === 'running' ? 'running' : 'ready'} label={j.status === 'completed' ? 'Completato' : j.status === 'running' ? `Fine ${utc(j.endAt)}` : 'In coda'} /> },
-        { key: 'c', header: 'Costo', align: 'right', render: (j) => <Money value={j.costEur} /> },
+        { key: 'c', header: 'Operazione', align: 'right', render: (j) => j.contract ? <>Ricavo <Money value={j.contract.fee} /></> : <>Costo <Money value={j.costEur} /></> },
         { key: 'e', header: 'Esito', render: (j) => (j.status === 'completed' ? <Link to={`/stabilimenti/${d.siteId}/ricezione/${j.id}/esito`}>Esito</Link> : '—') },
       ]} />;
   return (
@@ -95,11 +95,13 @@ export function ReceptionPage() {
       <div className="oe-page-head"><div><h1>Coda automatica olive fresche</h1><p className="oe-meta">{d.districtId} · politica d’ingresso: {d.intakePolicy === 'both' ? 'mensa e olio' : d.intakePolicy === 'table' ? 'solo mensa' : 'solo olio'}{d.oilFilter ? ' · filtro integrato' : ''}</p></div>
         </div>
       <SiteTabs siteId={d.siteId} active="ricezione" />
+      {d.families.some(f=>f.family==="FR"&&f.machines>0)&&<MillDesk siteId={d.siteId} version={d} reload={q.reload}/>}
       <SaturationPanel siteId={d.siteId} />
-      <section className="oe-grid oe-grid--kpi">{d.families.map((f) => <KPI key={f.family} label={f.family === 'CR' ? 'Crivellatura' : 'Molitura'} value={f.machines ? { status: 'available', value: `${fmt(f.ratePerRealH, 0)} kg/h reale` } : { status: 'unavailable', reason: 'nessuna macchina installata' }}
+      <section className="oe-grid oe-grid--kpi">{d.families.map((f) => <KPI key={f.family} label={f.family === 'CR' ? 'Crivellatura' : f.outsourced?'Molitura conto terzi':'Molitura'} value={f.machines||f.outsourced ? { status: 'available', value: `${fmt(f.ratePerRealH, 0)} kg/h reale` } : { status: 'unavailable', reason: 'nessuna macchina installata' }}
         period={`${fmt(f.backlogKg, 0)} kg in coda${f.backlogRealH !== null ? ` · ${fmt(f.backlogRealH, 2)} h` : ''}`} />)}</section>
       <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        {(['both', 'table', 'oil'] as const).map((p) => <Button key={p} variant={d.intakePolicy === p ? 'primary' : 'secondary'} onClick={() => void a.run(`/industry/sites/${d.siteId}/intake-policy`, { policy: p }, 'Politica aggiornata', q.reload)}>{p === 'both' ? 'Mensa e olio' : p === 'table' ? 'Solo mensa' : 'Solo olio'}</Button>)}
+        <p style={{flexBasis:'100%'}} className="oe-meta">Solo olio attiva la molitura conto terzi se hai una cisterna inox operativa e nessun frantoio installato. Costo 0,25 €/kg più eventuale filtro. Sono accettate soltanto olive da olio.</p>
+        {(['both', 'table', 'oil'] as const).filter(p=>d.siteKind!=='oil_depot'||p==='oil').map((p) => <Button key={p} variant={d.intakePolicy === p ? 'primary' : 'secondary'} onClick={() => void a.run(`/industry/sites/${d.siteId}/intake-policy`, { policy: p }, 'Politica aggiornata', q.reload)}>{p === 'both' ? 'Mensa e olio' : p === 'table' ? 'Solo mensa' : 'Solo olio'}</Button>)}
         <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${d.siteId}/intake-policy`, { policy: d.intakePolicy, oilFilter: !d.oilFilter }, 'Filtro aggiornato', q.reload)}>{d.oilFilter ? 'Disattiva filtro' : 'Attiva filtro integrato'}</Button>
         <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${d.siteId}/queue/resume`, {}, 'Coda riavviata', q.reload)}>Riprova lavori fermi</Button>
       </div>
@@ -124,8 +126,8 @@ export function SortingResultPage() {
       <div className="oe-page-head"><div><h1>Esito {j.family === 'CR' ? 'crivellatura e smistamento' : 'molitura'}</h1><p className="oe-meta">{j.cultivar} · {cat(j.category)} · {fmt(j.kg, 0)} kg · {utc(j.startAt)} → {utc(j.endAt)}</p></div><Link to={`/stabilimenti/${siteId}/ricezione`}>Torna alla coda</Link></div>
       <section className="oe-grid oe-grid--kpi">
         <KPI label="Ingresso" value={{ status: 'available', value: `${fmt(j.kg, 0)} kg` }} />
-        <KPI label={j.family === 'CR' ? 'Nelle vasche' : 'Olio'} value={{ status: 'available', value: `${fmt(outQty, 1)} ${j.family === 'CR' ? 'kg' : 'L'}` }} period={j.family === 'FR' ? `residuo ${fmt(j.kg - outQty * 0.916, 0)} kg` : 'calibro assegnato alla raccolta'} />
-        <KPI label="Costo di processo" value={{ status: 'available', value: <Money value={j.costEur} /> }} />
+        <KPI label={j.family === 'CR' ? 'Nelle vasche' : 'Olio'} value={{ status: 'available', value: `${fmt(outQty, 1)} ${j.family === 'CR' ? 'kg' : 'L'}` }} period={j.contract ? "In inox · al conferente "+fmt(j.contract.returned,2)+" L" : j.family === "FR" ? `residuo ${fmt(j.kg - outQty * 0.916, 0)} kg` : 'calibro assegnato alla raccolta'} />
+        <KPI label={j.contract?"Ricavo macinatina":"Costo di processo"} value={{ status: 'available', value: <Money value={j.contract?.fee??j.costEur} /> }} />
       </section>
       <DataTable caption="Lotti prodotti (genealogia verso il lotto in coda)" rows={out} rowId={(o) => o.lotId} columns={[{ key: 'l', header: 'Lotto', render: (o) => (j.family === 'FR' ? <Link to={`/stabilimenti/${siteId}/cisterne/lotti/${o.lotId}/analisi`}>{o.lotId.slice(0, 8)}</Link> : o.lotId.slice(0, 8)) }, { key: 'next', header: 'Prosegui', render: o => <Link to={flowHref('/magazzino',siteId,o.lotId)}>Apri lotto</Link> }, { key: 'q', header: 'Quantità', align: 'right', render: (o) => fmt(o.qty, 1) }]} />
     </div>
@@ -133,11 +135,19 @@ export function SortingResultPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ OE-019 matrice, OE-063, OE-064, OE-065
-interface Matrix { siteId: string; seasonNo: number; tanks: Array<{ locationId: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; status: string; state: string; capacityKg: number; kg: number; availableKg?: number; compatibleMethods?: string[]; pendingKg: number; groups?: OperationalGroup[];
-  lots: Array<{ id: string; product: string; category: string; kg: number; q: number; method: string | null; wip: boolean }> }>; methods: Array<{ method: string; duration_real_h: number; yield: number; process_eur_kg: number }>; recipePaths: Record<string, Record<string, string[]>> }
+interface SecondaryJob {id:string;status:string;family:string;cultivar:string|null;ord:number|null;method:string;product:string;inKg:number;outKg:number;formats:Array<{formatId:string;units:number}>;startAt:string|null;endAt:string|null;blockedReason:string|null}
+function SecondaryQueue({jobs,onReload}:{jobs:SecondaryJob[];onReload:()=>void}){
+ const active=jobs.filter(j=>j.status!=='completed'),done=jobs.filter(j=>j.status==='completed');
+ const columns=[{key:'product',header:'Prodotto / vasca',render:(j:SecondaryJob)=><><strong>{j.cultivar} · {MET[j.method]??j.method} · {j.product}</strong><div className="oe-meta">Vasca #{j.ord??'—'} · {j.family}</div></>},{key:'kg',header:'Ingresso → resa',render:(j:SecondaryJob)=>`${fmt(j.inKg,0)} → ${fmt(j.outKg,0)} kg`},{key:'dest',header:'Destinazione',render:(j:SecondaryJob)=>j.formats.length?j.formats.map(f=>`${f.units} × ${({PK01:'Olive 500 g',PK02:'Olive 1 kg',PK03:'Secchiello 10 kg',PK04:'Fusto 150 kg',PK09:'Patè 180 g',PK10:'Patè 1 kg'} as Record<string,string>)[f.formatId]??f.formatId}`).join(', '):'Sfuso'},{key:'status',header:'Stato',render:(j:SecondaryJob)=><><StatusLabel state={j.status==='running'?'running':j.status==='completed'?'completed':j.status==='blocked'?'failed':'ready'} label={j.status==='running'?'In lavorazione':j.status==='queued'?'In coda':j.status==='completed'?'Completata':'Bloccata'}/>{j.blockedReason?<div className="oe-meta">{j.blockedReason}</div>:null}</>},{key:'start',header:'Inizio',render:(j:SecondaryJob)=>utc(j.startAt)},{key:'end',header:'Fine prevista',render:(j:SecondaryJob)=>utc(j.endAt)}];
+ return <Card title="Coda schiacciatura e denocciolatura"><div className="oe-stack"><div className="oe-row" style={{justifyContent:'space-between',flexWrap:'wrap'}}><strong>{active.filter(j=>j.status==='running').length} in lavorazione · {active.filter(j=>j.status==='queued').length} in coda</strong><Button variant="secondary" onClick={onReload}>Aggiorna</Button></div>{active.length?<DataTable caption="Lavorazioni secondarie" rows={active} rowId={j=>j.id} columns={columns}/>:<p className="oe-meta">Nessuna lavorazione attiva. Trasforma una quantità dalle vasche qui sotto.</p>}{done.length?<details><summary>Ultime lavorazioni completate ({done.length})</summary><DataTable caption="Storico lavorazioni" rows={done} rowId={j=>j.id} columns={columns}/></details>:null}</div></Card>;
+}
+interface Matrix { secondaryJobs?:SecondaryJob[]; siteId: string; seasonNo: number; tanks: Array<{ locationId: string; ord: number; cultivar: string | null; calibre: string | null; maturity: string | null; status: string; state: string; capacityKg: number; kg: number; availableKg?: number; compatibleMethods?: string[]; pendingKg: number; groups?: OperationalGroup[];
+  lots: Array<{ id: string; product: string; category: string; kg: number; availableKg?:number; q: number; method: string | null; wip: boolean }> }>; methods: Array<{ method: string; duration_real_h: number; yield: number; process_eur_kg: number }>; recipePaths: Record<string, Record<string, string[]>> }
 export function SiloMatrix({ siteId }: { siteId: string }) {
   const m = useApi<Matrix>(`/industry/sites/${siteId}/silos`);
-  const [camp, setCamp] = useState<null | { cultivar: string; calibre: string }>(null); const [sec, setSec] = useState<null | { lotId: string; method: string }>(null); const [ca, setCa] = useState<null | string>(null);
+  const activeJobs=m.data?.secondaryJobs?.some(j=>j.status==='queued'||j.status==='running')??false;
+  useEffect(()=>{if(!activeJobs)return;const id=window.setInterval(m.reload,15000);return ()=>window.clearInterval(id);},[siteId,activeJobs]);
+  const [camp, setCamp] = useState<null | { cultivar: string; calibre: string }>(null); const [sec, setSec] = useState<null | { lotId: string; method: string; maxKg?:number; pooled?:boolean }>(null); const [ca, setCa] = useState<null | string>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (m.error && !m.data) return <ErrorState message={m.error.message} onRetry={m.reload} />;
   if (!m.data) return <LoadingState label="Carico le vasche" />;
@@ -146,6 +156,7 @@ export function SiloMatrix({ siteId }: { siteId: string }) {
   const treated = d.tanks.flatMap(t => { const byId=new Map(t.lots.map(l=>[l.id,l])); return (t.groups ?? t.lots.map(l=>({key:l.id,lotIds:[l.id],count:1,quantity:String(l.kg),available:'0',bookValueEur:'0',minQ:l.q,maxQ:l.q}))).flatMap(g=>{ const rows=g.lotIds.flatMap(id=>{const l=byId.get(id);return l?.product==='TABLE_OLIVES'?[l]:[]});return rows.length?[{g,rows,ord:t.ord}]:[]}); });
   return (
     <div className="oe-stack">
+      <SecondaryQueue jobs={d.secondaryJobs??[]} onReload={m.reload}/>
       <DataTable caption={`Vasche (annata ${d.seasonNo})`} rows={d.tanks} rowId={(t) => t.locationId} columns={[
         { key: 'n', header: 'Vasca', render: (t) => `#${t.ord}` },
         { key: 'c', header: 'Cultivar · calibro', render: (t) => (t.cultivar ? `${t.cultivar} · ${CAL[t.calibre ?? ''] ?? '—'}` : '—') },
@@ -161,14 +172,14 @@ export function SiloMatrix({ siteId }: { siteId: string }) {
         {groups.length ? <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>{groups.map((g) => { const [c, cal] = g.split('|'); return <Button key={g} ref={trigger} variant="secondary" onClick={() => setCamp({ cultivar: c!, calibre: cal! })}>{c} · {CAL[cal!]}</Button>; })}</div>
           : <p className="oe-meta">Nessuna vasca in attesa di campagna.</p>}
       </Card>
-      {treated.length ? treated.map(({g,rows,ord})=><details className="oe-card" key={g.key}><summary>Vasca #{ord} · {MET[rows[0]?.method ?? ''] ?? rows[0]?.method} · {g.count} lotti · {fmt(Number(g.quantity),1)} kg · {fmt(Number(g.available),1)} kg liberi · <Money value={g.bookValueEur} /> · Q {g.minQ===null?'—':fmt(g.minQ,1)}–{g.maxQ===null?'—':fmt(g.maxQ,1)}</summary><DataTable caption="Olive trattate — dettaglio tracciabile" rows={rows} rowId={(l) => l.id} columns={[
+      {treated.length ? treated.map(({g,rows,ord})=><details className="oe-card" key={g.key}><summary>Vasca #{ord} · {MET[rows[0]?.method ?? ''] ?? rows[0]?.method} · {g.count} lotti · {fmt(Number(g.quantity),1)} kg · {fmt(Number(g.available),1)} kg liberi · <Money value={g.bookValueEur} /> · Q {g.minQ===null?'—':fmt(g.minQ,1)}–{g.maxQ===null?'—':fmt(g.maxQ,1)}</summary>{(()=>{const l=rows.find(x=>(x.availableKg??0)>0&&!x.wip&&!x.category.includes(':'));return l&&l.method&&l.method!=='CA'&&Object.entries(d.recipePaths[l.method]??{}).some(([k])=>['schiacciate','denocciolate'].includes(k))?<div className="oe-row"><Button onClick={e=>{trigger.current=e.currentTarget;setSec({lotId:l.id,method:l.method!,maxKg:Number(g.available),pooled:true});}}>Trasforma quantità della vasca</Button></div>:null;})()}<DataTable caption="Olive trattate — dettaglio tracciabile" rows={rows} rowId={(l) => l.id} columns={[
         { key: 'p', header: 'Prodotto', render: (l) => `${MET[l.method ?? ''] ?? l.method} · ${l.category.includes(':') ? l.category.split(':')[1] : 'intere'}${l.wip ? ' · WIP non commerciabile' : ''}` },
         { key: 'k', header: 'kg', align: 'right', render: (l) => fmt(l.kg, 0) }, { key: 'q', header: 'Q', align: 'right', render: (l) => fmt(l.q, 1) },
         { key: 'next', header: 'Prosegui', render: l => <Link to={flowHref('/magazzino',siteId,l.id)}>Apri lotto in magazzino</Link> },
-        { key: 'a', header: 'Azione', render: (l) => l.category.includes(':') ? '—' : l.method === 'CA' ? <Button variant="secondary" onClick={() => setCa(l.id)}>Californiana e ST</Button> : Object.keys(d.recipePaths[l.method ?? ''] ?? {}).some((k) => k !== 'intere') ? <Button variant="secondary" onClick={() => setSec({ lotId: l.id, method: l.method! })}>Trasforma</Button> : 'Nessuna secondaria per il metodo' },
+        { key: 'a', header: 'Azione', render: (l) => l.category.includes(':') ? '—' : l.method === 'CA' ? <Button variant="secondary" onClick={() => setCa(l.id)}>Californiana e ST</Button> : Object.keys(d.recipePaths[l.method ?? ''] ?? {}).some((k) => k !== 'intere') ? <Button variant="secondary" onClick={() => setSec({ lotId: l.id, method: l.method!,maxKg:l.availableKg??l.kg })}>Trasforma</Button> : 'Nessuna secondaria per il metodo' },
       ]} /></details>) : null}
       {camp ? <CampaignDialog siteId={siteId} cultivar={camp.cultivar} calibre={camp.calibre} max={d.tanks.length} methodCounts={Object.fromEntries(Object.keys(MET).map(m => [m, d.tanks.filter(t => t.cultivar === camp.cultivar && t.calibre === camp.calibre && t.status === 'filling' && (t.compatibleMethods === undefined || t.compatibleMethods.includes(m))).length]))} onClose={() => setCamp(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
-      {sec ? <SecondaryDialog siteId={siteId} lotId={sec.lotId} options={Object.entries(d.recipePaths[sec.method] ?? {}).filter(([k]) => k !== 'intere').map(([k, v]) => ({ product: k, steps: v }))} onClose={() => setSec(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
+      {sec ? <SecondaryDialog siteId={siteId} lotId={sec.lotId} options={Object.entries(d.recipePaths[sec.method] ?? {}).filter(([k]) => k !== 'intere' && (!sec.pooled||['schiacciate','denocciolate'].includes(k))).map(([k, v]) => ({ product: k, steps: v }))} maxKg={sec.maxKg} onClose={() => setSec(null)} onDone={m.reload} returnFocusRef={trigger} /> : null}
       {ca ? <CaliforniaDialog siteId={siteId} lotId={ca} onClose={() => setCa(null)} returnFocusRef={trigger} /> : null}
     </div>
   );
@@ -193,20 +204,35 @@ function CampaignDialog({ siteId, cultivar, calibre, max, methodCounts, onClose,
       </div>} />
   );
 }
-interface SecPv { blocked: string[]; method: string | null; chain: { steps: Array<{ family: string; inKg: number; outKg: number; wasteKg: number; processEur: string; ingredientEur: string; oilL: number }>; inKg: number; outKg: number; wasteKg: number; processEur: string; ingredientEur: string; oilL: number; oilBookEur: string; realH: number; cashEur: string } | null; paths: Record<string, Record<string, string[]>> }
-function SecondaryDialog({ siteId, lotId, options, onClose, onDone, returnFocusRef }: { siteId: string; lotId: string; options: Array<{ product: string; steps: string[] }>; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+interface SecPv { queued?:boolean;startAt?:string|null;endAt?:string|null;finalCashEur?:string; formats?:Array<{formatId:string;label:string;netKg:number;available:number}>;plannedKg?:number; availableKg?:number;sourceLots?:number; blocked: string[]; method: string | null; chain: { steps: Array<{ family: string; inKg: number; outKg: number; wasteKg: number; processEur: string; ingredientEur: string; oilL: number }>; inKg: number; outKg: number; wasteKg: number; processEur: string; ingredientEur: string; oilL: number; oilBookEur: string; realH: number; cashEur: string } | null; paths: Record<string, Record<string, string[]>> }
+export function SecondaryDialog({ siteId, lotId, options, onClose, onDone, returnFocusRef, maxKg }: { siteId: string; lotId: string; maxKg?:number; options: Array<{ product: string; steps: string[] }>; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const [product, setProduct] = useState(options[0]?.product ?? ''); const [pv, setPv] = useState<SecPv | null>(null); const [err, setErr] = useState<string | null>(null); const a = useAction();
-  async function preview(p = product) { setErr(null); try { setPv(await post<SecPv>(`/industry/sites/${siteId}/secondary/preview`, { lotId, product: p })); } catch (e) { setErr(msgOf(e, 'Anteprima non disponibile')); } }
+  const [kg,setKg]=useState(maxKg===undefined?'':String(Math.floor(maxKg*1e6)/1e6));const [quoting,setQuoting]=useState(false);
+  const [formats,setFormats]=useState<Record<string,string>>({});const [formatOptions,setFormatOptions]=useState<NonNullable<SecPv['formats']>>([]);
+  const selections=Object.entries(formats).filter(([,n])=>Number(n)>0).map(([formatId,n])=>({formatId,units:Number(n)}));
+  const body={lotId,product,...(kg!==''?{kg:Number(kg)}:{}),formats:selections};
+  const valid=kg===''?maxKg===undefined:Number.isFinite(Number(kg))&&Number(kg)>0&&(maxKg===undefined||Number(kg)<=maxKg+1e-8);
+  async function preview() { if(!valid)return;setErr(null);setPv(null);setQuoting(true);try { const q=await post<SecPv>(`/industry/sites/${siteId}/secondary/preview`,body);setPv(q);setFormatOptions(q.formats??[]); } catch (e) { setErr(msgOf(e, 'Anteprima non disponibile')); }finally{setQuoting(false);} }
   return (
-    <ConfirmDialog open title="Trasformazione secondaria" object="Catena con una sola conferma" confirmLabel="Autorizza catena" cancelLabel="Chiudi" submitting={a.busy} onCancel={onClose} returnFocusRef={returnFocusRef}
-      onConfirm={() => void a.run(`/industry/sites/${siteId}/secondary`, { lotId, product, expectedCashEur: pv?.chain?.cashEur }, 'Catena avviata.', onDone)} confirmDisabledReason={!pv ? 'Calcola l’anteprima' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
+    <ConfirmDialog open title="Trasformazione secondaria" object="Trasformazione delle quantità compatibili" confirmLabel={pv?.queued?"Aggiungi in coda":"Avvia lavorazione"} cancelLabel="Chiudi" submitting={a.busy||quoting} onCancel={onClose} returnFocusRef={returnFocusRef}
+      onConfirm={() => void a.run(`/industry/sites/${siteId}/secondary`, { ...body, expectedCashEur: pv?.chain?.cashEur }, 'Lavorazione autorizzata.', ()=>{onDone();onClose();})} confirmDisabledReason={!pv||!valid||quoting ? 'Calcola l’anteprima' : pv.blocked.length ? pv.blocked.join('; ') : undefined}
       summary={<div className="oe-stack">
-        <label className="oe-field">Prodotto<select value={product} onChange={(e) => { setProduct(e.target.value); setPv(null); }}>{options.map((o) => <option key={o.product} value={o.product}>{o.product} ({o.steps.join(' → ')})</option>)}</select></label>
-        <div><Button variant="secondary" onClick={() => void preview()}>Calcola anteprima</Button></div>
+        <label className="oe-field">Prodotto<select disabled={quoting||a.busy} value={product} onChange={(e) => { setProduct(e.target.value); setPv(null);setFormats({});setFormatOptions([]); }}>{options.map((o) => <option key={o.product} value={o.product}>{o.product} ({o.steps.join(' → ')})</option>)}</select></label>
+        <label className="oe-field">Olive da trasformare (kg)<input type="number" min="0.000001" step="any" max={maxKg} disabled={quoting||a.busy} value={kg} onChange={e=>{setKg(e.target.value);setPv(null);}}/></label>
+        {maxKg!==undefined?<p>Disponibili nel gruppo: {fmt(maxKg,2)} kg.</p>:null}
+        <div><Button variant="secondary" disabledReason={!valid||quoting?'Indica una quantità valida':undefined} onClick={() => void preview()}>Calcola anteprima</Button></div>
+        {pv?.chain&&pv.startAt&&pv.endAt?<div><strong>{pv.queued?"In coda":"Avvio immediato"}</strong> · Inizio: {utc(pv.startAt)} · Fine trasformazione: {utc(pv.endAt)}</div>:null}
+        {pv?.chain?<p><strong>{fmt(pv.chain.inKg,2)} kg in ingresso → {fmt(pv.chain.outKg,2)} kg prodotti</strong> · {pv.sourceLots??1} lotti sorgente · {fmt(pv.chain.wasteKg,2)} kg scarto. </p>:null}
+        {formatOptions.length>0?<fieldset className="oe-stack" style={{padding:12,border:'1px solid var(--oe-border)'}}><legend>Destinazione finale</legend>
+          {formatOptions.map(f=><label key={f.formatId} className="oe-row" style={{justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><span>{f.label} ({f.formatId}) · {fmt(f.available)} disponibili</span><input aria-label={f.label} type="number" min={0} step={1} max={Math.min(f.available,f.formatId==='PK04'?200:10000000)} style={{width:90}} disabled={quoting||a.busy} value={formats[f.formatId]??'0'} onChange={e=>{setFormats(x=>({...x,[f.formatId]:e.target.value}));setPv(null);}}/></label>)}
+          <strong>{fmt(selections.reduce((n,f)=>n+f.units*(formatOptions.find(x=>x.formatId===f.formatId)?.netKg??0),0),2)} kg da confezionare</strong>
+          {pv?.chain?<span>Rimanenza in vasca: {fmt(Math.max(0,pv.chain.outKg-(pv.plannedKg??0)),2)} kg</span>:null}
+          <span className="oe-meta">Lascia a zero per mantenere lo sfuso. Ricalcola dopo aver scelto le confezioni.</span>
+        </fieldset>:null}
         {err ? <Banner tone="warning">{err}</Banner> : null}
         {pv?.blocked.length ? <Banner tone="warning">{pv.blocked.join(' · ')}</Banner> : null}
         {pv?.chain ? <QuoteSummary state="ready" lines={[...pv.chain.steps.map((s) => ({ label: `${s.family}: ${fmt(s.inKg, 0)} → ${fmt(s.outKg, 0)} kg${s.wasteKg ? ` (scarto ${fmt(s.wasteKg, 0)})` : ''}${s.oilL ? ` · olio ${fmt(s.oilL, 1)} L` : ''}`, amount: s.processEur })),
-          { label: 'Ingredienti', amount: pv.chain.ingredientEur }, { label: 'Olio dagli inox (costo storico)', amount: pv.chain.oilBookEur }, { label: 'Durata', quantity: fmt(pv.chain.realH, 2), unit: 'h reali' }, { label: 'Cassa', amount: pv.chain.cashEur }]} /> : null}
+          { label: 'Ingredienti', amount: pv.chain.ingredientEur }, { label: 'Olio dagli inox (costo storico)', amount: pv.chain.oilBookEur }, { label: 'Durata', quantity: fmt(pv.chain.realH, 2), unit: 'h reali' }, { label: 'Cassa trasformazione', amount: pv.chain.cashEur },{label:'Cassa destinazioni finali (stima)',amount:pv.finalCashEur??'0.00'}]} /> : null}
         {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
       </div>} />
   );
@@ -273,4 +299,68 @@ export function TransferDialog({ siteId, lotId, maxQty, tanks, onClose, onDone, 
         {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
       </div>} />
   );
+}
+
+type MillOffer={economicsVersion?:number;depreciation?:string;quote:string;kg:number;liters:number;returned:number;keep:number;cash:string;fee:string;margin:string;cost:string;shareL:number;buyL:number;price:number;purchase:string;cashDelta:string;reserve:string;hours:number;tariff:number;cls:string;q:number;yieldPct:number};
+type MillPanel={demand:{quotaKg:number;acceptedKg:number;completedKg:number;remainingKg:number;tariffEurQ:number};refund:string;blocked:string;cultivar:string;start:string;end:string;until:string;offers:MillOffer[];jobs:Array<{status:string;end_at:string;c:MillOffer}>};
+function MillDesk({siteId,reload,version}:{siteId:string;reload:()=>void;version:Queue}){
+ const {refresh}=useSession();
+ const [payment,pay]=useState('cash'),[buy,setBuy]=useState(0),[tick,update]=useState(0);
+ const [data,set]=useState<MillPanel|null>(null),[busy,lock]=useState(false),[error,fail]=useState('');
+ const path='/industry/sites/'+siteId+'/mill-service';
+ useEffect(()=>{
+  let live=true;set(null);fail('');
+  void post<MillPanel>(path+'/preview',{payment,buy}).then(r=>{if(live)set(r)}).catch(e=>{if(live)fail(msgOf(e,'Preventivo non disponibile'))});
+  return ()=>{live=false};
+ },[payment,buy,path,tick,version]);
+ async function accept(c:MillOffer){
+  lock(true);fail('');
+  try{await post(path,{payment,buy,quote:c.quote},{'Idempotency-Key':'mill-'+c.quote});set(null);update(x=>x+1);reload();await refresh()}
+  catch(e){fail(msgOf(e,'Ricalcola il preventivo'))}finally{lock(false)}
+ }
+ async function refund(){
+  lock(true);fail('');
+  try{await post(path+'/refund',{}, {'Idempotency-Key':'mill-refund-'+siteId+'-'+Date.now()});set(null);update(x=>x+1);reload();await refresh()}
+  catch(e){fail(msgOf(e,'Storno non riuscito'))}finally{lock(false)}
+ }
+ const done=data?.jobs.filter(x=>x.status==='completed')??[];
+ const sum=(field:'kg'|'keep'|'fee'|'margin'|'cashDelta'|'cost'|'depreciation')=>fmt(done.reduce((a,j)=>a+Number(j.c[field]??0),0),2);
+ return <Card title="Frantoio · Molitura per terzi"><div className="oe-stack">
+ <div className="oe-row" style={{flexWrap:'wrap',gap:12}}>
+ <label className="oe-field">Macinatina<select disabled={busy} value={payment} onChange={e=>{set(null);pay(e.target.value)}}><option value="cash">Denaro</option><option value="half">50% denaro e 50% olio</option><option value="oil">Olio</option></select></label>
+ <label className="oe-field">Acquista olio dal cliente<select disabled={busy} value={buy} onChange={e=>{set(null);setBuy(Number(e.target.value))}}>{[0,10,25,50,75,100].map(n=><option key={n} value={n}>{n?n+'%':'Nessun acquisto'}</option>)}</select></label>
+ <Button variant="secondary" onClick={()=>update(x=>x+1)}>Aggiorna</Button>
+ <Link to="/commerciale/campagne">Marchio ed etichette</Link></div>
+ {error&&<Banner tone="warning">{error}</Banner>}
+ {data&&<>
+ {Number(data.refund)>0&&<Button {...(busy?{disabledReason:'Operazione in corso'}:{})} onClick={()=>void refund()}>Recupera addebiti conto terzi · {fmt(+data.refund,2)} €</Button>}
+ <div className="oe-meta">{data.cultivar} · Raccolta {utc(data.start)} – {utc(data.end)}</div>
+ <div className="oe-stack" style={{gap:6}}>
+ <strong>Domanda stagionale conto terzi · {fmt(data.demand.tariffEurQ,0)} €/q</strong>
+ <progress aria-label="Domanda stagionale utilizzata" value={Math.min(data.demand.acceptedKg,data.demand.quotaKg)} max={Math.max(1,data.demand.quotaKg)} />
+ <span>{fmt(data.demand.acceptedKg,0)} / {fmt(data.demand.quotaKg,0)} kg impegnati nel distretto · {fmt(data.demand.remainingKg,0)} kg ancora disponibili</span>
+ <span className="oe-meta">{fmt(data.demand.completedKg,0)} kg completati. La quota e' condivisa fra le sedi dell'azienda nel distretto; non limita le olive proprie.</span>
+ </div>
+ {data.jobs.filter(x=>x.status==='running').map(x=><Banner key={x.end_at} tone="info">In molitura {fmt(x.c.kg,0)} kg · Fine {utc(x.end_at)} · In inox {fmt(x.c.keep,2)} L · Macinatina {fmt(+x.c.fee,2)} €</Banner>)}
+ {data.blocked?<strong>{data.blocked}</strong>:<>
+ <p>{data.offers.length?'Offerte valide fino al ':'Nessun altro conferimento compatibile. Prossimo aggiornamento '}{utc(data.until)}</p>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(255px,100%),1fr))',gap:12}}>
+ {data.offers.map(c=><article key={c.quote} className="oe-stack" style={{padding:14,border:'1px solid #b8c5ac',borderRadius:12}}>
+ <strong>{fmt(c.kg,0)} kg · {c.tariff} €/q · {fmt(c.hours,2)} h</strong>
+ <span>{fmt(c.liters,2)} L · resa {fmt(c.yieldPct)}% · {c.cls} Q{fmt(c.q)}</span>
+ <span>Macinatina lorda · {fmt(+c.fee,2)} €</span>
+ <span>Costi operativi (luce, acqua, personale) · −{fmt(+c.cost,2)} €</span>
+ <span>Ammortamento contabile aggiuntivo stimato · −{fmt(+(c.depreciation??0),2)} €</span>
+ <strong>Margine prima degli ammortamenti · {fmt(+c.margin,2)} €</strong>
+ <span>Ricevi {fmt(+c.cash,2)} € e {fmt(c.shareL,2)} L</span>
+ {c.buyL>0&&<span>Acquisti {fmt(c.buyL,2)} L per {fmt(+c.purchase,2)} €</span>}
+ <strong>In inox {fmt(c.keep,2)} L · Al cliente {fmt(c.returned,2)} L</strong>
+ <strong>Cassa a fine lavoro {+c.cashDelta>0?'+':''}{fmt(+c.cashDelta,2)} €</strong>
+ {+c.reserve>0&&<span>Da prenotare per costi e acquisto {fmt(+c.reserve,2)} €</span>}
+ <Button {...(busy?{disabledReason:'Avvio in corso'}:{})} onClick={()=>void accept(c)}>{c.buyL>0?'Avvia e acquista per '+fmt(+c.purchase,2)+' €':'Avvia molitura'}</Button>
+ </article>)}</div></>}
+ {done.length>0&&<details><summary>Annata · {sum('kg')} kg moliti · {sum('keep')} L ritirati · margine {sum('margin')} €</summary>
+ <p>Macinatine lorde {sum('fee')} € · Costi di esercizio {sum('cost')} € · Ammortamento stimato {sum('depreciation')} € · Variazione di cassa {sum('cashDelta')} €</p>
+ {done.map(x=><p key={x.end_at}>{utc(x.end_at)} · {x.c.kg} kg · {fmt(x.c.keep,2)} L in inox · {x.c.margin} € di margine</p>)}</details>}
+ </>}</div></Card>
 }

@@ -428,3 +428,28 @@ describe('M12-B09 — E1 rischio economico delle offerte GDO', () => {
     for (const p of [P1, P2]) expect(await recon(p)).toEqual([]);
   }, 900000);
 });
+
+describe('RAC04 — rinnovo dello stesso agente',()=>{
+  it('mantiene identità, storico e fisso idempotente anche dopo recesso',async()=>{
+    const district='IT-NOCELLARA-01';
+    const p=await player(district,[],120000,false);
+    const hired=await post(p,'/api/v1/commercial/agents/hire',{type:'Locale',homeDistrict:district});
+    expect(hired.statusCode,hired.body).toBe(201);
+    const agentId=hired.json().agentId as string;
+    const a=await one<{period_ends_at:Date;fixed_eur:string}>(pool,'SELECT period_ends_at,fixed_eur::text FROM com_agents WHERE id=$1',[agentId]);
+    const url=`/api/v1/commercial/agents/${agentId}`;
+    expect((await post(p,url+'/dismiss',{})).statusCode).toBe(200);
+    expect((await post(p,url+'/renew',{expectedPeriodNo:1})).statusCode).toBe(200);
+    expect((await post(p,url+'/dismiss',{})).statusCode).toBe(200);
+    await withTx(pool,tx=>v3522.agentPeriodEnd(tx,{agentId,periodNo:1},a.period_ends_at));
+    clock.set(new Date(a.period_ends_at.getTime()+1000));
+    p.token=(await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{email:p.email,password:'password-sicura-123'}})).json().token;
+    const cash=await acct(p.companyId,'1000');
+    const renewed=await post(p,url+'/renew',{expectedPeriodNo:1});
+    expect(renewed.statusCode,renewed.body).toBe(200);
+    expect(renewed.json()).toMatchObject({agentId,status:'active',periodNo:2});
+    expect(await acct(p.companyId,'1000')).toBeCloseTo(cash-Number(a.fixed_eur),2);
+    expect((await post(p,url+'/renew',{expectedPeriodNo:1})).statusCode).toBe(409);
+    expect(Number((await one<{n:string}>(pool,'SELECT count(*)::text n FROM com_agent_periods WHERE agent_id=$1',[agentId])).n)).toBe(2);
+  });
+});

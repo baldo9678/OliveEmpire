@@ -8,7 +8,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { INVENTORY_ACCOUNT } from './agri-assets';
 import { blockedError } from './industry';
-import { freeCapacity } from './industry-pipeline';
+import { consolidateMatureStockTx, freeCapacity } from './industry-pipeline';
 import { alphaMarketParams, kgEqOfTrade, npcPotentialKg, quoteChanged } from './alpha-npc';
 import { consumeSupply, supplyPrice, supplyState } from './alpha-npc-supply';
 
@@ -70,8 +70,8 @@ export async function npcBuySemi(pool: pg.Pool, i: NpcBuySemiInput) {
     const maturity = w.reg.param<Record<string, string[]>>('mensa.method_maturity')[i.method]![0]!;
     // vasche compatibili: vuote, oppure mature con soli semilavorati dello stesso metodo, cultivar e annata (stessa regola del travaso)
     const tanks = await many<{ loc: string; status: string; foreign: string }>(tx, `SELECT t.location_id AS loc, t.status, (SELECT count(*) FROM inventory_lots l WHERE l.location_id = t.location_id AND l.status = 'available' AND l.quantity > 0
-        AND (l.product_code <> 'TABLE_OLIVES' OR l.cultivar_code IS DISTINCT FROM $2 OR l.harvest_season IS DISTINCT FROM $3 OR l.category_code IS DISTINCT FROM $4))::text AS foreign
-      FROM ind_silo_tanks t JOIN ind_assets a ON a.id = t.block_asset_id WHERE t.site_id = $1 AND a.status = 'active' AND t.status IN ('empty','mature') ORDER BY t.ord FOR UPDATE OF t`, [site.id, d.cultivar, season, i.method]);
+        AND (l.product_code <> 'TABLE_OLIVES' OR l.cultivar_code IS DISTINCT FROM $2 OR l.harvest_season IS DISTINCT FROM $3 OR l.category_code IS DISTINCT FROM $4 OR coalesce(l.attributes->>'product','intere')<>'intere' OR l.attributes->>'method' IS DISTINCT FROM $4 OR coalesce(l.attributes->>'wip','false')='true' OR coalesce(l.attributes->>'blocked','false')='true' OR coalesce(l.attributes->>'blend','false')='true'))::text AS foreign
+      FROM ind_silo_tanks t JOIN ind_assets a ON a.id = t.block_asset_id WHERE t.site_id = $1 AND a.status = 'active' AND t.status IN ('empty','mature') AND NOT EXISTS (SELECT 1 FROM ind_space_reservations res WHERE res.location_id=t.location_id AND res.state='active') ORDER BY CASE WHEN t.status='mature' THEN 0 ELSE 1 END,t.ord FOR UPDATE OF t`, [site.id, d.cultivar, season, i.method]);
     const plan: Array<{ loc: string; kg: Decimal; wasEmpty: boolean }> = []; let rest = kg;
     for (const t of tanks) { if (rest.lte(0) || t.foreign !== '0') continue; const free = await freeCapacity(tx, t.loc); if (free.lte(1e-6)) continue; const x = free.lt(rest) ? free : rest; plan.push({ loc: t.loc, kg: x, wasEmpty: t.status === 'empty' }); rest = rest.minus(x); }
     const blocked = exhausted ?? (rest.gt(1e-6) ? `Capienza in vasche compatibili insufficiente: mancano ${rest.toFixed(0)} kg (servono vasche vuote o con lo stesso semilavorato)` : null);
@@ -101,6 +101,7 @@ export async function npcBuySemi(pool: pg.Pool, i: NpcBuySemiInput) {
     await consumeSupply(tx, w, skey, sup, kg.toNumber(), d.cultivar, i.now);
     await tx.query(`INSERT INTO alpha_npc_trades(world_id, company_id, side, product, district_id, season_no, cultivar, lot_id, quantity, unit, pbase_eur, goods_eur, idempotency_key, created_at, detail) VALUES ($1,$2,'buy','table_semi',$3,$4,$5,$6,$7,'kg',$8,$9,$10,$11,$12)`,
       [w.id, i.companyId, site.district_id, season, d.cultivar, firstLot, kg.toFixed(3), pBase.toFixed(6), quote.goodsEur, i.idempotencyKey, i.now, JSON.stringify({ method: i.method, quality: q, drums: i.drums, transferEur: quote.transferEur, dec: 'DEC-256 B' })]);
+    await consolidateMatureStockTx(tx,w.id,i.companyId,site.id,i.now);
     return { replay: false, lotId: firstLot, goodsEur: quote.goodsEur, totalEur: quote.totalEur, quote };
   });
 }

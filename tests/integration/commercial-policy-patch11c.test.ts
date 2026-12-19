@@ -28,10 +28,9 @@ beforeAll(async()=>{
   token=r.token;
   companyId=(await one<{id:string}>(pool,'SELECT company_id AS id FROM company_members WHERE user_id=$1',[r.user.id])).id;
   await withTx(pool,tx=>postEntry(tx,{companyId,eventId:'fixture:cash:11c',postingKey:'fixture',effectiveAt:clock.now(),description:'Fixture capitale',lines:[{accountCode:'1000',debit:'120000.00'},{accountCode:'3000',credit:'120000.00'}]}));
-  const rent=await app.inject({method:'POST',url:'/api/v1/industry/sites/rent',headers:auth(token,{'idempotency-key':'rent11c'}),payload:{districtId:district,level:1}});
+  const rent=await app.inject({method:'POST',url:'/api/v1/industry/sites/rent',headers:auth(token,{'idempotency-key':'rent11c-carton02'}),payload:{districtId:district,level:1}});
   expect(rent.statusCode,rent.body).toBe(201);siteId=(rent.json() as {siteId:string}).siteId;
-  // Fixture declared: enough warehouse space, no level unlock bypass in normal game.
-  await pool.query('UPDATE ind_sites SET warehouse_level=2 WHERE id=$1',[siteId]);
+  // Catalog and CRM tests require no warehouse capacity upgrade.
 },300000);
 afterAll(async()=>{await app?.close();await pool?.end();});
 
@@ -60,4 +59,38 @@ it('GDO: gara esistente ma offerte bloccate senza agente nazionale; assunzione s
  const no=await bid();expect(no.statusCode).toBeGreaterThanOrEqual(400);expect(no.body).toContain('agente nazionale');
  const hire=await app.inject({method:'POST',url:'/api/v1/commercial/agents/hire',headers:auth(token,{'idempotency-key':'11c-national'}),payload:{type:'Nazionale',homeDistrict:district,category:'table'}});expect(hire.statusCode,hire.body).toBe(201);
  const yes=await bid();expect(yes.statusCode,yes.body).toBe(200);expect(yes.json().preview).toBeDefined();
+},60000);
+
+it('CARTON02: catalogo e nuove offerte HoReCa/distributore in colli interi',async()=>{
+ const w=await loadWorldV3522(pool,worldId);
+ const at=new Date(epoch.getTime()+w.clock.seasonSeconds*1000);
+ const formats=[{id:'PK01',collo:12,net:.5,pallet:960,hp:1.5,dp:1},{id:'PK02',collo:6,net:1,pallet:600,hp:2.5,dp:2},{id:'PK03',collo:1,net:10,pallet:60,hp:20,dp:15}];
+ for(const f of formats){
+  const res=await app.inject({method:'POST',url:'/api/v1/commercial/catalog/items',headers:auth(token),payload:{referenceKey:'Nocellara|DO|intere GDO|CF|'+f.id,status:'active',unitPriceEur:f.hp.toFixed(4),horecaPriceEur:f.hp.toFixed(4),distributorPriceEur:f.dp.toFixed(4),channels:['HoReCa','distributore']}});
+  expect(res.statusCode,res.body).toBeLessThan(300);
+ }
+ const catalog=await app.inject({method:'GET',url:'/api/v1/commercial/catalog',headers:auth(token)});
+ expect(catalog.statusCode,catalog.body).toBe(200);
+ for(const f of formats)expect(catalog.json().references.find((r:{key:string})=>r.key==='Nocellara|DO|intere GDO|CF|'+f.id)?.b2bColloUnits).toBe(f.collo);
+ await withTx(pool,async tx=>{
+  await ensureDistrictPool(tx,w,district,at);
+  for(const type of ['Ristorante','Distributore']){
+   const clients=await many<{id:string}>(tx,`SELECT id FROM com_customers WHERE world_id=$1 AND district_id=$2 AND customer_type=$3 ORDER BY table_kg_annata DESC,id LIMIT 10`,[worldId,district,type]);
+   for(const c of clients)await tx.query(`INSERT INTO com_crm_entries(world_id,company_id,customer_id,stage,first_channel,first_season_no,created_at) VALUES($1,$2,$3,'client','agent',1,$4) ON CONFLICT(company_id,customer_id) DO NOTHING`,[worldId,companyId,c.id,at]);
+  }
+  await b2bOrderWindow(tx,w,companyId,at);
+ });
+ const orders=await many<{id:string;channel:string;kg:string}>(pool,`SELECT o.id,o.channel,c.table_kg_annata::text AS kg FROM com_b2b_orders o JOIN com_customers c ON c.id=o.customer_id WHERE o.company_id=$1 AND o.offered_at=$2 AND o.origin='crm'`,[companyId,at]);
+ expect(orders.some(o=>o.channel==='HoReCa')).toBe(true);
+ expect(orders.some(o=>o.channel==='distributore')).toBe(true);
+ let multi=false;
+ for(const o of orders){
+  const lines=await many<{reference_key:string;units:number;unit_price_eur:string}>(pool,'SELECT reference_key,units,unit_price_eur::text FROM com_b2b_order_lines_v WHERE order_id=$1',[o.id]);
+  expect(lines.length).toBeGreaterThan(0);multi||=lines.length>1;
+  let kg=0,value=0,pallet=0;
+  for(const l of lines){const f=formats.find(x=>l.reference_key.endsWith('|'+x.id))!;expect(f).toBeDefined();expect(l.units).toBeGreaterThanOrEqual(f.collo);expect(l.units%f.collo).toBe(0);kg+=l.units*f.net;value+=l.units*Number(l.unit_price_eur);pallet+=l.units/f.pallet;}
+  expect(kg).toBeLessThanOrEqual(Number(o.kg));
+  if(o.channel==='HoReCa')expect(value).toBeGreaterThanOrEqual(250);else expect(pallet).toBeGreaterThanOrEqual(1-1e-9);
+ }
+ expect(multi).toBe(true);
 },60000);

@@ -137,7 +137,7 @@ function usePlotSelection(open:boolean, plot:{id:string;districtId:string;tech?:
 }
 
 // ------------------------------------------------------------------------------------------------ OE-013 trattamenti
-export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number }) {
+export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, seasonNo, initialPlan }: { open: boolean; plot: { id: string; districtId: string; label: string }; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null>; seasonNo?: number; initialPlan?: {passes: Array<{passId:string;sku?:string;doseFraction?:number}>;dose:string} }) {
   const selection = usePlotSelection(open, plot, false);
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
@@ -147,8 +147,15 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, s
   const [sel, setSel] = useState<Record<string, boolean>>({ CO01: true });
   const [dose, setDose] = useState('1');
   const [ft, setFt] = useState('FT01');
+  const [ftByPass,setFtByPass]=useState<Record<string,string>>({});
+  useEffect(()=>{
+    if(!open || !initialPlan)return;
+    setSel(Object.fromEntries(initialPlan.passes.map(p=>[p.passId,true])));
+    setDose(initialPlan.dose);
+    setFtByPass(Object.fromEntries(initialPlan.passes.filter(p=>p.sku).map(p=>[p.passId,p.sku!])));
+  },[open]);
   const [tr, setTr] = useState(''); const [co, setCo] = useState(''); const [fi, setFi] = useState(''); const [tc, setTc] = useState('');
-  const passes = Object.entries(sel).filter(([, v]) => v).map(([k]) => (k.startsWith('FT') ? { passId: k, sku: ft } : k.startsWith('CO') ? { passId: k, doseFraction: Number(dose) } : { passId: k }));
+  const passes = Object.entries(sel).filter(([, v]) => v).map(([k]) => (k.startsWith('FT') ? { passId: k, sku: ftByPass[k] ?? ft } : k.startsWith('CO') ? { passId: k, doseFraction: Number(dose) } : { passId: k }));
   const pairs = (att: string) => (tr && att ? [{ tractorId: tr, attachmentId: att }] : undefined);
   const req = passes.length ? { districtId: plot.districtId, plotIds: selection.ids, mode, ...(seasonNo ? { seasonNo } : {}), ...(mode === 'ct' ? { ctTier: tier } : { fleet: { concime: pairs(co), fito: pairs(fi), trincia: pairs(tc) } }), passes } : null;
   return (
@@ -156,17 +163,18 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, s
       form={
         <div className="oe-stack">
           {selection.field}
-          <OperationalPreset operation="treatment" context={plot.districtId} value={{tier,dose,ft,mode}} schema={{tier:oneOf('S','M','L'),dose:numeric(0.01,2),ft:oneOf('FT01','FT02','FT03'),mode:oneOf('ct','own')}} onRestore={d=>{setTier(d.tier!);setDose(d.dose!);setFt(d.ft!);setMode(d.mode as 'ct'|'own');setTr('');setCo('');setFi('');setTc('');bumpPreset(n=>n+1);}} />
+          <OperationalPreset operation="treatment" context={plot.districtId} value={{tier,dose,ft,mode}} schema={{tier:oneOf('S','M','L'),dose:numeric(0.01,2),ft:oneOf('FT01','FT02','FT03'),mode:oneOf('ct','own')}} onRestore={d=>{setTier(d.tier!);setDose(d.dose!);setFt(d.ft!);setFtByPass({});setMode(d.mode as 'ct'|'own');setTr('');setCo('');setFi('');setTc('');bumpPreset(n=>n+1);}} />
           <fieldset className="oe-stack"><legend>Passaggi (un passaggio per prodotto e appezzamento)</legend>
             <div className="oe-grid oe-grid--2">{Object.keys(PASS_LABEL).filter((k) => /^(CO|FT|TR)/.test(k)).map((k) => (
               <label key={k} className="oe-row"><input type="checkbox" checked={!!sel[k]} onChange={(e) => setSel({ ...sel, [k]: e.target.checked })} /> {PASS_LABEL[k]}</label>))}</div>
           </fieldset>
           <div className="oe-grid oe-grid--2">
             <FormField label="Dose concimi rispetto alla raccomandazione" value={dose} onChange={setDose} unit="× dose kg/pianta" inputMode="decimal" help="1 = dose del profilo cultivar/tecnologia; massimo 2" />
-            <Select label="Fitofarmaco" value={ft} onChange={setFt} options={[{ value: 'FT01', label: 'FT01 fungicida' }, { value: 'FT02', label: 'FT02 mosca' }, { value: 'FT03', label: 'FT03 BIO' }]} />
+            <Select label="Fitofarmaco predefinito" value={ft} onChange={v=>{setFt(v);setFtByPass({});}} options={[{ value: 'FT01', label: 'FT01 fungicida' }, { value: 'FT02', label: 'FT02 mosca' }, { value: 'FT03', label: 'FT03 BIO' }]} />
             <Select label="Esecuzione" value={mode} onChange={(v) => setMode(v as 'own' | 'ct')} options={[{ value: 'ct', label: 'Contoterzista' }, { value: 'own', label: 'Mezzi propri' }]} />
             {mode === 'ct' ? <Select label="Servizio CT" value={tier} onChange={setTier} options={[{ value: 'S', label: 'Economico (S)' }, { value: 'M', label: 'Ordinario (M)' }, { value: 'L', label: 'Rapido (L)' }]} /> : null}
           </div>
+          {Object.keys(sel).filter(k=>sel[k]&&k.startsWith('FT')).map(k=><Select key={k} label={PASS_LABEL[k]??k} value={ftByPass[k]??ft} onChange={v=>setFtByPass(old=>({...old,[k]:v}))} options={[{value:'FT01',label:'FT01 fungicida'},{value:'FT02',label:'FT02 mosca'},{value:'FT03',label:'FT03 BIO (mosca)'}]} />)}
           {mode === 'own' ? (
             owned.length ? <div className="oe-grid oe-grid--2">
               <Select label="Trattore" value={tr} onChange={setTr} options={machineOpts(owned, (m) => m.asset.startsWith('Trattore'))} />
@@ -175,7 +183,7 @@ export function TreatmentDialog({ open, plot, onClose, onDone, returnFocusRef, s
               <Select label="Trincia" value={tc} onChange={setTc} options={machineOpts(owned, (m) => m.asset === 'trincia')} />
             </div> : <LockedAction label="Mezzi propri" kind="resource" reason="Nessun mezzo proprio in questo distretto: acquistalo dal parco macchine o usa il contoterzista." remedyHref="/uliveti/mezzi" remedyLabel="Parco macchine" />
           ) : null}
-          {Object.keys(sel).some((k) => sel[k] && k.startsWith('FT')) ? <Banner tone="warning">I trattamenti fitosanitari NON hanno effetti sulla produzione: le fitopatie sono disattivate finché mancano i parametri (DEC-035). Il costo viene comunque sostenuto.</Banner> : null}
+          {Object.keys(sel).some((k) => sel[k] && k.startsWith('FT')) ? <Banner tone="info">La protezione riduce il rischio delle patologie compatibili fino alla scadenza; non recupera i danni già avvenuti.</Banner> : null}
           <CompareOwnCt request={req ? { ...req, mode: 'ct', ctTier: tier } : null} />
         </div>} />
   );
@@ -212,14 +220,15 @@ export function PruningDialog({ open, plot, onClose, onDone, returnFocusRef, sea
 }
 
 // ------------------------------------------------------------------------------------------------ OE-015 raccolta
-export function HarvestDialog({ open, plot, enabled, reason, windows, onClose, onDone, returnFocusRef }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; windows?: { table: HarvestWindow | null; oil: HarvestWindow } | null; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+export function HarvestDialog({ open, plot, enabled, reason, windows, onClose, onDone, returnFocusRef, initialDestination }: { open: boolean; plot: { id: string; districtId: string; label: string; tech: string }; windows?: { table: HarvestWindow | null; oil: HarvestWindow } | null; initialDestination?: 'table'|'oil'; enabled: boolean; reason: string | null; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const selection = usePlotSelection(open, plot, false);
   const machines = useApi<{ owned: OwnedMachine[] }>(open ? '/agronomy/machines' : null);
   const owned = (machines.data?.owned ?? []).filter((m) => m.districtId === plot.districtId);
   const [presetRevision, bumpPreset] = useState(0);
   const [method, setMethod] = useState('manual');
   // Destinazione predefinita: la mensa se la sua finestra è aperta (o non ancora aperta) e quella dell'olio no.
-  const [dest, setDest] = useState(windows?.table && windows.table.status !== 'closed' && windows.oil.status !== 'open' ? 'table' : 'oil');
+  const [dest, setDest] = useState<string>(initialDestination ?? (windows?.table && windows.table.status !== 'closed' && windows.oil.status !== 'open' ? 'table' : 'oil'));
+  useEffect(()=>{if(open&&initialDestination)setDest(initialDestination);},[open,initialDestination]);
   const maturityLabels: Record<string, string> = { green: "Verdi", turning: "Invaiate", black: "Nere", early: "Precoce", optimal: "Ottimale", late: "Tardiva" };
   const winText = (x: HarvestWindow | null | undefined) => {
     if (!x) return "non prevista per questa cultivar";
@@ -407,20 +416,20 @@ export function ClimatePage() {
 export function PhytoPage() {
   const { path } = useRouter();
   const plotId = path.split('/').filter(Boolean)[2] ?? '';
-  const d = useApi<{ status: string; reason: string; events: Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>; products: Array<{ sku: string; eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>; protections: Array<{ plotId: string; sku: string; efficacy: string; protectedUntil: string; active: boolean }> }>('/agronomy/phytosanitary');
+  const d = useApi<{ status: string; reason: string; events: Array<{ event: string; annual_probability: number; loss_range: [number, number] | null; status: string }>; products: Array<{ sku: string; eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>; protections: Array<{ plotId: string; sku: string; efficacy: string; protectedUntil: string; active: boolean }> }>('/agronomy/phytosanitary');
   const f = useApi<{ plot: { health: string; locality: string; cultivar: string; tech: string } }>(plotId ? `/agronomy/plots/${encodeURIComponent(plotId)}` : null);
   if (d.error && !d.data) return <ErrorState message={d.error.message} onRetry={d.reload} />;
   if (!d.data) return <LoadingState label="Carico la diagnostica" />;
   const mine = d.data.protections.filter((p) => p.plotId === plotId);
   return (
     <div className="oe-stack">
-      <div className="oe-page-head"><div><h1>Diagnostica fitosanitaria</h1><p className="oe-meta">{f.data ? `${f.data.plot.locality} · ${f.data.plot.cultivar} ${TECH_LABEL[f.data.plot.tech] ?? f.data.plot.tech} · salute ${pct(f.data.plot.health, 0)}` : ''}</p></div><StatusLabel state="locked" label="Patologie non attive" /></div>
-      <Banner tone="warning" title="Motore patologico non attivo">{d.data.reason}</Banner>
-      <Card title="Rischi registrati nel Balance (non attivi)">
+      <div className="oe-page-head"><div><h1>Diagnostica fitosanitaria</h1><p className="oe-meta">{f.data ? `${f.data.plot.locality} · ${f.data.plot.cultivar} ${TECH_LABEL[f.data.plot.tech] ?? f.data.plot.tech} · salute ${pct(f.data.plot.health, 0)}` : ''}</p></div><StatusLabel state="ready" label="Prevenzione attiva · alpha" /></div>
+      <Banner tone="info" title="Prevenzione fitosanitaria">{d.data.reason}</Banner>
+      <Card title="Rischi registrati nel Balance">
         <DataTable caption="Eventi" rows={d.data.events} rowId={(e) => e.event} columns={[
           { key: 'e', header: 'Evento', render: (e) => e.event }, { key: 'p', header: 'Probabilità annua di base', align: 'right', render: (e) => pct(String(e.annual_probability), 1) },
           { key: 'l', header: 'Perdita potenziale', align: 'right', render: (e) => (e.loss_range ? `${pct(String(e.loss_range[0]), 0)}–${pct(String(e.loss_range[1]), 0)}` : 'pluriennale grave') },
-          { key: 's', header: 'Stato', render: () => <StatusLabel state="locked" label="Non attivo" /> }]} />
+          { key: 's', header: 'Stato', render: (e) => <StatusLabel state={e.status==='active'?'ready':'locked'} label={e.status==='active'?'Attivo':'Non attivo'} /> }]} />
       </Card>
       <Card title="Protezioni applicate a questo terreno">
         {mine.length ? <DataTable caption="Protezioni" rows={mine} rowId={(p) => `${p.sku}-${p.protectedUntil}`} columns={[

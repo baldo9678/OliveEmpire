@@ -1,7 +1,7 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  conditionCapacityFactor, disposalWriteOff, grossWeight, eventSpec, isEndOfLife, machineMaintenanceCost, machineSpec, palletBom, productionUsableM2, replacementQuote, residualWorkH,
+  conditionCapacityFactor, disposalWriteOff, grossWeight, eventSpec, isEndOfLife, machineMaintenanceCost, machineSpec, palletBom, replacementQuote, residualWorkH,
   revisionQuote, seasonPosition, slotLimits, stopForecast, structuralCapacityFactor, tankAgeAnnate, tankLifeAnnate, warehouseNeed, warehouseSpace, type WarehouseSpace,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
@@ -11,8 +11,8 @@ import { scheduleEvent } from '../scheduler';
 import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT } from './agri-assets';
-import { ASSET_COLS, blockedError, createTanks, footprint, insertAsset, payCapex, prevAsset, siteFor, tankEmpty, type AssetRow } from './industry';
-import { bomHistoricalCost, warehouseOccupiedPlaces } from './warehouse';
+import { ASSET_COLS, blockedError, createTanks, footprint, siteUsableM2, depotPallets, insertAsset, payCapex, prevAsset, siteFor, tankEmpty, type AssetRow } from './industry';
+import { bomHistoricalCost, isOilPack, warehouseOccupiedPlaces } from './warehouse';
 import type pg from 'pg';
 
 /**
@@ -62,7 +62,7 @@ export async function logMaintenance(tx: Tx, a: { id: string; company_id: string
 async function disposeLocked(tx: Tx, w: WorldV3522, a: AssetRow, at: Date): Promise<{ writeOffEur: string }> {
   if (a.status !== 'end_of_life') throw blockedError('NOT_END_OF_LIFE', 'Dismissione solo per asset a fine vita: prima resta la manutenzione, l’upgrade o la revisione');
   if (a.kind === 'machine') {
-    if (await maybeOne(tx, `SELECT 1 FROM ind_jobs WHERE status = 'running' AND (detail->'machines') ? $1`, [a.id])) throw blockedError('BUSY', 'Macchina impegnata in un lavoro in corso');
+    if (await maybeOne(tx, `SELECT 1 FROM ind_jobs WHERE status IN ('queued','running') AND ((detail->'machines') ? $1 OR EXISTS (SELECT 1 FROM jsonb_array_elements(detail->'secondary'->'steps') st WHERE st->'machineIds' ? $1))`, [a.id])) throw blockedError('BUSY', 'Macchina impegnata in un lavoro in corso o in coda');
   } else {
     if (!(await tankEmpty(tx, a.id))) throw blockedError('NOT_EMPTY', 'Serbatoio con merce: travaso sicuro (OE-067) o scarto autorizzato prima della dismissione; nessuna cancellazione silenziosa dello stock');
     if (await maybeOne(tx, `SELECT 1 FROM ind_space_reservations r JOIN storage_locations s ON s.id = r.location_id WHERE s.asset_ref = $1 AND r.state = 'active'`, [a.id])) throw blockedError('RESERVED', 'Serbatoio con capienza prenotata da un lavoro');
@@ -106,12 +106,12 @@ async function replacementPlan(q: Queryable, w: WorldV3522, companyId: string, a
   if (s.status !== 'active') blocked.push(block('SITE', 'Sede non attiva'));
   if (a.status === 'end_of_life') {
     if (a.kind !== 'machine' && !(await tankEmpty(q, a.id))) blocked.push(block('NOT_EMPTY', 'Serbatoio con merce: travaso sicuro prima della sostituzione'));
-    if (a.kind === 'machine' && await maybeOne(q, `SELECT 1 FROM ind_jobs WHERE status = 'running' AND (detail->'machines') ? $1`, [a.id])) blocked.push(block('BUSY', 'Macchina impegnata in un lavoro in corso'));
+    if (a.kind === 'machine' && await maybeOne(q, `SELECT 1 FROM ind_jobs WHERE status IN ('queued','running') AND ((detail->'machines') ? $1 OR EXISTS (SELECT 1 FROM jsonb_array_elements(detail->'secondary'->'steps') st WHERE st->'machineIds' ? $1))`, [a.id])) blocked.push(block('BUSY', 'Macchina impegnata in un lavoro in corso o in coda'));
   }
   // Area e slot: il vecchio asset libera esattamente ciò che il nuovo occupa; se era già dismesso, servono area e slot liberi.
   const fp = await footprint(q, s.id);
   const freed = a.status === 'retired' ? D(0) : D(a.area_m2);
-  const free = productionUsableM2(w.reg, s.production_level).minus(fp.surfaceM2).plus(freed);
+  const free = siteUsableM2(w, s).minus(fp.surfaceM2).plus(freed);
   if (quote.areaM2.gt(free)) blocked.push(block('NO_SPACE', `Area libera insufficiente (${free.toFixed(1)} m², servono ${quote.areaM2.toFixed(1)})`));
   if (a.kind === 'machine') {
     const n = Number((await one<{ n: string }>(q, `SELECT count(*)::text AS n FROM ind_assets WHERE site_id = $1 AND kind = 'machine' AND family = $2 AND status <> 'retired' AND id <> $3`, [s.id, a.family, a.id])).n);
@@ -213,9 +213,12 @@ export async function assetCondition(q: Queryable, worldId: string, companyId: s
 
 // ------------------------------------------------------------------------------------------------ magazzino (OE-069, OE-070)
 export async function warehouseState(q: Queryable, w: WorldV3522, siteId: string): Promise<WarehouseSpace & { level: number; occupiedNote: string }> {
-  const s = await one<{ warehouse_level: number }>(q, 'SELECT warehouse_level FROM ind_sites WHERE id = $1', [siteId]);
+  const s = await one<{ warehouse_level: number; site_kind: string }>(q, 'SELECT warehouse_level, site_kind FROM ind_sites WHERE id = $1', [siteId]);
   const reserved = Number((await one<{ r: string }>(q, `SELECT coalesce(sum(places),0)::text AS r FROM ind_warehouse_reservations WHERE site_id = $1 AND state = 'active'`, [siteId])).r);
-  return { ...warehouseSpace(w.reg, s.warehouse_level, await warehouseOccupiedPlaces(q, w, siteId), reserved), level: s.warehouse_level, occupiedNote: 'Occupazione fisica effettiva: packaging per SKU e finiti pallettizzati (M05); fusti e IBC all’esterno implicito.' };
+  const occupied = await warehouseOccupiedPlaces(q, w, siteId);
+  const normal = warehouseSpace(w.reg, s.warehouse_level, occupied, reserved);
+  const capacity = s.site_kind === "oil_depot" ? depotPallets(w) : normal.capacity;
+  return { capacity, occupied, reserved, free: Math.max(0, capacity - occupied - reserved), level: s.warehouse_level, occupiedNote: 'Occupazione fisica effettiva: bottiglie e latte vuote e piene insieme per formato, altri finiti per lotto, fusti e IBC all’esterno implicito.' };
 }
 /**
  * Prenotazione atomica dei posti pallet prima dell'avvio (Master §7): lock della sede, verifica dei posti liberi, nessuna
@@ -244,14 +247,16 @@ export async function palletBomView(q: Queryable, worldId: string, companyId: st
   const b = palletBom(w.reg, i.formatId, i.netQty);
   const sp = await warehouseState(q, w, i.siteId);
   if ('blocked' in b) return { formatId: i.formatId, bom: null, blocked: b.blocked, warehouse: sp, need: null, historicalCost: null };
-  const need = warehouseNeed(sp, b.finishedPlaces, 0);
+  const historicalCost = await bomHistoricalCost(q, i.siteId, { [b.formatId]: b.units.toNumber() });
+  const places = isOilPack(b.formatId) ? b.emptyPackPlaces.pack : b.finishedPlaces;
+  const need = warehouseNeed(sp, places, isOilPack(b.formatId) && historicalCost.complete ? places : 0);
   return {
     formatId: b.formatId, blocked: null,
     bom: { netQty: i.netQty, netPerUnit: b.netPerUnit, units: b.units.toNumber(), cartons: b.cartons.toNumber(), pallets: b.pallets.toNumber(), fullPallets: b.fullPallets.toNumber(), partialUnits: b.partialUnits.toNumber(),
       materials: { packEur: money(b.materials.packEur), cartonEur: money(b.materials.cartonEur), palletEur: money(b.materials.palletEur), totalEur: money(b.materials.totalEur), perNetEur: b.materials.perNetEur.toFixed(4) },
       finishedPlaces: b.finishedPlaces, emptyPackPlaces: b.emptyPackPlaces },
     warehouse: sp, need,
-    historicalCost: await bomHistoricalCost(q, i.siteId, { [b.formatId]: b.units.toNumber(), carton: b.cartons.toNumber(), pallet: b.pallets.toNumber() }),
+    historicalCost,
     weight: (() => { const g = grossWeight(w.reg, b.formatId, { units: b.units, cartons: b.cartons, pallets: b.pallets }); return { contentKg: g.contentKg.toNumber(), tareKg: g.tareKg.toNumber(), grossKg: g.grossKg.toNumber() }; })(),
     notes: ['Prezzo base del registro come riferimento; costo storico FIFO dalle scorte di packaging della sede (nessuno scarico in anteprima).', 'Contenuto, lavorazione e trasporto sono separati dai materiali; chiusura ed etichetta incluse nel costo confezione.',
       'Peso lordo con le tare approvate (P0-18); liquido di governo e limiti di carico non definiti dal registro.'],
@@ -261,7 +266,7 @@ export async function palletBomView(q: Queryable, worldId: string, companyId: st
 // ------------------------------------------------------------------------------------------------ OE-070 / OE-098 saturazione
 export async function siteSaturation(q: Queryable, worldId: string, companyId: string, siteId: string) {
   const w = await loadWorldV3522(q, worldId); const s = await siteFor(q, worldId, companyId, siteId);
-  const fp = await footprint(q, s.id); const usable = productionUsableM2(w.reg, s.production_level);
+  const fp = await footprint(q, s.id); const usable = siteUsableM2(w, s);
   const silos = await one<{ c: string; u: string; r: string }>(q, `SELECT coalesce(sum(st.capacity),0)::text AS c,
       coalesce(sum((SELECT sum(quantity) FROM inventory_lots l WHERE l.location_id = st.id AND l.status = 'available')),0)::text AS u,
       coalesce(sum((SELECT sum(quantity) FROM ind_space_reservations r WHERE r.location_id = st.id AND r.state = 'active')),0)::text AS r

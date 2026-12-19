@@ -69,7 +69,7 @@ describe('M12-B06 — collaudo economico dei modelli senza terreni (una annata)'
     const start: Record<string, number> = {}; for (const p of [VD, TR, DI]) start[p.name] = await acct(p.companyId, '1000');
     const centers: Record<string, string> = {};
     for (const p of [VD, DI]) centers[p.name] = String((await ok(post(p, '/api/v1/commercial/retail/centers', { siteId: p.siteId, level: 1, expectedCapexEur: '15000.00' }))).centerId);
-    for (const [sku, n] of [['PK06', 1800], ['carton', 300], ['pallet', 3]] as const) await ok(post(VD, `/api/v1/warehouse/sites/${VD.siteId}/packaging`, { sku, units: n, supplierTier: 'regionale', useSupplierCredit: false }));
+    for (const [sku, n] of [['PK06', 1800], ['carton', 300]] as const) await ok(post(VD, `/api/v1/warehouse/sites/${VD.siteId}/packaging`, { sku, units: n, supplierTier: 'regionale', useSupplierCredit: false }));
     await goTo(nowH + 1.5);
     // VD: sfuso NPC 2.000 L, confezionamento di 1.800 bottiglie da 1 L
     const bq = await v3522.npcBuyBulk(pool, { worldId, companyId: VD.companyId, siteId: VD.siteId, liters: 2000, idempotencyKey: 'quote', now: clock.now(), commit: false }) as { quote: { goodsEur: string; avgEurL: string; quality: number } };

@@ -11,13 +11,13 @@ import type { ClockModel } from './time';
  * Tare (P0-18), pulizia (P0-19) e ora dei resi (P0-20) dal Balance 3.5.22.5; le distanze (P0-09) non sono usate: le azioni
  * che ne dipendono restano bloccate dal servizio.
  */
-export type PkgSku = string; // 'PK01'…'PK10', 'carton', 'pallet'
+export type PkgSku = string; // 'PK01'…'PK10', 'carton'
 export const isContainerFormat = (reg: BalanceRegistry, sku: PkgSku): boolean => { const f = packFormat(reg, sku); return !!f && f.unita_pallet === 0; };
 
-/** Prezzo unitario base dal registro: confezioni `prezzo_imballo`, cartoni `packaging.carton_eur`, pallet `packaging.pallet_eur`. */
+/** Prezzo unitario base dal registro: confezioni `prezzo_imballo`, cartoni `packaging.carton_eur`. */
 export function pkgUnitBase(reg: BalanceRegistry, sku: PkgSku): number | null {
-  if (sku === 'carton') return reg.param<number>('packaging.carton_eur');
-  if (sku === 'pallet') return reg.param<number>('packaging.pallet_eur');
+  if (sku === 'carton') return null;
+  if (sku === 'pallet') return null; // solo unità logistica
   return packFormat(reg, sku)?.prezzo_imballo ?? null;
 }
 /**
@@ -26,6 +26,8 @@ export function pkgUnitBase(reg: BalanceRegistry, sku: PkgSku): number | null {
  */
 export function pkgOrderQuote(reg: BalanceRegistry, sku: PkgSku, units: number, tier: string) {
   const base = pkgUnitBase(reg, sku);
+  if (sku === 'carton') return { blocked: 'Il cartone è un imballaggio implicito: non va acquistato' } as const;
+  if (sku === 'pallet') return { blocked: 'Il pallet è una unità logistica implicita: non va acquistato' } as const;
   if (base === null) return { blocked: `Materiale ${sku} inesistente nel catalogo` } as const;
   if (!Number.isInteger(units) || units <= 0) return { blocked: 'Quantità: numero intero positivo di unità' } as const;
   const t = reg.param<Array<{ tier: string; price_factor: number; delivery_h: number }>>('market.supplier_tiers').find((x) => x.tier === tier);
@@ -41,7 +43,7 @@ export function pkgOrderQuote(reg: BalanceRegistry, sku: PkgSku, units: number, 
  * residui su posto reale, nessuna frazione. Fusti e IBC stanno all'esterno implicito: 0 posti (Master §7).
  */
 export function pkgPlaces(reg: BalanceRegistry, sku: PkgSku, units: DecimalLike): number {
-  if (isContainerFormat(reg, sku)) return 0;
+  if (sku === 'pallet' || sku === 'carton' || isContainerFormat(reg, sku)) return 0;
   const per = reg.param<Record<string, number>>('property.empty_pack_per_pallet')[sku];
   if (!per) throw new Error(`Ingombro del packaging ${sku} non definito`);
   const u = D(units);
@@ -179,18 +181,18 @@ export function packagedOilMode(formatId: string): 'dark_bottle' | 'tin' | 'drum
 }
 /**
  * Scadenza del confezionato mensa (Master §7: «limite più breve metodo/formato», «non resettare con confezionamento»):
- * mesi di `mensa.format_expiry_month` dall'inizio del trattamento, se la chiave del formato esiste; mai oltre la scadenza
+ * mesi di `mensa.format_expiry_month` dalla data di confezionamento se fornita (legacy: dal trattamento); mai oltre la scadenza
  * del lotto. Chiavi: DO/SV secchiello (PK03) → `*_bucket`, vasetto (PK01/PK02) → `*_jar`; DO schiacciate →
  * `crushed_unpasteurized`; SV condite → `seasoned_unpasteurized`; patè → `seasoned_pate_pasteurized`.
  */
-export function packagedTableExpiry(reg: BalanceRegistry, clock: ClockModel, i: { method: string; product: string; formatId: string; lotExpiresAt: Date | null }) {
+export function packagedTableExpiry(reg: BalanceRegistry, clock: ClockModel, i: { method: string; product: string; formatId: string; lotExpiresAt: Date | null; packagedAt?: Date }) {
   const m = reg.param<Record<string, number>>('mensa.format_expiry_month');
   const key = i.product === 'pate' ? 'seasoned_pate_pasteurized' : i.product === 'schiacciate' ? 'crushed_unpasteurized' : i.product === 'condite' ? 'seasoned_unpasteurized'
     : ['DO', 'SV'].includes(i.method) ? `${i.method}_${i.formatId === 'PK03' ? 'bucket' : 'jar'}` : null;
   const months = key ? m[key] : undefined;
   if (!i.lotExpiresAt || months === undefined) return { expiresAt: i.lotExpiresAt, formatKey: key && months !== undefined ? key : null, formatMonths: months ?? null };
   const monthMs = clock.monthRealH.times(3_600_000).toNumber();
-  const treatedAt = i.lotExpiresAt.getTime() - methodCfg(reg, i.method).expiry_month * monthMs;
+  const treatedAt = i.packagedAt?.getTime() ?? (i.lotExpiresAt.getTime() - methodCfg(reg, i.method).expiry_month * monthMs);
   const cap = new Date(Math.round(treatedAt + months * monthMs));
   return { expiresAt: cap.getTime() < i.lotExpiresAt.getTime() ? cap : i.lotExpiresAt, formatKey: key, formatMonths: months };
 }

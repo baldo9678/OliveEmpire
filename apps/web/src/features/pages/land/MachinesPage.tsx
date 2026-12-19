@@ -9,6 +9,9 @@ import { useApi, useSession } from '../../session';
 
 /** Codici asset registrati per i trattori (docs/assets/Olive_Empire_Registro_Asset.csv: AG01–AG03); nessun file immagine è presente nel repository. */
 const TRACTOR_ASSET: Record<string, string> = { 'AG-TRATTORE-USATO-S': 'AG01', 'AG-TRATTORE-COMPATTO-M': 'AG02', 'AG-TRATTORE-PROFESSIONALE-L': 'AG03' };
+const images:Record<string,string>={'Trattore usato':'old','Trattore compatto':'tractor','Trattore professionale':'modern',concime:'spread',fito:'spray',trincia:'mulch',rimorchio:'trailer',potatrice_bassa:'pruner',scuotitore:'shake',scavallante:'harvest',kit_potatura_selettiva:'kit',abbacchiatore:'comb'};
+const photo=(asset:string)=>images[asset]?'/oe-riviera/'+images[asset]+'.webp':null;
+function Thumb({asset}:{asset:string}){const src=photo(asset);return src?<img className="rv-thumb" alt="" loading="lazy" src={src}/>:null}
 const TIER_LABEL: Record<string, string> = { S: 'Piccolo', M: 'Medio', L: 'Grande', STD: 'Standard' };
 
 const avail = <T,>(a: { status: 'available'; value: T } | { status: 'unavailable'; reason: string }, render: (v: T) => React.ReactNode) =>
@@ -38,7 +41,7 @@ export function MachinesPage() {
       <div className="oe-page-head"><div><h1>Parco macchine agricolo</h1><p className="oe-meta">{data.catalog.length} mezzi e attrezzi del catalogo · manutenzione annua = {formatDecimal(String(Number(data.maintenanceAssetFraction) * 100), 0)}% del valore.</p></div><StatusLabel state="ready" label="Dati dal server" /></div>
       <Card title="Mezzi posseduti">
         <DataTable caption="Mezzi propri" rows={data.owned} rowId={(m) => m.id} emptyMessage="Nessun mezzo posseduto: acquista dal catalogo o usa il contoterzista."
-          columns={[{ key: 'm', header: 'Mezzo', render: (m) => <><strong>{m.machineId}</strong><br /><span className="oe-meta">{m.id.slice(0, 8)}</span></> }, { key: 'd', header: 'Distretto', render: (m) => m.districtId },
+          columns={[{ key: 'm', header: 'Mezzo', render: (m) => <><Thumb asset={m.asset}/><strong>{m.machineId}</strong><br /><span className="oe-meta">{m.id.slice(0, 8)}</span></> }, { key: 'd', header: 'Distretto', render: (m) => m.districtId },
             { key: 'c', header: 'Costo', align: 'right', render: (m) => <Money value={m.capexEur} /> }, { key: 'b', header: 'Valore contabile', align: 'right', render: (m) => <Money value={m.bookValueEur} /> }, { key: 'l', header: 'Vita', align: 'right', render: (m) => `${m.lifeAnnate} annate` }]} />
         <div className="oe-row"><Button variant="secondary" onClick={() => setMat(true)}>Acquista concimi e fitofarmaci</Button></div>
       </Card>
@@ -51,7 +54,7 @@ export function MachinesPage() {
           ]} onChange={(id, v) => (id === 'asset' ? setAsset(v) : setTier(v))} onReset={() => { setAsset('all'); setTier('all'); }} resultCount={rows.length} scopeLabel="mezzi" />
           <DataTable<MachineDto> caption="Mezzi e attrezzi agricoli" rows={rows} rowId={(m) => m.id} selectedId={selected} onSelect={setSelected} state={rows.length ? 'ready' : 'empty'} emptyMessage="Nessun mezzo con questi filtri"
             columns={[
-              { key: 'a', header: 'Mezzo', render: (m) => <><strong>{m.asset}</strong> · {TIER_LABEL[m.tier] ?? m.tier}<br /><span className="oe-meta">{m.id}</span></>, sortValue: (m) => m.id },
+              { key: 'a', header: 'Mezzo', render: (m) => <><Thumb asset={m.asset}/><strong>{m.asset}</strong> · {TIER_LABEL[m.tier] ?? m.tier}<br /><span className="oe-meta">{m.id}</span></>, sortValue: (m) => m.id },
               { key: 'capex', header: 'Prezzo', align: 'right', render: (m) => <Money value={m.capexEur} />, sortValue: (m) => Number(m.capexEur) },
               { key: 'life', header: 'Vita', align: 'right', render: (m) => `${m.lifeYears} anni`, sortValue: (m) => m.lifeYears },
               { key: 'hour', header: 'Costo orario', align: 'right', render: (m) => avail(m.hourlyEur, (v) => <Money value={v} />) },
@@ -61,7 +64,7 @@ export function MachinesPage() {
         </div>
       </Card>
       {sel ? (
-        <AssetCard code={TRACTOR_ASSET[sel.id] ?? 'da assegnare'} title={sel.asset} subtitle={`${sel.id} · taglia ${TIER_LABEL[sel.tier] ?? sel.tier}`} state={<StatusLabel state="ready" label="Acquistabile" />}
+        <AssetCard imageSrc={photo(sel.asset)} code={TRACTOR_ASSET[sel.id] ?? sel.id} title={sel.asset} subtitle={`${sel.id} · taglia ${TIER_LABEL[sel.tier] ?? sel.tier}`} state={<StatusLabel state="ready" label="Acquistabile" />}
           meta={[
             { label: 'Prezzo', value: <Money value={sel.capexEur} /> },
             { label: 'Manutenzione annua', value: <Money value={sel.maintenanceAnnualEur} /> },

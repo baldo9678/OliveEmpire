@@ -52,8 +52,8 @@ beforeAll(async () => {
 afterAll(async () => { await app?.close(); await pool?.end(); });
 
 describe('M13 — spedizione dei gruppi HoReCa incompleti alla chiusura della finestra', () => {
-  it('scorta sufficiente: gruppo sotto pallet parte alla chiusura, trasporto a carico del cliente, nessuna duplicazione, incasso (scorta insufficiente: già coperta dai test B07-B)', async () => {
-    await pool.query(`UPDATE alpha_market_worlds SET params = params || '{"b2b":1,"partialPallet":1,"intraDistrictBand":1}'::jsonb WHERE world_id = $1`, [worldId]);
+  it('scorta sufficiente: ordine sotto pallet parte subito, trasporto a carico del cliente, nessuna duplicazione, incasso (scorta insufficiente: già coperta dai test B07-B)', async () => {
+    await pool.query(`UPDATE alpha_market_worlds SET params = params || '{"b2b":1,"partialPallet":0,"intraDistrictBand":1}'::jsonb WHERE world_id = $1`, [worldId]);
     await goTo(Math.max(nowH, 31));
     const B = await player();
     await pool.query('UPDATE ind_sites SET production_level = 3, warehouse_level = 3, office_level = 3 WHERE id = $1', [B.siteId]);
@@ -79,10 +79,10 @@ describe('M13 — spedizione dei gruppi HoReCa incompleti alla chiusura della fi
     for (const o of view.offers.filter((x) => x.units < 160)) { expect(Number(o.freightEur)).toBeGreaterThan(0); expect(o.freightNote).toMatch(/Nessuna penale per il pallet incompleto/); }
     for (const o of offers) expect((await post(B, `/api/v1/commercial/b2b/offers/${o.id}/accept`, {})).statusCode).toBe(201);
     const units = offers.reduce((a, o) => a + o.units, 0);
-    await goTo(nowH + 24.1); // chiusura della finestra
+    // Nessun avanzamento del clock: partenza nello stesso istante dell’accettazione.
     const st = await many<{ status: string; agg: string | null; penalty_eur: string | null; outcome: string | null }>(pool, `SELECT status, aggregation_status AS agg, penalty_eur::text, outcome FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
     console.log('[m13] ordini', offers.length, 'confezioni', units, 'stati', JSON.stringify(st.map((x) => x.status + '/' + x.agg)));
-    if (units < 160) expect(st.every((x) => x.agg === 'partial_ready' || x.agg === null)).toBe(true);
+    expect(st.every((x) => x.agg === null)).toBe(true);
     expect(st.every((x) => x.status === 'dispatched' || x.status === 'delivered')).toBe(true);
     expect(st.every((x) => !x.outcome || x.outcome !== 'failed_seller')).toBe(true);
     // nessuna penale per il solo pallet incompleto (la penale di ritardo è 0 alla chiusura: partenza entro la scadenza normata)

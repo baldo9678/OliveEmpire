@@ -35,7 +35,7 @@ export interface AgronomyFolder {
   biology: { initialHealth: number; healthFloor: number; initialFertility: number; fertilityFloor: number; initialReserves: number };
   sections: {
     water: Availability<{ seasonNo: number; soilWaterMm: string; rainMm: string; irrigationMm: string; etMm: string; overflowMm: string; floweringCoverage: string | null; summerCoverage: string | null; waterCostEur: string; provenance: string }>;
-    forecast: Availability<{ yieldKg: string; harvestedKg: string; harvestableKg: string; weightG: string; potentialKg: string; note: string }>;
+    forecast: Availability<{ yieldKg: string; harvestedKg: string; harvestableKg: string; weightG: string; potentialKg: string; diseaseLoss: number; diseaseRisks: Array<{name:string;probability:number;unprotected:number;loss:number}>; note: string }>;
     treatments: { status: 'available' | 'empty'; blockers: Blocker[]; passes: number };
   };
   /** Impianto irriguo del terreno (P0-02 approvato): installazione e stato. */
@@ -76,7 +76,7 @@ export async function agronomyFolder(q: Queryable, worldId: string, companyId: s
     : unavailable(mode === 'none' ? `Bilancio idrico non calcolabile: ${climateReason}` : 'Bilancio idrico: nessun sottointervallo ancora concluso in questa annata');
   const cr = mode !== 'none' ? await cropNow(q, w, plotId, season) : null;
   const forecast: AgronomyFolder['sections']['forecast'] = cr ? { status: 'available', value: { yieldKg: cr.crop.yieldKg.toFixed(0), harvestedKg: cr.harvestedKg.toFixed(0), harvestableKg: cr.harvestableKg.toFixed(0),
-    weightG: cr.crop.weightG.toFixed(2), potentialKg: cr.potentialKg.toFixed(0), note: `Stima allo stato attuale (${provenance.toLowerCase()}); estate e raccolta non ancora concluse, patologie non attive` } }
+    weightG: cr.crop.weightG.toFixed(2), potentialKg: cr.potentialKg.toFixed(0), diseaseLoss: cr.care.damage, diseaseRisks: cr.care.risks, note: `Stima allo stato attuale (${provenance.toLowerCase()}); patologie attive in calibrazione alpha` } }
     : unavailable(mode === 'none' ? `Previsione di raccolto non calcolabile: ${climateReason}` : 'Previsione disponibile dopo fioritura e inizio estate (bilancio idrico di fase)');
   const pos = seasonPosition(w.clock, w.epoch, now); const nowH = pos.elapsedH.toNumber(); const hw = cultivarHarvestWindows(w.reg, plot.cultivar);
   const winDto = (x: [number, number]): HarvestWindowDto => ({ fromH: x[0], toH: x[1], from: new Date(pos.startsAt.getTime() + x[0] * 3_600_000).toISOString(), to: new Date(pos.startsAt.getTime() + x[1] * 3_600_000).toISOString(), status: nowH < x[0] ? 'not_yet' : nowH <= x[1] ? 'open' : 'closed' });

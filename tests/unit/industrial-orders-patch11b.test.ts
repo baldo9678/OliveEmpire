@@ -1,5 +1,12 @@
 import {describe,it,expect} from 'vitest';
-import {minimumOrderUnits,orderUnitsWithMinimum} from '../../packages/database/src/services/v3522/industrial-order-rules';
+import {minimumOrderUnits,orderUnitsWithMinimum,unitsPerCollo,floorToCollo} from '../../packages/database/src/services/v3522/industrial-order-rules';
+it('collo commerciale intero, senza superare il fabbisogno',()=>{
+  expect([12,6,0,undefined].map(unitsPerCollo)).toEqual([12,6,1,1]);
+  expect(floorToCollo(13,12)).toBe(12);
+  expect(orderUnitsWithMinimum(100,.5,13,'HoReCa',5,12)).toBe(60);
+  expect(orderUnitsWithMinimum(29.99,.5,13,'HoReCa',5,12)).toBe(0);
+  expect(orderUnitsWithMinimum(100,.5,71,'HoReCa',5,12)).toBe(60);
+});
 describe('Patch 11B - minimi commerciali',()=>{
   it('distributori e grossisti: almeno 50 fusti da 150 kg',()=>{
     for(const ch of ['grossista','distributore']){

@@ -1,14 +1,14 @@
-import { linesOf, orderValue, orderLines } from './basket';
+import { linesOf, orderValue } from './basket';
 import type { BasketLine } from './basket-rules';
-import { commercialV11C } from './commercial-policy';
-import { isDrumReference, drumPallets } from './industrial-b2b';
+import { commercialV11C, commissionChannel } from './commercial-policy';
+import { isIbc,isContainerRef as isDrumReference, drumPallets } from './industrial-b2b';
 import { registerContainerReturn } from './warehouse';
 import { freightQuote } from './freight';
 import { inventoryOutflowCents } from './agri-ops';
 import { DomainError } from '@olive/shared';
 import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
-import { ACCOUNT, aggregationGroup, channelCommissionRate, eventSpec, packFormat, paymentTermRealH } from '@olive/simulation/v3522';
+import { ACCOUNT, channelCommissionRate, eventSpec, paymentTermRealH } from '@olive/simulation/v3522';
 import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
 import { lockOwnCash } from '../context';
 import { postEntry } from '../ledger';
@@ -16,11 +16,11 @@ import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { INVENTORY_ACCOUNT } from './agri-assets';
 import { awardXp, extCostOf } from './progression';
-import { loadWorldV3522, type WorldV3522 } from './context';
+import { loadWorldV3522 } from './context';
 import { consumeReservedLot } from './reservations';
 
 /**
- * Crediti verso clienti B2B (3.5.22.9) e aggregazione sotto-pallet (P0-16).
+ * Crediti verso clienti B2B (3.5.22.9).
  * - Alla partenza di un ordine coperto: ricavo 4200 e costo del venduto; credito su 1100 con scadenza dal termine del
  *   canale (`payment_terms_sim_days`, convertito una sola volta in ore reali); incasso automatico alla scadenza con
  *   un evento dello scheduler (offline, idempotente, anche oltre il confine d'annata), mai un secondo ricavo.
@@ -30,9 +30,7 @@ import { consumeReservedLot } from './reservations';
  *   mantengono il regime S01: 5450 all'incasso.
  * - Nessuna insolvenza, mora, factoring o anticipo su fatture (M08). La partenza resta bloccata da P0-09 per tutte le
  *   consegne che richiedono trasporto: questa funzione è il punto di registrazione che la partenza userà.
- * - Aggregazione: ordini HoReCa sotto-pallet compatibili (SKU, canale, territorio, Qmin, contratto) restano aperti per
- *   `b2b_aggregation_min_window_h` ore reali dalla prima accettazione; a fine finestra il gruppo è «pallet pronto» o
- *   resta «sotto pallet» in attesa, senza arrotondare la domanda e senza penalità di rifiuto.
+ * - Pallet equivalenti esclusivamente logistici, senza attesa di raggruppamento.
  */
 const money = (d: Decimal) => toMoneyString(d);
 const H = 3_600_000;
@@ -44,6 +42,7 @@ async function commissionMaxActive(tx: Tx, worldId: string): Promise<boolean> {
 async function agentOf(tx: Tx, companyId: string, customerId: string, at: Date): Promise<{ id: string; commission: number } | null> {
   const r = await maybeOne<{ id: string; commission: string; status: string; ended_at: Date | null }>(tx, `SELECT a.id, a.commission::text, a.status, a.ended_at FROM com_crm_entries e JOIN com_agents a ON a.id = e.agent_id WHERE e.company_id = $1 AND e.customer_id = $2`, [companyId, customerId]);
   if (!r || (r.status === 'ended' && (!r.ended_at || r.ended_at.getTime() <= at.getTime()))) return null;
+  if (await maybeOne(tx, 'SELECT 1 FROM com_agent_periods WHERE agent_id=$1 LIMIT 1', [r.id]) && !await maybeOne(tx, 'SELECT 1 FROM com_agent_periods WHERE agent_id=$1 AND started_at <= $2 AND ends_at > $2', [r.id, at])) return null;
   return { id: r.id, commission: Number(r.commission) };
 }
 export const RECEIVABLE_ACCOUNT = '1100'; const REVENUE = '4200'; const COGS = '5000';
@@ -67,13 +66,13 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   const w = await loadWorldV3522(tx, o.world_id);
   const ev = `b2b-dispatch:${o.id}`;
   let cogs = D(0); let ext = D(0);
-  const lines=linesOf(o);const drums=lines.every(l=>isDrumReference(w,l.referenceKey));const totalUnits=lines.reduce((a,l)=>a+l.units,0);
+  const lines=linesOf(o);const ibc=lines.length===1&&isIbc(w,lines[0]!.referenceKey);const drums=lines.every(l=>isDrumReference(w,l.referenceKey));const totalUnits=lines.reduce((a,l)=>a+l.units,0);
   const returns:Array<{id:string;district:string}>=[];
   for (const r of await many<{ lot_id: string; source_id: string; quantity: string }>(tx, `SELECT lot_id, source_id, quantity::text FROM inventory_reservations WHERE company_id = $1 AND source_type = 'b2b_order' AND state = 'active' AND split_part(source_id, '#', 1) = $2 ORDER BY lot_id`, [o.company_id, o.id]))
     {
     if(drums){
-      const c=await maybeOne<{id:string;district:string}>(tx,`SELECT c.id,s.district_id AS district FROM pkg_containers c JOIN inventory_lots l ON l.location_id=c.location_id AND l.company_id=c.company_id JOIN ind_sites s ON s.id=c.site_id JOIN com_customers u ON u.id=$3 AND u.district_id=s.district_id WHERE l.id=$1 AND c.company_id=$2 AND c.status='full' AND c.format_id='PK04' AND l.quantity=150 FOR UPDATE OF c`,[r.lot_id,o.company_id,o.customer_id]);
-      if(!c||!D(r.quantity).eq(150))throw new DomainError('ACTION_BLOCKED','Fusto intero locale non disponibile');
+      const c=await maybeOne<{id:string;district:string}>(tx,`SELECT c.id,s.district_id AS district FROM pkg_containers c JOIN inventory_lots l ON l.location_id=c.location_id AND l.company_id=c.company_id JOIN ind_sites s ON s.id=c.site_id JOIN com_customers u ON u.id=$3 AND u.district_id=s.district_id WHERE l.id=$1 AND c.company_id=$2 AND c.status='full' AND c.format_id=$4 AND l.quantity=$5 FOR UPDATE OF c`,[r.lot_id,o.company_id,o.customer_id,ibc?'PK08':'PK04',ibc?1000:150]);
+      if(!c||!D(r.quantity).eq(ibc?1000:150))throw new DomainError('ACTION_BLOCKED','Fusto intero locale non disponibile');
       returns.push(c);
     }
     ext = ext.plus(await extCostOf(tx, r.lot_id, r.quantity));
@@ -81,7 +80,7 @@ export async function invoiceB2BOrder(tx: Tx, orderId: string, at: Date): Promis
   if(drums){
     if(returns.length!==totalUnits||new Set(returns.map(c=>c.id)).size!==totalUnits)throw new DomainError('ACTION_BLOCKED','Ordine non coperto da fusti interi distinti');
     const district=returns[0]!.district;
-    const fq=freightQuote(w,{kind:'pallets',fromDistrict:district,toDistrict:district,palletEq:drumPallets(w,totalUnits),purpose:'sale'});
+    const fq=freightQuote(w,{kind:'pallets',fromDistrict:district,toDistrict:district,palletEq:ibc?totalUnits:drumPallets(w,totalUnits),purpose:'sale'});
     if(!fq.ok)throw new DomainError('ACTION_BLOCKED','Trasporto fusti non quotabile');
     for(const c of returns)await registerContainerReturn(tx,{worldId:w.id,companyId:o.company_id,containerId:c.id,counterpartyKind:'customer',counterpartyRef:o.customer_id,counterpartyDistrict:c.district,freightPayer:'counterparty',dueAt:new Date(at.getTime()+fq.minutes*60000),sourceRef:`b2b:${o.id}:${c.id}`,at});
   }
@@ -145,7 +144,8 @@ export async function collectReceivable(tx: Tx, receivableId: string, at: Date):
   if (!r || r.status !== 'open') return false;
   let commission = r.commission_eur === null ? null : D(r.commission_eur);
   if (commission === null) {
-    const rate = channelCommissionRate((await loadWorldV3522(tx, r.world_id)).reg, r.channel);
+    const w=await loadWorldV3522(tx,r.world_id);
+    const rate = channelCommissionRate(w.reg, commissionChannel(w,r.channel));
     commission = D(r.amount_eur).times(rate).toDecimalPlaces(2);
     await tx.query('UPDATE com_receivables SET commission_rate = $2, commission_eur = $3 WHERE id = $1', [r.id, rate, money(commission)]);
   }
@@ -190,42 +190,3 @@ export async function receivablesView(q: Queryable, companyId: string) {
   };
 }
 
-/**
- * Aggregazione all'accettazione (chiamata nella stessa transazione): ordine HoReCa sotto pallet → gruppo compatibile
- * con finestra di 24 h reali dalla prima accettazione del gruppo; chiusura con evento dello scheduler.
- */
-export async function joinAggregation(tx: Tx, w: WorldV3522, orderId: string, at: Date): Promise<void> {
-  const o = await one<{ id: string; company_id: string; channel: string; reference_key: string; units: number; q_min: string | null; district_id: string }>(tx,
-    `SELECT o.id, o.company_id, o.channel, o.reference_key, o.units, o.q_min::text, c.district_id FROM com_b2b_orders o JOIN com_customers c ON c.id = o.customer_id WHERE o.id = $1`, [orderId]);
-  if (o.channel !== 'HoReCa') return;
-  const ls=await orderLines(tx,o.id);const f=packFormat(w.reg,o.reference_key.split('|')[4]!);
-  if(!f||!f.unita_pallet)return;
-  const families=new Set(ls.map(l=>packFormat(w.reg,l.referenceKey.split('|')[4]!)?.famiglia));
-  const pe=ls.reduce((s,l)=>s+l.units/(packFormat(w.reg,l.referenceKey.split('|')[4]!)?.unita_pallet??1),0);
-  if(families.size>1||pe>=1-1e-9)return;
-  // M12-B05-B DEC-261 (c), sandbox: pallet misto HoReCa fra referenze fisicamente compatibili (stessa famiglia di formato:
-  // olio con olio, mensa con mensa, patè con patè), stessa qualità minima, canale, territorio e contratto; tracciabilità per ordine
-  const mixed = ls.length>1 || Number(w.alpha?.mixedPallet ?? 0) === 1;
-  const group = aggregationGroup({ referenceKey: mixed ? `misto:${f.famiglia}` : o.reference_key, channel: o.channel, districtId: o.district_id, qMin: o.q_min === null ? null : Number(o.q_min), contract: 'spot' });
-  const open = await maybeOne<{ window_ends_at: Date }>(tx, `SELECT window_ends_at FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY window_ends_at LIMIT 1`, [o.company_id, group]);
-  const ends = open ? open.window_ends_at : new Date(at.getTime() + w.reg.param<number>('commercial.b2b_aggregation_min_window_h') * H);
-  await tx.query(`UPDATE com_b2b_orders SET sub_pallet = true, aggregation_group = $2, window_ends_at = $3, aggregation_status = 'open' WHERE id = $1`, [o.id, group, ends]);
-  if (!open) await scheduleEvent(tx, { worldId: w.id, type: 'B2B_AGGREGATION_CLOSE', ...eventSpec('B2B_AGGREGATION_CLOSE'), executeAt: ends, payload: { companyId: o.company_id, group, windowEndsAt: ends.toISOString() }, idempotencyKey: `b2b-agg:${o.company_id}:${group}:${ends.toISOString()}` });
-}
-
-/** Chiusura della finestra (evento, idempotente): pallet pieno → pronto alla partenza (P0-09); residuo in attesa senza penalità. */
-export async function closeAggregation(tx: Tx, companyId: string, group: string, windowEndsAt: Date): Promise<{ status: string; units: number } | null> {
-  const rows = await many<{ id: string; units: number; reference_key: string; world_id: string }>(tx,
-    `SELECT id, units, reference_key, world_id FROM com_b2b_orders WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open' AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId, group, windowEndsAt]);
-  if (!rows.length) return null;
-  const w = await loadWorldV3522(tx, rows[0]!.world_id);
-  // pallet equivalenti: Σ confezioni / confezioni per pallet di ciascun formato (gruppo a referenza unica: identico a prima)
-  const ls=(await Promise.all(rows.map(r=>orderLines(tx,r.id)))).flat();
-  const pe=ls.reduce((a,l)=>a+l.units/packFormat(w.reg,l.referenceKey.split('|')[4]!)!.unita_pallet,0);
-  const units=ls.reduce((a,l)=>a+l.units,0);
-  // M13: con `partialPallet` il gruppo incompleto parte alla chiusura (tariffa minima del pallet equivalente a carico del compratore, nessuna penale)
-  const partial = Number(w.alpha?.partialPallet ?? 0) === 1;
-  const status = pe >= 1 - 1e-9 ? 'pallet_ready' : partial ? 'partial_ready' : 'below_pallet';
-  await tx.query(`UPDATE com_b2b_orders SET aggregation_status = $4 WHERE company_id = $1 AND aggregation_group = $2 AND window_ends_at = $3 AND aggregation_status = 'open'`, [companyId, group, windowEndsAt, status]);
-  return { status, units };
-}

@@ -29,10 +29,15 @@ import { loadWorldV3522, type WorldV3522 } from './context';
 import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, refreshCreditStatus, startupContractualFlows } from './credit';
 import { closings } from './finance';
 import { bankExposure, LOAN_ACCOUNT, scheduleInstallments } from './loans';
+import { commercialV11C } from './commercial-policy';
 import { m09s02Active } from './management';
 
 export const REVOLVING_ACCOUNT = '2150';
-export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport';
+export type RevolvingUse = 'olive_oil_purchase' | 'fertilizer_phyto' | 'packaging' | 'water_energy' | 'ordinary_maintenance' | 'transport' | 'industrial_processing' | 'bulk_transfer';
+function eligibleUses(w: WorldV3522): string[] {
+  const uses = w.reg.param<string[]>('finance.revolving_eligible_uses');
+  return commercialV11C(w) ? [...new Set([...uses, 'industrial_processing', 'bulk_transfer'])] : uses;
+}
 const money = (d: Decimal | string) => toMoneyString(D(d));
 interface Rev { id: string; world_id: string; company_id: string; granted_eur: string; used_eur: string; rate: string; interest_due_eur: string; accrued_to: Date; review_at: Date; increase_blocked: boolean; saturation_streak: number; saturation_increase_blocked: boolean; saturation_plan_required: boolean; last_saturation: string | null; saturation_plan_since: Date | null; saturation_plan_loan_id: string | null; saturation_plan_deadline_at: Date | null }
 const RCOLS = 'id, world_id, company_id, granted_eur::text, used_eur::text, rate::text, interest_due_eur::text, accrued_to, review_at, increase_blocked, saturation_streak, saturation_increase_blocked, saturation_plan_required, last_saturation::text, saturation_plan_since, saturation_plan_loan_id, saturation_plan_deadline_at';
@@ -47,13 +52,22 @@ async function closedRevenue(q: Queryable, companyId: string): Promise<Decimal[]
 export async function revolvingTermsFor(q: Queryable, w: WorldV3522, companyId: string, at: Date) {
   const dyn = creditRulesActive(w); const s11 = m09s02Active(w);
   const cur = await activeRevolving(q, companyId);
-  const ocf = dyn ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null;
+  const revenue = await closedRevenue(q, companyId);
+  const early = commercialV11C(w) && revenue.length <= 1 && revenue.every(x => x.lte(0));
+  const equity = await creditEquityBase(q, w, companyId);
+  const ocf = dyn && !early ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null;
   const flows = dyn && s11 && ocf === null ? (await startupContractualFlows(q, w, companyId, at)).eur : null;
-  const t = revolvingTerms(w.reg, { equityEur: await creditEquityBase(q, w, companyId), closedAnnateRevenue: await closedRevenue(q, companyId), committedEur: (await bankExposure(q, companyId)).committed,
-    rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: ocf, existingServiceEur: dyn ? await annualDebtService(q, w, companyId, at) : D(0),
+  const service = dyn ? await annualDebtService(q, w, companyId, at) : D(0);
+  const t = revolvingTerms(w.reg, { equityEur: equity, closedAnnateRevenue: early ? [] : revenue, committedEur: (await bankExposure(q, companyId)).committed,
+    rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: ocf, existingServiceEur: service,
     usesApproved: s11, startupContractFlowsEur: flows, grantedEur: cur ? D(cur.granted_eur) : D(0) });
   const states = dyn ? await creditStateBlocks(q, w, companyId, at) : [];
-  return { ...t, blocks: [...t.blocks, ...states], current: cur };
+  // Small operating bridge before the first sales; never override a known negative DSCR, risk blocks or the global cap.
+  const starter = early && dyn && s11 && t.rate !== null && t.blocks.some(b => b.code === 'DSCR_NO_HISTORY') && service.eq(0);
+  const starterLimit = starter ? [D(10000), equity.times('0.10'), D(t.upperBoundEur)].reduce((a,b)=>a.lt(b)?a:b) : D(0);
+  const bridge = starter && starterLimit.gt(0);
+  return { ...t, upperBoundEur: bridge ? money(starterLimit.toDecimalPlaces(2,1)) : t.upperBoundEur,
+    startupBridge: bridge, blocks: [...t.blocks.filter(b => !(bridge && b.code === 'DSCR_NO_HISTORY')), ...states], current: cur };
 }
 /** Interessi maturati sull'utilizzato dal `accrued_to` a `at` (5750 / 2150 come interesse dovuto). */
 async function accrue(tx: Tx, w: WorldV3522, r: Rev, at: Date): Promise<Rev> {
@@ -104,13 +118,14 @@ export async function grantRevolving(pool: pg.Pool, i: { worldId: string; compan
  * differenza (entro il disponibile). Usi esclusi o non classificati: mai. Restituisce l'importo utilizzato (0 se nessuno).
  */
 export async function coverWithRevolving(tx: Tx, i: { companyId: string; use: RevolvingUse; amountEur: Decimal; ref: string; at: Date }): Promise<Decimal> {
+  const free = await lockOwnCash(tx, i.companyId);
+  if (free.gte(i.amountEur)) return D(0);
   const r0 = await activeRevolving(tx, i.companyId, true);
   if (!r0) return D(0);
   const w = await loadWorldV3522(tx, r0.world_id);
-  if (!m09s02Active(w) || !w.reg.param<string[]>('finance.revolving_eligible_uses').includes(i.use)) return D(0);
-  const free = await lockOwnCash(tx, i.companyId);
+  if (!m09s02Active(w) || !eligibleUses(w).includes(i.use)) return D(0);
   const short = i.amountEur.minus(free); if (short.lte(0)) return D(0);
-  if (D(r0.interest_due_eur).gt(0) || r0.increase_blocked) return D(0); // interessi non pagati o utilizzo oltre il concesso: nessun nuovo utilizzo
+  if (await unpaidInterest(tx,w,r0) || r0.increase_blocked) return D(0); // interessi non pagati o utilizzo oltre il concesso: nessun nuovo utilizzo
   if (r0.saturation_plan_required) return D(0); // 3.5.22.13: piano da saturazione dovuto o in corso, nessun nuovo utilizzo
   if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
   const r = await accrue(tx, w, r0, i.at);
@@ -129,12 +144,19 @@ export async function coverWithRevolving(tx: Tx, i: { companyId: string; use: Re
  * interessi non pagati, aumenti bloccati o stati di credito ostativi. Serve ai preventivi automatici (es. budget di
  * irrigazione) per non fermarsi quando la sola cassa non basta.
  */
-export async function revolvingDrawable(tx: Tx, i: { companyId: string; use: RevolvingUse; at: Date }): Promise<Decimal> {
+async function unpaidInterest(q: Queryable,w: WorldV3522,r: Rev): Promise<boolean> {
+  if (!D(r.interest_due_eur).gt(0)) return false;
+  if (!commercialV11C(w)) return true;
+  // Interest accrued during the current season is not past due. Only unpaid interest from a closed season blocks drawing.
+  const overdue = await one<{due:string}>(q,`SELECT coalesce(sum(CASE WHEN kind='interest_paid' THEN -amount_eur WHEN kind='interest' AND at <= (SELECT max(closed_at) FROM fin_season_closings WHERE company_id=$2) THEN amount_eur ELSE 0 END),0)::text AS due FROM fin_revolving_moves WHERE revolving_id=$1`,[r.id,r.company_id]);
+  return D(overdue.due).gt(0);
+}
+export async function revolvingDrawable(tx: Queryable, i: { companyId: string; use: RevolvingUse; at: Date }): Promise<Decimal> {
   const r = await activeRevolving(tx, i.companyId);
   if (!r) return D(0);
   const w = await loadWorldV3522(tx, r.world_id);
-  if (!m09s02Active(w) || !w.reg.param<string[]>('finance.revolving_eligible_uses').includes(i.use)) return D(0);
-  if (D(r.interest_due_eur).gt(0) || r.increase_blocked || r.saturation_plan_required) return D(0);
+  if (!m09s02Active(w) || !eligibleUses(w).includes(i.use)) return D(0);
+  if (await unpaidInterest(tx,w,r) || r.increase_blocked || r.saturation_plan_required) return D(0);
   if ((await creditStateBlocks(tx, w, i.companyId, i.at)).length) return D(0);
   const a = D(r.granted_eur).minus(r.used_eur);
   return a.gt(0) ? a : D(0);
@@ -165,8 +187,9 @@ export async function repayFromCollection(tx: Tx, i: { companyId: string; collec
 export async function reviewRevolvingForSeason(tx: Tx, worldId: string, seasonNo: number, at: Date): Promise<void> {
   const w = await loadWorldV3522(tx, worldId);
   for (const x of await many<{ id: string; company_id: string }>(tx, `SELECT id, company_id FROM fin_revolving WHERE world_id = $1 AND status = 'active' ORDER BY id`, [worldId])) {
+    const free = await lockOwnCash(tx, x.company_id);
     const r = await accrue(tx, w, (await activeRevolving(tx, x.company_id, true))!, at);
-    const due = D(r.interest_due_eur); const free = await lockOwnCash(tx, x.company_id);
+    const due = D(r.interest_due_eur);
     const pay = (due.lt(free) ? due : free).toDecimalPlaces(2, 1);
     if (pay.gt(0)) {
       const ev = `fido-interest-paid:${r.id}:${seasonNo}`;
@@ -210,10 +233,10 @@ export async function revolvingStatus(q: Queryable, worldId: string, companyId: 
   const r = t.current;
   const moves = r ? await many<{ kind: string; use_code: string | null; amount_eur: string; at: Date }>(q, 'SELECT kind, use_code, amount_eur::text, at FROM fin_revolving_moves WHERE revolving_id = $1 ORDER BY id DESC LIMIT 20', [r.id]) : [];
   return { terms: { ...t, current: undefined }, active: m09s02Active(w),
-    revolving: r ? { id: r.id, grantedEur: money(r.granted_eur), usedEur: money(r.used_eur), availableEur: money(D(r.granted_eur).minus(r.used_eur).lt(0) ? '0' : D(r.granted_eur).minus(r.used_eur)), rate: Number(r.rate),
+    revolving: r ? { id: r.id, grantedEur: money(r.granted_eur), usedEur: money(r.used_eur), availableEur: money(await revolvingDrawable(q,{companyId,use:'olive_oil_purchase',at:now})), rate: Number(r.rate),
       interestDueEur: money(r.interest_due_eur), reviewAt: r.review_at.toISOString(), increaseBlocked: r.increase_blocked } : null,
     moves: moves.map((m) => ({ kind: m.kind, use: m.use_code, amountEur: m.amount_eur, at: m.at.toISOString() })),
-    eligibleUses: w.reg.param<string[]>('finance.revolving_eligible_uses'), excludedUses: w.reg.param<string[]>('finance.revolving_excluded_uses'),
+    eligibleUses: eligibleUses(w), excludedUses: w.reg.param<string[]>('finance.revolving_excluded_uses'),
     unclassified: ['lavoro e salari', 'affitti', 'servizi agricoli di terzi', 'commissioni', 'marketing'],
     saturation: !saturationActive(w) ? { active: false, reason: 'Soglia di saturazione non definita nello snapshot del mondo' } : {
       active: true, threshold: w.reg.param<number>('finance.revolving_saturation_threshold'), blockAfterAnnate: w.reg.param<number>('finance.saturated_block_increase_annate'), planAfterAnnate: w.reg.param<number>('finance.saturated_plan_annate'),

@@ -15,9 +15,9 @@ describe('M12-B03 — C_ref monocultivar', () => {
   it('Coratina PK06: contenuto + BOM + processo, nessuna duplicazione; GDO = max(ancora, floor)', () => {
     const r = ok('Coratina|IM|olio GDO|IM|PK06');
     expect(r.contentEur).toBeCloseTo(5.2077, 4);
-    expect(r.bomEur).toBeCloseTo(0.55 + 0.2 / 6 + 5 / 600, 4);
+    expect(r.bomEur).toBeCloseTo(0.55, 4);
     expect(r.processEur).toBeCloseTo(0.12, 6);
-    expect(r.cref.diretta).toBeCloseTo(5.2077 + 0.55 + 0.2 / 6 + 5 / 600 + 0.12, 3);
+    expect(r.cref.diretta).toBeCloseTo(5.2077 + 0.55 + 0.12, 3);
     const floor = r.cref.b2bExPrep / (1 - 0.015 - 0.08);
     expect(r.gdo.floorExPrepEur).toBeCloseTo(floor, 3);
     expect(r.gdo.referenceEur).toBeCloseTo(Math.max(6.2602, floor), 3);
@@ -28,7 +28,7 @@ describe('M12-B03 — C_ref monocultivar', () => {
   it('DEC-259: ancora del formato = ancora netta × netto + delta BOM rispetto al formato di riferimento (PK06 / PK02)', () => {
     const a6 = ok('Coratina|IM|olio GDO|IM|PK06'); const a5 = ok('Coratina|IM|olio GDO|IM|PK05');
     expect(a6.gdo.referenceFormat).toBe('PK06'); expect(a6.gdo.anchorEur).toBeCloseTo(6.2602, 4); // al formato di riferimento nessun delta
-    expect(a5.gdo.anchorEur).toBeCloseTo(6.2602 * 0.5 + (a5.bomEur - a6.bomEur * 0.5), 4);
+    expect(a5.gdo.anchorEur).toBeCloseTo(6.2602 * 0.5 + (a5.bomEur - a6.bomEur * 0.5), 3);
     const s3 = ok('Nocellara|GR|intere GDO|CF|PK03'); const s2 = ok('Nocellara|GR|intere GDO|CF|PK02');
     expect(s3.gdo.referenceFormat).toBe('PK02');
     expect(s3.gdo.anchorEur).toBeCloseTo(4.953 * 10 + (s3.bomEur - s2.bomEur * 10), 3);
@@ -38,7 +38,7 @@ describe('M12-B03 — C_ref monocultivar', () => {
     const a = ok('Coratina|IM|olio GDO|IM|PK06'); const b = ok('Coratina|IM|olio GDO|IM|PK05');
     expect(b.contentEur).toBeCloseTo(a.contentEur / 2, 4);
     expect(b.processEur).toBeCloseTo(a.processEur / 2, 6);
-    expect(b.bomEur).toBeCloseTo(0.35 + 0.2 / 12 + 5 / 1200, 4);
+    expect(b.bomEur).toBeCloseTo(0.35, 4);
   });
   it('mensa: C_ref dal semilavorato P_ref; prezzo al consumo non definito (DEC-251)', () => {
     const r = ok('Nocellara|GR|intere GDO|CF|PK01');

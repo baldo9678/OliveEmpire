@@ -12,8 +12,8 @@ describe('acquisto packaging (OE-068)', () => {
     const q = pkgOrderQuote(reg, 'PK06', 1200, 'regionale'); if ('blocked' in q) throw new Error(q.blocked);
     expect(q.discount).toBeCloseTo(0.0025, 9);
     expect(q.totalEur.toFixed(2)).toBe((0.55 * 1200 * (1 - 0.0025)).toFixed(2));
-    const small = pkgOrderQuote(reg, 'carton', 500, 'locale'); if ('blocked' in small) throw new Error(small.blocked);
-    expect([small.discount, small.totalEur.toFixed(2)]).toEqual([0, (0.2 * 500 * 1.15).toFixed(2)]);
+    const small = pkgOrderQuote(reg, 'PK06', 500, 'locale'); if ('blocked' in small) throw new Error(small.blocked);
+    expect([small.discount, small.totalEur.toFixed(2)]).toEqual([0, (0.55 * 500 * 1.15).toFixed(2)]);
     const cap = pkgOrderQuote(reg, 'PK01', 900000, 'regionale'); if ('blocked' in cap) throw new Error(cap.blocked);
     expect(cap.discount).toBe(0.35); // massimo dei nodi
   });
@@ -34,8 +34,10 @@ describe('posti pallet (Master §7)', () => {
   it('ceil per SKU, residui su posto reale, delta di un ingresso dato stock e arrivi', () => {
     expect(pkgPlaces(reg, 'PK06', 900)).toBe(1);
     expect(pkgPlaces(reg, 'PK06', 901)).toBe(2);
-    expect(pkgPlaces(reg, 'carton', 1000)).toBe(1);
-    expect(pkgPlaces(reg, 'pallet', 16)).toBe(2);
+    expect(pkgPlaces(reg, 'carton', 1000)).toBe(0);
+    expect(pkgPlaces(reg, 'pallet', 16)).toBe(0); // scorte storiche, senza ingombro
+    expect(pkgOrderQuote(reg, 'carton', 1, 'regionale')).toHaveProperty('blocked');
+    expect(pkgOrderQuote(reg, 'pallet', 1, 'regionale')).toHaveProperty('blocked');
     expect(pkgPlacesDelta(reg, 'PK06', 600, 200, 100)).toBe(0); // 900 → 1 posto già occupato
     expect(pkgPlacesDelta(reg, 'PK06', 600, 200, 101)).toBe(1);
     expect(finishedPlaces(reg, 'PK01', 961)).toBe(2);
@@ -100,6 +102,16 @@ describe('P0-18 — referenze, conservazione e scadenze del confezionato', () =>
     expect(jarSv.expiresAt!.getTime()).toBe(exp('SV').getTime()); // formato 24 mesi > metodo: vale il metodo
     const gr = packagedTableExpiry(reg, clock, { method: 'GR', product: 'intere', formatId: 'PK02', lotExpiresAt: exp('GR') });
     expect([gr.formatKey, gr.expiresAt!.getTime()]).toEqual([null, exp('GR').getTime()]);
+  });
+  it('PK03 can pack aged but valid bulk and never exceed original expiry',()=>{
+    const t0=new Date('2026-12-01T00:00:00Z');const monthMs=clock.monthRealH.toNumber()*3600000;
+    const exp=new Date(t0.getTime()+reg.param<number>('mensa.methods.DO.expiry_month')*monthMs);
+    const packedAt=new Date(t0.getTime()+7*monthMs);
+    const e=packagedTableExpiry(reg,clock,{method:'DO',product:'intere',formatId:'PK03',lotExpiresAt:exp,packagedAt:packedAt});
+    expect(e.expiresAt!.getTime()).toBe(Math.min(exp.getTime(),packedAt.getTime()+6*monthMs));
+    expect(e.expiresAt!.getTime()).toBeGreaterThan(packedAt.getTime());
+    const expired=packagedTableExpiry(reg,clock,{method:'DO',product:'intere',formatId:'PK03',lotExpiresAt:exp,packagedAt:new Date(exp.getTime()+1)});
+    expect(expired.expiresAt!.getTime()).toBe(exp.getTime());
   });
   it('Californiana: CF e ST in parallelo per tranche, output dopo l’ultimo batch', () => {
     // 3 batch da 100 kg, 2 h ciascuno; CF 50 kg/h su 250 kg → pronti a 2, 4, 5 h; ST finisce a 4, 6, 8 h

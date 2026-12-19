@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from '../routes/router';
 import '../ui/tokens.css';
+import '../ui/riviera.css';
 import { Routes } from './routes';
 import { SessionProvider } from './session';
 

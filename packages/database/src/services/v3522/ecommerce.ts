@@ -1,5 +1,5 @@
 import { commercialV11C } from './commercial-policy';
-import { retailBrandFactor } from './retail-marketing';
+import { oilLabel,oilLabelFactor,retailBrandFactor } from './retail-marketing';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { crefFor, eventSpec, packFormat, retailDemandMultiplier, retailLevels, seasonPosition } from '@olive/simulation/v3522';
@@ -53,12 +53,12 @@ async function aovOf(q: Queryable, w: WorldV3522, companyId: string, district: s
 }
 
 export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ orders: number } | null> {
-  const c = await maybeOne<{ id: string; world_id: string; company_id: string; site_id: string; level: number; status: string; location_id: string; ecommerce_enabled: boolean }>(tx,
-    'SELECT id, world_id, company_id, site_id, level, status, location_id, ecommerce_enabled FROM com_retail_centers WHERE id = $1', [centerId]);
+  const c = await maybeOne<{ id: string; world_id: string; company_id: string; site_id: string; district_id:string; level: number; status: string; location_id: string; ecommerce_enabled: boolean }>(tx,
+    'SELECT id, world_id, company_id, site_id, district_id, level, status, location_id, ecommerce_enabled FROM com_retail_centers WHERE id = $1', [centerId]);
   if (!c || c.status !== 'active' || !c.ecommerce_enabled) return null;
   const w = await loadWorldV3522(tx, c.world_id); const e = ecommerceShare(w); if (e === null) return null;
   if (await maybeOne(tx, 'SELECT 1 FROM com_ecom_orders WHERE center_id = $1 AND tick_at = $2', [c.id, at])) return { orders: 0 }; // riavvii e replay
-  const district = (await one<{ d: string }>(tx, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
+  const district = c.district_id;
   const tickH = w.reg.param<number>('clock.market_update_h'); const seasonH = w.reg.param<number>('clock.season_real_h');
   const pos = seasonPosition(w.clock, w.epoch, at);
   if(commercialV11C(w)&&pos.season<2)return {orders:0};
@@ -72,8 +72,16 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
   const usedPe = (await many<{ reference_key: string; units: number }>(tx, `SELECT reference_key, units FROM com_retail_sales WHERE center_id = $1 AND tick_at = $2 AND channel = 'diretta'`, [c.id, at]))
     .reduce((a, r) => a + r.units / (packFormat(w.reg, r.reference_key.split('|')[4]!)?.unita_pallet || 1), 0);
   let capPe = Math.max(0, lv.throughputPalletAnnata * tickH / seasonH - usedPe);
-  const left = { oil: await acquiredPrivateLeft(tx, w, c.company_id, district, 'oil', at, 'ecommerce'), table: await acquiredPrivateLeft(tx, w, c.company_id, district, 'table', at, 'ecommerce') };
+  // Orders use one district at a time, never combining fractional customers into a shipment.
+  const remote= commercialV11C(w) && offered.some(p=>p.reference_key.split('|')[3]==='IM')
+    ? await many<{d:string}>(tx,`SELECT DISTINCT district_id d FROM com_private_campaigns
+       WHERE company_id=$1 AND district_id<>$2 AND (season_no=$3 OR ($3=2 AND season_no=1)) ORDER BY d`,[c.company_id,district,pos.season]):[];
+  const zones=[district,...remote.map(x=>x.d)].sort();
+  const oilPools=new Map<string,Awaited<ReturnType<typeof acquiredPrivateLeft>>>();
+  for(const zone of zones)oilPools.set(zone,await acquiredPrivateLeft(tx,w,c.company_id,zone,'oil',at,'ecommerce'));
+  const left = { oil: [...oilPools.values()].flat(), table: await acquiredPrivateLeft(tx, w, c.company_id, district, 'table', at, 'ecommerce') };
   const brandFactor=await retailBrandFactor(tx,w,c.company_id,at);
+  const label=await oilLabel(tx,c.company_id);
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
   const aov = await aovOf(tx, w, c.company_id, district, pos.season);
   let orders = 0;
@@ -82,8 +90,10 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
     const f = packFormat(w.reg, p.reference_key.split('|')[4]!)!; const product = p.reference_key.split('|')[3] === 'IM' ? 'oil' as const : 'table' as const;
     const price = Number(p.ecom_price_eur);
     const quota = left[product].reduce((a, x) => a + Number(x.left), 0);
-    const demandUnits = quota / ticksLeft / Math.max(1, byProduct[product]) * retailDemandMultiplier(w.reg, price, ref * brandFactor) / f.netto;
-    const basket = Math.max(1, Math.round(aov / price));
+    const demandUnits = quota / ticksLeft / Math.max(1, byProduct[product]) * retailDemandMultiplier(w.reg, price, ref * brandFactor * oilLabelFactor(label,p.reference_key)) / f.netto;
+    const destination=product==='oil' && remote.length ? zones.map(d=>({d,qty:oilPools.get(d)!.reduce((sum,r)=>sum+Number(r.left),0)})).sort((a,b)=>b.qty-a.qty)[0]!.d:district;
+    const target=destination===district?aov:await aovOf(tx,w,c.company_id,destination,pos.season);
+    const basket = Math.max(1, Math.round(target / price));
     const x = demandUnits / basket + Number(p.ecom_carry);
     let n = Math.floor(x + 1e-9);
     const stockUnits = Math.floor((stock.get(p.reference_key)! + 1e-9) / f.netto);
@@ -92,7 +102,7 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
     await tx.query('UPDATE com_retail_prices SET ecom_carry = $3 WHERE center_id = $1 AND reference_key = $2', [c.id, p.reference_key, n > 0 || x < 1 ? Math.max(0, Math.min(0.999999, x - Math.floor(x + 1e-9))).toFixed(6) : '0']);
     for (let k = 1; k <= n; k++) {
       // consumo del bacino (quota e-commerce) in proporzione al residuo delle coorti: mai oltre la quota né il residuo comune
-      const pool = await acquiredPrivateLeft(tx, w, c.company_id, district, product, at, 'ecommerce');
+      const pool = await acquiredPrivateLeft(tx, w, c.company_id, destination, product, at, 'ecommerce');
       const poolTot = pool.reduce((a, r) => a.plus(r.left), D(0)); const want = D(basket).times(f.netto);
       if (poolTot.lt(want)) break;
       let got = D(0); const src = `${c.id}:${at.toISOString()}:${p.reference_key}:${k}`;
@@ -102,14 +112,14 @@ export async function ecomTick(tx: Tx, centerId: string, at: Date): Promise<{ or
         got = got.plus(await consumeDemand(tx, w, { customerId: r.customerId, companyId: c.company_id, product, quantity: share.toFixed(3), sourceType: 'ecom_order', sourceId: src, at, exact: false }));
       }
       if (got.lt(want.minus(1e-6))) break;
-      await postEcomOrder(tx, w, c, district, p.reference_key, k, basket, f.netto, D(price), at);
+      await postEcomOrder(tx, w, c, district, destination, p.reference_key, k, basket, f.netto, D(price), at);
       capPe -= basket / perPallet; orders++;
     }
   }
   return { orders };
 }
 
-async function postEcomOrder(tx: Tx, w: WorldV3522, c: { id: string; world_id: string; company_id: string; location_id: string }, district: string, key: string, seq: number, units: number, npu: number, price: Decimal, at: Date) {
+async function postEcomOrder(tx: Tx, w: WorldV3522, c: { id: string; world_id: string; company_id: string; location_id: string }, district: string,destination:string, key: string, seq: number, units: number, npu: number, price: Decimal, at: Date) {
   const ev = `ecom-order:${c.id}:${at.toISOString()}:${key}:${seq}`;
   let need = D(units).times(npu); let ext = D(0);
   for (const l of await many<{ id: string; free: string }>(tx, `SELECT id, (quantity - reserved_quantity)::text AS free FROM inventory_lots WHERE location_id = $1 AND attributes->>'reference' = $2 AND status = 'available' AND quantity > reserved_quantity AND (expires_at IS NULL OR expires_at > $3) ORDER BY expires_at NULLS LAST, produced_at, created_at, id FOR UPDATE`, [c.location_id, key, at])) {
@@ -120,6 +130,7 @@ async function postEcomOrder(tx: Tx, w: WorldV3522, c: { id: string; world_id: s
     await consumeReservedLot(tx, { companyId: c.company_id, lotId: l.id, sourceType: 'ecom_order', sourceId: ev, quantity: take.toString(), eventId: ev, at });
     need = need.minus(take);
   }
+  if (need.gt(0)) throw new DomainError('NO_STOCK','Giacenza e-commerce cambiata durante la vendita');
   const revenue = price.times(units).toDecimalPlaces(2);
   const prep = D(w.reg.param<number>('packaging.ecommerce_prep_eur_order')).toDecimalPlaces(2);
   const commission = revenue.times(w.reg.param<Record<string, number>>('packaging.commission').ecommerce!).toDecimalPlaces(2);
@@ -128,8 +139,8 @@ async function postEcomOrder(tx: Tx, w: WorldV3522, c: { id: string; world_id: s
   const cg = await inventoryOutflowCents(tx, c.company_id);
   if (cg.gt(0)) await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'cogs', effectiveAt: at, description: 'Costo del venduto (e-commerce)', lines: [{ accountCode: COGS, debit: money(cg) }, { accountCode: INVENTORY_ACCOUNT, credit: money(cg) }] });
   await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'ecom_costs', effectiveAt: at, description: 'Preparazione ordine (2,5 €) e commissione e-commerce (1,8%)', lines: [{ accountCode: DIRECT_COST_ACCOUNT, debit: money(prep) }, { accountCode: COMMISSION, debit: money(commission) }, { accountCode: '1000', credit: money(prep.plus(commission)) }] });
-  const fq = freightQuote(w, { kind: 'pallets', fromDistrict: district, toDistrict: district, palletEq: 1, purpose: 'sale' });
-  const arrive = new Date(at.getTime() + (fq.ok ? fq.minutes : 0) * 60_000);
+  const fq = freightQuote(w, { kind: 'pallets', fromDistrict: district, toDistrict: destination, palletEq: 1, purpose: 'sale' });
+  const arrive = new Date(at.getTime() + (fq.ok ? fq.minutes : destination!==district?360:0) * 60_000);
   const o = await one<{ id: string }>(tx, `INSERT INTO com_ecom_orders(world_id, company_id, center_id, tick_at, seq, reference_key, units, unit_price_eur, revenue_eur, prep_eur, commission_eur, status, dispatched_at, arrive_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'dispatched',$4,$12) RETURNING id`, [w.id, c.company_id, c.id, at, seq, key, units, price.toFixed(4), money(revenue), money(prep), money(commission), arrive]);
   await tx.query(`INSERT INTO com_retail_sales(center_id, company_id, tick_at, reference_key, units, revenue_eur, cogs_eur, channel) VALUES ($1,$2,$3,$4,$5,$6,$7,'ecommerce')
@@ -168,9 +179,9 @@ export async function setEcomPrice(pool: pg.Pool, i: { worldId: string; companyI
 }
 export async function ecommerceView(q: Queryable, worldId: string, companyId: string, centerId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
-  const c = await maybeOne<{ company_id: string; ecommerce_enabled: boolean; site_id: string }>(q, 'SELECT company_id, ecommerce_enabled, site_id FROM com_retail_centers WHERE id = $1', [centerId]);
+  const c = await maybeOne<{ company_id: string; ecommerce_enabled: boolean; site_id: string; district_id:string }>(q, 'SELECT company_id, ecommerce_enabled, site_id, district_id FROM com_retail_centers WHERE id = $1', [centerId]);
   if (!c || c.company_id !== companyId) throw new DomainError('NOT_FOUND', 'Centro inesistente');
-  const district = (await one<{ d: string }>(q, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
+  const district = c.district_id;
   const season = seasonPosition(w.clock, w.epoch, now).season;
   const prices = await many<{ reference_key: string; ecom_price_eur: string | null; ecom_active: boolean }>(q, 'SELECT reference_key, ecom_price_eur::text, ecom_active FROM com_retail_prices WHERE center_id = $1 ORDER BY reference_key', [centerId]);
   const orders = await many<{ id: string; reference_key: string; units: number; revenue_eur: string; status: string; dispatched_at: Date; arrive_at: Date }>(q, 'SELECT id, reference_key, units, revenue_eur::text, status, dispatched_at, arrive_at FROM com_ecom_orders WHERE center_id = $1 ORDER BY dispatched_at DESC, seq LIMIT 50', [centerId]);
@@ -181,5 +192,5 @@ export async function ecommerceView(q: Queryable, worldId: string, companyId: st
     prices: prices.map((p) => ({ referenceKey: p.reference_key, ecomPriceEur: p.ecom_price_eur, ecomActive: p.ecom_active, referenceEur: refOf(p.reference_key) })),
     orders: orders.map((o) => ({ id: o.id, referenceKey: o.reference_key, units: o.units, revenueEur: o.revenue_eur, status: o.status, statusLabel: o.status === 'delivered' ? 'consegnato' : 'in consegna', dispatchedAt: o.dispatched_at.toISOString(), arriveAt: o.arrive_at.toISOString() })),
     totals: { orders: Number(tot.n), units: Number(tot.u), revenueEur: tot.r, prepEur: tot.p, commissionEur: tot.cm },
-    rules: [`Quota e-commerce fissa ${share === null ? '—' : `${Math.round(share * 100)}%`} del fabbisogno annuo dei privati acquisiti; il resto alla vendita fisica, bacino unico.`, 'Paniere = AOV della campagna d’acquisizione / prezzo (almeno 1 confezione); preparazione 2,5 € per ordine, commissione 1,8%.', 'Stessi lotti e stessa portata del centro; partenza al tick, consegna nel distretto con trasporto a carico del cliente; incasso al clic come il centro.'] };
+    rules: [`Quota e-commerce fissa ${share === null ? '—' : `${Math.round(share * 100)}%`} del fabbisogno annuo dei privati acquisiti; il resto alla vendita fisica, bacino unico.`, 'Paniere = AOV della campagna d’acquisizione / prezzo (almeno 1 confezione); preparazione 2,5 € per ordine, commissione 1,8%.', 'Portata e stock condivisi con il punto vendita. Olio online anche nei distretti delle campagne attive. Trasporto a carico del cliente, 6 ore simulate di transito extra distretto se manca la tratta.'] };
 }

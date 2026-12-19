@@ -209,21 +209,21 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
 
   it('secondarie: DN mancante bloccata; GR denocciolate con DN (noccioli 18%); marinate senza olio bloccate (niente olio gratuito)', async () => {
     const lot = (await one<{ id: string }>(pool, `SELECT l.id FROM inventory_lots l WHERE l.company_id = $1 AND l.product_code = 'TABLE_OLIVES' AND l.status = 'available' ORDER BY l.quantity DESC LIMIT 1`, [p.companyId])).id;
-    let pv = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'denocciolate', kg: 1000 }, null)).json() as { blocked: string[]; chain: { outKg: number; wasteKg: number; processEur: string; realH: number } | null };
+    let pv = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'denocciolate', kg: 1001 }, null)).json() as { blocked: string[]; chain: { outKg: number; wasteKg: number; processEur: string; realH: number } | null };
     expect(pv.blocked.join(' ')).toMatch(/Manca la macchina DN/);
     expect((await post(p, `/api/v1/industry/sites/${siteId}/machines`, { family: 'DN', level: 1 })).statusCode).toBe(201);
-    pv = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'denocciolate', kg: 1000 }, null)).json() as typeof pv;
+    pv = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'denocciolate', kg: 1001 }, null)).json() as typeof pv;
     expect(pv.blocked).toEqual([]);
-    expect(pv.chain).toMatchObject({ outKg: 820, wasteKg: 180, processEur: '150.00' });
-    const mar = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'marinate', kg: 1000 }, null)).json() as typeof pv;
+    expect(pv.chain).toMatchObject({ outKg: 820, wasteKg: 181, processEur: '150.15' });
+    const mar = (await post(p, `/api/v1/industry/sites/${siteId}/secondary/preview`, { lotId: lot, product: 'marinate', kg: 1001 }, null)).json() as typeof pv;
     expect(mar.blocked.join(' ')).toMatch(/Manca la macchina CO|Olio insufficiente/);
-    const r = await post(p, `/api/v1/industry/sites/${siteId}/secondary`, { lotId: lot, product: 'denocciolate', kg: 1000, expectedCashEur: '150.00' });
+    const r = await post(p, `/api/v1/industry/sites/${siteId}/secondary`, { lotId: lot, product: 'denocciolate', kg: 1001, expectedCashEur: '150.15' });
     expect(r.statusCode).toBe(201);
     await goTo(now + pv.chain!.realH + 0.05);
     const out = await one<{ id: string; quantity: string; category_code: string }>(pool, `SELECT id, quantity::text, category_code FROM inventory_lots WHERE company_id = $1 AND category_code = 'GR:denocciolate'`, [p.companyId]);
     expect([Number(out.quantity), out.category_code]).toEqual([820, 'GR:denocciolate']);
     const lin = await one<{ q: string }>(pool, 'SELECT sum(consumed_quantity)::text AS q FROM lot_lineage WHERE child_lot_id = $1', [out.id]);
-    expect(Number(lin.q)).toBe(820); // registrato come quantità prodotta dal genitore (massa d'uscita)
+    expect(Number(lin.q)).toBe(1001); // quantità di materia prima realmente consumata, distinta dalla resa intera
     expect(await balanced(p.companyId)).toBe('0.00'); await invariants(p.companyId);
   });
 
@@ -244,7 +244,7 @@ describe('M04-S04/S05 — coda automatica, crivellatura, vasche, campagne, secon
     // M05 (P0-18, 3.5.22.5): pipeline CF→ST autorizzabile dal confezionamento; output solo a sterilizzazione completa
     expect(((await post(p, `/api/v1/warehouse/sites/${siteId}/fill/preview`, { sourceLotId: ca.id, formatId: 'PK04' }, null)).json() as { blocked: string[] }).blocked.join(' ')).toMatch(/Californiana/); // WIP mai in fusto
     for (const f of ['CF', 'ST']) expect((await post(p, `/api/v1/industry/sites/${siteId}/machines`, { family: f, level: 1 })).statusCode).toBe(201);
-    for (const [sku, n] of [['PK01', 400], ['carton', 34], ['pallet', 1]] as const) expect((await post(p, `/api/v1/warehouse/sites/${siteId}/packaging`, { sku, units: n, supplierTier: 'regionale' })).statusCode).toBe(201);
+    for (const [sku, n] of [['PK01', 400]] as const) expect((await post(p, `/api/v1/warehouse/sites/${siteId}/packaging`, { sku, units: n, supplierTier: 'regionale' })).statusCode).toBe(201);
     await goTo(now + 1.01);
     const wrong = (await post(p, `/api/v1/industry/sites/${siteId}/packaging/preview`, { formatId: 'PK03', units: 10, lotId: ca.id }, null)).json() as { authorize: { blocked: Array<{ reason: string }> } };
     expect(wrong.authorize.blocked.map((b) => b.reason)).toContain('FORMAT'); // CA solo PK01/PK02

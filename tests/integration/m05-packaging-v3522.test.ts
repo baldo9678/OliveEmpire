@@ -70,7 +70,7 @@ describe('P0-18 — confezionamento definitivo IM con packaging reale, peso lord
     // senza packaging: blocco esplicito, nessun materiale gratuito
     let pv = (await post(p, `/api/v1/industry/sites/${s}/packaging/preview`, { formatId: 'PK06', units: 600, lotId: oil }, null)).json() as Pv;
     expect(pv.authorize.blocked.map((b) => b.reason)).toEqual(['NO_PACKAGING']);
-    for (const [sku, n] of [['PK06', 600], ['carton', 100], ['pallet', 1]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
+    for (const [sku, n] of [['PK06', 600]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
     await goTo(now + 1.01);
     pv = (await post(p, `/api/v1/industry/sites/${s}/packaging/preview`, { formatId: 'PK06', units: 600, lotId: oil }, null)).json() as Pv;
     expect(pv.authorize.blocked).toEqual([]);
@@ -78,9 +78,9 @@ describe('P0-18 — confezionamento definitivo IM con packaging reale, peso lord
     const g = grossWeight(reg, 'PK06', { units: 600, cartons: 100, pallets: 1 });
     expect(pv.weight).toMatchObject({ contentKg: 549.6, grossKg: 904.6 });
     expect(g.grossKg.toNumber()).toBeCloseTo(600 * (0.916 + 0.5) + 100 * 0.3 + 25, 6);
-    const bomEur = ['PK06', 'carton', 'pallet'].reduce((a, k) => { const q = pkgOrderQuote(reg, k, k === 'PK06' ? 600 : k === 'carton' ? 100 : 1, 'regionale'); if ('blocked' in q) throw new Error(q.blocked); return a + q.totalEur.toNumber(); }, 0);
+    const bomEur = ['PK06'].reduce((a, k) => { const q = pkgOrderQuote(reg, k, k === 'PK06' ? 600 : k === 'carton' ? 100 : 1, 'regionale'); if ('blocked' in q) throw new Error(q.blocked); return a + q.totalEur.toNumber(); }, 0);
     expect(Number(pv.bom.historicalEur)).toBeCloseTo(bomEur, 2);
-    expect(pv.need).toMatchObject({ outputPlaces: 1, freedPlaces: 3, netPlaces: 0 }); // il packaging consumato libera più posti di quanti ne occupi il pallet finito
+    expect(pv.need).toMatchObject({ outputPlaces: 1, freedPlaces: 1, netPlaces: 0 }); // il packaging consumato libera più posti di quanti ne occupi il pallet finito
     expect(pv.cost.contentEur).toBe('2400.00');
     const cash0 = await acct(p.companyId, '1000');
     // concorrenza: due autorizzazioni simultanee sullo stesso packaging (chiavi diverse) → una sola passa
@@ -96,7 +96,7 @@ describe('P0-18 — confezionamento definitivo IM con packaging reale, peso lord
     expect(await acct(p.companyId, '1000')).toBe(cash0); // pagamento al completamento
     expect(await cashFree(p.companyId)).toBeCloseTo(cash0 - Number(pv.cost.processEur), 2);
     const inv = (await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as { lots: Array<{ id: string; inProcess: number; reserved: number }> };
-    expect(inv.lots.find((l) => l.id === oil)!.inProcess).toBe(1000); // lotto impegnato dal lavoro in corso
+    expect(inv.lots.find((l) => l.id === oil)).toMatchObject({inProcess:600,available:400,reserved:0}); // Solo 600 L impegnati, il resto è disponibile.
     // recupero offline: il worker riparte molto dopo, il completamento usa il clock logico della fine lavoro
     await goTo(now + 48);
     const done = await one<{ status: string; end_at: Date; detail: { outputs: Array<{ lotId: string }>; valueEur: string } }>(pool, 'SELECT status, end_at, detail FROM ind_jobs WHERE id = $1', [job.jobId]);
@@ -111,7 +111,7 @@ describe('P0-18 — confezionamento definitivo IM con packaging reale, peso lord
     // massa: 1.000 L = 400 in inox + 600 confezionati; packaging consumato
     expect(Number((await one<{ q: string }>(pool, `SELECT sum(quantity)::text AS q FROM inventory_lots WHERE company_id = $1 AND product_code = 'OIL' AND status = 'available'`, [p.companyId])).q)).toBe(1000);
     expect((await many(pool, `SELECT 1 FROM inventory_lots WHERE company_id = $1 AND product_code = 'PACKAGING' AND status = 'available'`, [p.companyId]))).toEqual([]);
-    expect((await many<{ parent_lot_id: string }>(pool, 'SELECT parent_lot_id FROM lot_lineage WHERE child_lot_id = $1', [outId]))).toHaveLength(4);
+    expect((await many<{ parent_lot_id: string }>(pool, 'SELECT parent_lot_id FROM lot_lineage WHERE child_lot_id = $1', [outId]))).toHaveLength(2);
     expect(await acct(p.companyId, '1000')).toBeCloseTo(cash0 - Number(pv.cost.processEur), 2);
     const wh = ((await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as { warehouse: { occupied: number; reserved: number } }).warehouse;
     expect(wh).toMatchObject({ occupied: 1, reserved: 0 });
@@ -125,7 +125,7 @@ describe('P0-18 — confezionamento definitivo IM con packaging reale, peso lord
   it('coda della linea: il secondo lavoro attende il primo; formati e referenze incompatibili bloccati', async () => {
     const p = await player('Coda IM'); await capital(p.companyId, '100000.00');
     const { s, oil } = await oilSite(p, 2000, '6000.00');
-    for (const [sku, n] of [['PK05', 2400], ['carton', 200], ['pallet', 2]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
+    for (const [sku, n] of [['PK05', 2400]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
     await goTo(now + 1.01);
     const bad = (await post(p, `/api/v1/industry/sites/${s}/packaging/preview`, { formatId: 'PK02', units: 10, lotId: oil }, null)).json() as Pv;
     expect(bad.authorize.blocked.map((b) => b.reason)).toContain('FORMAT');
@@ -152,7 +152,7 @@ describe('P0-19 — ciclo dei contenitori: pieno → vuoto sporco → in pulizia
   it('IBC svuotato dal confezionamento, riuso impedito finché sporco, pulizia pagata una volta e capitalizzata nel riempimento successivo', async () => {
     const p = await player('Pulizie'); await capital(p.companyId, '100000.00');
     const { s, oil } = await oilSite(p, 2500, '7500.00');
-    for (const [sku, n] of [['PK08', 1], ['PK07', 200], ['carton', 50], ['pallet', 2]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
+    for (const [sku, n] of [['PK08', 1], ['PK07', 200]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
     await goTo(now + 1.01);
     const fill = (await post(p, `/api/v1/warehouse/sites/${s}/fill`, { sourceLotId: oil, formatId: 'PK08' })).json() as { lotId: string; containerId: string };
     const ibcLot = await one<{ attributes: { mode: string } }>(pool, 'SELECT attributes FROM inventory_lots WHERE id = $1', [fill.lotId]);
@@ -248,7 +248,7 @@ describe('Patch 5 — residui tecnici e MAX',()=>{
   it('confeziona il massimo intero e contabilizza il residuo senza creare merce',async()=>{
     const p=await player('Residui P5');await capital(p.companyId,'100000.00');
     const {s,oil}=await oilSite(p,600.23,'2400.92');
-    for(const [sku,n] of [['PK06',600],['carton',100],['pallet',1]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    for(const [sku,n] of [['PK06',600]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
     await goTo(now+1.01);
     const max=await post(p,`/api/v1/industry/sites/${s}/packaging/max`,{formatId:'PK06',lotId:oil},null);
     expect(max.statusCode).toBe(200);const m=max.json() as {maxUnits:number;preview:Pv};expect(m.maxUnits).toBe(600);
@@ -270,7 +270,7 @@ describe('Patch 6 — confezionamento multiformato dalla sola vasca selezionata'
     expect(tank.statusCode, tank.body).toBe(201);
     const otherLoc = (await one<{ id: string }>(pool, `SELECT id FROM storage_locations WHERE asset_ref = $1 AND type = 'inox_tank'`, [(tank.json() as { assetId: string }).assetId])).id;
     const other = await withTx(pool, (tx) => v3522.insertOilLotForTest(tx, { worldId, companyId: p.companyId, locationId: otherLoc, cultivar: 'Nocellara', liters: 1000, bookValueEur: '4000.00', analysis: ANALYSIS, at: clock.now() }));
-    for (const [sku, n] of [['PK05', 400], ['PK06', 300], ['PK07', 101], ['carton', 150], ['pallet', 4]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
+    for (const [sku, n] of [['PK05', 400], ['PK06', 300], ['PK07', 101]] as const) expect((await order(p, s, sku, n)).statusCode).toBe(201);
     await goTo(now + 1.01);
     const path = `/api/v1/industry/sites/${s}/packaging/batch`;
     const formats = [{ formatId: 'PK05', units: 400 }, { formatId: 'PK06', units: 300 }, { formatId: 'PK07', units: 80 }];
@@ -316,7 +316,7 @@ describe('Patch 6 — confezionamento multiformato dalla sola vasca selezionata'
 describe('Patch 7 B — confezionamento da contenitori espliciti',()=>{
   it('due IBC, lavori distinti, preventivo senza effetti, idempotenza e pulizia cumulativa',async()=>{
     const p=await player('Gruppo IBC'); await capital(p.companyId,'150000.00'); const {s,oil}=await oilSite(p,2500,'10000.00');
-    for(const [sku,n] of [['PK08',2],['PK07',400],['carton',100],['pallet',6]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    for(const [sku,n] of [['PK08',2],['PK07',400]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
     await goTo(now+1.01);
     const fillBody={sourceLotId:oil,formatId:'PK08',count:2}; const kf=key();
     const filled=await post(p,`/api/v1/warehouse/sites/${s}/fill`,fillBody,kf);expect(filled.statusCode,filled.body).toBe(201);
@@ -393,12 +393,12 @@ describe('Patch 7 D — HoReCa, verifica offerta e autorizzazione della produzio
       (SELECT status FROM com_b2b_orders WHERE id=$2) AS status`,[p.companyId,oid]);
     expect(await read()).toMatchObject({status:'offered',requiredUnits:10,reservedUnits:0,plannedUnits:0,unplannedUnits:10,requiredNet:50,previewable:true,authorizable:false,candidates:[{siteId:s,stockUnits:10}]});
     const noPkg=await post(p,path+'/preview',body,null);expect(noPkg.statusCode,noPkg.body).toBe(409);expect(err(noPkg).error.details?.reason).toBe('NO_PACKAGING');
-    for(const [sku,n] of [['PK07',10],['carton',4],['pallet',2]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
+    for(const [sku,n] of [['PK07',10]] as const)expect((await order(p,s,sku,n)).statusCode).toBe(201);
     await goTo(now+1.01);
     const before=await snapshot();const beforeCash=await cashFree(p.companyId);
     const pv=await post(p,path+'/preview',body,null);expect(pv.statusCode,pv.body).toBe(200);
     const quote=(pv.json() as {quote:{token:string;units:number;rows:Array<{lotId:string;units:number;netQty:number}>;materials:Record<string,number>;grossOrderValueEur:string;contentEur:string;cashEur:string}}).quote;
-    expect(quote).toMatchObject({units:10,materials:{PK07:10,carton:4,pallet:2},grossOrderValueEur:'300.00',contentEur:'220.00'});
+    expect(quote).toMatchObject({units:10,materials:{PK07:10},grossOrderValueEur:'300.00',contentEur:'220.00'});
     expect(quote.rows.map(x=>x.lotId).sort()).toEqual([oil,another].sort());expect(quote.rows.map(x=>[x.units,x.netQty])).toEqual([[5,25],[5,25]]);
     expect(await snapshot()).toEqual(before);expect(await cashFree(p.companyId)).toBe(beforeCash);
     const unauthorized=await post(p,path,{...body,expectedToken:quote.token});expect(unauthorized.statusCode).toBe(409);expect(err(unauthorized).error.details?.reason).toBe('ORDER_NOT_OPEN');

@@ -53,7 +53,7 @@ describe('M04-S07 — distinta pallet (OE-069) e saturazione del magazzino (OE-0
     const p = await player('Magazzino'); await capital(p.companyId, '300000.00');
     const s = await buySite(p);
     const bom = (await post(p, `/api/v1/industry/sites/${s}/packaging/bom`, { formatId: 'PK01', netQty: 480 }, null)).json() as { bom: { units: number; cartons: number; pallets: number; materials: { totalEur: string }; finishedPlaces: number }; warehouse: { capacity: number; free: number }; historicalCost: { complete: boolean; totalEur: string } };
-    expect(bom.bom).toMatchObject({ units: 960, cartons: 80, pallets: 1, finishedPlaces: 1, materials: { totalEur: '693.00' } });
+    expect(bom.bom).toMatchObject({ units: 960, cartons: 80, pallets: 1, finishedPlaces: 1, materials: { totalEur: '672.00' } });
     expect(bom.warehouse).toMatchObject({ capacity: 12, free: 12 });
     expect(bom.historicalCost).toMatchObject({ complete: false, totalEur: '0.00' }); // nessuna scorta di packaging: costo storico FIFO vuoto
     // OE-070: 8.000 L in PK06 = 14 pallet su 12 posti → deficit 2, nessun avvio

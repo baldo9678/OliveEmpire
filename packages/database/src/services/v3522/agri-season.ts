@@ -1,3 +1,4 @@
+import { plotDisease, tillageFactor } from './agri-care';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString } from '@olive/simulation';
@@ -211,7 +212,10 @@ export async function agriSlotUpdate(tx: Tx, worldId: string, seasonNo: number, 
       const budgetLeft = Math.max(0, Math.min(Number(irr.budget_eur_season) - Number(s.water_cost_eur), cash));
       irrigation = { policy: pol, quotaRemainingMm: Math.max(0, quota - Number(s.irrigation_mm)), budgetRemainingMm: budgetLeft / (unitPerMmHa * ha) };
     }
-    const ws = waterStep(reg, { slot, wPrev: Number(s.soil_water_mm), rainMm: Number(cl.rain_slots[slot]), etShape: Number(cl.et_shape[slot]), needMm: need, heat: Number(cl.heat), irrigation });
+    const trincia = await many<{completed_at:Date}>(tx, "SELECT completed_at FROM agri_passes WHERE plot_id=$1 AND season_no=$2 AND kind='tillage' AND status='completed' AND completed_at IS NOT NULL AND completed_at < $3", [p.id,seasonNo,at]);
+    const h=slotRealH(reg);
+    const reducedNeed=need*tillageFactor(trincia.map(t=>(t.completed_at.getTime()-at.getTime())/3_600_000),-h,0);
+    const ws = waterStep(reg, { slot, wPrev: Number(s.soil_water_mm), rainMm: Number(cl.rain_slots[slot]), etShape: Number(cl.et_shape[slot]), needMm: reducedNeed, heat: Number(cl.heat), irrigation });
     const phase = waterPhase(reg, slot);
     const early = RECOVERED_EARLY_WATER_MONTHS.includes(slotMonth(reg, slot)) ? ws.rainIn + eff * ws.irrigMm : 0;
     const cost = D(ws.irrigMm * ha * unitPerMmHa).toDecimalPlaces(2);
@@ -254,11 +258,11 @@ export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: numbe
     if (r.closed || vac.has(r.company_id)) continue;
     const p = await one<{ cultivar: string; tech: Tech; ha: string; district_id: string; purchase_age: number; acquired_season_no: number }>(tx,
       'SELECT p.cultivar, p.tech, p.ha::text, p.district_id, p.purchase_age, (p.acquired_season_no + coalesce((SELECT z.paused_annate FROM agri_plot_state z WHERE z.plot_id = p.id), 0)) AS acquired_season_no FROM agri_plots p WHERE p.id = $1', [r.plot_id]);
-    const s = await one<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string }>(tx,
-      'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2 FOR UPDATE', [r.plot_id, seasonNo]);
+    const s = await one<{ h_start: string; wf_actual: string; wf_demand: string; ws_actual: string; ws_demand: string; early_water_mm: string; harvested_kg: string; slot_done: number }>(tx,
+      'SELECT h_start::text, wf_actual::text, wf_demand::text, ws_actual::text, ws_demand::text, early_water_mm::text, harvested_kg::text, slot_done FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = $2 FOR UPDATE', [r.plot_id, seasonNo]);
     const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null; renewed_season_no: number | null; renewal_age: number | null }>(tx,
       'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1 FOR UPDATE', [r.plot_id]);
-    const cl = await one<{ heat: string }>(tx, 'SELECT heat::text FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [worldId, seasonNo, p.district_id]);
+    const cl = await one<{ heat: string; rain_slots: string[] }>(tx, 'SELECT heat::text, rain_slots::text[] FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [worldId, seasonNo, p.district_id]);
     const pl = Math.round(Number(p.ha) * plantsPerHa(reg, p.tech));
     const apps = await many<{ sku: string; kg: string; timing: string }>(tx, 'SELECT sku, kg::text, timing::text FROM agri_nutrient_applications WHERE plot_id = $1 AND season_no = $2', [r.plot_id, seasonNo]);
     const n = (['CO01', 'CO02', 'CO03', 'CO04'] as const).map((sku) => nutrientCoverage(reg, sku, apps.filter((a) => a.sku === sku).map((a) => ({ kg: Number(a.kg), timing: Number(a.timing) })),
@@ -266,8 +270,9 @@ export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: numbe
     const age = plotAge(p.purchase_age, p.acquired_season_no, seasonNo, { seasonNo: st.renewed_season_no, age: st.renewal_age });
     const pot = potentialKg(reg, { cultivar: p.cultivar, tech: p.tech, ha: p.ha, age }).toNumber();
     const since = st.last_pruning_season === null ? seasonNo - p.acquired_season_no + 2 : seasonNo - st.last_pruning_season;
+    const care=await plotDisease(tx,w,r.plot_id,p.cultivar,seasonNo,s.slot_done,cl.rain_slots.map(Number));
     const input = { cultivar: p.cultivar, tech: p.tech, potentialKg: pot, n, wf: Number(s.wf_demand) > 0 ? Number(s.wf_actual) / Number(s.wf_demand) : 1,
-      ws: Number(s.ws_demand) > 0 ? Number(s.ws_actual) / Number(s.ws_demand) : 1, heat: Number(cl.heat), disease: 0, hStart: Number(s.h_start), h: Number(st.health),
+      ws: Number(s.ws_demand) > 0 ? Number(s.ws_actual) / Number(s.ws_demand) : 1, heat: Number(cl.heat), disease: care.damage, hStart: Number(s.h_start), h: Number(st.health),
       f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
     const model = cropModel(reg, input);
     // la massa già raccolta non si «disfa»: lo stress successivo alla raccolta riduce solo i frutti rimasti sulla pianta
@@ -278,7 +283,7 @@ export async function onSeasonCloseAgri(tx: Tx, worldId: string, seasonNo: numbe
     await tx.query(`UPDATE agri_plot_state SET health = $2, fertility = $3, reserves = $4, state_season_no = $5, version = version + 1, updated_at = $6 WHERE plot_id = $1`,
       [r.plot_id, hNext.toFixed(5), crop.fNext.toFixed(5), rNext.toFixed(3), seasonNo + 1, at]);
     await tx.query(`UPDATE agri_plot_seasons SET closed = true, crop_yield_kg = $3, lost_kg = $4, closing = $5 WHERE plot_id = $1 AND season_no = $2`,
-      [r.plot_id, seasonNo, crop.yieldKg.toFixed(6), lost.toFixed(6), JSON.stringify({ n, wf: input.wf, ws: input.ws, heat: input.heat, disease: 0, diseaseReason: 'Patologie non attive: parametri mancanti',
+      [r.plot_id, seasonNo, crop.yieldKg.toFixed(6), lost.toFixed(6), JSON.stringify({ n, wf: input.wf, ws: input.ws, heat: input.heat, disease: care.damage, diseaseRisks: care.risks,
         potentialKg: pot, fruitCount: crop.fruitCount, weightG: crop.weightG, pruningFactor: input.pruningFactor, health: [input.h, hNext], fertility: [input.f, crop.fNext], reserves: [input.r, rNext] })]);
   }
   await chargeAgriAssetsForSeason(tx, worldId, seasonNo, at);

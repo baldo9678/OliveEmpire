@@ -16,12 +16,12 @@ export interface PalletBom {
   materials: { packEur: Decimal; cartonEur: Decimal; palletEur: Decimal; totalEur: Decimal; perNetEur: Decimal };
   /** Posti pallet dei finiti: `ceil(unità/unità per pallet)`; il residuo occupa un posto reale (Master §7). */
   finishedPlaces: number;
-  /** Posti delle confezioni vuote, dei cartoni e dei pallet vuoti consumati (`property.empty_pack_per_pallet`). */
+  /** Posti delle confezioni vuote, e dei cartoni; pallet vuoti = 0 (`property.empty_pack_per_pallet`). */
   emptyPackPlaces: { pack: number; cartons: number; pallets: number; total: number };
 }
 /**
- * Distinta reale per `netQty` (kg o L netti): unità acquistate effettive, cartoni e pallet aggiunti una volta, materiali al
- * prezzo base (`prezzo_imballo`, `packaging.carton_eur`, `packaging.pallet_eur`) senza sconti presunti. Fusti e IBC
+ * Distinta reale per `netQty` (kg o L netti): unità acquistate effettive, cartoni acquistati, pallet equivalenti impliciti, materiali al
+ * prezzo base (`prezzo_imballo`, `packaging.carton_eur`) senza sconti presunti. Fusti e IBC
  * (`unita_pallet` = 0) non hanno distinta pallet: travaso diretto.
  */
 export function palletBom(reg: BalanceRegistry, formatId: string, netQty: DecimalLike): PalletBom | { blocked: string } {
@@ -34,12 +34,12 @@ export function palletBom(reg: BalanceRegistry, formatId: string, netQty: Decima
   const cartons = f.unita_cartone > 0 ? units.div(f.unita_cartone).ceil() : D(0);
   const pallets = units.div(f.unita_pallet).ceil();
   const packEur = roundCent(units.times(f.prezzo_imballo));
-  const cartonEur = roundCent(cartons.times(reg.param<number>('packaging.carton_eur')));
-  const palletEur = roundCent(pallets.times(reg.param<number>('packaging.pallet_eur')));
+  const cartonEur = D(0);
+  const palletEur = D(0); // supporto logistico implicito
   const total = packEur.plus(cartonEur).plus(palletEur);
   const empty = reg.param<Record<string, number>>('property.empty_pack_per_pallet');
   const per = (n: Decimal, k: string) => (n.gt(0) && empty[k] ? n.div(empty[k]!).ceil().toNumber() : 0);
-  const pack = per(units, f.id); const ct = per(cartons, 'carton'); const pl = per(pallets, 'pallet');
+  const pack = per(units, f.id); const ct = 0; const pl = 0; // vecchi pallet non occupano posti
   return { formatId: f.id, netPerUnit: f.netto, units, cartons, pallets, fullPallets: units.div(f.unita_pallet).floor(), partialUnits: units.mod(f.unita_pallet),
     materials: { packEur, cartonEur, palletEur, totalEur: total, perNetEur: total.div(net) }, finishedPlaces: pallets.toNumber(), emptyPackPlaces: { pack, cartons: ct, pallets: pl, total: pack + ct + pl } };
 }

@@ -1,7 +1,8 @@
+import {oilStats} from './oil-direct';
 import { commercialV11C } from './commercial-policy';
 import { firstOrderAt,alignedOrderWindow } from './commercial-start';
 import { ecomTick } from './ecommerce';
-import { retailBrandFactor } from './retail-marketing';
+import { oilLabel,oilLabelFactor,retailBrandFactor } from './retail-marketing';
 import { DomainError } from '@olive/shared';
 import { repayFromCollection } from './revolving';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
@@ -17,19 +18,18 @@ import { ACCUMULATED_DEPRECIATION_ACCOUNT, DEPRECIATION_ACCOUNT, DIRECT_COST_ACC
 import { awardXp, extCostOf } from './progression';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { acquiredPrivateLeft, privateAcquisitionActive } from './private-campaigns';
-import { consumeDemand, privateDemandLeft } from './customers';
+import { ensureDistrictPool, consumeDemand, privateDemandLeft } from './customers';
 import { crefFor } from '@olive/simulation/v3522';
 import { inventoryOutflowCents } from './agri-ops';
-import { consumeCashReservation, consumeReservedLot, releaseCashReservation, reserveCashV3522, reserveLot } from './reservations';
+import { consumeCashReservation, consumeReservedLot, reserveCashV3522, reserveLot } from './reservations';
 import { openPayable } from './supplier-credit';
 
 /**
  * Centro vendita diretta (Master §10, 3.5.22.9).
  * - Costruzione in `commercial.retail.build_real_h` ore reali senza SAL: liquidità prenotata per intero all'avvio,
  *   nessun pagamento intermedio, pagamento unico con iscrizione dell'edificio (1520) e attivazione al completamento.
- * - Anche su complessi in affitto (P0-17, variante A): contratto attivo e non disdetto; ammortamento entro la durata
- *   residua; alla cessazione il residuo va a 5950, nessun rimborso. Un solo centro per sede (capacità fisica).
- * - Stock trasferito manualmente dal magazzino della stessa sede (nessun trasporto), entro lo stock del livello.
+ * - Negozio di proprietà indipendente dallo stabilimento; il distretto iniziale resta invariato.
+ * - Stock trasferito manualmente da un magazzino attivo dello stesso distretto (nessun trasporto), entro lo stock del livello.
  * - Vendita passiva al tick (`clock.market_update_h`), anche offline: ricavo 4200 e costo del venduto al tick, credito
  *   su 1110; il click trasferisce 1110 → 1000 senza secondo ricavo. Domanda: bacino dei privati del distretto
  *   (condiviso, finito, senza riporto). Il riferimento NPC del prezzo al consumo non è calcolabile dal registro
@@ -37,7 +37,7 @@ import { openPayable } from './supplier-credit';
  */
 const money = (d: Decimal) => toMoneyString(d);
 const BUILDING_ACCOUNT = '1520'; // edifici (come `industry.BUILDING_ACCOUNT`, senza dipendenza circolare)
-const REVENUE = '4200'; const COGS = '5000'; const RECEIVABLE_RETAIL = '1110'; const LOSS_ACCOUNT = '5950';
+const REVENUE = '4200'; const COGS = '5000'; const RECEIVABLE_RETAIL = '1110'; 
 const H = 3_600_000;
 export const RETAIL_REFERENCE_BLOCK = { reason: 'PARAMETER_MISSING', key: 'oil.blend (C_ref: quality_price_factor, BOMref, process_ref, prep_ref)',
   message: 'Riferimento NPC del prezzo al consumo non calcolabile: componenti di C_ref assenti dal registro (MIG-DISC-27). Nessuna vendita passiva finché non sono definiti' } as const;
@@ -47,40 +47,25 @@ export type ReferenceResolver = (w: WorldV3522, referenceKey: string) => number;
 export const registryRetailReference: ReferenceResolver = () => { throw new DomainError('PARAMETER_PENDING', RETAIL_REFERENCE_BLOCK.message, { key: RETAIL_REFERENCE_BLOCK.key }); };
 
 interface SiteRow { id: string; company_id: string; world_id: string; district_id: string; tenure: string; status: string }
-interface CenterRow { id: string; world_id: string; company_id: string; site_id: string; level: number; tenure: string; lease_id: string | null; status: string; capex_eur: string; life_annate: number; depreciated_eur: string; started_at: Date; ready_at: Date; active_season_no: number | null; location_id: string | null; version: number }
-const CENTER_COLS = 'id, world_id, company_id, site_id, level, tenure, lease_id, status, capex_eur::text, life_annate, depreciated_eur::text, started_at, ready_at, active_season_no, location_id, version';
-
-async function leaseOf(q: Queryable, siteId: string) {
-  return maybeOne<{ id: string; status: string; min_end_season_no: number; notice_season_no: number | null; end_season_no: number | null }>(q,
-    `SELECT id, status, min_end_season_no, notice_season_no, end_season_no FROM ind_leases WHERE site_id = $1 AND status = 'active' ORDER BY start_season_no DESC LIMIT 1`, [siteId]);
-}
-const leaseEnd = (l: { min_end_season_no: number; end_season_no: number | null }) => l.end_season_no ?? l.min_end_season_no;
+interface CenterRow { id: string; world_id: string; company_id: string; site_id: string; district_id: string; level: number; tenure: string; lease_id: string | null; status: string; capex_eur: string; life_annate: number; depreciated_eur: string; started_at: Date; ready_at: Date; active_season_no: number | null; location_id: string | null; version: number }
+const CENTER_COLS = 'id, world_id, company_id, site_id, district_id, level, tenure, lease_id, status, capex_eur::text, life_annate, depreciated_eur::text, started_at, ready_at, active_season_no, location_id, version';
 
 /** Preventivo di costruzione: blocchi, costo, durata, vita di ammortamento e gestione annua dal registro. */
 export async function retailBuildPreview(q: Queryable, w: WorldV3522, companyId: string, siteId: string, level: number, now: Date) {
-  const s = await maybeOne<SiteRow>(q, 'SELECT id, company_id, world_id, district_id, tenure, status FROM ind_sites WHERE id = $1', [siteId]);
+  const s = await maybeOne<SiteRow & { site_kind: string }>(q, 'SELECT id, company_id, world_id, district_id, tenure, status, site_kind FROM ind_sites WHERE id = $1', [siteId]);
   if (!s || s.company_id !== companyId || s.world_id !== w.id) throw new DomainError('NOT_FOUND', 'Sede inesistente');
   const levels = retailLevels(w.reg); const lv = levels.find((x) => x.level === level);
   if (!lv) throw new DomainError('VALIDATION_ERROR', `Livello del centro vendita fuori da 1…${levels.length}`);
   const season = seasonPosition(w.clock, w.epoch, now).season;
   const blocked: Array<{ reason: string; message: string }> = [];
   if (s.status !== 'active') blocked.push({ reason: 'SITE', message: 'Sede non attiva' });
-  if (await maybeOne(q, `SELECT 1 FROM com_retail_centers WHERE site_id = $1 AND status IN ('building','active')`, [s.id])) blocked.push({ reason: 'SITE_CAPACITY', message: 'La sede ha già un centro vendita: uno solo per sede' });
-  let lease: Awaited<ReturnType<typeof leaseOf>> = null;
-  if (s.tenure === 'rented') {
-    if (!w.reg.param<boolean>('commercial.retail.rental_site_permission')) blocked.push({ reason: 'RENTAL', message: 'Centro vendita non consentito su complesso in affitto' });
-    lease = await leaseOf(q, s.id);
-    if (!lease) blocked.push({ reason: 'LEASE', message: 'Nessun contratto di locazione attivo' });
-    else if (lease.notice_season_no !== null) blocked.push({ reason: 'LEASE', message: 'Locazione disdetta: nessun nuovo investimento sul complesso' });
-    else if (leaseEnd(lease) < season) blocked.push({ reason: 'LEASE', message: 'Contratto di locazione in scadenza' });
-  }
+  if (await maybeOne(q, `SELECT 1 FROM com_retail_centers WHERE site_id = $1 AND company_id=$2 AND status IN ('building','active')`, [s.id,companyId])) blocked.push({ reason: 'SITE_CAPACITY', message: 'Hai già un centro vendita collegato a questa sede di origine' });
   const buildH = retailBuildRealH(w.reg);
   const readyAt = new Date(now.getTime() + buildH * H);
-  const activationSeason = seasonPosition(w.clock, w.epoch, readyAt).season;
-  const life = s.tenure === 'rented' && lease ? retailLifeAnnate(w.reg, 'rented', { endSeasonNo: leaseEnd(lease) }, activationSeason) : retailLifeAnnate(w.reg, 'owned', null, activationSeason);
+  const life = retailLifeAnnate(w.reg,'owned',null,season);
   const available = D((await one<{ f: string }>(q, `SELECT (a.balance - coalesce((SELECT sum(amount) FROM cash_reservations WHERE company_id = $1 AND state = 'active'), 0))::text AS f FROM accounts a WHERE a.company_id = $1 AND a.code = '1000'`, [companyId])).f);
   if (available.lt(lv.capexEur)) blocked.push({ reason: 'INSUFFICIENT_FUNDS', message: `Liquidità propria insufficiente: servono ${lv.capexEur} €` });
-  return { site: s, lease, level: lv, capexEur: lv.capexEur.toFixed(2), buildRealH: buildH, readyAt, lifeAnnate: life, depreciationEurAnnata: (lv.capexEur / life).toFixed(2), opexEurAnnata: lv.opexEurAnnata.toFixed(2), blocked };
+  return { site: s, level: lv, capexEur: lv.capexEur.toFixed(2), buildRealH: buildH, readyAt, lifeAnnate: life, depreciationEurAnnata: (lv.capexEur / life).toFixed(2), opexEurAnnata: lv.opexEurAnnata.toFixed(2), blocked };
 }
 
 export async function startRetailBuild(pool: pg.Pool, i: { worldId: string; companyId: string; siteId: string; level: number; expectedCapexEur: string; idempotencyKey: string; now: Date }) {
@@ -92,8 +77,8 @@ export async function startRetailBuild(pool: pg.Pool, i: { worldId: string; comp
     const p = await retailBuildPreview(tx, w, i.companyId, i.siteId, i.level, i.now);
     if (!D(p.capexEur).eq(i.expectedCapexEur)) throw new DomainError('QUOTE_EXPIRED', 'Preventivo cambiato: ricalcola e conferma di nuovo', { capexEur: p.capexEur });
     if (p.blocked.length) throw new DomainError('ACTION_BLOCKED', p.blocked[0]!.message, { blocked: p.blocked });
-    const c = await one<{ id: string }>(tx, `INSERT INTO com_retail_centers(world_id, company_id, site_id, level, tenure, lease_id, status, capex_eur, life_annate, started_at, ready_at, idempotency_key)
-      VALUES ($1,$2,$3,$4,$5,$6,'building',$7,$8,$9,$10,$11) RETURNING id`, [w.id, i.companyId, i.siteId, i.level, p.site.tenure, p.lease?.id ?? null, p.capexEur, p.lifeAnnate, i.now, p.readyAt, i.idempotencyKey]);
+    const c = await one<{ id: string }>(tx, `INSERT INTO com_retail_centers(world_id, company_id, site_id, district_id, level, tenure, status, capex_eur, life_annate, started_at, ready_at, idempotency_key)
+      VALUES ($1,$2,$3,$4,$5,'owned','building',$6,$7,$8,$9,$10) RETURNING id`, [w.id, i.companyId, i.siteId, p.site.district_id, i.level, p.capexEur, p.lifeAnnate, i.now, p.readyAt, i.idempotencyKey]);
     await reserveCashV3522(tx, { worldId: w.id, companyId: i.companyId, sourceType: 'retail_build', sourceId: c.id, amount: p.capexEur });
     await scheduleEvent(tx, { worldId: w.id, type: 'RETAIL_BUILD_COMPLETE', ...eventSpec('RETAIL_BUILD_COMPLETE'), executeAt: p.readyAt, payload: { centerId: c.id }, idempotencyKey: `retail-build:${c.id}` });
     await writeOutbox(tx, { worldId: w.id, companyId: i.companyId, type: 'RETAIL_BUILD_STARTED', aggregateType: 'com_retail_center', aggregateId: c.id, payload: { level: i.level, capexEur: p.capexEur }, actor: 'engine:3.5.22' });
@@ -110,12 +95,12 @@ export async function completeRetailBuild(tx: Tx, centerId: string, at: Date): P
   await consumeCashReservation(tx, c.company_id, 'retail_build', c.id, c.capex_eur);
   await postEntry(tx, { companyId: c.company_id, eventId: `retail-build:${c.id}`, postingKey: 'capex', effectiveAt: at, description: `Centro vendita livello ${c.level}: investimento al completamento`,
     lines: [{ accountCode: BUILDING_ACCOUNT, debit: c.capex_eur }, { accountCode: ACCOUNT.CASH, credit: c.capex_eur }] });
-  const loc = await one<{ id: string }>(tx, `INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit, site_ref) VALUES ($1,$2,'retail_center',$3,1000000000000,'none','unit',$4) RETURNING id`,
-    [c.world_id, c.company_id, `Centro vendita ${c.site_id}`, c.site_id]);
+  const loc = await one<{ id: string }>(tx, `INSERT INTO storage_locations(world_id, company_id, type, name, capacity, decay_class, unit) VALUES ($1,$2,'retail_center',$3,1000000000000,'none','unit') RETURNING id`,
+    [c.world_id, c.company_id, `Centro vendita ${c.district_id}`]);
   const season = seasonPosition(w.clock, w.epoch, at).season;
-  let life = c.life_annate;
-  if (c.tenure === 'rented') { const l = await leaseOf(tx, c.site_id); if (l) life = retailLifeAnnate(w.reg, 'rented', { endSeasonNo: leaseEnd(l) }, season); }
+  const life = retailLifeAnnate(w.reg,'owned',null,season);
   await tx.query(`UPDATE com_retail_centers SET status = 'active', activated_at = $2, active_season_no = $3, location_id = $4, life_annate = $5, version = version + 1 WHERE id = $1`, [c.id, at, season, loc.id, life]);
+  if(commercialV11C(w))await ensureDistrictPool(tx,w,c.district_id,at);
   await scheduleTick(tx, w, c.id, at);
   await writeOutbox(tx, { worldId: c.world_id, companyId: c.company_id, type: 'RETAIL_CENTER_ACTIVE', aggregateType: 'com_retail_center', aggregateId: c.id, payload: { level: c.level }, actor: 'engine:3.5.22' });
   return true;
@@ -133,7 +118,7 @@ async function centerPlaces(q: Queryable, w: WorldV3522, locationId: string): Pr
   return rows.reduce((n, r) => n + (r.f ? finishedPlaces(w.reg, r.f, Number(r.u)) : 0), 0);
 }
 
-/** Trasferimento manuale e fisico dal magazzino della stessa sede al centro (nessun trasporto, nessun rifornimento automatico). */
+/** Trasferimento manuale e fisico da un magazzino attivo dello stesso distretto al centro (nessun trasporto, nessun rifornimento automatico). */
 export async function transferToRetail(pool: pg.Pool, i: { worldId: string; companyId: string; centerId: string; lotId: string; units: number; idempotencyKey: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
@@ -147,9 +132,11 @@ export async function transferToRetail(pool: pg.Pool, i: { worldId: string; comp
     const l = await maybeOne<{ id: string; quantity: string; reserved_quantity: string; attributes: Record<string, unknown>; site_ref: string | null; type: string; product_code: string; category_code: string; unit: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null }>(tx,
       `SELECT l.id, l.quantity::text, l.reserved_quantity::text, l.attributes, s.site_ref, s.type, l.product_code, l.category_code, l.unit, l.quality_score::text, l.last_quality_at, l.decay_per_hour::text, l.produced_at, l.expires_at, l.cultivar_code, l.harvest_season
          FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE l.id = $1 AND l.company_id = $2 AND l.status = 'available' FOR UPDATE OF l`, [i.lotId, i.companyId]);
-    if (!l || l.type !== 'site_warehouse' || l.site_ref !== c.site_id || !l.attributes.reference) throw new DomainError('NOT_FOUND', 'Lotto confezionato non presente nel magazzino della sede del centro');
+    if (!l || l.type !== 'site_warehouse' || !(await maybeOne(tx, `SELECT 1 FROM ind_sites WHERE id=$1 AND company_id=$2 AND world_id=$3 AND district_id=$4 AND status='active'`,[l.site_ref,i.companyId,w.id,c.district_id])) || !l.attributes.reference) throw new DomainError('NOT_FOUND', 'Lotto confezionato non presente in un magazzino attivo del distretto del negozio');
     if (l.expires_at && l.expires_at.getTime() <= i.now.getTime()) throw new DomainError('ACTION_BLOCKED', 'Lotto scaduto', { reason: 'EXPIRED' });
-    const npu = Number(l.attributes.netPerUnit); const qty = D(i.units).times(npu);
+    if (l.attributes.blocked || l.attributes.wip || !w.reg.param<Record<string,string[]>>('packaging.allowed_channels_by_reference')[String(l.attributes.reference)]?.includes('diretta')) throw new DomainError('ACTION_BLOCKED','Lotto non trasferibile alla vendita diretta');
+    const npu = Number(l.attributes.netPerUnit); if (!Number.isFinite(npu) || npu<=0) throw new DomainError('VALIDATION_ERROR','Formato non valido');
+    const qty = D(i.units).times(npu);
     if (qty.gt(D(l.quantity).minus(l.reserved_quantity))) throw new DomainError('NO_STOCK', 'Confezioni libere insufficienti nel lotto');
     const lv = retailLevels(w.reg).find((x) => x.level === c.level)!;
     const add = finishedPlaces(w.reg, String(l.attributes.formatId), i.units);
@@ -168,13 +155,17 @@ export async function transferToRetail(pool: pg.Pool, i: { worldId: string; comp
   });
 }
 
-export async function setRetailPrice(pool: pg.Pool, i: { worldId: string; companyId: string; centerId: string; referenceKey: string; unitPriceEur: string; active: boolean; expectedVersion?: number }) {
+export async function setRetailPrice(pool: pg.Pool, i: { now?:Date; worldId: string; companyId: string; centerId: string; referenceKey: string; unitPriceEur: string; active: boolean; expectedVersion?: number }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
     const c = await maybeOne<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id = $1`, [i.centerId]);
     if (!c || c.company_id !== i.companyId || c.world_id !== w.id) throw new DomainError('NOT_FOUND', 'Centro vendita inesistente');
     if (!w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference')[i.referenceKey]?.includes('diretta')) throw new DomainError('VALIDATION_ERROR', 'Referenza non ammessa alla vendita diretta');
     if (!D(i.unitPriceEur).gt(0)) throw new DomainError('VALIDATION_ERROR', 'Prezzo positivo obbligatorio');
+    if(i.active && i.now && commercialV11C(w) && c.status==='active'){
+      await tx.query('SELECT id FROM com_retail_centers WHERE id=$1 FOR UPDATE',[c.id]);
+      if(!await maybeOne(tx,`SELECT 1 FROM scheduled_events WHERE world_id=$1 AND type='RETAIL_TICK' AND payload->>'centerId'=$2 AND status IN ('pending','running')`,[w.id,c.id])) await scheduleTick(tx,w,c.id,i.now);
+    }
     const prev = await maybeOne<{ version: number; unit_price_eur: string; active: boolean }>(tx, 'SELECT version, unit_price_eur::text, active FROM com_retail_prices WHERE center_id = $1 AND reference_key = $2 FOR UPDATE', [c.id, i.referenceKey]);
     if (prev && i.expectedVersion !== undefined && prev.version !== i.expectedVersion) throw new DomainError('QUOTE_EXPIRED', 'Prezzo modificato nel frattempo', { version: prev.version });
     if (prev && D(prev.unit_price_eur).eq(i.unitPriceEur) && prev.active === i.active) return { version: prev.version, created: false };
@@ -217,16 +208,22 @@ export async function retailTick(tx: Tx, centerId: string, at: Date, resolveArg?
 async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg?: ReferenceResolver): Promise<{ sold: number; blocked: string | null }> {
   const c = await maybeOne<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id = $1 FOR UPDATE`, [centerId]);
   if (!c || c.status !== 'active') return { sold: 0, blocked: 'Centro non attivo' };
+  await lockOwnCash(tx,c.company_id);
+  await tx.query("SELECT id FROM inventory_lots WHERE location_id=$1 AND status='available' ORDER BY id FOR UPDATE",[c.location_id]);
   const w = await loadWorldV3522(tx, c.world_id);
   const resolve = resolveArg ?? (await alphaCrefActive(tx, w.id) ? alphaCrefRetailReference : registryRetailReference);
   await scheduleTick(tx, w, c.id, at);
   if (await maybeOne(tx, `SELECT 1 FROM com_retail_sales WHERE center_id = $1 AND tick_at = $2 AND channel = 'diretta'`, [c.id, at])) return { sold: 0, blocked: null };
-  const district = (await one<{ d: string }>(tx, 'SELECT district_id AS d FROM ind_sites WHERE id = $1', [c.site_id])).d;
+  const district = c.district_id;
   const tickH = w.reg.param<number>('clock.market_update_h'); const seasonH = w.reg.param<number>('clock.season_real_h');
   const pos = seasonPosition(w.clock, w.epoch, at);
   const ticksLeft = Math.max(1, Math.ceil((pos.endsAt.getTime() - at.getTime()) / (tickH * H)));
   const prices = await many<{ reference_key: string; unit_price_eur: string; carry: string }>(tx, 'SELECT reference_key, unit_price_eur::text, carry::text FROM com_retail_prices WHERE center_id = $1 AND active ORDER BY reference_key FOR UPDATE', [c.id]);
-  const stock = new Map((await many<{ ref: string; q: string }>(tx, `SELECT attributes->>'reference' AS ref, sum(quantity - reserved_quantity)::text AS q FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 AND (expires_at IS NULL OR expires_at > $2) GROUP BY 1`, [c.location_id, at])).map((r) => [r.ref, Number(r.q)]));
+  const stockRows=await many<{ref:string;q:string;quality:number}>(tx,`SELECT attributes->>'reference' AS ref,
+    coalesce(sum(quality_score*(quantity-reserved_quantity))/nullif(sum(quantity-reserved_quantity),0),90)::float8 quality,
+    sum(quantity - reserved_quantity)::text AS q FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 AND (expires_at IS NULL OR expires_at > $2) GROUP BY 1`, [c.location_id, at]);
+  const stock=new Map(stockRows.map(r=>[r.ref,Number(r.q)]));
+  const quality=new Map(stockRows.map(r=>[r.ref,r.quality]));
   const offered = prices.filter((p) => (stock.get(p.reference_key) ?? 0) > 0);
   if (!offered.length) return { sold: 0, blocked: 'Nessuna referenza in stock con prezzo' };
   const lv = retailLevels(w.reg).find((x) => x.level === c.level)!;
@@ -238,6 +235,7 @@ async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg
   const left: Record<'oil' | 'table', Array<{ customerId: string; left: string }>> = { oil: await leftOf('oil'), table: await leftOf('table') };
   if (acq && left.oil.every((x) => Number(x.left) <= 0) && left.table.every((x) => Number(x.left) <= 0)) return { sold: 0, blocked: 'Nessun cliente privato acquisito con fabbisogno residuo: serve una campagna Social/Search (DEC-258)' };
   const brandFactor=await retailBrandFactor(tx,w,c.company_id,at);
+  const label=await oilLabel(tx,c.company_id);
   const byProduct = { oil: offered.filter((p) => p.reference_key.split('|')[3] === 'IM').length, table: offered.filter((p) => p.reference_key.split('|')[3] !== 'IM').length };
   const unresolved: string[] = [];
   for (const p of offered) {
@@ -246,7 +244,8 @@ async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg
     try { ref = resolve(w, p.reference_key); } catch (e) { unresolved.push((e as Error).message); continue; }
     const f = packFormat(w.reg, p.reference_key.split('|')[4]!)!; const product = p.reference_key.split('|')[3] === 'IM' ? 'oil' : 'table';
     const need = left[product].reduce((a, x) => a + Number(x.left), 0) / ticksLeft / Math.max(1, byProduct[product]);
-    const mult = retailDemandMultiplier(w.reg, Number(p.unit_price_eur), ref * brandFactor);
+    const factor=product==='oil' && commercialV11C(w)?qualityPremium(quality.get(p.reference_key)??90):1;
+    const mult = retailDemandMultiplier(w.reg, Number(p.unit_price_eur), ref * brandFactor * factor * oilLabelFactor(label,p.reference_key));
     items.push({ key: p.reference_key, price: Number(p.unit_price_eur), npu: f.netto, perPallet: f.unita_pallet || 1, product, demandUnits: need * mult / f.netto, stockUnits: Math.floor((stock.get(p.reference_key)! + 1e-9) / f.netto), carry: Number(p.carry) });
   }
   if (!items.length) return { sold: 0, blocked: unresolved[0] ?? 'Nessuna referenza vendibile' };
@@ -258,6 +257,10 @@ async function retailTickPhysical(tx: Tx, centerId: string, at: Date, resolveArg
     if (servablePe[k]! <= 0) { await tx.query('UPDATE com_retail_prices SET carry = 0 WHERE center_id = $1 AND reference_key = $2', [c.id, it.key]); continue; }
     const x = servablePe[k]! * scale * it.perPallet + it.carry;
     let units = Math.min(Math.floor(x + 1e-9), it.stockUnits);
+    if(acq && commercialV11C(w) && it.product==='oil'){
+      const limit=left.oil.reduce((s,r)=>s+Number(r.left),0);
+      units=Math.min(units,Math.floor(limit/it.npu+1e-9));
+    }
     // la domanda reale del bacino è il limite: consumo tra le coorti dei privati in proporzione al residuo
     const want = D(units).times(it.npu); let got = D(0);
     const pool = left[it.product]; const poolTot = pool.reduce((a, r) => a.plus(r.left), D(0));
@@ -292,6 +295,7 @@ async function postRetailSale(tx: Tx, w: WorldV3522, c: CenterRow, key: string, 
     cogs = cogs.plus((await consumeReservedLot(tx, { companyId: c.company_id, lotId: l.id, sourceType: 'retail_sale', sourceId: ev, quantity: take.toString(), eventId: ev, at })).value);
     need = need.minus(take);
   }
+  if (need.gt(0)) throw new DomainError('NO_STOCK','Giacenza del negozio cambiata durante la vendita');
   const revenue = price.times(units).toDecimalPlaces(2);
   await postEntry(tx, { companyId: c.company_id, eventId: ev, postingKey: 'sale', effectiveAt: at, description: `Vendita diretta ${units} pz (${key})`, lines: [{ accountCode: RECEIVABLE_RETAIL, debit: money(revenue) }, { accountCode: REVENUE, credit: money(revenue) }] });
   // M12-B03: costo del venduto al centesimo pari alla riduzione dei lotti rispetto ai conti di magazzino (nessun residuo)
@@ -350,22 +354,50 @@ export async function chargeRetailForSeason(tx: Tx, worldId: string, seasonNo: n
   }
 }
 
-/**
- * Cessazione della locazione (P0-17, variante A): centro chiuso; valore contabile residuo a 5950, nessun rimborso; stock
- * del centro riportato al magazzino della stessa sede; un cantiere non completato rilascia la prenotazione.
- */
-export async function closeRetailForLeaseEnd(tx: Tx, siteId: string, at: Date): Promise<void> {
-  for (const c of await many<CenterRow>(tx, `SELECT ${CENTER_COLS} FROM com_retail_centers WHERE site_id = $1 AND status IN ('building','active') FOR UPDATE`, [siteId])) {
-    if (c.status === 'building') await releaseCashReservation(tx, c.company_id, 'retail_build', c.id);
-    else {
-      const residual = D(c.capex_eur).minus(c.depreciated_eur);
-      await postEntry(tx, { companyId: c.company_id, eventId: `retail-close:${c.id}`, postingKey: 'dispose', effectiveAt: at, description: 'Cessazione della locazione: centro vendita dismesso, residuo a minusvalenza',
-        lines: [...(residual.gt(0) ? [{ accountCode: LOSS_ACCOUNT, debit: money(residual) }] : []), ...(D(c.depreciated_eur).gt(0) ? [{ accountCode: ACCUMULATED_DEPRECIATION_ACCOUNT, debit: c.depreciated_eur }] : []), { accountCode: BUILDING_ACCOUNT, credit: c.capex_eur }] });
-      const wh = await maybeOne<{ id: string }>(tx, `SELECT id FROM storage_locations WHERE site_ref = $1 AND type = 'site_warehouse'`, [siteId]);
-      if (wh && c.location_id) await tx.query(`UPDATE inventory_lots SET location_id = $2 WHERE location_id = $1 AND status = 'available'`, [c.location_id, wh.id]);
-    }
-    await tx.query(`UPDATE com_retail_centers SET status = 'closed', closed_at = $2, closed_reason = 'lease_end', version = version + 1 WHERE id = $1`, [c.id, at]);
-  }
+/** Compatibilità con chiamanti storici: il negozio non è più un bene della locazione. */
+export async function closeRetailForLeaseEnd(_tx: Tx, _siteId: string, _at: Date): Promise<void> {}
+
+interface RetailExpansion {id:string; center_id:string; company_id:string; world_id:string; from_level:number; to_level:number; cost_eur:string; ready_at:Date; status:string}
+const EXP_COLS='id,center_id,company_id,world_id,from_level,to_level,cost_eur::text,ready_at,status';
+async function expansionView(q:Queryable,w:WorldV3522,c:CenterRow){
+ if(c.status!=='active')return null;
+ const running=await maybeOne<RetailExpansion>(q,`SELECT ${EXP_COLS} FROM com_retail_expansions WHERE center_id=$1 AND status='running'`,[c.id]);
+ if(running)return {running:true,to:running.to_level,costEur:running.cost_eur,readyAt:running.ready_at.toISOString(),blocked:null};
+ const levels=retailLevels(w.reg), next=levels.find(l=>l.level===c.level+1);
+ if(!next)return null;
+ const cost=D(next.capexEur).minus(levels.find(l=>l.level===c.level)!.capexEur);
+ const free=D((await one<{f:string}>(q,`SELECT (a.balance-coalesce((SELECT sum(amount) FROM cash_reservations WHERE company_id=$1 AND state='active'),0))::text f FROM accounts a WHERE a.company_id=$1 AND a.code='1000'`,[c.company_id])).f);
+ return {running:false,to:next.level,costEur:money(cost),readyAt:null,blocked:free.lt(cost)?'Liquidità propria insufficiente':null};
+}
+export async function startRetailExpansion(pool:pg.Pool,i:{worldId:string;companyId:string;centerId:string;expectedLevel:number;expectedCostEur:string;now:Date;idempotencyKey:string}){
+ return withTx(pool,async tx=>{
+  const w=await loadWorldV3522(tx,i.worldId);
+  const c=await maybeOne<CenterRow>(tx,`SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id=$1 FOR UPDATE`,[i.centerId]);
+  if(!c||c.company_id!==i.companyId||c.world_id!==w.id)throw new DomainError('NOT_FOUND','Centro vendita inesistente');
+  const prev=await maybeOne<RetailExpansion>(tx,`SELECT ${EXP_COLS} FROM com_retail_expansions WHERE company_id=$1 AND idempotency_key=$2`,[i.companyId,i.idempotencyKey]);
+  if(prev){if(prev.center_id!==c.id||prev.from_level!==i.expectedLevel||!D(prev.cost_eur).eq(i.expectedCostEur))throw new DomainError('IDEMPOTENCY_KEY_REUSED','Chiave già usata');return {created:false,expansionId:prev.id,readyAt:prev.ready_at.toISOString()};}
+  const p=await expansionView(tx,w,c);
+  if(!p||p.running||p.blocked)throw new DomainError('ACTION_BLOCKED',p?.blocked??'Ampliamento non disponibile');
+  if(c.level!==i.expectedLevel||!D(p.costEur).eq(i.expectedCostEur))throw new DomainError('QUOTE_EXPIRED','Preventivo cambiato');
+  const readyAt=new Date(i.now.getTime()+retailBuildRealH(w.reg)*H);
+  const e=await one<{id:string}>(tx,`INSERT INTO com_retail_expansions(center_id,world_id,company_id,from_level,to_level,cost_eur,started_at,ready_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[c.id,w.id,c.company_id,c.level,p.to,p.costEur,i.now,readyAt,i.idempotencyKey]);
+  await reserveCashV3522(tx,{worldId:w.id,companyId:c.company_id,sourceType:'retail_expansion',sourceId:e.id,amount:p.costEur});
+  await scheduleEvent(tx,{worldId:w.id,companyId:c.company_id,type:'RETAIL_BUILD_COMPLETE',...eventSpec('RETAIL_BUILD_COMPLETE'),executeAt:readyAt,payload:{centerId:c.id,expansionId:e.id},idempotencyKey:`retail-expand:${e.id}`});
+  return {created:true,expansionId:e.id,readyAt:readyAt.toISOString()};
+ });
+}
+export async function completeRetailExpansion(tx:Tx,expansionId:string,at:Date):Promise<boolean>{
+ const initial=await maybeOne<{center_id:string}>(tx,'SELECT center_id FROM com_retail_expansions WHERE id=$1',[expansionId]);if(!initial)return false;
+ const c=await one<CenterRow>(tx,`SELECT ${CENTER_COLS} FROM com_retail_centers WHERE id=$1 FOR UPDATE`,[initial.center_id]);
+ const e=await one<RetailExpansion>(tx,`SELECT ${EXP_COLS} FROM com_retail_expansions WHERE id=$1 FOR UPDATE`,[expansionId]);
+ if(e.status!=='running')return false;
+ if(at<e.ready_at||c.status!=='active'||c.level!==e.from_level)throw new DomainError('ACTION_BLOCKED','Ampliamento non pronto o livello non valido');
+ await lockOwnCash(tx,c.company_id);
+ await consumeCashReservation(tx,c.company_id,'retail_expansion',e.id,e.cost_eur);
+ await postEntry(tx,{companyId:c.company_id,eventId:`retail-expand:${e.id}`,postingKey:'capex',effectiveAt:at,description:`Ampliamento negozio L${e.to_level}`,lines:[{accountCode:BUILDING_ACCOUNT,debit:e.cost_eur},{accountCode:ACCOUNT.CASH,credit:e.cost_eur}]});
+ await tx.query('UPDATE com_retail_centers SET level=$2,capex_eur=capex_eur+$3,version=version+1 WHERE id=$1',[c.id,e.to_level,e.cost_eur]);
+ await tx.query("UPDATE com_retail_expansions SET status='completed' WHERE id=$1",[e.id]);
+ return true;
 }
 
 export async function retailCenterView(q: Queryable, w: WorldV3522, companyId: string, now: Date) {
@@ -373,12 +405,34 @@ export async function retailCenterView(q: Queryable, w: WorldV3522, companyId: s
   const out = [];
   for (const c of centers) {
     const lv = retailLevels(w.reg).find((x) => x.level === c.level)!;
-    const stock = c.location_id ? await many<{ id: string; ref: string; q: string; npu: string; quality: string }>(q, `SELECT id, attributes->>'reference' AS ref, quantity::text AS q, attributes->>'netPerUnit' AS npu, quality_score::text AS quality FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 ORDER BY produced_at, id`, [c.location_id]) : [];
+    const stock = c.location_id ? await many<{ id: string; ref: string; q: string; npu: string; quality: string; reserved: string }>(q, `SELECT id, attributes->>'reference' AS ref, quantity::text AS q, reserved_quantity::text AS reserved, attributes->>'netPerUnit' AS npu, quality_score::text AS quality FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND quantity > 0 ORDER BY produced_at, id`, [c.location_id]) : [];
     const prices = await many<{ reference_key: string; unit_price_eur: string; active: boolean; version: number }>(q, 'SELECT reference_key, unit_price_eur::text, active, version FROM com_retail_prices WHERE center_id = $1 ORDER BY reference_key', [c.id]);
     const sales = await one<{ u: string; r: string }>(q, 'SELECT coalesce(sum(units),0)::text AS u, coalesce(sum(revenue_eur),0)::text AS r FROM com_retail_sales WHERE center_id = $1', [c.id]);
-    out.push({ id: c.id, siteId: c.site_id, level: c.level, tenure: c.tenure, status: c.status, capexEur: c.capex_eur, lifeAnnate: c.life_annate, depreciatedEur: c.depreciated_eur, readyAt: c.ready_at.toISOString(),
+    const oil= c.status==='active' && commercialV11C(w) && privateAcquisitionActive(w) ? await oilStats(q,w,companyId,c.id,c.district_id,now) : null;
+    const net=(key:string)=>packFormat(w.reg,key.split('|')[4]!)?.netto??0;
+    async function dashboard(o:NonNullable<typeof oil>){
+      const resolve=await alphaCrefActive(q,w.id);
+      const brand=await retailBrandFactor(q,w,companyId,now);
+      const label=await oilLabel(q,companyId);
+      const lots=await many<{key:string;free:number;quality:number}>(q,`SELECT attributes->>'reference' key,
+        coalesce(sum(quality_score*(quantity-reserved_quantity))/nullif(sum(quantity-reserved_quantity),0),90)::float8 quality,sum(quantity-reserved_quantity)::float8 free FROM inventory_lots WHERE location_id=$1 AND product_code='OIL' AND status='available' AND quantity>reserved_quantity AND (expires_at IS NULL OR expires_at>$2) GROUP BY 1`,[c.location_id,now]);
+      const offers=lots.map(x=>{
+        const price=prices.find(p=>p.reference_key===x.key && p.active);
+        let ref=0;
+        try{if(resolve) ref=alphaCrefRetailReference(w,x.key)*qualityPremium(x.quality)*brand*oilLabelFactor(label,x.key)}catch{ref=0}
+        const ratio=price&&ref?Number(price.unit_price_eur)/ref:null;
+        const reason=!price?'Salva il prezzo':!ref?'Riferimento assente':x.free<net(x.key)?'Quantità insufficiente':'';
+        return {...x,ratio,reason,ref,labelBoost:oilLabelFactor(label,x.key)>1};
+      });
+      const viable=offers.filter(f=>!f.reason);
+      const status=o.season<2?'Vendite dalla seconda annata':!o.next?(o.failed?'Evento di vendita fallito. Salva di nuovo il prezzo':'Evento assente. Salva di nuovo il prezzo'):o.next.getTime()<now.getTime()?'Aggiornamento in ritardo':!lots.length?'Trasferisci olio confezionato libero e non scaduto':!viable.length?'Nessun formato vendibile':o.litres<Math.min(...viable.map(f=>net(f.key)))?'Domanda residua inferiore a una confezione':'In vendita';
+      const sum=(f:(r:typeof o.sales[number])=>number)=>o.sales.reduce((n,r)=>n+f(r),0);
+      return {label,district:o.district,paid:o.paid,organic:o.organic,repeat:o.repeat,litres:o.litres,spend:o.spend,offers,status,next:o.next?.toISOString()??null,
+        available:lots.reduce((s,r)=>s+r.free,0),sold:sum(r=>r.units*net(r.key)),recent:sum(r=>r.recent*net(r.key)),revenue:sum(r=>r.revenue),margin:sum(r=>r.margin)};
+    }
+    out.push({ oil:oil?await dashboard(oil):null,id: c.id, siteId: c.site_id, district:c.district_id, expansion:await expansionView(q,w,c), level: c.level, tenure: c.tenure, status: c.status, capexEur: c.capex_eur, lifeAnnate: c.life_annate, depreciatedEur: c.depreciated_eur, readyAt: c.ready_at.toISOString(),
       stockPallet: lv.stockPallet, usedPallet: c.location_id ? await centerPlaces(q, w, c.location_id) : 0,
-      stock: stock.map((l) => ({ lotId: l.id, referenceKey: l.ref, units: Math.floor(Number(l.q) / Number(l.npu) + 1e-9), quality: Number(l.quality) })),
+      stock: stock.map((l) => ({ lotId: l.id, referenceKey: l.ref, units: Math.floor(Number(l.q) / Number(l.npu) + 1e-9), reservedUnits:Math.floor(Number(l.reserved)/Number(l.npu)+1e-9), quality: Number(l.quality) })),
       prices: prices.map((p) => ({ referenceKey: p.reference_key, unitPriceEur: p.unit_price_eur, active: p.active, version: p.version })),
       soldUnits: Number(sales.u), revenueEur: money(D(sales.r)), uncollectedEur: money(await uncollected(q, c.id)), stockout: c.status === 'active' && stock.length === 0 });
   }
@@ -389,11 +443,20 @@ export async function retailCenterView(q: Queryable, w: WorldV3522, companyId: s
 /** Lotti confezionati trasferibili: magazzino della sede del centro, referenza ammessa alla vendita diretta, non scaduti, liberi. */
 export async function retailTransferableLots(q: Queryable, worldId: string, companyId: string, centerId: string, now: Date) {
   const w = await loadWorldV3522(q, worldId);
-  const c = await maybeOne<{ site_id: string; company_id: string }>(q, 'SELECT site_id, company_id FROM com_retail_centers WHERE id = $1', [centerId]);
-  if (!c || c.company_id !== companyId) throw new DomainError('NOT_FOUND', 'Centro vendita inesistente');
+  const c = await maybeOne<{ site_id: string; district_id:string; company_id: string; location_id:string|null; world_id:string; status:string; level:number }>(q, 'SELECT site_id, district_id, company_id, location_id, world_id, status, level FROM com_retail_centers WHERE id = $1', [centerId]);
+  if (!c || c.company_id !== companyId || c.world_id!==worldId) throw new DomainError('NOT_FOUND', 'Centro vendita inesistente');
   const allowed = w.reg.param<Record<string, string[]>>('packaging.allowed_channels_by_reference');
-  const rows = await many<{ id: string; ref: string; free: string; npu: string }>(q, `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.attributes->>'netPerUnit' AS npu
-     FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id WHERE s.site_ref = $1 AND s.type = 'site_warehouse' AND l.company_id = $2 AND l.status = 'available' AND l.attributes ? 'reference'
-       AND l.quantity > l.reserved_quantity AND (l.expires_at IS NULL OR l.expires_at > $3) ORDER BY l.produced_at, l.id`, [c.site_id, companyId, now]);
-  return rows.filter((r) => allowed[r.ref]?.includes('diretta')).map((r) => ({ id: r.id, reference: r.ref, units: Math.floor(Number(r.free) / Number(r.npu) + 1e-9) })).filter((r) => r.units > 0);
+  if (c.status!=='active'||!c.location_id) return [];
+  const freePlaces=Math.max(0,retailLevels(w.reg).find(x=>x.level===c.level)!.stockPallet-await centerPlaces(q,w,c.location_id));
+  const rows = await many<{ id: string; ref: string; free: string; npu: string; format:string }>(q, `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.attributes->>'netPerUnit' AS npu, l.attributes->>'formatId' AS format
+     FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id JOIN ind_sites si ON si.id=s.site_ref AND si.status='active' AND si.company_id=l.company_id WHERE si.district_id = $1 AND s.type = 'site_warehouse' AND l.company_id = $2 AND l.status = 'available' AND l.attributes ? 'reference'
+       AND l.quantity > l.reserved_quantity AND coalesce(l.attributes->>'blocked','false')='false' AND coalesce(l.attributes->>'wip','false')='false' AND (l.expires_at IS NULL OR l.expires_at > $3) ORDER BY l.produced_at, l.id`, [c.district_id, companyId, now]);
+  return rows.filter(r=>allowed[r.ref]?.includes('diretta')&&Number(r.npu)>0).map(r=>{
+    const units=D(r.free).div(r.npu).floor().toNumber();
+    const per=packFormat(w.reg,r.format)?.unita_pallet??0;
+    const maxUnits=Math.min(units,per>0?Math.floor(freePlaces*per):units,10_000_000);
+    return {id:r.id,reference:r.ref,units,maxUnits};
+  }).filter(r=>r.units>0);
 }
+
+function qualityPremium(q:number){return Math.max(0.82,Math.min(1.06,1+(q-90)*0.006))}

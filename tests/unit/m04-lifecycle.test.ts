@@ -11,13 +11,13 @@ const reg = loadBalance();
 const clock = clockModel(reg);
 
 describe('OE-069 distinta pallet (Master §7)', () => {
-  it('PK01: 480 kg → 960 confezioni, 80 cartoni, 1 pallet; materiali 672 + 16 + 5 = 693 € al prezzo base', () => {
+  it('PK01: 480 kg → 960 confezioni, 80 cartoni, 1 pallet; materiali 672 (cartoni impliciti) € al prezzo base', () => {
     const b = palletBom(reg, 'PK01', 480);
     if ('blocked' in b) throw new Error(b.blocked);
     expect([b.units.toNumber(), b.cartons.toNumber(), b.pallets.toNumber(), b.fullPallets.toNumber(), b.partialUnits.toNumber()]).toEqual([960, 80, 1, 1, 0]);
-    expect([b.materials.packEur.toFixed(2), b.materials.cartonEur.toFixed(2), b.materials.palletEur.toFixed(2), b.materials.totalEur.toFixed(2)]).toEqual(['672.00', '16.00', '5.00', '693.00']);
+    expect([b.materials.packEur.toFixed(2), b.materials.cartonEur.toFixed(2), b.materials.palletEur.toFixed(2), b.materials.totalEur.toFixed(2)]).toEqual(['672.00', '0.00', '0.00', '672.00']);
     expect(b.finishedPlaces).toBe(1);
-    expect(b.emptyPackPlaces).toEqual({ pack: 1, cartons: 1, pallets: 1, total: 3 });
+    expect(b.emptyPackPlaces).toEqual({ pack: 1, cartons: 0, pallets: 0, total: 1 });
   });
   it('residuo: un pallet parziale occupa un posto reale; cartoni e pallet aggiunti una volta', () => {
     const b = palletBom(reg, 'PK01', 480.5);

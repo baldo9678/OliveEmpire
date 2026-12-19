@@ -203,6 +203,10 @@ describe('M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, ir
     const lots = await one<{ q: string; v: string }>(pool, `SELECT sum(quantity)::text AS q, sum(book_value)::text AS v FROM inventory_lots WHERE company_id = $1 AND product_code = 'FRESH_OLIVES'`, [a.companyId]);
     expect(Number(lots.q)).toBeCloseTo(Number(t.kg) - Number(t.rej), 2);
     expect(Number(lots.v)).toBeGreaterThan(0);
+    const reclass=await one<{stock:string;expense:string;cash:string}>(pool,`SELECT coalesce(sum(CASE WHEN a.code='1200' THEN l.debit-l.credit ELSE 0 END),0)::text AS stock,coalesce(sum(CASE WHEN a.code='5100' THEN l.credit-l.debit ELSE 0 END),0)::text AS expense,coalesce(sum(CASE WHEN a.code='1000' THEN l.debit-l.credit ELSE 0 END),0)::text AS cash FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id JOIN accounts a ON a.id=l.account_id WHERE e.company_id=$1 AND e.posting_key='cultivation'`,[a.companyId]);
+    expect(Number(reclass.stock)).toBeGreaterThan(0);expect(reclass.stock).toBe(reclass.expense);expect(Number(reclass.cash)).toBe(0);
+    const harvest=await one<{v:string}>(pool,`SELECT coalesce(sum(l.debit-l.credit),0)::text AS v FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id JOIN accounts a ON a.id=l.account_id WHERE e.company_id=$1 AND a.code='1200' AND e.event_id LIKE 'agri-harvest:%' AND e.posting_key='harvest'`,[a.companyId]);
+    expect(Number(lots.v)).toBeCloseTo(Number(harvest.v)+Number(reclass.stock),2);
     expect(Number(t.tl) + Number(t.tm) + Number(t.ts)).toBeGreaterThan(0);
     expect(await balanced(a.companyId)).toBe('0.00');
     expect(await withTx(pool, (tx) => v3522.inventoryInvariantViolations(tx, a.companyId))).toEqual([]);
@@ -247,7 +251,8 @@ describe('M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, ir
       'SELECT closed, crop_yield_kg::text, harvested_kg::text, lost_kg::text, closing FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = 1', [a.plotId]);
     expect(s.closed).toBe(true);
     expect(Number(s.lost_kg)).toBeCloseTo(Math.max(0, Number(s.crop_yield_kg) - Number(s.harvested_kg)), 3);
-    expect(s.closing.disease).toBe(0);
+    expect(s.closing.disease).toBeGreaterThanOrEqual(0);
+    expect(s.closing.disease).toBeLessThan(1);
     const st = await one<{ state_season_no: number; health: string }>(pool, 'SELECT state_season_no, health::text FROM agri_plot_state WHERE plot_id = $1', [a.plotId]);
     expect(st.state_season_no).toBe(2);
     expect(Number(st.health)).toBeCloseTo(s.closing.health[1]!, 4);

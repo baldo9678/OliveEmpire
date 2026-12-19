@@ -197,11 +197,11 @@ export function ProgressionPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ fido revolving
-interface RevStatus { active: boolean; terms: { rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
+interface RevStatus { active: boolean; terms: { startupBridge?:boolean; rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
   revolving: { grantedEur: string; usedEur: string; availableEur: string; rate: number; interestDueEur: string; reviewAt: string; increaseBlocked: boolean } | null;
   moves: Array<{ kind: string; use: string | null; amountEur: string; at: string }>; eligibleUses: string[]; excludedUses: string[]; unclassified: string[];
   saturation: { active: false; reason: string } | { active: true; threshold: number; blockAfterAnnate: number; planAfterAnnate: number; current: number | null; lastReview: number | null; streak: number; increaseBlocked: boolean; planRequired: boolean; planNote: string | null; planLoanId: string | null; planSince: string | null; reviews: Array<{ seasonNo: number; saturation: number | null; saturated: boolean; streak: number }> } }
-const USE: Record<string, string> = { olive_oil_purchase: 'acquisto di olive e olio', fertilizer_phyto: 'concimi e fitofarmaci', packaging: 'packaging', water_energy: 'acqua ed energia', ordinary_maintenance: 'manutenzione ordinaria', transport: 'trasporto',
+const USE: Record<string, string> = { olive_oil_purchase: 'acquisto di olive e olio', fertilizer_phyto: 'concimi e fitofarmaci', packaging: 'packaging', water_energy: 'acqua ed energia', ordinary_maintenance: 'manutenzione ordinaria', transport: 'trasporto', industrial_processing: 'lavorazioni e confezionamento', bulk_transfer: 'travaso in fusti e IBC',
   land_buildings: 'terreni e immobili', machinery: 'macchinari', construction: 'costruzioni', retrofit: 'retrofit', research: 'ricerca e sviluppo', loan_own_share: 'quota propria dei finanziamenti', bank_installments: 'rate bancarie',
   interest_and_restructuring: 'interessi e piani di rientro', taxes: 'imposte', auction_bids: 'rilanci d’asta', deposits: 'depositi' };
 export function RevolvingCard() {
@@ -218,8 +218,10 @@ export function RevolvingCard() {
         <KPI label="Disponibile" value={{ status: 'available', value: <Money value={r.availableEur} /> }} scope="Solo usi ammessi" />
         <KPI label="Interessi dovuti" value={{ status: 'available', value: <Money value={r.interestDueEur} /> }} scope={`revisione ${formatDateTimeUtc(r.reviewAt)}`} />
       </div> : <EmptyState title="Fido non concesso" message={`Massimo concedibile ${d.terms.upperBoundEur} €`} />}
+      {d.terms.startupBridge ? <Banner tone="info">Fido ponte iniziale: fino al 10% del patrimonio prudenziale, massimo 10.000 €, entro il cap bancario.</Banner> : null}
       {d.terms.blocks.length ? d.terms.blocks.map((b) => <LockedAction key={b.code} label="Concessione del fido" kind="resource" reason={b.reason} />)
         : <div className="oe-row"><label>Importo concesso (€) <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={d.terms.upperBoundEur} /></label>
+          <Button variant="secondary" onClick={()=>setAmount(d.terms.upperBoundEur)}>Usa massimo</Button>
           <Button {...(/^\d+(\.\d{1,2})?$/.test(amount) ? {} : { disabledReason: 'Indica un importo in euro' })} onClick={() => setOpen(true)}>{r ? 'Aumenta il fido' : 'Richiedi il fido'}</Button></div>}
       <p className="oe-meta">Usi ammessi: {d.eligibleUses.map((u) => USE[u] ?? u).join(', ')}. Esclusi: {d.excludedUses.map((u) => USE[u] ?? u).join(', ')}. Da classificare (non ammessi): {d.unclassified.join(', ')}.{d.saturation.active ? '' : ` ${d.saturation.reason}.`}</p>
       {d.saturation.active ? <div className="oe-stack">

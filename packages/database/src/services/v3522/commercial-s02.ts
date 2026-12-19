@@ -1,12 +1,13 @@
+import { productPool, stockCoverage, type StockDemand, type StockSource } from './order-stock-coverage';
 import { linesOf, orderValue, assertBasket, lineNet, lineProduct, basketPallets } from './basket';
 import type { BasketLine } from './basket-rules';
-import { industrialB2bActive, isDrumReference, drumLots, drumPallets } from './industrial-b2b';
+import { industrialB2bActive, isContainerRef as isDrumReference, containerLots as drumLots, drumPallets } from './industrial-b2b';
 import { lockOwnCash } from '../context';
 import { lockNpcLiquidationCompany } from './npc-liquidation';
 import { b2bTiming, promisedDeadline, spotLateRate } from './order-timing';
 import { setShipDeadline, penaltyRateFor } from './satisfaction';
 import { DomainError } from '@olive/shared';
-import { agentPlan, agentTypes, allocateB2B, b2bPenaltyFraction, officeCrmCapacity, packFormat, retailLevels, seasonPosition } from '@olive/simulation/v3522';
+import { agentPlan, agentTypes, allocateB2B, tableQualityNow, b2bPenaltyFraction, officeCrmCapacity, packFormat, retailLevels, seasonPosition } from '@olive/simulation/v3522';
 import type pg from 'pg';
 import { many, maybeOne, one, withTx, type Queryable, type Tx } from '../../db';
 import { writeOutbox } from '../outbox';
@@ -18,7 +19,6 @@ import { RETAIL_REFERENCE_BLOCK, alphaCrefActive, retailBuildPreview, retailCent
 import { crefFor } from '@olive/simulation/v3522';
 import { receivablesView } from './receivables';
 import { consumeDemand } from './customers';
-import { joinAggregation } from './receivables';
 import { b2bAlphaActive, b2bLocalDispatch } from './b2b-pipeline';
 import { freightQuote } from './freight';
 import { productionGap } from './order-production-math';
@@ -95,35 +95,35 @@ async function lockQueue(tx: Tx, companyId: string) {
 /**
  * Riallocazione deterministica delle riserve B2B dell'azienda: rilascio di tutte le riserve degli ordini non spediti,
  * nuova epoca, allocazione in ordine di priorità (`allocateB2B`) sui lotti confezionati liberi, esclusi quelli del
- * centro vendita (nessun prelievo dallo stock retail). Ordine dei lotti: scadenza, produzione, creazione, id.
+ * centro vendita salvo HoReCa locale: prima magazzino, poi negozio. Ordine dei lotti: scadenza, produzione, creazione, id.
  * Ordine integralmente coperto → `covered`; la partenza automatica attende la logistica (P0-09).
  */
-export async function reallocateB2B(tx: Tx, w: WorldV3522, companyId: string): Promise<{ covered: string[] }> {
+export async function reallocateB2B(tx: Tx, w: WorldV3522, companyId: string, at?:Date): Promise<{ covered: string[] }> {
   const qrow = await lockQueue(tx, companyId);
   const orders = await many<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered') ORDER BY priority FOR UPDATE`, [companyId]);
   // lock dei lotti candidati in ordine di id (nessun deadlock con altre riserve), poi rilascio e nuova allocazione
-  await tx.query(`SELECT id FROM inventory_lots WHERE company_id = $1 AND (attributes ? 'reference' OR ($2::boolean AND attributes->>'formatId'='PK04')) ORDER BY id FOR UPDATE`, [companyId,industrialB2bActive(w)]);
+  await tx.query(`SELECT id FROM inventory_lots WHERE company_id = $1 AND (attributes ? 'reference' OR ($2::boolean AND attributes->>'formatId' IN ('PK04','PK08'))) ORDER BY id FOR UPDATE`, [companyId,industrialB2bActive(w)]);
   await tx.query(`UPDATE inventory_reservations SET state = 'released', updated_at = now() WHERE company_id = $1 AND source_type = $2 AND state = 'active'`, [companyId, B2B_RES]);
   const epoch = qrow.alloc_epoch + 1;
   await tx.query('UPDATE com_b2b_queue SET alloc_epoch = $2 WHERE company_id = $1', [companyId, epoch]);
   if (!orders.length) return { covered: [] };
-  const lots = await many<{ id: string; ref: string; free: string; quality: string; expires_at: Date | null; district:string }>(tx,
-    `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.quality_score::text AS quality, l.expires_at, si.district_id AS district
-       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id LEFT JOIN ind_sites si ON si.id=s.site_ref
-      WHERE l.company_id = $1 AND l.status = 'available' AND l.attributes ? 'reference' AND l.quantity > l.reserved_quantity AND s.type <> 'retail_center'
-      ORDER BY l.expires_at NULLS LAST, l.produced_at, l.created_at, l.id`, [companyId]);
-  const drums=await drumLots(tx,w,companyId);
+  const lots = await many<{ id: string; ref: string; free: string; quality: string; expires_at: Date | null; district:string; retail:boolean }>(tx,
+    `SELECT l.id, l.attributes->>'reference' AS ref, (l.quantity - l.reserved_quantity)::text AS free, l.quality_score::text AS quality, l.expires_at, coalesce(rc.district_id,si.district_id) AS district, (s.type='retail_center') AS retail
+       FROM inventory_lots l JOIN storage_locations s ON s.id = l.location_id LEFT JOIN ind_sites si ON si.id=s.site_ref LEFT JOIN com_retail_centers rc ON rc.location_id=s.id AND rc.company_id=l.company_id AND rc.status='active'
+      WHERE l.company_id = $1 AND l.status = 'available' AND l.attributes ? 'reference' AND l.quantity > l.reserved_quantity AND ((s.type <> 'retail_center' AND (si.id IS NULL OR si.status='active')) OR rc.id IS NOT NULL) AND coalesce(l.attributes->>'blocked','false')='false' AND coalesce(l.attributes->>'wip','false')='false' AND ($2::timestamptz IS NULL OR l.expires_at IS NULL OR l.expires_at>$2)
+      ORDER BY (s.type='retail_center'), l.expires_at NULLS LAST, l.produced_at, l.created_at, l.id`, [companyId,at??null]);
+  const drums=await drumLots(tx,w,companyId,at);
   const districts=new Map((await many<{id:string;district_id:string}>(tx,`SELECT DISTINCT c.id,c.district_id FROM com_customers c JOIN com_b2b_orders o ON o.customer_id=c.id WHERE o.company_id=$1 AND o.status IN ('accepted','covered')`,[companyId])).map(x=>[x.id,x.district_id]));
-  const allLots=[...lots.filter(l=>!isDrumReference(w,l.ref)).map(l=>({...l,ref:industrialB2bActive(w)?`${l.ref}::${l.district}`:l.ref})),...drums.filter(l=>Number(l.free)>=150).map(l=>({...l,ref:`${l.ref}::${l.district}`}))];
-  const res = allocateB2B(orders.flatMap(o=>linesOf(o).map((l,i)=>({id:`${o.id}:${i}`,priority:o.priority!,referenceKey:industrialB2bActive(w)?`${l.referenceKey}::${districts.get(o.customer_id)}`:l.referenceKey,units:l.units,netPerUnit:netPerUnit(w,l.referenceKey),qMin:o.q_min===null?null:Number(o.q_min),dueAt:(o.ship_deadline_at??o.due_at).getTime()}))),
-    allLots.map((l) => ({ id: l.id, referenceKey: l.ref, free: Number(l.free), quality: Number(l.quality), expiresAt: l.expires_at?.getTime() ?? null })));
+  const allLots=[...lots.filter(l=>!isDrumReference(w,l.ref)).map(l=>({...l,ref:industrialB2bActive(w)?`${l.ref}::${l.district}`:l.ref,retailDistrict:l.retail?l.district:undefined})),...drums.filter(l=>Number(l.free)>=(l.ref.endsWith('|PK08')?1000:150)).map(l=>({...l,ref:`${l.ref}::${l.district}`}))];
+  const res = allocateB2B(orders.flatMap(o=>linesOf(o).map((l,i)=>({id:`${o.id}:${i}`,priority:o.priority!,referenceKey:industrialB2bActive(w)?`${l.referenceKey}::${districts.get(o.customer_id)}`:l.referenceKey,units:l.units,retailDistrict:o.channel==='HoReCa'?districts.get(o.customer_id):undefined,netPerUnit:netPerUnit(w,l.referenceKey),qMin:o.q_min===null?null:Number(o.q_min),dueAt:Math.max(at?.getTime()??0,(o.ship_deadline_at??o.due_at).getTime())}))),
+    allLots.map((l) => ({ id: l.id, referenceKey: l.ref, free: Number(l.free), quality: Number(l.quality), expiresAt: l.expires_at?.getTime() ?? null, retailDistrict: 'retailDistrict' in l ? l.retailDistrict : undefined })));
   for(const a of res.assignments){const [id,i]=a.orderId.split(':');await reserveLot(tx,{worldId:w.id,companyId,lotId:a.lotId,sourceType:B2B_RES,sourceId:`${id}#${epoch}#${i}`,quantity:a.quantity.toFixed(6)});}
   const covered: string[] = [];
   for (const o of orders) {
     const full=linesOf(o).every((l,i)=>(res.coverage[`${o.id}:${i}`]??0)>=l.units);
     const status = full ? 'covered' : 'accepted';
     if (full) covered.push(o.id);
-    await tx.query(`UPDATE com_b2b_orders SET status = $2, blocked_reason = $3, version = version + CASE WHEN status <> $2 THEN 1 ELSE 0 END WHERE id = $1`, [o.id, status, full ? DISPATCH_BLOCK : null]);
+    await tx.query(`UPDATE com_b2b_orders SET status = $2, blocked_reason = $3, version = version + CASE WHEN status <> $2 THEN 1 ELSE 0 END WHERE id = $1`, [o.id, status, full ? (await b2bAlphaActive(tx,w.id)?'Ordine coperto, in attesa di spedizione':DISPATCH_BLOCK) : null]);
   }
   return { covered };
 }
@@ -137,14 +137,13 @@ async function coverageOf(q: Queryable, companyId: string): Promise<Map<string, 
 /** M13: costo di trasporto a carico del compratore (tariffa minima del pallet equivalente) mostrato già in offerta. */
 function freightInfo(w: WorldV3522, o: { reference_key: string; units: number; district_id: string }) {
   if(isDrumReference(w,o.reference_key)) {
-    const f=freightQuote(w,{kind:'pallets',fromDistrict:o.district_id,toDistrict:o.district_id,palletEq:drumPallets(w,o.units),purpose:'sale'});
-    return {freightEur:f.ok?f.eur.toFixed(2):null,freightNote:f.ok?'Trasporto a carico cliente; fusti a rendere.':f.reason};
+    const f=freightQuote(w,{kind:'pallets',fromDistrict:o.district_id,toDistrict:o.district_id,palletEq:o.reference_key.endsWith('|PK08')?o.units:drumPallets(w,o.units),purpose:'sale'});
+    return {freightEur:f.ok?f.eur.toFixed(2):null,freightNote:f.ok?'Trasporto a carico cliente; contenitori a rendere.':f.reason};
   }
   const per = packFormat(w.reg, o.reference_key.split('|')[4]!)?.unita_pallet ?? 0;
   if (!per || o.units >= per) return { freightEur: null, freightNote: null as string | null };
   const f = freightQuote(w, { kind: 'pallets', fromDistrict: o.district_id, toDistrict: o.district_id, palletEq: 1, purpose: 'sale' });
-  const partial = Number(w.alpha?.partialPallet ?? 0) === 1;
-  return { freightEur: f.ok ? f.eur.toFixed(2) : null, freightNote: f.ok ? `${partial ? 'Sotto pallet: parte alla chiusura della finestra di 24 h anche se incompleto. ' : ''}Trasporto a carico del cliente, tariffa minima di 1 pallet equivalente: ${f.eur.toFixed(2)} €. Nessuna penale per il pallet incompleto.` : f.reason };
+  return { freightEur: f.ok ? f.eur.toFixed(2) : null, freightNote: f.ok ? `Trasporto a carico del cliente, tariffa minima di 1 pallet equivalente: ${f.eur.toFixed(2)} €. Nessuna attesa di aggregazione. Nessuna penale per il pallet incompleto.` : f.reason };
 }
 
 export async function b2bView(q: Queryable, worldId: string, companyId: string, now: Date) {
@@ -155,8 +154,31 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
   const planned = new Map((await many<{order_id:string;units:string}>(q,`SELECT (detail->>'productionOrderId')||':'||coalesce(detail->>'productionOrderLine','0') AS order_id,sum((detail->>'units')::numeric)::text AS units FROM ind_jobs
     WHERE world_id=$1 AND company_id=$2 AND kind='pack' AND status IN ('queued','running') AND detail ? 'productionOrderId' GROUP BY 1`,[worldId,companyId])).map(x=>[x.order_id,Number(x.units)]));
   const queue = await maybeOne<{ version: number }>(q, 'SELECT version FROM com_b2b_queue WHERE company_id = $1', [companyId]);
-  const stock = await many<{ ref: string; district: string; free: string }>(q, `SELECT l.attributes->>'reference' AS ref, s.district_id AS district, sum(l.quantity-l.reserved_quantity)::text AS free FROM inventory_lots l JOIN storage_locations sl ON sl.id=l.location_id JOIN ind_sites s ON s.id=sl.site_ref WHERE l.company_id=$1 AND s.status='active' AND sl.type<>'retail_center' AND l.status='available' AND l.attributes ? 'reference' AND l.quantity>l.reserved_quantity AND (l.expires_at IS NULL OR l.expires_at>$2) GROUP BY 1,2`,[companyId,now]);
+  const stock = await many<{ ref: string; district: string; free: string; retail:boolean }>(q, `SELECT l.attributes->>'reference' AS ref, coalesce(rc.district_id,s.district_id) AS district, (sl.type='retail_center') AS retail, sum(l.quantity-l.reserved_quantity)::text AS free FROM inventory_lots l JOIN storage_locations sl ON sl.id=l.location_id LEFT JOIN ind_sites s ON s.id=sl.site_ref LEFT JOIN com_retail_centers rc ON rc.location_id=sl.id AND rc.company_id=l.company_id AND rc.status='active' WHERE l.company_id=$1 AND ((sl.type<>'retail_center' AND s.status='active') OR rc.id IS NOT NULL) AND coalesce(l.attributes->>'blocked','false')='false' AND coalesce(l.attributes->>'wip','false')='false' AND l.status='available' AND l.attributes ? 'reference' AND l.quantity>l.reserved_quantity AND (l.expires_at IS NULL OR l.expires_at>$2) GROUP BY 1,2,3`,[companyId,now]);
+  const freeStock=(ref:string,district:string,channel:string)=>stock.filter(l=>l.ref===ref&&l.district===district&&(!l.retail||channel==='HoReCa')).reduce((n,l)=>n+Number(l.free),0);
   const drums = await drumLots(q,w,companyId,now);
+  // Actual free stock, per physical lot. Restricted to active industrial sites in the customer district.
+  const physical=await many<{id:string;district:string;location_type:string;product_code:string;category_code:string;cultivar_code:string|null;reference:string|null;free:string;total:string;quality:string;expires_at:Date|null;last_quality_at:Date;produced_at:Date;attributes:Record<string,unknown>}>(q,`SELECT l.id,coalesce(rc.district_id,si.district_id) AS district,sl.type AS location_type,l.product_code,l.category_code,l.cultivar_code,l.attributes->>'reference' AS reference,(l.quantity-l.reserved_quantity)::text AS free,l.quantity::text AS total,l.quality_score::text AS quality,l.expires_at,l.last_quality_at,l.produced_at,l.attributes
+    FROM inventory_lots l JOIN storage_locations sl ON sl.id=l.location_id LEFT JOIN ind_assets a ON a.id=sl.asset_ref LEFT JOIN ind_silo_tanks t ON t.location_id=sl.id LEFT JOIN ind_sites si ON si.id=coalesce(t.site_id,a.site_id,sl.site_ref) LEFT JOIN com_retail_centers rc ON rc.location_id=sl.id AND rc.company_id=l.company_id AND rc.status='active'
+    WHERE l.world_id=$1 AND l.company_id=$2 AND ((si.company_id=$2 AND si.status='active') OR rc.id IS NOT NULL) AND l.status='available' AND l.quantity>0 AND (l.expires_at IS NULL OR l.expires_at>$3)
+      AND coalesce(l.attributes->>'blocked','false')='false' AND coalesce(l.attributes->>'wip','false')='false'
+      AND (((sl.type='site_warehouse' OR (sl.type='retail_center' AND EXISTS (SELECT 1 FROM com_retail_centers c WHERE c.location_id=sl.id AND c.company_id=l.company_id AND c.world_id=l.world_id AND c.status='active'))) AND l.attributes ? 'reference') OR (sl.type='mensa_silo' AND t.status='mature' AND l.product_code='TABLE_OLIVES') OR (sl.type='inox_tank' AND l.product_code='OIL' AND l.category_code<>'lampante'))
+    ORDER BY (sl.type='retail_center'),l.expires_at NULLS LAST,l.produced_at,l.id`,[worldId,companyId,now]);
+  const sources:StockSource[]=physical.flatMap(l=>{
+    if(!l.cultivar_code)return [];
+    let ref:string|null=null;let pool:string;
+    if(l.location_type==='site_warehouse'||l.location_type==='retail_center'){if(!l.reference||isDrumReference(w,l.reference))return [];ref=l.reference;pool=productPool(ref);}
+    else if(l.product_code==='TABLE_OLIVES'){
+      if(!l.attributes.method||!l.attributes.product||l.attributes.blend)return [];
+      pool=productPool(`${l.cultivar_code}|${String(l.attributes.method)}|${String(l.attributes.product)}`);
+    }else if(l.attributes.blend||l.attributes.cls==='lampante')return [];else pool=productPool(`${l.cultivar_code}|IM|olio`);
+    const quality=l.product_code==='TABLE_OLIVES'&&['DO','SV','GR','CA','SS'].includes(String(l.attributes.method))?tableQualityNow(w.reg,String(l.attributes.method),Number(l.attributes.qSnapshot??l.quality),(now.getTime()-new Date(String(l.attributes.treatedAt??l.last_quality_at.toISOString())).getTime())/3600000):Number(l.quality);
+    return [{id:l.id,district:l.district,pool,reference:ref,net:Number(l.free),totalNet:Number(l.total),retailOnly:l.location_type==='retail_center',quality,expiresAt:l.expires_at?.getTime()??null}];
+  });
+  sources.push(...drums.map(l=>({id:l.id,district:l.district,pool:productPool(l.ref),reference:l.ref,net:Number(l.free)>=(l.ref.endsWith('|PK08')?1000:150)?netPerUnit(w,l.ref):0,totalNet:netPerUnit(w,l.ref),quality:Number(l.quality),expiresAt:l.expires_at?.getTime()??null})));
+  const demands=(o:(typeof rows)[number]):StockDemand[]=>linesOf(o).map((l,i)=>({id:`${o.id}:${i}`,district:o.district_id,pool:productPool(l.referenceKey),reference:l.referenceKey,netPerUnit:netPerUnit(w,l.referenceKey),requiredNet:l.units*netPerUnit(w,l.referenceKey),allowRetail:o.channel==='HoReCa',reservedNet:cov.get(`${o.id}:${i}`)??0,qMin:o.q_min===null?null:Number(o.q_min),deadline:Math.max(now.getTime(),o.status==='offered'?now.getTime():(o.ship_deadline_at??o.due_at).getTime())}));
+  const open=rows.filter(o=>['accepted','covered'].includes(o.status)).sort((a,b)=>(a.priority??0)-(b.priority??0));
+  const coverage=stockCoverage(sources,open.flatMap(demands),rows.filter(o=>o.status==='offered').map(demands));
   const legacy = w.alpha ?? {};
   const dto = (o: (typeof rows)[number]) => {
     const npu = netPerUnit(w, o.reference_key); const reservedUnits = Math.floor(((cov.get(`${o.id}:0`) ?? 0) + 1e-9) / npu);
@@ -165,14 +187,14 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     const previewShip = o.status==='offered' && Number(legacy.satisfaction??0)===1 ? promisedDeadline(now,timing?o.ready_from_at:null,timing?.shipH??Number(legacy.b2bShipDeadlineH??72)) : null;
     const shipDeadline = o.channel==='HoReCa' && o.ship_deadline_at && o.window_ends_at && o.window_ends_at>o.ship_deadline_at ? o.window_ends_at : o.ship_deadline_at;
     const delayH = (now.getTime() - (shipDeadline??o.due_at).getTime()) / 3_600_000;
-    const freeUnits = isDrumReference(w,o.reference_key) ? drums.filter(l=>l.ref===o.reference_key&&l.district===o.district_id&&Number(l.free)>=150&&(o.q_min===null||Number(l.quality)>=Number(o.q_min))).length : Math.floor((Number(stock.find(l=>l.ref===o.reference_key&&l.district===o.district_id)?.free??0)+1e-9)/npu);
+    const freeUnits = isDrumReference(w,o.reference_key) ? drums.filter(l=>l.ref===o.reference_key&&l.district===o.district_id&&Number(l.free)>=(l.ref.endsWith('|PK08')?1000:150)&&(o.q_min===null||Number(l.quality)>=Number(o.q_min))).length : Math.floor((freeStock(o.reference_key,o.district_id,o.channel)+1e-9)/npu);
     const otherCommittedUnits=rows.filter(x=>x.id!==o.id&&x.reference_key===o.reference_key&&x.district_id===o.district_id&&['accepted','covered'].includes(x.status)).reduce((sum,x)=>sum+Math.max(0,x.units-Math.floor(((cov.get(`${x.id}:0`)??0)+1e-9)/npu)),0);
     const plannedUnits=planned.get(`${o.id}:0`)??0;const gap=productionGap(o.units,reservedUnits,plannedUnits);
-    const lineViews=linesOf(o).map((l,i)=>{const n=netPerUnit(w,l.referenceKey);const reserved=Math.floor(((cov.get(`${o.id}:${i}`)??0)+1e-9)/n);const free=isDrumReference(w,l.referenceKey)?drums.filter(x=>x.ref===l.referenceKey&&x.district===o.district_id&&Number(x.free)>=150).length:Math.floor((Number(stock.find(x=>x.ref===l.referenceKey&&x.district===o.district_id)?.free??0)+1e-9)/n);return {...l,reservedUnits:reserved,freeUnits:free,plannedUnits:planned.get(`${o.id}:${i}`)??0};});
+    const lineViews=linesOf(o).map((l,i)=>{const n=netPerUnit(w,l.referenceKey);const reserved=Math.floor(((cov.get(`${o.id}:${i}`)??0)+1e-9)/n);const free=isDrumReference(w,l.referenceKey)?drums.filter(x=>x.ref===l.referenceKey&&x.district===o.district_id&&Number(x.free)>=n).length:Math.floor((freeStock(l.referenceKey,o.district_id,o.channel)+1e-9)/n);return {...l,reservedUnits:reserved,freeUnits:free,plannedUnits:planned.get(`${o.id}:${i}`)??0,netUnit:lineProduct(l.referenceKey)==='oil'?'L':'kg',stock:coverage.get(`${o.id}:${i}`)??null};});
     const multi=lineViews.length>1;
     return { lines:lineViews, id: o.id, status: o.status, priority: o.priority, customerType: o.customer_type, district: o.district_id, channel: o.channel, referenceKey: o.reference_key, units: multi?lineViews.reduce((s,l)=>s+l.units,0):o.units, reservedUnits:multi?lineViews.reduce((s,l)=>s+l.reservedUnits,0):reservedUnits, plannedUnits:multi?lineViews.reduce((s,l)=>s+l.plannedUnits,0):plannedUnits, unplannedUnits:multi?lineViews.reduce((s,l)=>s+Math.max(0,l.units-l.reservedUnits-l.plannedUnits),0):gap.unplanned,
       unitPriceEur: o.unit_price_eur, valueEur: orderValue(o).toFixed(2), qMin: o.q_min === null ? null : Number(o.q_min), offeredAt: o.offered_at.toISOString(), dueAt: (o.status==='offered'?offerExpires:shipDeadline??o.due_at).toISOString(), offerExpiresAt: offerExpires.toISOString(), offerRemainingH: Math.max(0,(offerExpires.getTime()-now.getTime())/3600000), shipDeadlineAt: shipDeadline?.toISOString()??null, previewShipDeadlineAt: previewShip?.toISOString()??null, readyFromAt: o.ready_from_at?.toISOString()??null, shipH: timing?.shipH??Number(legacy.b2bShipDeadlineH??72), graceH: timing?.graceH??Number(legacy.b2bFailureAfterH??48), failAt: o.fail_at?.toISOString()??null, freeUnits:multi?lineViews.reduce((s,l)=>s+l.freeUnits,0):freeUnits, otherCommittedUnits:multi?0:otherCommittedUnits, timingVersion:o.timing_version,
-      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? (timing ? spotLateRate(delayH) : o.ship_deadline_at ? penaltyRateFor(w.reg, delayH) : b2bPenaltyFraction(w.reg,delayH)) : 0, blockedReason: o.blocked_reason, version: o.version, aggregationStatus: o.aggregation_status, windowEndsAt: o.window_ends_at?.toISOString() ?? null, ...(multi?{freightEur:null,freightNote:`Ordine multiprodotto · ${basketPallets(w,linesOf(o))} pallet equivalenti (trasporto a carico cliente)`}:freightInfo(w,o)) };
+      penaltyFractionNow: ['accepted', 'covered'].includes(o.status) ? (timing ? spotLateRate(delayH) : o.ship_deadline_at ? penaltyRateFor(w.reg, delayH) : b2bPenaltyFraction(w.reg,delayH)) : 0, blockedReason: o.blocked_reason==='In attesa di aggregazione pallet'?'Ordine coperto, verifica spedizione':o.blocked_reason, version: o.version, aggregationStatus: null, windowEndsAt: null, ...(multi?{freightEur:null,freightNote:`Ordine multiprodotto · ${basketPallets(w,linesOf(o))} pallet equivalenti (trasporto a carico cliente)`}:freightInfo(w,o)) };
   };
   return {
     offers: rows.filter((o) => o.status === 'offered' && o.due_at>now).map(dto),
@@ -183,15 +205,16 @@ export async function b2bView(q: Queryable, worldId: string, companyId: string, 
     blocks: await (async () => { const alpha = await b2bAlphaActive(q, worldId); return { offers: alpha ? [] : [COMMERCIAL_BLOCKS.orders], dispatch: alpha ? { ...COMMERCIAL_BLOCKS.freight, message: 'Partenza automatica solo verso clienti dello stesso distretto della merce (sperimentale alpha); arrivo non calcolabile senza P0-09' } : { ...COMMERCIAL_BLOCKS.freight, message: DISPATCH_BLOCK } }; })(),
     aggregation: { windowH: w.reg.param<number>('commercial.b2b_aggregation_min_window_h') },
     receivables: await receivablesView(q, companyId),
-    rules: [...(industrialB2bActive(w)?['Minimo distributori/grossisti: 50 fusti interi da 150 kg; HoReCa: 250 € di merce.']:[]), 'Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
-      'Partenza automatica solo a ordine integralmente coperto. Produzione autorizzabile manualmente per HoReCa e distribuzione confezionata abilitata; per i fusti usa il travaso. I lavori in coda non sono merce riservata.', 'Per nuove offerte Alpha: la disponibilità programmata dal catalogo resta fissata; il termine di spedizione è la data più tarda fra accettazione e disponibilità, più il tempo del canale.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
+    rules: [...(industrialB2bActive(w)?['IBC olio da 1.000 L singoli. Minimo olive sfuse: 50 fusti interi da 150 kg; HoReCa: 250 € di merce.']:[]), 'Accettazione o rifiuto manuali; il rifiuto non ha penalità. L’accettazione crea un obbligo.', 'Il sistema riserva l’output all’ordine compatibile di priorità più alta; gli incompatibili si saltano; il riordino rialloca le riserve non spedite.',
+      'HoReCa: se il magazzino non basta, le confezioni libere del negozio attivo nello stesso distretto coprono la commessa.','Partenza automatica solo a ordine integralmente coperto. Produzione autorizzabile manualmente per HoReCa e distribuzione confezionata abilitata; per i fusti usa il travaso. I lavori in coda non sono merce riservata.', 'Per nuove offerte Alpha: la disponibilità programmata dal catalogo resta fissata; il termine di spedizione è la data più tarda fra accettazione e disponibilità, più il tempo del canale.', 'Ritardi: scaglione più alto raggiunto, non sommato; il fallimento sostituisce gli scaglioni.'],
   };
 }
 
 async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; orderId: string; decision: 'accept' | 'reject'; idempotencyKey: string; now: Date }) {
   return withTx(pool, async (tx) => {
     const w = await loadWorldV3522(tx, i.worldId);
-    if(industrialB2bActive(w)){await lockNpcLiquidationCompany(tx,w.id,i.companyId);await lockOwnCash(tx,i.companyId);}
+    if(industrialB2bActive(w)) await lockNpcLiquidationCompany(tx,w.id,i.companyId);
+    await lockOwnCash(tx,i.companyId);
     const qrow = await lockQueue(tx, i.companyId);
     const o = await maybeOne<OrderRow>(tx, `SELECT ${ORDER_COLS} FROM com_b2b_orders WHERE id = $1 AND world_id = $2 FOR UPDATE`, [i.orderId, i.worldId]);
     if (!o || o.company_id !== i.companyId) throw new DomainError('NOT_FOUND', 'Offerta inesistente');
@@ -211,9 +234,8 @@ async function decide(pool: pg.Pool, i: { worldId: string; companyId: string; or
       const next = await one<{ p: number }>(tx, `SELECT coalesce(max(priority), 0) + 1 AS p FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`, [i.companyId]);
       await tx.query(`UPDATE com_b2b_orders SET status = 'accepted', priority = $2, decided_at = $3, decision_key = $4, version = version + 1 WHERE id = $1`, [o.id, next.p, i.now, i.idempotencyKey]);
       await tx.query('UPDATE com_b2b_queue SET version = $2 WHERE company_id = $1', [i.companyId, qrow.version + 1]);
-      await joinAggregation(tx, w, o.id, i.now); // P0-16: finestra di 24 h per gli ordini HoReCa sotto pallet
       await setShipDeadline(tx, w, o.id, i.now); // M12-B07-B N10: scadenza di spedizione HoReCa (accettazione + 72 h)
-      await reallocateB2B(tx, w, i.companyId);
+      await reallocateB2B(tx, w, i.companyId,i.now);
       await b2bLocalDispatch(tx, w, i.companyId, i.now); // M12-B04 sperimentale (alpha): partenza nel distretto
     } else {
       await tx.query(`UPDATE com_b2b_orders SET status = 'rejected', decided_at = $2, decision_key = $3, version = version + 1 WHERE id = $1`, [o.id, i.now, i.idempotencyKey]);
@@ -246,8 +268,8 @@ export async function reorderB2BQueue(pool: pg.Pool, i: { worldId: string; compa
 
 /** Aggancio: nuovo output confezionato → riserva alle commesse aperte (anche offline, dentro l'evento di produzione). */
 export async function onPackagedOutput(tx: Tx, w: WorldV3522, companyId: string, at?: Date): Promise<void> {
-  if (await maybeOne(tx, `SELECT 1 FROM com_b2b_orders WHERE company_id = $1 AND status = 'accepted'`, [companyId])) {
-    await reallocateB2B(tx, w, companyId);
+  if (await maybeOne(tx, `SELECT 1 FROM com_b2b_orders WHERE company_id = $1 AND status IN ('accepted','covered')`, [companyId])) {
+    await reallocateB2B(tx, w, companyId,at);
     if (at) await b2bLocalDispatch(tx, w, companyId, at); // M12-B04 sperimentale (alpha)
   }
 }
@@ -274,9 +296,9 @@ export async function retailView(q: Queryable, worldId: string, companyId: strin
     sites: out,
     centers,
     sales: await retailSalesState(q, w, worldId, centers),
-    rules: ['Edificio opzionale condiviso fisico/e-commerce; uno per sede; stock e throughput dal registro.', `Costruzione in ${w.reg.param<number>('commercial.retail.build_real_h')} ore reali senza SAL: liquidità prenotata all’avvio, pagamento unico e attivazione al completamento.`,
-      'Su complesso in affitto: contratto attivo e non disdetto; ammortamento entro la durata residua; alla cessazione il residuo va a minusvalenza (5950), nessun rimborso.',
-      'Trasferimento manuale e fisico dal magazzino della stessa sede; nessun rifornimento automatico; nessun prelievo per il B2B.',
+    rules: ['Negozio indipendente dallo stabilimento, condiviso fisico/e-commerce; stock e throughput dal registro.', `Costruzione in ${w.reg.param<number>('commercial.retail.build_real_h')} ore reali senza SAL: liquidità prenotata all’avvio, pagamento unico e attivazione al completamento.`,
+      'Proprietà del negozio indipendente dalla locazione dello stabilimento; il distretto rimane quello originario. Ampliamento separato per differenza di investimento.',
+      'Trasferimento manuale da magazzini attivi del distretto; nessun rifornimento automatico. HoReCa può usare lo stock libero del negozio.',
       'Vendita al tick: ricavo e costo del venduto al tick, incasso immediato su 1110; il click trasferisce in liquidità senza secondo ricavo.'],
   };
 }

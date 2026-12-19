@@ -56,7 +56,7 @@ describe('M04-S05 crivellatura, maturazione, campagne, secondarie', () => {
     expect([n(co.outKg), n(co.oilL)]).toEqual([1000, 20]);
     const pt = secondaryChain(reg, clock, [{ family: 'DN', level: 1 }, { family: 'PT', level: 1 }], 1000);
     expect(n(pt.oilL)).toBeCloseTo(82, 9);
-    expect(n(pt.outKg)).toBeCloseTo(820 * 0.96 + 82 * 0.916, 9);
+    expect(n(pt.outKg)).toBeCloseTo(Math.floor(820 * 0.96 + 82 * 0.916), 9);
   });
 });
 

@@ -15,7 +15,7 @@ const utc = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT',
 const msgOf = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 const round = (n: number, d: number) => Number(n.toFixed(d));
 const seg = (path: string, i: number) => path.split('/').filter(Boolean)[i] ?? '';
-const FAMILY: Record<string, string> = { FR: 'Frantoio', CR: 'Crivellatrice', SC: 'Snocciolatrice', DN: 'Denocciolatrice', AF: 'Affettatrice', RI: 'Riempitrice', CO: 'Condimento', PT: 'Patè', IM: 'Imbottigliatrice', CF: 'Confezionatrice', ST: 'Sterilizzatore' };
+const FAMILY: Record<string, string> = { FR: 'Frantoio', CR: 'Crivellatrice', SC: 'Schiacciatrice', DN: 'Denocciolatrice', AF: 'Affettatrice', RI: 'Riempitrice', CO: 'Condimento', PT: 'Patè', IM: 'Imbottigliatrice', CF: 'Confezionatrice', ST: 'Sterilizzatore' };
 const STATUS: Record<string, string> = { active: 'Operativo', installing: 'In installazione', upgrading: 'In upgrade', end_of_life: 'Fine vita', retired: 'Dismesso' };
 const assetName = (a: { kind: string; family: string | null; level: number }) => (a.kind === 'machine' ? `${FAMILY[a.family!] ?? a.family} ${a.family}${a.level}` : a.kind === 'inox' ? `Serbatoio inox L${a.level}` : `Blocco silos L${a.level}`);
 
@@ -36,13 +36,11 @@ export function PalletBomPanel({ siteId, formatId, netQty }: { siteId: string; f
       {b?.bom ? <>
         <DataTable caption="Distinta base (quantità reali)" rows={[
           { k: 'Confezioni', q: `${b.bom.units} × ${fmt(b.bom.netPerUnit, 2)} netti`, v: b.bom.materials.packEur },
-          { k: 'Cartoni', q: String(b.bom.cartons), v: b.bom.materials.cartonEur },
-          { k: 'Pallet', q: `${b.bom.pallets} (${b.bom.fullPallets} completi${b.bom.partialUnits ? `, residuo ${b.bom.partialUnits} pz` : ''})`, v: b.bom.materials.palletEur },
           { k: 'Totale materiali', q: `${b.bom.materials.perNetEur.replace('.', ',')} € per unità netta`, v: b.bom.materials.totalEur },
         ]} rowId={(r) => r.k} columns={[{ key: 'k', header: 'Voce', render: (r) => r.k }, { key: 'q', header: 'Quantità', render: (r) => r.q }, { key: 'v', header: 'Prezzo base', align: 'right', render: (r) => <Money value={r.v} /> }]} />
-        <p className="oe-meta">Posti pallet: {b.bom.finishedPlaces} per i finiti; packaging vuoto {b.bom.emptyPackPlaces.total} (confezioni {b.bom.emptyPackPlaces.pack}, cartoni {b.bom.emptyPackPlaces.cartons}, pallet {b.bom.emptyPackPlaces.pallets}).</p>
+        <p className="oe-meta">Pallet equivalenti: {b.bom.finishedPlaces} per i finiti, senza acquisto; packaging vuoto {b.bom.emptyPackPlaces.total} posti.</p>
         {b.historicalCost ? (b.historicalCost.complete ? <p>Costo storico effettivo dalle scorte (FIFO): <Money value={b.historicalCost.totalEur} /></p>
-          : <LockedAction label="Costo storico effettivo" kind="resource" reason={`Scorte di packaging insufficienti: mancano ${Object.entries(b.historicalCost.bySku).filter(([, v]) => v.shortUnits > 0).map(([k, v]) => `${k === 'carton' ? 'cartoni' : k === 'pallet' ? 'pallet' : k} ${v.shortUnits}`).join(', ')} (OE-068)`} />) : null}
+          : <LockedAction label="Costo storico effettivo" kind="resource" reason={`Scorte di packaging insufficienti: mancano ${Object.entries(b.historicalCost.bySku).filter(([, v]) => v.shortUnits > 0).map(([k, v]) => `${k} ${v.shortUnits}`).join(', ')} (OE-068)`} />) : null}
         {b.weight ? <p className="oe-meta" title="N5: per le olive il netto è il peso sgocciolato; il liquido di governo non è modellato">Peso convenzionale (senza liquido di governo): contenuto {fmt(b.weight.contentKg, 1)} kg · tare {fmt(b.weight.tareKg, 1)} kg · lordo {fmt(b.weight.grossKg, 1)} kg (tare approvate, P0-18).</p> : null}
         {b.notes?.map((n) => <p key={n} className="oe-meta">{n}</p>)}
       </> : null}

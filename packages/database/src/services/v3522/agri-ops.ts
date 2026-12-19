@@ -1,3 +1,4 @@
+import { plotDisease } from './agri-care';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
@@ -190,8 +191,8 @@ export async function treatmentQuote(tx: Tx, worldId: string, companyId: string,
   const passes = finishPlan(c, items, rb, pb);
   return quoteOf(tx, w, 'treatment', req.districtId, c.season, req.mode, companyId, passes, [
     'Pioggia e irrigazione non sospendono i lavori (Master §4).',
-    ...(passes.some((p) => p.kind === 'phytosanitary') ? ['Patologie non ancora attive (rischio regionale, suscettibilità e incubazione non definiti): il trattamento registra la protezione ma non modifica la resa.'] : []),
-    ...(passes.some((p) => p.kind === 'tillage') ? ['Trinciatura: nessun effetto biologico modellato nelle formule del Master; costo e lock applicati.'] : []),
+    ...(passes.some((p) => p.kind === 'phytosanitary') ? ['Protezione preventiva temporanea contro le patologie compatibili: FT01 fungine, FT02/FT03 mosca. Non recupera danni già avvenuti.'] : []),
+    ...(passes.some((p) => p.kind === 'tillage') ? ['Trinciatura: riduce la competizione idrica fino al 12%, con effetto decrescente per 42 ore di gioco.'] : []),
   ]);
 }
 
@@ -284,7 +285,7 @@ export async function cropNow(q: Queryable, w: WorldV3522, plotId: string, seaso
   if (!s || Number(s.wf_demand) <= 0 || Number(s.ws_demand) <= 0) return null;
   const st = await one<{ health: string; fertility: string; reserves: string; last_pruning_season: number | null; last_pruning_type: PruningIntensity | null; renewed_season_no: number | null; renewal_age: number | null }>(q,
     'SELECT health::text, fertility::text, reserves::text, last_pruning_season, last_pruning_type, renewed_season_no, renewal_age FROM agri_plot_state WHERE plot_id = $1', [plotId]);
-  const clim = await one<{ heat: string }>(q, 'SELECT heat::text FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [w.id, seasonNo, p.district_id]);
+  const clim = await one<{ heat: string; rain_slots: string[] }>(q, 'SELECT heat::text, rain_slots::text[] FROM world_climate WHERE world_id = $1 AND season_no = $2 AND district_id = $3', [w.id, seasonNo, p.district_id]);
   const reg = w.reg; const pl = plants(reg, p);
   const apps = await many<{ sku: string; kg: string; timing: string }>(q, 'SELECT sku, kg::text, timing::text FROM agri_nutrient_applications WHERE plot_id = $1 AND season_no = $2', [plotId, seasonNo]);
   const n = (['CO01', 'CO02', 'CO03', 'CO04'] as const).map((sku) => nutrientCoverage(reg, sku, apps.filter((a) => a.sku === sku).map((a) => ({ kg: Number(a.kg), timing: Number(a.timing) })),
@@ -292,13 +293,14 @@ export async function cropNow(q: Queryable, w: WorldV3522, plotId: string, seaso
   const age = plotAge(p.purchase_age, p.acquired_season_no, seasonNo, { seasonNo: st.renewed_season_no, age: st.renewal_age });
   const pot = potentialKg(reg, { cultivar: p.cultivar, tech: p.tech, ha: p.ha, age }).toNumber();
   const since = st.last_pruning_season === null ? seasonNo - p.acquired_season_no + 2 : seasonNo - st.last_pruning_season;
+  const care = await plotDisease(q,w,plotId,p.cultivar,seasonNo,s.slot_done,clim.rain_slots.map(Number));
   const input = { cultivar: p.cultivar, tech: p.tech, potentialKg: pot, n, wf: Number(s.wf_actual) / Number(s.wf_demand), ws: Number(s.ws_actual) / Number(s.ws_demand),
-    heat: Number(clim.heat), disease: 0, hStart: Number(s.h_start), h: Number(st.health), f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
+    heat: Number(clim.heat), disease: care.damage, hStart: Number(s.h_start), h: Number(st.health), f: Number(st.fertility), r: Number(st.reserves), pruningFactor: pruningFactor(reg, since, st.last_pruning_type) };
   const model = cropModel(reg, input);
   // rinnovo nell'annata: le piante rimosse non producono altro, nessun frutto delle nuove piante nella stessa annata (Master §3)
   const renewedNow = st.renewed_season_no === seasonNo;
   const crop = renewedNow ? { ...model, yieldKg: Number(s.harvested_kg) } : model;
-  return { input, crop, harvestedKg: Number(s.harvested_kg), harvestableKg: Math.max(0, crop.yieldKg - Number(s.harvested_kg)), plants: pl, potentialKg: pot, renewedNow };
+  return { input, crop, care, harvestedKg: Number(s.harvested_kg), harvestableKg: Math.max(0, crop.yieldKg - Number(s.harvested_kg)), plants: pl, potentialKg: pot, renewedNow };
 }
 
 export async function harvestQuote(tx: Tx, worldId: string, companyId: string, req: HarvestRequest, now: Date): Promise<OperationQuote> {
@@ -595,6 +597,18 @@ export async function completePass(tx: Tx, passId: string, at: Date): Promise<vo
   }
 }
 
+/** Actual direct agronomic expenditure already posted to the P&L, net of any earlier
+ * reclassification. No cash charge: harvest converts the attributable share into stock. */
+async function cultivationCostRemaining(tx:Tx,p:{company_id:string;plot_id:string;season_no:number}){
+  const r=await one<{total:string;allocated:string}>(tx,`SELECT
+    (SELECT coalesce(sum(l.debit-l.credit),0)::text FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id JOIN accounts a ON a.id=l.account_id
+      WHERE e.company_id=$1 AND a.code=$4 AND ((e.posting_key='water' AND e.event_id LIKE $5)
+        OR (e.posting_key IN ('materials','work') AND e.event_id IN (SELECT 'agri-pass:'||id::text FROM agri_passes WHERE company_id=$1 AND plot_id=$2 AND season_no=$3 AND kind<>'harvest')))) AS total,
+    (SELECT coalesce(sum(coalesce((detail->>'cultivationCapitalizedEur')::numeric,0)),0)::text FROM agri_passes WHERE company_id=$1 AND plot_id=$2 AND season_no=$3 AND kind='harvest') AS allocated`,
+    [p.company_id,p.plot_id,p.season_no,DIRECT_COST_ACCOUNT,`agri-water:${p.plot_id}:${p.season_no}:%`]);
+  return D(r.total).minus(r.allocated).gt(0)?D(r.total).minus(r.allocated):D(0);
+}
+
 /** Tick di raccolta: output progressivo (ultimo intervallo parziale), classificato e capitalizzato per tranche; mai biomassa futura. */
 export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<void> {
   const p = await lockPass(tx, passId);
@@ -614,6 +628,7 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
   const take = Math.floor(Math.max(0, Math.min(delta, cr?.harvestableKg ?? 0)));
   const costPerKg = D(p.cost_eur).div(target);
   let capitalized = D((p.detail.capitalizedEur as string | undefined) ?? 0);
+  let cultivationAllocated=D((p.detail.cultivationCapitalizedEur as string|undefined)??0);
   if (take > 1e-6 && cr) {
     const plot = await one<{ cultivar: string; district_id: string; tech: string }>(tx, 'SELECT cultivar, district_id, tech FROM agri_plots WHERE id = $1', [p.plot_id]);
     const split = classifyHarvest(w.reg, { kg: take, cultivar: plot.cultivar, weightG: cr.crop.weightG, h: cr.input.h, ws: cr.input.ws, methodPenaltyQ: Number(p.detail.qTablePenalty), destination: p.detail.destination as 'table' | 'oil' });
@@ -632,13 +647,17 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
     const dmg = w.reg.param<number[]>('agriculture.harvest.fresh_damage_multiplier')[mIx]!;
     const decay = w.reg.param<number>('agriculture.harvest.fresh_decay_real_h') * dmg;
     const conformKg = split.tableLarge + split.tableMedium + split.tableSmall + split.oil;
+    await lockOwnCash(tx,p.company_id);
+    const remainingCultivation=await cultivationCostRemaining(tx,p);
+    const cultivationEur=conformKg>0?remainingCultivation.times(take).div(Math.max(take,cr.harvestableKg)).toDecimalPlaces(2):D(0);
+    const stockCost=trancheCost.plus(cultivationEur);
     const classes: Array<[string, number, number | null]> = [['table_large', split.tableLarge, split.qTable], ['table_medium', split.tableMedium, split.qTable], ['table_small', split.tableSmall, split.qTable], ['oil', split.oil, split.qOil]];
     const ev = `agri-harvest:${p.id}:${at.toISOString()}`;
     // M12-B02: l'ultima classe prende il resto, così la somma dei valori dei lotti è esattamente il costo registrato in 1200
     const live = classes.filter(([, kg]) => kg > 1e-6); let allocated = D(0);
     for (const [cat, kg, q] of live) {
       const last = cat === live[live.length - 1]![0];
-      const value = conformKg > 0 ? (last ? trancheCost.minus(allocated) : trancheCost.times(kg).div(conformKg).toDecimalPlaces(4)) : D(0);
+      const value = conformKg > 0 ? (last ? stockCost.minus(allocated) : stockCost.times(kg).div(conformKg).toDecimalPlaces(4)) : D(0);
       allocated = allocated.plus(value);
       const lot = await one<{ id: string }>(tx,
         `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, attributes)
@@ -656,6 +675,10 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
         lines: [{ accountCode: INVENTORY_ACCOUNT, debit: toMoneyString(trancheCost) }, { accountCode: ACCOUNT.CASH, credit: toMoneyString(trancheCost) }] });
       capitalized = capitalized.plus(trancheCost);
     }
+    if(cultivationEur.gt(0)){
+      await postEntry(tx,{companyId:p.company_id,eventId:ev,postingKey:'cultivation',effectiveAt:at,description:`Costi di coltivazione allocati alla raccolta (${take} kg)`,lines:[{accountCode:INVENTORY_ACCOUNT,debit:toMoneyString(cultivationEur)},{accountCode:DIRECT_COST_ACCOUNT,credit:toMoneyString(cultivationEur)}]});
+      cultivationAllocated=cultivationAllocated.plus(cultivationEur);
+    }
     // M12-B02 (DEC-249): scarto di cernita nel registro quantitativo a valore zero (il costo di raccolta resta sui kg conformi);
     // solo se l'intera tranche è non conforme il costo capitalizzato è una perdita (DEC-248: merce non recuperabile, 5800).
     const rejectKg = take - conformKg;
@@ -672,11 +695,11 @@ export async function harvestTick(tx: Tx, passId: string, at: Date): Promise<voi
     }
     await tx.query(`INSERT INTO agri_harvest_tranches(pass_ref, plot_id, season_no, at, kg, table_large, table_medium, table_small, oil, reject, q_table, q_oil, weight_g, cost_eur)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, [p.id, p.plot_id, p.season_no, at, take.toFixed(6), split.tableLarge.toFixed(6), split.tableMedium.toFixed(6), split.tableSmall.toFixed(6),
-      split.oil.toFixed(6), (take - conformKg).toFixed(6), split.qTable?.toFixed(4) ?? null, split.qOil.toFixed(4), cr.crop.weightG.toFixed(4), trancheCost.toFixed(2)]);
+      split.oil.toFixed(6), (take - conformKg).toFixed(6), split.qTable?.toFixed(4) ?? null, split.qOil.toFixed(4), cr.crop.weightG.toFixed(4), stockCost.toFixed(2)]);
     await tx.query('UPDATE agri_plot_seasons SET harvested_kg = harvested_kg + $3 WHERE plot_id = $1 AND season_no = $2', [p.plot_id, p.season_no, take.toFixed(6)]);
   }
   const harvested = Number((p.detail.harvestedKg as number | undefined) ?? 0) + take;
-  await tx.query(`UPDATE agri_passes SET detail = detail || $2::jsonb WHERE id = $1`, [p.id, JSON.stringify({ plannedOutKg: planned, harvestedKg: harvested, capitalizedEur: capitalized.toFixed(2) })]);
+  await tx.query(`UPDATE agri_passes SET detail = detail || $2::jsonb WHERE id = $1`, [p.id, JSON.stringify({ plannedOutKg: planned, harvestedKg: harvested, capitalizedEur: capitalized.toFixed(2),cultivationCapitalizedEur:cultivationAllocated.toFixed(2) })]);
 }
 
 export { ensureSeasonRow };

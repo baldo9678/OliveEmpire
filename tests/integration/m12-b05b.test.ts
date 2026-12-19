@@ -158,27 +158,20 @@ describe('M12-B05-B — sandbox b05_v1', () => {
     expect(offers.length).toBeGreaterThan(0);
     for (const o of offers) expect((await post(C, `/api/v1/commercial/b2b/offers/${o.id}/accept`, {})).statusCode).toBe(201);
     const groups = await many<{ g: string; n: string }>(pool, `SELECT aggregation_group AS g, count(DISTINCT reference_key)::text AS n FROM com_b2b_orders WHERE company_id = $1 AND sub_pallet GROUP BY 1`, [C.companyId]);
-    expect(groups.every((g) => g.g.startsWith('misto:olio'))).toBe(true);
-    await goTo(nowH + 24.2);
+    expect(groups).toEqual([]);
+    await goTo(nowH + 0.2);
     const st = await many<{ status: string; reference_key: string; units: number }>(pool, `SELECT status, reference_key, units FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
     const pe = st.reduce((a, o) => a + o.units / (o.reference_key.endsWith('PK06') ? 600 : 160), 0);
     console.log('[b05b] campagne', campaigns, 'clienti', clients, 'crm', JSON.stringify(by), 'ordini', st.length, 'pallet eq', pe.toFixed(2), 'stati', [...new Set(st.map((x) => x.status))].join(','));
-    if (pe >= 1) {
-      // M12-B06: estrazioni dipendenti dall'id casuale dell'azienda; si verificano i gruppi effettivamente chiusi a «pallet pronto»
-      const agg = await many<{ status: string; aggregation_status: string | null }>(pool, `SELECT status, aggregation_status FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
-      // arrivo dopo 2 minuti reali (prima fascia): ciò che è partito è consegnato; un gruppo pronto può restare in attesa se la scorta
-      // non copre tutte le commesse estratte (volume dipendente dall'id casuale dell'azienda: M12-B08, prima falliva a intermittenza)
-      const ready = agg.filter((x) => x.aggregation_status === 'pallet_ready');
-      expect(ready.every((x) => ['delivered', 'accepted', 'covered'].includes(x.status))).toBe(true);
-      expect(ready.some((x) => x.status === 'delivered')).toBe(true);
-      // nessuna partenza sotto pallet (M12-B07-B: esclusi gli ordini da pallet intero, senza aggregazione, estratti a seconda dell'id casuale)
-      expect(agg.filter((x) => x.aggregation_status !== null && x.aggregation_status !== 'pallet_ready').every((x) => ['accepted', 'covered'].includes(x.status))).toBe(true);
-      const xp = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_b2b_orders WHERE id = ANY($1::uuid[]) AND delivered_at IS NOT NULL AND delivered_at > dispatched_at`, [offers.map((o) => o.id)]);
-      expect(Number(xp.n)).toBe(agg.filter((x) => x.status === 'delivered').length); expect(Number(xp.n)).toBeGreaterThan(0);
-      const due = (await one<{ d: Date }>(pool, 'SELECT max(due_at) AS d FROM com_receivables WHERE company_id = $1', [C.companyId])).d;
-      await goTo((due.getTime() - epoch.getTime()) / H + 0.5);
-      expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_receivables WHERE company_id = $1 AND status <> 'collected'`, [C.companyId])).n).toBe('0');
-    } else expect(st.every((x) => x.status === 'accepted' || x.status === 'covered')).toBe(true);
+    const agg = await many<{ status: string; aggregation_status: string | null }>(pool, `SELECT status, aggregation_status FROM com_b2b_orders WHERE id = ANY($1::uuid[])`, [offers.map((o) => o.id)]);
+    expect(agg.every(x=>x.aggregation_status===null)).toBe(true);
+    expect(agg.every(x=>['delivered','accepted','covered'].includes(x.status))).toBe(true);
+    expect(agg.some(x=>x.status==='delivered')).toBe(true);
+    const xp = await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_b2b_orders WHERE id = ANY($1::uuid[]) AND delivered_at IS NOT NULL AND delivered_at > dispatched_at`, [offers.map((o) => o.id)]);
+    expect(Number(xp.n)).toBe(agg.filter(x=>x.status==='delivered').length);
+    const due = (await one<{ d: Date }>(pool, 'SELECT max(due_at) AS d FROM com_receivables WHERE company_id = $1', [C.companyId])).d;
+    await goTo((due.getTime() - epoch.getTime()) / H + 0.5);
+    expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM com_receivables WHERE company_id = $1 AND status <> 'collected'`, [C.companyId])).n).toBe('0');
     expect(await recon(C)).toEqual([]);
   });
   it('DEC-257 e P0-09 diagonale: il distributore compra confezionati P2P nello stesso distretto (prima fascia) e li rivende ai propri privati', async () => {

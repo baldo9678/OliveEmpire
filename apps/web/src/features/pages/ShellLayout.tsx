@@ -1,3 +1,4 @@
+import {QuickAccess} from './QuickAccess';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ROOTS, PROFILE, menuPresentation, QUICK_ROOT_IDS, ancestry, menuRootFor, pathOf, screenById, screenForPath, isScreenId, type NavScreen } from '../../routes/navigation';
 import { useRouter } from '../../routes/router';
@@ -90,7 +91,7 @@ export function ShellLayout({ children, overlay }: { children: (s: { summary: Sh
 
   return (
     <ServerClockContext.Provider value={clock}>
-      <AppShell header={header} sidebar={<Sidebar items={primary} activeId={activeId} secondary={[profile]} />} bottomNav={bottomNav}
+      <AppShell header={<>{header}<QuickAccess/></>} sidebar={<Sidebar items={primary} activeId={activeId} secondary={[profile]} />} bottomNav={bottomNav}
         overlay={<>
           {overlay}
           <MobileDrawer open={moreOpen} onClose={() => setMoreOpen(false)} title="Tutte le sezioni" returnFocusRef={moreBtn}>

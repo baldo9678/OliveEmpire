@@ -34,7 +34,7 @@ import { decayedQuality } from './agri-planning';
 import { consumeSupply, supplyPrice, supplyState } from './alpha-npc-supply';
 import { inventoryOutflowCents } from './agri-ops';
 import { consumeReservedLot, reserveLot } from './reservations';
-import { repayFromCollection } from './revolving';
+import { coverWithRevolving, revolvingDrawable, repayFromCollection } from './revolving';
 import { npcLiquidationActive } from './npc-liquidation-curve';
 import { lockNpcLiquidationCompany, npcSemiCompanyView, npcSemiDistrictView, npcSemiSaleState, assertNpcSemiQuantity, npcSemiSalePrice, npcSemiQuotaKg, consumeNpcSemiDemand } from './npc-liquidation';
 import type pg from 'pg';
@@ -147,6 +147,10 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (!accepts(site.intake_policy, i.product)) throw blockedError('POLICY', 'La politica d’ingresso della sede non accetta questa categoria');
     const d = districtOf(w, site.district_id); const season = seasonOf(w, i.now).season;
     if (!inWindow(w, d.cultivar, i.product, i.now)) throw blockedError('OUT_OF_CAMPAIGN', 'Olive fresche acquistabili solo nella finestra di raccolta della cultivar (Master §9)');
+    const maturity = harvestMaturity(w.reg, seasonOf(w, i.now).elapsedH.toNumber(), d.cultivar);
+    const currentMaturity = i.product === 'fresh_table' ? maturity.table : maturity.oil;
+    const maturityLabel:Record<string,string>={green:'verdi',turning:'invaiate',black:'nere',early:'precoci',optimal:'ottimali',late:'tardive'};
+    if(i.expectedMaturity!==undefined && i.expectedMaturity!==currentMaturity)throw blockedError('MATURITY_UNAVAILABLE',`Richieste olive ${maturityLabel[i.expectedMaturity]??i.expectedMaturity}; gli NPC oggi hanno soltanto olive ${maturityLabel[currentMaturity]??currentMaturity}. Nessuna sostituzione o acquisto eseguito.`);
     const q = w.reg.param<number>('market.fresh_reference_Q'); const pBase = alphaPbase(w.reg, i.product, d.cultivar, q);
     if (!pBase) throw blockedError('NO_REFERENCE_PRICE', `Nessun prezzo di riferimento per ${i.product} ${d.cultivar}`);
     // M12-B07-B (N3, alternativa B approvata): nessuna riserva; limite individuale dalla capacità attiva, curva sul cumulato,
@@ -173,22 +177,28 @@ export async function npcBuy(pool: pg.Pool, i: NpcBuyInput) {
     if (waitH === null) risks.push('Nessuna macchina attiva compatibile: le olive resterebbero in coda');
     else if (waitH > hLeft) risks.push(`Lavorazione stimata ${waitH.toFixed(1)} h oltre la fine della finestra (${hLeft.toFixed(1)} h)`);
     if (est.blockedJobs > 0) risks.push(`Lavori in coda bloccati: ${est.blockedReasons.join('; ')}`);
-    if (ownCash.lt(total.plus(processEur))) risks.push(`Liquidità propria ${toMoneyString(ownCash)} € inferiore ad acquisto + lavorazione stimata ${toMoneyString(total.plus(processEur))} €: la lavorazione resterebbe bloccata`);
+    const budget = ownCash.plus(await revolvingDrawable(tx,{companyId:i.companyId,use:'olive_oil_purchase',at:i.now}));
+    if (budget.lt(total.plus(processEur))) risks.push(`Cassa e fido ${toMoneyString(budget)} € inferiori ad acquisto + lavorazione stimata ${toMoneyString(total.plus(processEur))} €: la lavorazione resterebbe bloccata`);
     const processing = { family: familyOf(i.product), ratePerRealH: n(est.ratePerRealH), queueKg: n(est.queueKg), waitRealH: waitH === null ? null : Math.round(waitH * 10) / 10, windowLeftH: Math.round(hLeft * 10) / 10,
-      processEurPerKg: est.eurPerKg.toFixed(4), processEur: toMoneyString(processEur), cashNeededEur: toMoneyString(total.plus(processEur)), ownCashEur: toMoneyString(ownCash), qualityLossPoints: waitH === null ? null : Math.round(q * (1 - Math.exp(-decay * waitH)) * 100) / 100, risks, note: 'Stima informativa: non riserva capacità né liquidità' };
-    const maturity = harvestMaturity(w.reg, seasonOf(w, i.now).elapsedH.toNumber(), d.cultivar);
-    const quote = { product: i.product, cultivar: d.cultivar, maturity, compatibleMethods: i.product === "fresh_table" ? compatibleTableMethods(w.reg, d.cultivar, maturity.table) : null, kg: i.kg, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), freightEur: toMoneyString(freight), totalEur: toMoneyString(total), avgEurKg: goods.div(i.kg).toFixed(4), poolO0Kg: pool0.o0, poolRemainingKg: n(pool0.remaining), capacityKg: n(pool0.capacity), districtLeftKg: n(sup.districtLeft), maxKg: n(sup.maxQty), season, processing };
+      processEurPerKg: est.eurPerKg.toFixed(4), processEur: toMoneyString(processEur), cashNeededEur: toMoneyString(total.plus(processEur)), ownCashEur: toMoneyString(ownCash), operatingBudgetEur: toMoneyString(budget), qualityLossPoints: waitH === null ? null : Math.round(q * (1 - Math.exp(-decay * waitH)) * 100) / 100, risks, note: 'Stima informativa: non riserva capacità né liquidità' };
+    // NPC supply is modelled on traditional (T) cultivation by npcPotentialKg.
+    // Show compatible partially filled tanks; assignTanks rechecks exact capacity at commit.
+    const compatibleTanks=i.product==='fresh_table'?await many<{ord:number;free:string}>(tx,`SELECT t.ord,greatest(0,st.capacity-coalesce((SELECT sum(l.quantity) FROM inventory_lots l WHERE l.location_id=t.location_id AND l.status='available'),0)-coalesce((SELECT sum(r.quantity) FROM ind_space_reservations r WHERE r.location_id=t.location_id AND r.state='active'),0))::text AS free
+      FROM ind_silo_tanks t JOIN storage_locations st ON st.id=t.location_id JOIN ind_assets a ON a.id=t.block_asset_id
+      WHERE t.site_id=$1 AND t.company_id=$2 AND a.status='active' AND t.status='filling' AND t.cultivar=$3 AND t.calibre=$4 AND t.maturity=$5 AND coalesce(t.campaign_season,0)<$6 AND NOT EXISTS (
+        SELECT 1 FROM inventory_lots l WHERE l.location_id=t.location_id AND l.status='available' AND l.quantity>0 AND (l.harvest_season IS DISTINCT FROM $6::integer OR l.attributes->>'tech' IS DISTINCT FROM 'T'))
+      AND NOT EXISTS (SELECT 1 FROM ind_space_reservations r JOIN ind_jobs j ON j.id=r.job_id LEFT JOIN inventory_lots l ON l.id=j.input_lot_id WHERE r.location_id=t.location_id AND r.state='active' AND (l.harvest_season IS DISTINCT FROM $6::integer OR l.attributes->>'tech' IS DISTINCT FROM 'T')) ORDER BY t.ord`,[site.id,i.companyId,d.cultivar,category.replace('table_',''),maturity.table,season]):[];
+    const quote = { product: i.product, category, compatibleTanks:compatibleTanks.filter(t=>Number(t.free)>0).map(t=>({ord:t.ord,freeKg:Number(t.free)})), cultivar: d.cultivar, maturity, compatibleMethods: i.product === "fresh_table" ? compatibleTableMethods(w.reg, d.cultivar, maturity.table) : null, kg: i.kg, pBaseEur: pBase.toFixed(4), goodsEur: toMoneyString(goods), freightEur: toMoneyString(freight), totalEur: toMoneyString(total), avgEurKg: goods.div(i.kg).toFixed(4), poolO0Kg: pool0.o0, poolRemainingKg: n(pool0.remaining), capacityKg: n(pool0.capacity), districtLeftKg: n(sup.districtLeft), maxKg: n(sup.maxQty), season, processing };
     if (!i.commit) { await tx.query('ROLLBACK TO SAVEPOINT npc_quote'); return { quote: { ...quote, reserveCreatedOnCommit: false } }; }
     if (i.expectedTotalEur !== undefined && i.expectedTotalEur !== quote.totalEur) throw quoteChanged(quote, quote.totalEur);
-    const currentMaturity = i.product === "fresh_table" ? quote.maturity.table : quote.maturity.oil;
-    if (i.expectedMaturity !== undefined && i.expectedMaturity !== currentMaturity) throw blockedError("QUOTE_CHANGED", "La maturazione delle olive è cambiata. Calcola un nuovo preventivo.");
+    await coverWithRevolving(tx,{companyId:i.companyId,use:'olive_oil_purchase',amountEur:total,ref:`npc-buy:${i.idempotencyKey}`,at:i.now});
     const available = await lockOwnCash(tx, i.companyId);
     if (available.lt(total)) throw new DomainError('INSUFFICIENT_FUNDS', 'Liquidità propria insufficiente', { required: quote.totalEur, available: toMoneyString(available) });
     const qLoc = await one<{ id: string }>(tx, `SELECT id FROM storage_locations WHERE company_id = $1 AND type = 'intake_queue' AND name = $2`, [i.companyId, `Coda ${site.id}`]);
     const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, cultivar_code, harvest_season, attributes)
       VALUES ($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$8,$10,$11,$12) RETURNING id`,
       [i.worldId, i.companyId, qLoc.id, category, String(i.kg), toMoneyString(total), q.toFixed(4), i.now, w.reg.param<number>('agriculture.harvest.fresh_decay_real_h'), d.cultivar, season,
-        JSON.stringify({ origin: 'npc_purchase', alphaNpc: true, health: 1, maturity: quote.maturity, status: 'delivered', deliveredAt: i.now.toISOString(), freightEur: quote.freightEur })]);
+        JSON.stringify({ origin: 'npc_purchase', alphaNpc: true, health: 1, ...(i.product==='fresh_table'?{tech:'T'}:{}), maturity: quote.maturity, status: 'delivered', deliveredAt: i.now.toISOString(), freightEur: quote.freightEur })]);
     const ev = `alpha-npc-buy:${i.companyId}:${i.idempotencyKey}`;
     await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'purchase',$5,$6,$7,$8)`, [i.worldId, i.companyId, ev, lot.id, String(i.kg), toMoneyString(total), q.toFixed(4), i.now]);
     await postEntry(tx, { companyId: i.companyId, eventId: ev, postingKey: 'purchase', effectiveAt: i.now, description: `ALPHA — acquisto NPC sperimentale ${i.kg} kg ${d.cultivar} (merce e trasporto locale capitalizzati)`,
@@ -376,7 +386,7 @@ export async function npcMarketView(pool: pg.Pool, worldId: string, companyId: s
     const d = districtOf(w, s.district_id); const pBase = alphaPbase(w.reg, p, d.cultivar, w.reg.param<number>('market.fresh_reference_Q')); if (!pBase) continue;
     const ex = await maybeOne<{ o0_kg: string; remaining_kg: string }>(pool, `SELECT o0_kg::text, remaining_kg::text FROM alpha_npc_offer_pools WHERE company_id = $1 AND district_id = $2 AND product = $3 AND season_no = $4`, [companyId, s.district_id, p, pos.season]);
     const win = cultivarHarvestWindows(w.reg, d.cultivar); const x = p === 'fresh_oil' ? win.oil : win.table;
-    offers.push({ siteId: s.id, districtId: s.district_id, cultivar: d.cultivar, product: p, pBaseEurKg: pBase.toFixed(4), capacityKg: n(await compatibleCapacityKg(pool, w, companyId, s.district_id, p)), o0Kg: ex ? Number(ex.o0_kg) : null, remainingKg: ex ? Number(ex.remaining_kg) : null,
+    offers.push({ siteId: s.id, districtId: s.district_id, cultivar: d.cultivar, product: p, maturity: harvestMaturity(w.reg,pos.elapsedH.toNumber(),d.cultivar), pBaseEurKg: pBase.toFixed(4), capacityKg: n(await compatibleCapacityKg(pool, w, companyId, s.district_id, p)), o0Kg: ex ? Number(ex.o0_kg) : null, remainingKg: ex ? Number(ex.remaining_kg) : null,
       window: x ? { from: new Date(pos.startsAt.getTime() + x[0] * H).toISOString(), to: new Date(pos.startsAt.getTime() + x[1] * H).toISOString() } : null, open: inWindow(w, d.cultivar, p, now) });
   }
   const lots = await many<{ id: string; product_code: string; category_code: string; quantity: string; reserved_quantity: string; cultivar_code: string | null; district: string | null; origin: string | null; loc_type: string; pack: boolean; wip: boolean;

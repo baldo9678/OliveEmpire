@@ -1,3 +1,4 @@
+import {siteProcessEstimate} from './industry-pipeline';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import { alphaPbase, bulkOilPrice, lampanteNfPrice, oilQuality, tableQualityNow, tableSemiPrice, tableSemiQualityFactor } from '@olive/simulation/v3522';
 import { many, maybeOne, type Tx } from '../../db';
@@ -33,12 +34,12 @@ async function nrvOf(tx: Tx, w: WorldV3522, l: L, at: Date): Promise<{ nrv: Deci
   if (l.product_code === 'FRESH_OLIVES') {
     const q = decayedQuality(Number(l.quality_score), Number(l.decay_per_hour), l.last_quality_at, at);
     if (l.attributes.origin === 'npc_purchase') {
-      const fr = l.site_id ? await maybeOne(tx, `SELECT 1 FROM ind_assets WHERE site_id = $1 AND family = 'FR' AND status = 'active'`, [l.site_id]) : null;
-      if (!fr) return { nrv: D(0), basis: { route: 'nessuna destinazione praticabile (olive NPC non rivendibili, nessun frantoio)' } };
+      const fr = l.site_id ? await siteProcessEstimate(tx,w,l.site_id,'FR') : null;
+      if (!fr || !fr.ratePerRealH.gt(0)) return { nrv: D(0), basis: { route: 'nessuna destinazione praticabile (olive NPC non rivendibili, nessun frantoio)' } };
       const rp = w.reg.param<{ baseline_oil_density: number; baseline_cultivar: Record<string, { oil_mass_fraction: number }> }>('market.reference_pass_through');
       const liters = qty.times(rp.baseline_cultivar[c]!.oil_mass_fraction).div(rp.baseline_oil_density);
       const bp = bulkOilPrice(w.reg, c, w.reg.param<number>('oil.quality_ref')); if (!bp) return null;
-      const mill = qty.times(w.reg.param<number>('market.reference_pass_through.baseline_FR_eur_kg'));
+      const mill = qty.times(fr.eurPerKg);
       return { nrv: liters.times(bp.pBaseEurL).times(1 - disc).minus(mill), basis: { route: 'molitura e vendita dello sfuso', liters: liters.toNumber(), pBaseEurL: bp.pBaseEurL.toNumber(), millEur: mill.toNumber(), bidDiscount: disc } };
     }
     const p = alphaPbase(w.reg, l.category_code === 'oil' ? 'fresh_oil' : 'fresh_table', c, q); if (!p) return null;

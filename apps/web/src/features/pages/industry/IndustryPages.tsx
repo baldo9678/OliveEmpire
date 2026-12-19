@@ -1,4 +1,6 @@
+import { EmptyOilVesselAction } from '../warehouse/EmptyOilVesselAction';
 import { FactoryArt } from './FactoryArt';
+import { FactoryDashboard } from './FactoryDashboard';
 import { SaturationPanel } from './IndustryLifecycle';
 import { IndustrialAssistant } from './IndustrialAssistant';
 import { useRef, useState } from 'react';
@@ -20,7 +22,7 @@ import { useApi, useSession } from '../../session';
  */
 type Blocked = { code: string; reason: string } | null;
 const BUILDING: Record<string, string> = { production: 'Produzione', warehouse: 'Magazzino', office: 'Ufficio' };
-const FAMILY: Record<string, string> = { FR: 'Frantoio', CR: 'Crivellatrice', SC: 'Snocciolatrice', DN: 'Denocciolatrice', AF: 'Affettatrice', RI: 'Riempitrice', CO: 'Condimento', PT: 'Patè', IM: 'Imbottigliatrice', CF: 'Confezionatrice', ST: 'Sterilizzatore' };
+const FAMILY: Record<string, string> = { FR: 'Frantoio', CR: 'Crivellatrice', SC: 'Schiacciatrice', DN: 'Denocciolatrice', AF: 'Affettatrice', RI: 'Riempitrice', CO: 'Condimento', PT: 'Patè', IM: 'Imbottigliatrice', CF: 'Confezionatrice', ST: 'Sterilizzatore' };
 const fmt = (n: number, d = 1) => formatDecimal(n.toFixed(d));
 const utc = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) + ' UTC' : '—');
 const newKey = (p: string) => `${p}-${crypto.randomUUID()}`;
@@ -28,14 +30,14 @@ const msgOf = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d)
 function siteIdFromPath(path: string): string { return path.split('/').filter(Boolean)[1] ?? ''; }
 
 interface Site {
-  id: string; districtId: string; tenure: 'owned' | 'rented'; isHq: boolean; buildings: Array<{ kind: string; level: number; areaM2: number; valueEur: string; usableM2?: number; palletPlaces?: number; clients?: number; prospects?: number; perFamily?: number; maxMachineLevel?: number }>;
+  id: string; siteKind?: 'industrial' | 'oil_depot'; districtId: string; tenure: 'owned' | 'rented'; isHq: boolean; buildings: Array<{ kind: string; level: number; areaM2: number; valueEur: string; usableM2?: number; palletPlaces?: number; clients?: number; prospects?: number; perFamily?: number; maxMachineLevel?: number }>;
   area: { usableM2: number; usedM2: number; freeM2: number }; assets: Array<{ id: string; kind: string; family: string | null; level: number; status: string }>; expansions: Array<{ building: string; toLevel: number; readyAt: string }>;
   lease: { rentEurSeason: string; depositEur: string; minEndSeasonNo: number; endSeasonNo: number | null; noticeSeasonNo: number | null; unpaidEur: string } | null; bookValueEur: string;
 }
 interface Overview { playerLevel: number; playerLevelNote: string; sites: Site[]; limits: { count: number; max: number }; notes: string[] }
 
 export function SiteTabs({ siteId, active }: { siteId: string; active: 'layout' | 'silos' | 'cisterne' | 'ricezione' }) {
-  const t = [['layout', 'Layout'], ['silos', 'Silos e maturazione'], ['cisterne', 'Cisterne inox'], ['ricezione', 'Ricezione e coda']] as const;
+  const t = [['layout', 'Layout'], ['silos', 'Silos e lavorazioni'], ['cisterne', 'Cisterne inox'], ['ricezione', 'Ricezione e conto terzi']] as const;
   return (
     <nav aria-label="Sezioni della sede" className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}>
       <Link to="/stabilimenti">Tutte le sedi</Link>
@@ -58,9 +60,9 @@ export function SitesPage() {
         <Link to="/stabilimenti/immobili">Nuova sede o ampliamento</Link></div>
       {d.sites.length === 0 ? <EmptyState title="Nessuno stabilimento" kind="no_data" message="Acquista un complesso pronto o prendine uno in affitto: tre edifici, produzione, magazzino e ufficio." cta={{ label: 'Vedi gli immobili disponibili', href: '/stabilimenti/immobili' }} /> : null}
       {d.sites.map((s) => (
-        <Card key={s.id} title={`${s.isHq ? 'Sede principale' : 'Sede'} · ${s.districtId} · ${s.tenure === 'owned' ? 'proprietà' : 'affitto'}`}>
+        <Card key={s.id} title={`${s.siteKind === "oil_depot" ? "Deposito olio" : s.isHq ? 'Sede principale' : 'Sede'} · ${s.districtId} · ${s.tenure === 'owned' ? 'proprietà' : 'affitto'}`}>
           <div className="oe-stack">
-            <div className="oe-factory-site"><FactoryArt kind="site"/><div><h2>{s.isHq ? "Stabilimento principale" : "Stabilimento"}</h2><p>{s.assets.filter(a=>a.kind==='machine').length} macchinari · {s.assets.filter(a=>a.kind==='inox').length} cisterne · {s.assets.filter(a=>a.kind==='silo_block').length} blocchi silos</p><Link className="oe-btn oe-btn--primary" to={`/stabilimenti/${s.id}/ricezione`}>Controlla lavorazioni</Link></div></div>
+            <div className="oe-factory-site"><FactoryArt kind="site"/><div><h2>{s.siteKind === "oil_depot" ? "Deposito e imbottigliamento" : s.isHq ? "Stabilimento principale" : "Stabilimento"}</h2><p>{s.assets.filter(a=>a.kind==='machine').length} macchinari · {s.assets.filter(a=>a.kind==='inox').length} cisterne · {s.assets.filter(a=>a.kind==='silo_block').length} blocchi silos</p><Link className="oe-btn oe-btn--primary" to={`/stabilimenti/${s.id}/ricezione`}>Controlla lavorazioni</Link></div></div>
             <section className="oe-grid oe-grid--kpi">
               {s.buildings.map((b) => (
                 <KPI key={b.kind} label={`${BUILDING[b.kind]} L${b.level}`} value={{ status: 'available', value: `${fmt(b.areaM2, 0)} m²` }}
@@ -73,9 +75,10 @@ export function SitesPage() {
               : <p className="oe-meta">Valore contabile <Money value={s.bookValueEur} /></p>}
             <p className="oe-meta">{s.assets.length} cespiti: {s.assets.filter((a) => a.kind === 'machine').map((a) => `${a.family}${a.level}`).join(', ') || 'nessuna macchina'}</p>
             <div className="oe-row" style={{ gap: 12, flexWrap: 'wrap' }}>
-              <Link to={`/stabilimenti/${s.id}/layout`}>Layout e macchinari</Link><Link to={`/stabilimenti/${s.id}/silos`}>Silos</Link><Link to={`/stabilimenti/${s.id}/cisterne`}>Cisterne inox e blend</Link>
+              <Link to={`/stabilimenti/${s.id}/layout`}>Layout e macchinari</Link>{s.siteKind !== "oil_depot" ? <Link to={`/stabilimenti/${s.id}/silos`}>Silos</Link> : <Link to="/commerciale/retail">Centro vendita</Link>}<Link to={`/stabilimenti/${s.id}/cisterne`}>Cisterne inox e blend</Link>
               <Button ref={trigger} variant="secondary" onClick={() => setPack(s.id)}>Confeziona</Button>
             </div>
+            <FactoryDashboard siteId={s.id} assets={s.assets} onPack={() => setPack(s.id)} />
             <details className="oe-card"><summary>Capacità, prenotazioni e lavori bloccati</summary><SaturationPanel siteId={s.id}/></details><PackJobsCard siteId={s.id} />
           </div>
         </Card>
@@ -93,6 +96,7 @@ interface Offers {
   playerLevel: number; limits: { count: number; max: number }; availableEur: string;
   ready: Array<{ level: number; totalEur: string; landEur: string; depreciableEur: string; buildings: Site['buildings']; blocked: Blocked }>;
   rental: Array<{ level: number; buildings?: Site['buildings']; valueEur: string; rentEurSeason: string; depositEur: string; upfrontEur: string; minAnnate: number; noticeAnnate: number; blocked: Blocked }>;
+  oilDepot: Offers['rental'][number];
   expansions: Array<{ siteId: string; districtId: string; building: string; from: number; to: number | null; quote: { totalEur: string; landEur: string; buildingEur: string; durationH: number; areaM2: number } | null; blocked: Blocked }>;
   construction: { blocked: Blocked | null }; financing: { blocked: Blocked | null; note?: string }; sale: { blocked: Blocked }; retailOnRental: { blocked: Blocked }; rules: string[];
 }
@@ -100,7 +104,7 @@ export function PropertyPage() {
   const o = useApi<Offers>('/industry/property/offers');
   const { me } = useSession();
   const [district, setDistrict] = useState<string | null>(null); const [cons, setCons] = useState(false);
-  const [dlg, setDlg] = useState<null | { kind: 'buy' | 'rent'; level: number } | { kind: 'expand'; siteId: string; building: string }>(null);
+  const [dlg, setDlg] = useState<null | { kind: 'buy' | 'rent'; level: number; depot?: boolean } | { kind: 'expand'; siteId: string; building: string }>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (o.error && !o.data) return <ErrorState message={o.error.message} onRetry={o.reload} />;
   if (!o.data) return <LoadingState label="Carico gli immobili" />;
@@ -114,6 +118,11 @@ export function PropertyPage() {
         {d.districts ? <select className="oe-input" value={dist} onChange={(e) => setDistrict(e.target.value)} aria-describedby="dist-help"><option value="">Seleziona un distretto</option>{d.districts.map(x => <option key={x.id} value={x.id}>{x.name} · {x.cultivar} ({x.id})</option>)}</select> : <input className="oe-input" value={dist} onChange={(e) => setDistrict(e.target.value.toUpperCase())} aria-describedby="dist-help" />}
         <span id="dist-help" className="oe-meta">Scegli il distretto in cui acquistare, affittare o costruire la sede.</span>
       </label>
+      {d.oilDepot ? <Card title="Deposito olio in affitto · 50 m²">
+        <p>30 m² per cisterna inox e imbottigliatrice, 20 m² per scorte. Molitura conto terzi; negozio opzionale ed e-commerce.</p>
+        <p>Canone per annata <Money value={d.oilDepot.rentEurSeason}/> · deposito <Money value={d.oilDepot.depositEur}/> · alla firma <Money value={d.oilDepot.upfrontEur}/></p>
+        {d.oilDepot.blocked ? <StatusLabel state="locked" label="Bloccato" reason={d.oilDepot.blocked.reason}/> : <Button ref={trigger} onClick={() => setDlg({kind:'rent',level:1,depot:true})}>Affitta deposito olio</Button>}
+      </Card> : null}
       <DataTable caption="Complessi pronti (proprietà)" rows={d.ready} rowId={(r) => String(r.level)} columns={[
         { key: 'l', header: 'Livello', render: (r) => `L${r.level}` },
         { key: 'e', header: 'Edifici', render: (r) => r.buildings.map((b) => `${BUILDING[b.kind]} ${fmt(b.areaM2, 0)} m²`).join(' · ') },
@@ -144,12 +153,12 @@ export function PropertyPage() {
       {[...(d.financing.blocked ? [['Finanziamento', d.financing.blocked]] : []), ['Vendita sede', d.sale.blocked], ['Centro vendita in affitto', d.retailOnRental.blocked]].map(([l, b]) =>
         <LockedAction key={String(l)} label={String(l)} kind={(b as Blocked)?.code === 'PARAMETER_PENDING' ? 'parameter' : 'not_implemented'} reason={(b as Blocked)?.reason ?? ''} />)}
       {d.rules.map((r) => <p key={r} className="oe-meta">{r}</p>)}
-      {dlg && dlg.kind !== 'expand' ? <SiteDialog kind={dlg.kind} level={dlg.level} districtId={dist} offer={dlg.kind === 'buy' ? d.ready.find((r) => r.level === dlg.level)! : d.rental.find((r) => r.level === dlg.level)!} onClose={() => setDlg(null)} onDone={o.reload} returnFocusRef={trigger} /> : null}
+      {dlg && dlg.kind !== 'expand' ? <SiteDialog depot={dlg.depot} kind={dlg.kind} level={dlg.level} districtId={dist} offer={dlg.kind === 'buy' ? d.ready.find((r) => r.level === dlg.level)! : dlg.depot ? d.oilDepot : d.rental.find((r) => r.level === dlg.level)!} onClose={() => setDlg(null)} onDone={o.reload} returnFocusRef={trigger} /> : null}
       {dlg && dlg.kind === 'expand' ? <ExpandDialog e={d.expansions.find((x) => x.siteId === dlg.siteId && x.building === dlg.building)!} onClose={() => setDlg(null)} onDone={o.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
 }
-function SiteDialog({ kind, level, districtId, offer, onClose, onDone, returnFocusRef }: { kind: 'buy' | 'rent'; level: number; districtId: string; offer: Offers['ready'][number] | Offers['rental'][number]; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
+function SiteDialog({ depot, kind, level, districtId, offer, onClose, onDone, returnFocusRef }: { depot?: boolean; kind: 'buy' | 'rent'; level: number; districtId: string; offer: Offers['ready'][number] | Offers['rental'][number]; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const { refresh } = useSession(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const k = useRef(newKey(kind));
   const rent = kind === 'rent' ? (offer as Offers['rental'][number]) : null; const buy = kind === 'buy' ? (offer as Offers['ready'][number]) : null;
@@ -157,12 +166,12 @@ function SiteDialog({ kind, level, districtId, offer, onClose, onDone, returnFoc
   async function go() {
     setBusy(true);
     try {
-      await post(kind === 'buy' ? '/industry/sites/purchase' : '/industry/sites/rent', kind === 'buy' ? { districtId, level, expectedTotalEur: buy!.totalEur, ...(fin ? { financing: fin } : {}) } : { districtId, level, expectedUpfrontEur: rent!.upfrontEur }, { 'Idempotency-Key': k.current });
+      await post(kind === 'buy' ? '/industry/sites/purchase' : '/industry/sites/rent', kind === 'buy' ? { districtId, level, expectedTotalEur: buy!.totalEur, ...(fin ? { financing: fin } : {}) } : { districtId, level, expectedUpfrontEur: rent!.upfrontEur, ...(depot ? {siteKind:"oil_depot"} : {}) }, { 'Idempotency-Key': k.current });
       await refresh(); setMsg(kind === 'buy' ? 'Complesso acquistato.' : 'Contratto di affitto firmato.'); onDone();
     } catch (e) { setMsg(msgOf(e, 'Operazione non riuscita')); } finally { setBusy(false); }
   }
   return (
-    <ConfirmDialog open title={kind === 'buy' ? 'Acquisto complesso pronto' : 'Affitto complesso industriale'} object={`Livello ${level} · ${districtId || 'distretto da indicare'}`} confirmLabel={kind === 'buy' ? 'Conferma acquisto' : 'Firma contratto'} cancelLabel="Chiudi"
+    <ConfirmDialog open title={kind === 'buy' ? 'Acquisto complesso pronto' : depot ? 'Affitto deposito olio' : 'Affitto complesso industriale'} object={`${depot ? '50 m²' : 'Livello '+level} · ${districtId || 'distretto da indicare'}`} confirmLabel={kind === 'buy' ? 'Conferma acquisto' : 'Firma contratto'} cancelLabel="Chiudi"
       submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef} confirmDisabledReason={districtId ? undefined : 'Indica il distretto'}
       summary={<div className="oe-stack">
         <QuoteSummary state="ready" lines={buy ? [{ label: 'Terreno e piazzale (non ammortizzati)', amount: buy.landEur }, { label: 'Edifici e allestimento (ammortizzati in 30 annate)', amount: buy.depreciableEur }, { label: 'Totale', amount: buy.totalEur }]
@@ -184,14 +193,15 @@ function ExpandDialog({ e, onClose, onDone, returnFocusRef }: { e: Offers['expan
 
 // ------------------------------------------------------------------------------------------------ OE-017 / OE-018
 interface Layout {
-  siteId: string; districtId: string; tenure: string; productionLevel: number; playerLevel: number; area: { usableM2: number; usedM2: number; freeM2: number; undergroundPreparedM2: number; undergroundUsedM2: number }; slots: { perFamily: number; maxMachineLevel: number };
-  assets: Array<{ id: string; kind: string; family: string | null; level: number; underground: boolean; areaM2: number; status: string; readyAt: string | null; condition: number; residualLifeFraction?: number; ratePerRealH?: number; unit?: string; nominal?: number; tanks?: number; totalKg?: number; capacityL?: number; bookValueEur: string; revisions: number;
+  siteKind?: string; siteId: string; districtId: string; tenure: string; productionLevel: number; playerLevel: number; area: { usableM2: number; usedM2: number; freeM2: number; undergroundPreparedM2: number; undergroundUsedM2: number }; slots: { perFamily: number; maxMachineLevel: number };
+  assets: Array<{ micro?:boolean; id: string; kind: string; family: string | null; level: number; underground: boolean; areaM2: number; status: string; readyAt: string | null; condition: number; residualLifeFraction?: number; ratePerRealH?: number; unit?: string; nominal?: number; tanks?: number; totalKg?: number; capacityL?: number; bookValueEur: string; revisions: number;
     upgrade: { to: number; costEur: string; durationH: number; areaAfterM2: number; blocked: Blocked } | null; revision: { costEur: string; usedAfterH: number; blocked: Blocked } | null }>;
   catalog: Array<{ family: string; unit: string; installed: number; slots: number; levels: Array<{ level: number; technicalEur: string; premiumFactor: number; totalEur: string; areaM2: number; nominal: number; installH: number | null; blocked: Blocked }> }>; notes: string[];
 }
 export function LayoutPage() {
   const { path } = useRouter(); const siteId = siteIdFromPath(path);
   const l = useApi<Layout>(siteId ? `/industry/sites/${siteId}/layout` : null);
+  const [micro,setMicro]=useState(false);
   const [buy, setBuy] = useState<null | { family: string; level: number }>(null);
   const [act, setAct] = useState<null | { kind: 'upgrade' | 'revision'; assetId: string }>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -206,8 +216,8 @@ export function LayoutPage() {
       <SiteTabs siteId={d.siteId} active="layout" />
       <CapacityMeter total={d.area.usableM2} occupied={d.area.usedM2} unit="m²" scope="Area utile occupata da macchine, silos e serbatoi (incluse le riserve per upgrade)" />
       <FloorPlan assets={d.assets} usable={d.area.usableM2} />
-      {d.assets.length ? <><div className="oe-factory-grid">{d.assets.map(a=><article key={a.id} className="oe-factory-card"><FactoryArt kind={a.kind} family={a.family}/><h3>{a.kind==='machine'?`${FAMILY[a.family??'']??a.family} ${a.family}${a.level}`:a.kind==='inox'?`Inox L${a.level}`:`Blocco silos L${a.level}`}</h3><StatusLabel state={a.status==='active'?'ready':a.status==='end_of_life'?'locked':'running'} label={a.status==='active'?'Operativo':a.status==='end_of_life'?'Fine vita':a.status==='upgrading'?'In ampliamento':a.status}/><span>{fmt(a.areaM2)} m² · {a.kind==='machine'?`${fmt(a.ratePerRealH??0,0)} ${a.unit?.split('/')[0]??''}/h reale`:a.kind==='inox'?`${fmt(a.capacityL??0,0)} L`:`${fmt(a.totalKg??0,0)} kg`}</span><span>Condizione: {fmt(a.condition,0)}</span>{a.readyAt&&a.status!=='active'?<span>Pronto: {utc(a.readyAt)}</span>:null}<Link className="oe-btn oe-btn--secondary" to={`/stabilimenti/${d.siteId}/asset/${a.id}/condizione`}>Condizione e vita</Link>{a.upgrade&&!a.upgrade.blocked?<Button variant="secondary" onClick={()=>setAct({kind:'upgrade',assetId:a.id})}>Upgrade L{a.upgrade.to} · <Money value={a.upgrade.costEur}/></Button>:null}{a.revision&&!a.revision.blocked?<Button variant="secondary" onClick={()=>setAct({kind:'revision',assetId:a.id})}>Revisione</Button>:null}</article>)}</div><details className="oe-card"><summary>Tabella tecnica dei cespiti</summary><DataTable caption="Cespiti installati" rows={d.assets} rowId={(a) => a.id} columns={[
-        { key: 'a', header: 'Cespite', render: (a) => (a.kind === 'machine' ? `${FAMILY[a.family!] ?? a.family} ${a.family}${a.level}` : a.kind === 'inox' ? `Serbatoio inox L${a.level}` : `Blocco silos L${a.level}${a.underground ? ' interrato' : ''}`) },
+      {d.assets.length ? <><div className="oe-factory-grid">{d.assets.map(a=><article key={a.id} className="oe-factory-card"><FactoryArt underground={!!a.underground} kind={a.kind} family={a.family}/><h3>{a.micro?'Microfrantoio':a.kind==='machine'?`${FAMILY[a.family??'']??a.family} ${a.family}${a.level}`:a.kind==='inox'?`Inox L${a.level}`:`Blocco silos L${a.level}`}</h3><StatusLabel state={a.status==='active'?'ready':a.status==='end_of_life'?'locked':'running'} label={a.status==='active'?'Operativo':a.status==='end_of_life'?'Fine vita':a.status==='upgrading'?'In ampliamento':a.status}/><span>{fmt(a.areaM2)} m² · {a.kind==='machine'?`${fmt(a.ratePerRealH??0,0)} ${a.unit?.split('/')[0]??''}/h reale`:a.kind==='inox'?`${fmt(a.capacityL??0,0)} L`:`${fmt(a.totalKg??0,0)} kg`}</span><span>Condizione: {fmt(a.condition,0)}</span>{a.readyAt&&a.status!=='active'?<span>Pronto: {utc(a.readyAt)}</span>:null}<Link className="oe-btn oe-btn--secondary" to={`/stabilimenti/${d.siteId}/asset/${a.id}/condizione`}>Condizione e vita</Link>{a.upgrade&&!a.upgrade.blocked?<Button variant="secondary" onClick={()=>setAct({kind:'upgrade',assetId:a.id})}>Upgrade L{a.upgrade.to} · <Money value={a.upgrade.costEur}/></Button>:null}{a.revision&&!a.revision.blocked?<Button variant="secondary" onClick={()=>setAct({kind:'revision',assetId:a.id})}>Revisione</Button>:null}</article>)}</div><details className="oe-card"><summary>Tabella tecnica dei cespiti</summary><DataTable caption="Cespiti installati" rows={d.assets} rowId={(a) => a.id} columns={[
+        { key: 'a', header: 'Cespite', render: (a) => (a.micro?'Microfrantoio':a.kind === 'machine' ? `${FAMILY[a.family!] ?? a.family} ${a.family}${a.level}` : a.kind === 'inox' ? `Serbatoio inox L${a.level}` : `Blocco silos L${a.level}${a.underground ? ' interrato' : ''}`) },
         { key: 'm', header: 'Area m²', align: 'right', render: (a) => fmt(a.areaM2) },
         { key: 'c', header: 'Capacità', align: 'right', render: (a) => (a.kind === 'machine' ? `${fmt(a.ratePerRealH ?? 0, 0)} ${a.unit?.split('/')[0]}/h reale` : a.kind === 'inox' ? `${fmt(a.capacityL ?? 0, 0)} L` : `${a.tanks} × ${fmt((a.totalKg ?? 0) / (a.tanks || 1), 0)} kg`) },
         { key: 'w', header: 'Condizione · vita residua', render: (a) => `${fmt(a.condition, 0)} · ${a.residualLifeFraction !== undefined ? `${fmt(a.residualLifeFraction * 100, 0)}%` : 'in annate'}` },
@@ -216,6 +226,15 @@ export function LayoutPage() {
         { key: 'u', header: 'Upgrade', render: (a) => (!a.upgrade ? '—' : a.upgrade.blocked ? <StatusLabel state="locked" label={`L${a.upgrade.to}`} reason={a.upgrade.blocked.reason} /> : <Button variant="secondary" onClick={() => setAct({ kind: 'upgrade', assetId: a.id })}>L{a.upgrade.to} · <Money value={a.upgrade.costEur} /></Button>) },
         { key: 'r', header: 'Revisione', render: (a) => (!a.revision ? '—' : a.revision.blocked ? <StatusLabel state="locked" label="Non disponibile" reason={a.revision.blocked.reason} /> : <Button variant="secondary" onClick={() => setAct({ kind: 'revision', assetId: a.id })}>Revisione</Button>) },
       ]} /></details></> : <EmptyState title="Produzione vuota" kind="no_data" message="Acquista macchine dal catalogo qui sotto; silos e serbatoi dalle schede dedicate." />}
+      <section className="oe-stack" style={{padding:16,borderRadius:12,background:'#eef1e6'}}>
+      <h2>Molitura delle olive</h2>
+      <div className="oe-row" style={{flexWrap:'wrap',gap:20,alignItems:'start'}}>
+      <div style={{flex:'1 1 200px'}}><strong>Conto terzi · 0 € iniziali</strong><p>0,25 €/kg · 150 kg/ora di lavoro</p><p className="oe-meta">Con una cisterna inox attiva e senza frantoio, scegli Solo olio in Ricezione e coda.</p>
+      <Link to={`/stabilimenti/${d.siteId}/ricezione`}>Vai alla ricezione</Link></div>
+      {d.siteKind !== "oil_depot" ? <><div style={{flex:'1 1 200px'}}><strong>Microfrantoio · 30.000 €</strong><p>0,18 €/kg · 250 kg/ora di lavoro</p>
+      <Button variant="secondary" onClick={()=>setMicro(true)}>Valuta acquisto</Button></div>
+      <div style={{flex:'1 1 200px'}}><strong>Frantoio industriale · da 100.000 €</strong><p>0,14 €/kg · 500 kg/ora di lavoro al livello 1</p><span className="oe-meta">Prezzi e livelli nel catalogo. Filtrazione esclusa per tutte le opzioni.</span></div></> : null}</div></section>
+      {micro?<ActionDialog title="Acquisto microfrantoio" object="Microfrantoio · 250 kg/ora di lavoro" url={`/industry/sites/${d.siteId}/machines`} body={{family:'MF',level:1,expectedTotalEur:'30000.00'}} lines={[{label:'Pagamento in contanti',amount:'30000.00'},{label:'Ingombro',quantity:'75',unit:'m²'}]} warnings={['Occupa uno slot FR. Il passaggio al livello industriale 2 include la differenza di 70.000 € rispetto al frantoio base.']} onClose={()=>setMicro(false)} onDone={l.reload} returnFocusRef={trigger}/>:null}
       <h2>Acquista macchinari</h2><div className="oe-factory-grid">{d.catalog.map(c=><article className="oe-factory-card" key={c.family}><FactoryArt kind="machine" family={c.family}/><h3>{FAMILY[c.family]??c.family}</h3><span>{c.installed}/{c.slots} slot occupati</span>{c.levels.map(x=><div key={x.level} className="oe-factory-offer"><strong>Livello {x.level} · <Money value={x.totalEur}/></strong><span>{x.nominal} {c.unit} · {fmt(x.areaM2)} m²</span>{x.blocked?<StatusLabel state="locked" label="Bloccato" reason={x.blocked.reason}/>:<Button ref={trigger} variant="secondary" onClick={()=>setBuy({family:c.family,level:x.level})}>Acquista L{x.level}</Button>}</div>)}</article>)}</div><details className="oe-card"><summary>Confronto tecnico del catalogo</summary><DataTable caption="Catalogo macchine NPC (livelli diretti)" rows={d.catalog} rowId={(c) => c.family} columns={[
         { key: 'f', header: 'Famiglia', render: (c) => <><strong>{c.family}</strong> {FAMILY[c.family]}<br /><span className="oe-meta">{c.installed}/{c.slots} slot</span></> },
         ...[0, 1, 2, 3].map((i) => ({ key: `l${i}`, header: `Livello ${[1, 4, 7, 10][i]}`, render: (c: Layout['catalog'][number]) => { const x = c.levels[i]; if (!x) return '—';
@@ -271,6 +290,7 @@ export function SilosPage() {
     <div className="oe-stack">
       <div className="oe-page-head"><div><h1>Silos e maturazione</h1><p className="oe-meta">{blocks.length} blocchi · {blocks.reduce((s, b) => s + (b.tanks ?? 0), 0)} vasche neutre · area libera {fmt(d.area.freeM2)} m²</p></div></div>
       <SiteTabs siteId={d.siteId} active="silos" />
+      {blocks.length ? <SiloMatrix siteId={d.siteId} /> : null}
       {blocks.length ? <DataTable caption="Blocchi silos" rows={blocks} rowId={(b) => b.id} columns={[
         { key: 'b', header: 'Blocco', render: (b) => `L${b.level}${b.underground ? ' interrato' : ''}` },
         { key: 'v', header: 'Vasche × capacità', align: 'right', render: (b) => `${b.tanks} × ${fmt((b.totalKg ?? 0) / (b.tanks || 1), 0)} kg` },
@@ -282,7 +302,6 @@ export function SilosPage() {
         <p className="oe-meta">Prezzo, capacità e ingombro dal registro nel preventivo; il server verifica l’area libera.</p>
       </Card>
       <LockedAction label="Silos interrati" kind="unlock" reason={`Dal livello giocatore 30, produzione di almeno 5000 m², sede di proprietà e predisposizione (200 €/m²) con ampliamento. Ora: livello ${d.playerLevel}, produzione L${d.productionLevel}.`} />
-      {blocks.length ? <SiloMatrix siteId={d.siteId} /> : null}
       {buy ? <TankBuyDialog siteId={d.siteId} kind="silo_block" level={buy} onClose={() => setBuy(null)} onDone={l.reload} returnFocusRef={trigger} /> : null}
     </div>
   );
@@ -320,6 +339,7 @@ export function TanksPage() {
             { key: 'v', header: 'Costo storico', align: 'right', render: (l) => <Money value={l.bookValueEur} /> },
             { key: 'a', header: 'Azioni', render: (l) => <span className="oe-row" style={{ gap: 8 }}><Link to={`/stabilimenti/${d.siteId}/cisterne/lotti/${l.id}/analisi`}>Analisi</Link>{!l.fixture ? <Link to={flowHref("/magazzino",d.siteId,l.id)}>Confezionamento / magazzino</Link>:null}{l.fixture ? null : <Button variant="secondary" onClick={() => setMove(l)}>Travasa</Button>}</span> },
           ]} /></details>}) : <p className="oe-meta">Serbatoio vuoto.</p>}
+          {x.lots.some(l=>l.liters>0)?<EmptyOilVesselAction id={x.locationId} name={`Inox L${x.level}`} onDone={t.reload}/>:null}
         </Card>
       )) : <EmptyState title="Nessun serbatoio inox" kind="no_data" message="L’olio arriva dalla molitura (M04-S04/S05) o dagli acquisti (M06)." />}
       <Card title="Acquista un serbatoio inox"><div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>{[1, 2, 3, 4].map((L) => <Button key={L} variant="secondary" onClick={() => setBuy(L)}>Inox L{L}</Button>)}</div></Card>

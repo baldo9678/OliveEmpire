@@ -19,7 +19,7 @@ export function registerAlphaNpcRoutes(app: FastifyInstance, d: { pool: pg.Pool;
     return companyId;
   }
   const key = (req: FastifyRequest) => { const k = req.headers['idempotency-key']; if (typeof k !== 'string' || k.length < 8) throw new DomainError('VALIDATION_ERROR', 'Header idempotency-key obbligatorio'); return k; };
-  const Buy = z.object({ expectedMaturity: z.enum(["green", "turning", "black", "early", "optimal", "late"]).optional(), siteId: z.string().uuid(), product: z.enum(['fresh_oil', 'fresh_table']), category: z.string().optional(), kg: z.number().positive(), expectedTotalEur: z.string().optional() });
+  const Buy = z.object({ expectedMaturity: z.enum(["green", "turning", "black", "early", "optimal", "late"]).optional(), siteId: z.string().uuid(), product: z.enum(['fresh_oil', 'fresh_table']), category: z.string().optional(), kg: z.number().positive(), expectedTotalEur: z.string().optional() }).refine(b=>b.product!=='fresh_table'||['green','turning','black'].includes(b.expectedMaturity??''), {message:'Seleziona esplicitamente la maturazione delle olive da mensa',path:['expectedMaturity']});
   const Sell = z.object({ lotId: z.string().uuid(), quantity: z.number().positive(), expectedTotalEur: z.string().optional() });
   app.get('/api/v1/alpha/npc-market', async (req) => v3522.npcMarketView(pool, worldId, await company(req), clock.now()));
   app.post('/api/v1/alpha/npc-market/buy/quote', async (req) => { const b = Buy.parse(req.body); return v3522.npcBuy(pool, { worldId, companyId: await company(req), ...b, idempotencyKey: 'quote', now: clock.now(), commit: false }); });

@@ -228,6 +228,7 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
   const productStatus = (label: string) => !dyn ? { status: 'blocked', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico, credito non attivabile' }
     : stateBlock ? { status: 'blocked', reason: stateBlock }
     : { status: 'active', reason: `${label} dalla conferma dell’acquisto del bene; verifiche: rating ${rating.cls}, cap, LTV, durata e vita utile, garanzia, DSCR prospettico` };
+  const revTerms = await revolvingTermsFor(q,w,companyId,now);
   const forecastH = w.reg.param<number>('finance.forecast_h');
   const horizon = new Date(now.getTime() + forecastH * 3_600_000);
   const schedule = [
@@ -261,7 +262,7 @@ export async function financeOverview(q: Queryable, worldId: string, companyId: 
       products: [
         { key: 'realestate', label: 'Mutuo immobiliare', ...productStatus('Richiesta') },
         { key: 'equipment', label: 'Finanziamento strumentale', ...productStatus('Richiesta') },
-        { key: 'revolving', label: 'Fido revolving operativo', status: 'blocked', reason: 'Costi operativi ammessi al draw automatico e soglia di saturazione non definiti dal Master (MIG-DISC-31); massimo concedibile consultabile' },
+        { key: 'revolving', label: 'Fido revolving operativo', status: revTerms.blocks.length || D(revTerms.upperBoundEur).lte(0) ? 'blocked' : 'active', reason: revTerms.blocks.map(b=>b.reason).join('; ') || `Massimo concedibile ${revTerms.upperBoundEur} €; richiesta nella scheda Fido operativo` },
       ],
     },
     schedule, forecast: { horizonH: forecastH, horizonAt: horizon.toISOString(),

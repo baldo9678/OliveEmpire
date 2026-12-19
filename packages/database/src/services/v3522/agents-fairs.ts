@@ -1,3 +1,4 @@
+import { wholesaleContactSlot, wholesaleDrumLimit } from './commercial-calibration';
 import { followupSlot, followupProbability, followupStage } from './followup-rules';
 import { commercialV11C, hasNationalAgent } from './commercial-policy';
 import { industrialB2bActive, INDUSTRIAL_TYPES } from './industrial-b2b';
@@ -102,23 +103,24 @@ export async function agentsView(q: Queryable, worldId: string, companyId: strin
     const st = Object.fromEntries(stats.filter((x) => x.agent_id === a.id).map((x) => [x.outcome, Number(x.n)]));
     out.push({ id: a.id, type: a.agent_type, homeDistrict: a.home_district, category: a.category, status: a.status, fixedEur: a.fixed_eur, commission: Number(a.commission), prospectsAnnata: a.prospects_annata, conversion: Number(a.conversion),
       periodNo: a.period_no, periodStartedAt: a.period_started_at.toISOString(), periodEndsAt: a.period_ends_at.toISOString(), hiredAt: a.hired_at.toISOString(), endedAt: a.ended_at?.toISOString() ?? null, endReason: a.end_reason,
-      followupPct: a.followup_pct, coverage: cov, prospects: st, commissionsEur: comm.find((x) => x.agent_id === a.id)?.s ?? '0' });
+      followupPct: a.followup_pct, maxDrums:industrialB2bActive(w)&&(['Locale','Regionale'].includes(a.agent_type)||a.agent_type==='Nazionale'&&a.category==='table')?wholesaleDrumLimit(a.agent_type):null, coverage: cov, prospects: st, commissionsEur: comm.find((x) => x.agent_id === a.id)?.s ?? '0' });
   }
   return { active: f.agents, industrialActive:industrialB2bActive(w), reputation: rep, activeDistricts: act, crm: cap,
     types: w.reg.param<Array<{ type: string; fixed_eur_annate: number; commission: number; prospects_annate: number; conversion: number }>>('commercial.agents').map((t) => {
       const seg = agentSegment(t.type, commercialV11C(w));
-      return { ...t, segment: seg.kind, customerTypes: industrialB2bActive(w)&&seg.kind==='horeca_dist'?[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]:seg.customerTypes, scope: seg.scope, expectedConversion: repConversion(w.reg, t.conversion, rep),
+      return { ...t, segment: seg.kind, customerTypes: industrialB2bActive(w)&&(seg.kind==='horeca_dist'||t.type==='Nazionale')?[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]:seg.customerTypes, maxDrums:industrialB2bActive(w)&&(['Locale','Regionale','Nazionale'].includes(t.type))?wholesaleDrumLimit(t.type):null, scope: seg.scope, expectedConversion: repConversion(w.reg, t.conversion, rep),
         blocked: commercialV11C(w) && t.type === 'Key Account GDO' ? 'Ruolo sostituito dall’agente nazionale' : !f.agents ? 'Agenti attivi solo nelle sandbox b09_v1 e b10_v1 (N11-A)' : seg.kind === 'foreign' ? 'Export e International Key Account: segmento clienti non normato, mercati esteri non definiti (bloccato)' : null };
     }),
     agents: out,
-    rules: [commercialV11C(w) ? 'Locale e Regionale: B2B. Nazionale e Direttore: GDO/PL. Export e International bloccati fino ai mercati esteri.' : 'Specializzazione (A1): Locale, Regionale e Nazionale → HoReCa e distributori; Key Account GDO e Direttore grandi clienti → GDO e private label; Export e International → esteri, bloccati.',
+    rules: [commercialV11C(w) ? 'Locale e Regionale: B2B. Nazionale mensa: anche grossisti/distributori, oltre a GDO/PL. Direttore: GDO/PL. Export e International bloccati fino ai mercati esteri.' : 'Specializzazione (A1): Locale, Regionale e Nazionale → HoReCa e distributori; Key Account GDO e Direttore grandi clienti → GDO e private label; Export e International → esteri, bloccati.',
       (await b10Flags(q, worldId)).regions ? 'Copertura (M12-B10): Locale e Key Account GDO il distretto, Regionale la regione amministrativa, Nazionale e Direttore il paese, Export gli altri paesi, International più paesi; sempre e solo nei distretti con sede attiva.'
         : 'Operatività (A2) solo nei distretti con sede attiva; il Balance non definisce regioni: Regionale e Nazionale coprono i distretti con sede dello stesso paese.',
+      'Nella sandbox industriale i distributori richiedono quattro slot commerciali per contatto. HoReCa mantiene la frequenza ordinaria.',
       'Prospect (A3) distribuiti uniformemente nelle 168 h del periodo; nessuna generazione anticipata; oltre la capienza CRM non si generano né si accodano (A7).',
       'Fisso (A4) addebitato all’inizio di ogni periodo, senza rimborso; rinnovo automatico (A6) solo con liquidità propria sufficiente; recesso efficace alla fine del periodo.',
       (await b10Flags(q, worldId)).commissionMax ? 'Commissione (M12-B10) sul valore incassato: totale = max(commissione di canale, commissione dell’agente); all’agente va solo l’eccedenza sul canale, una sola volta.'
         : 'Commissione (A5) sul valore incassato dai clienti acquisiti dall’agente durante il servizio, una sola volta; per l’HoReCa sostituisce la commissione d’agente di canale (nessuna doppia fee).',
-      industrialB2bActive(w) ? 'Grossisti e distributori: ordini di semilavorati da almeno 50 fusti.' : 'Distributori: acquisibili come clienti, ma il flusso d’ordine dei distributori non è ancora normato (nessun ordine).', 'Nessun cliente o ricavo garantito.'] };
+      industrialB2bActive(w) ? 'Grossisti e distributori: 50–75 fusti con agente locale, 50–150 regionale, 50–300 nazionale mensa; senza agente 50. Il limite è complessivo per commessa e si riferisce all’agente che ha acquisito il cliente.' : 'Distributori: acquisibili come clienti, ma il flusso d’ordine dei distributori non è ancora normato (nessun ordine).', 'Nessun cliente o ricavo garantito.'] };
 }
 
 export async function hireAgent(pool: pg.Pool, i: { worldId: string; companyId: string; type: string; homeDistrict: string; category?: 'oil' | 'table' | null; idempotencyKey: string; now: Date; commit: boolean }) {
@@ -139,7 +141,7 @@ export async function hireAgent(pool: pg.Pool, i: { worldId: string; companyId: 
     if (notice) reasons.push('Un agente dello stesso tipo e distretto è in preavviso: nuova assunzione dopo la fine del suo periodo (nessun azzeramento dei contatori)');
     const rep = await companyReputation(tx, w, i.companyId);
     const preview = { type: i.type, fixedEur: money(row.fixed_eur_annate), commission: row.commission, prospectsAnnata: row.prospects_annate, intervalH: w.reg.param<number>('clock.season_real_h') / row.prospects_annate,
-      conversionBase: row.conversion, conversion: repConversion(w.reg, row.conversion, rep), reputation: rep, segment: seg.kind, customerTypes: industrialB2bActive(w)&&seg.kind==='horeca_dist'?(i.category==='table'?[...INDUSTRIAL_TYPES]:[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]):seg.customerTypes, coverage: cov, blocked: reasons };
+      conversionBase: row.conversion, conversion: repConversion(w.reg, row.conversion, rep), reputation: rep, segment: seg.kind, customerTypes: industrialB2bActive(w)&&seg.kind==='horeca_dist'?(i.category==='table'?[...INDUSTRIAL_TYPES]:[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]):industrialB2bActive(w)&&i.type==='Nazionale'&&i.category==='table'?[...seg.customerTypes,...INDUSTRIAL_TYPES]:seg.customerTypes, maxDrums:industrialB2bActive(w)&&(seg.kind==='horeca_dist'||i.type==='Nazionale'&&i.category==='table')?wholesaleDrumLimit(i.type):null, coverage: cov, blocked: reasons };
     if (!i.commit) return { preview };
     if (reasons.length) throw blocked('AGENT_BLOCKED', reasons.join('; '));
     const avail = await lockOwnCash(tx, i.companyId);
@@ -176,7 +178,28 @@ export async function agentProspect(tx: Tx, p: { agentId: string; periodNo: numb
   const seg = agentSegment(a.agent_type, commercialV11C(w)); const cov = await coverage(tx, w, a.company_id, a.agent_type, a.home_district);
   const rec = (outcome: string, customerId: string | null = null, pr: number | null = null, u: number | null = null) =>
     tx.query('INSERT INTO com_agent_prospects(agent_id, period_no, idx, at, customer_id, outcome, probability, draw) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [a.id, p.periodNo, p.idx, at, customerId, outcome, pr?.toFixed(8) ?? null, u?.toFixed(16) ?? null]);
-  const targetTypes=industrialB2bActive(w)&&seg.kind==='horeca_dist'?(a.category==='table'?[...INDUSTRIAL_TYPES]:[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]):[...seg.customerTypes];
+  let targetTypes=industrialB2bActive(w)&&seg.kind==='horeca_dist'?(a.category==='table'?[...INDUSTRIAL_TYPES]:[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]):[...seg.customerTypes];
+  // Un catalogo esclusivamente oleario non può servire bar privi di fabbisogno.
+  if(industrialB2bActive(w)&&seg.kind==='horeca_dist'&&a.category!=='table'){
+    const focus=await one<{oil:boolean;table_food:boolean;bulk:boolean;only_oil:boolean}>(tx,`SELECT
+      bool_or(split_part(reference_key,'|',4)='IM' AND 'HoReCa'=ANY(channels)) oil,
+      bool_or(split_part(reference_key,'|',4)<>'IM' AND 'HoReCa'=ANY(channels)) table_food,
+      bool_or('distributore'=ANY(channels)) bulk, bool_and(split_part(reference_key,'|',4)='IM') only_oil FROM com_catalog_items WHERE company_id=$1 AND status='active'`,[a.company_id]);
+    if(focus.only_oil&&focus.bulk&&!focus.oil)targetTypes=[...INDUSTRIAL_TYPES];
+    if(focus.oil&&!focus.table_food){
+      targetTypes=focus.bulk&&wholesaleContactSlot(p.idx)?[...INDUSTRIAL_TYPES]:['Ristorante','Hotel'];
+    }
+  }
+  // A wholesale relationship consumes four times as much prospecting effort as HoReCa.
+  // Existing queued agent events retain their schedule; unused dedicated slots are not banked.
+  if(industrialB2bActive(w)&&commercialV11C(w)&&seg.kind==='horeca_dist'&&!wholesaleContactSlot(p.idx)){
+    targetTypes=targetTypes.filter(t=>!(INDUSTRIAL_TYPES as readonly string[]).includes(t));
+  }
+  // A national table-olive agent spends one quarter of their existing slots on distributors.
+  // The other three remain GDO/private-label, with no change to tender permissions.
+  if(industrialB2bActive(w)&&commercialV11C(w)&&a.agent_type==='Nazionale'&&a.category==='table'&&wholesaleContactSlot(p.idx)){
+    targetTypes=[...INDUSTRIAL_TYPES];
+  }
   let followed=false;
   if(commercialV11C(w) && cap.freeClients>0 && a.followup_pct>0 && (followupSlot(p.idx,a.followup_pct)||cap.freeProspects<=0)) {
     const lead=await maybeOne<{id:string;customer_id:string;followup_count:number;customer_type:string;size_class:string;district_id:string}>(tx,`SELECT e.id,e.customer_id,e.followup_count,c.customer_type,c.size_class,c.district_id FROM com_crm_entries e JOIN com_customers c ON c.id=e.customer_id WHERE e.company_id=$1 AND e.stage='lead' AND e.followup_count<2 AND coalesce(e.last_contact_at,e.created_at)<=$2 AND c.district_id=ANY($3::text[]) AND c.customer_type=ANY($4::text[]) ORDER BY coalesce(e.last_contact_at,e.created_at),e.id LIMIT 1 FOR UPDATE OF e`,[a.company_id,new Date(at.getTime()-24*H),cov.districts,targetTypes]);
@@ -198,9 +221,9 @@ export async function agentProspect(tx: Tx, p: { agentId: string; periodNo: numb
   if (followed) { /* one activity consumed */ }
   else if (cap.freeProspects <= 0) await rec('skipped_crm');
   else {
-    if(commercialV11C(w))await refreshAudience(tx,w,a.company_id,cov.districts,targetTypes,at);
+    if(commercialV11C(w)&&targetTypes.length)await refreshAudience(tx,w,a.company_id,cov.districts,targetTypes,at);
     const ids = (await many<{ id: string }>(tx, `SELECT c.id FROM com_customers c WHERE c.world_id = $1 AND c.district_id = ANY($2::text[]) AND c.customer_type = ANY($3::text[]) AND c.origin = 'world_seed'
-        AND NOT EXISTS (SELECT 1 FROM com_crm_entries e WHERE e.company_id = $4 AND e.customer_id = c.id) ORDER BY c.id`, [w.id, cov.districts, industrialB2bActive(w)&&seg.kind==='horeca_dist'?(a.category==='table'?[...INDUSTRIAL_TYPES]:[...new Set([...seg.customerTypes,...INDUSTRIAL_TYPES])]):[...seg.customerTypes], a.company_id])).map((r) => r.id);
+        AND NOT EXISTS (SELECT 1 FROM com_crm_entries e WHERE e.company_id = $4 AND e.customer_id = c.id) ORDER BY c.id`, [w.id, cov.districts, targetTypes, a.company_id])).map((r) => r.id);
     if (!ids.length) await rec('skipped_audience');
     else {
       const seed = await worldSeed(tx, w.id);
@@ -243,11 +266,38 @@ export async function dismissAgent(pool: pg.Pool, i: { worldId: string; companyI
   });
 }
 
+/** Riattiva lo stesso rapporto, senza duplicare CRM, storico o commissioni. */
+export async function renewAgent(pool: pg.Pool, i: { worldId: string; companyId: string; agentId: string; expectedPeriodNo: number; now: Date }) {
+  return withTx(pool, async tx => {
+    const a = await maybeOne<{ id:string; agent_type:string; home_district:string; status:string; fixed_eur:string; prospects_annata:number; period_no:number; period_ends_at:Date }>(tx,
+      'SELECT id,agent_type,home_district,status,fixed_eur::text,prospects_annata,period_no,period_ends_at FROM com_agents WHERE id=$1 AND world_id=$2 AND company_id=$3 FOR UPDATE',[i.agentId,i.worldId,i.companyId]);
+    if (!a) throw new DomainError('NOT_FOUND','Agente inesistente');
+    if (a.period_no !== i.expectedPeriodNo) throw blocked('QUOTE_CHANGED','Periodo cambiato: aggiorna la scheda');
+    const w=await loadWorldV3522(tx,i.worldId);
+    if (!(await flags(tx,i.worldId)).agents || (commercialV11C(w) && a.agent_type==='Key Account GDO') || agentSegment(a.agent_type,commercialV11C(w)).kind==='foreign') throw blocked('AGENT_BLOCKED','Ruolo non disponibile in questo mondo');
+    if (!(await activeDistricts(tx,i.companyId)).includes(a.home_district)) throw blocked('AGENT_BLOCKED','Serve una sede attiva nel distretto');
+    if(a.status==='active') return {agentId:a.id,status:'active',periodNo:a.period_no};
+    if(a.status==='notice') {
+      if(i.now>=a.period_ends_at) throw blocked('QUOTE_CHANGED','Periodo in chiusura: riprova dopo la conclusione');
+      await tx.query("UPDATE com_agents SET status='active',notice_at=NULL,end_reason=NULL WHERE id=$1",[a.id]);
+      return {agentId:a.id,status:'active',periodNo:a.period_no};
+    }
+    if(i.now<a.period_ends_at) throw blocked('AGENT_BLOCKED','Periodo precedente non ancora concluso');
+    const avail=await lockOwnCash(tx,i.companyId);
+    if(avail.lt(a.fixed_eur)) throw new DomainError('INSUFFICIENT_FUNDS',`Liquidità propria insufficiente per il fisso: servono ${a.fixed_eur} €`);
+    const next=new Date(i.now.getTime()+w.reg.param<number>('clock.season_real_h')*H);
+    await tx.query("UPDATE com_agents SET status='active',period_no=period_no+1,period_started_at=$2,period_ends_at=$3,notice_at=NULL,ended_at=NULL,end_reason=NULL WHERE id=$1",[a.id,i.now,next]);
+    await startPeriod(tx,w,a.id,i.companyId,a.period_no+1,i.now,next,Number(a.fixed_eur),a.prospects_annata,a.agent_type);
+    return {agentId:a.id,status:'active',periodNo:a.period_no+1};
+  });
+}
+
 /** A5: agente attribuito al cliente e in servizio all'istante dato (stato attivo o preavviso, oppure cessato dopo l'istante). */
 export async function agentInService(q: Queryable, companyId: string, customerId: string, at: Date): Promise<{ id: string; commission: number } | null> {
   const r = await maybeOne<{ id: string; commission: string; status: string; ended_at: Date | null }>(q, `SELECT a.id, a.commission::text, a.status, a.ended_at FROM com_crm_entries e JOIN com_agents a ON a.id = e.agent_id WHERE e.company_id = $1 AND e.customer_id = $2`, [companyId, customerId]);
   if (!r) return null;
   if (r.status === 'ended' && (!r.ended_at || r.ended_at.getTime() <= at.getTime())) return null;
+  if (await maybeOne(q, 'SELECT 1 FROM com_agent_periods WHERE agent_id=$1 LIMIT 1', [r.id]) && !await maybeOne(q, 'SELECT 1 FROM com_agent_periods WHERE agent_id=$1 AND started_at <= $2 AND ends_at > $2', [r.id, at])) return null;
   return { id: r.id, commission: Number(r.commission) };
 }
 

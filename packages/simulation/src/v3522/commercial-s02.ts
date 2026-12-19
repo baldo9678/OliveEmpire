@@ -49,8 +49,8 @@ export function b2bPenaltyFraction(reg: BalanceRegistry, delayH: number, failed 
   return f;
 }
 
-export interface B2BOrderIn { id: string; priority: number; referenceKey: string; units: number; netPerUnit: number; qMin: number | null; dueAt: number }
-export interface B2BLotIn { id: string; referenceKey: string; free: number; quality: number; expiresAt: number | null }
+export interface B2BOrderIn { id: string; priority: number; referenceKey: string; units: number; netPerUnit: number; qMin: number | null; dueAt: number; retailDistrict?: string }
+export interface B2BLotIn { id: string; referenceKey: string; free: number; quality: number; expiresAt: number | null; retailDistrict?: string }
 /**
  * Allocazione deterministica dell'output alle commesse accettate (Master §10): in ordine di priorità, ogni ordine prende
  * dai lotti compatibili (stessa referenza, qualità ≥ Qmin, non in scadenza prima della consegna) solo confezioni intere,
@@ -65,7 +65,7 @@ export function allocateB2B(orders: B2BOrderIn[], lots: B2BLotIn[]): { assignmen
     let need = o.units; coverage[o.id] = 0;
     for (const l of lots) {
       if (need <= 0) break;
-      if (l.referenceKey !== o.referenceKey || (o.qMin !== null && l.quality < o.qMin) || (l.expiresAt !== null && l.expiresAt <= o.dueAt)) continue;
+      if ((l.retailDistrict !== undefined && l.retailDistrict !== o.retailDistrict) || l.referenceKey !== o.referenceKey || (o.qMin !== null && l.quality < o.qMin) || (l.expiresAt !== null && l.expiresAt <= o.dueAt)) continue;
       const units = Math.min(need, Math.floor((free.get(l.id)! + 1e-9) / o.netPerUnit));
       if (units <= 0) continue;
       const quantity = Number((units * o.netPerUnit).toFixed(6));

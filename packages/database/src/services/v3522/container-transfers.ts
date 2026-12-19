@@ -11,7 +11,7 @@ import { lockOwnCash } from '../context';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { INVENTORY_ACCOUNT } from './agri-assets';
 import { blockedError } from './industry';
-import { freeCapacity } from './industry-pipeline';
+import { consolidateMatureStockTx, freeCapacity } from './industry-pipeline';
 import { consumeReservedLot, reserveLot } from './reservations';
 import { freightQuote } from './freight';
 import { containerEmptied } from './warehouse';
@@ -169,8 +169,8 @@ export async function containerTransferArrival(tx: Tx, transferId: string, at: D
   const out: Array<{ lotId: string; qty: string }> = []; let total = D(0);
   for (const cid of t.container_ids) {
     const c = await one<{ location_id: string }>(tx, 'SELECT location_id FROM pkg_containers WHERE id = $1 FOR UPDATE', [cid]);
-    const l = await one<{ id: string; quantity: string; product_code: string; category_code: string; unit: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null; attributes: Record<string, unknown> }>(tx,
-      `SELECT id, quantity::text, product_code, category_code, unit, quality_score::text, last_quality_at, decay_per_hour::text, produced_at, expires_at, cultivar_code, harvest_season, attributes FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND product_code <> 'CONTAINER' FOR UPDATE`, [c.location_id]);
+    const l = await one<{ id: string; quantity: string; product_code: string; category_code: string; unit: string; quality_score: string; last_quality_at: Date; decay_per_hour: string; produced_at: Date; expires_at: Date | null; cultivar_code: string | null; harvest_season: number | null; origin_region_id:string|null; attributes: Record<string, unknown> }>(tx,
+      `SELECT id, quantity::text, product_code, category_code, unit, quality_score::text, last_quality_at, decay_per_hour::text, produced_at, expires_at, cultivar_code, harvest_season, origin_region_id, attributes FROM inventory_lots WHERE location_id = $1 AND status = 'available' AND product_code <> 'CONTAINER' FOR UPDATE`, [c.location_id]);
     const r = await consumeReservedLot(tx, { companyId: t.company_id, lotId: l.id, sourceType: 'container_transfer', sourceId: `${t.id}#${cid}`, quantity: l.quantity, eventId: ev, at });
     let qScore = l.quality_score; let lastQ = l.last_quality_at; let attrs: Record<string, unknown> = { ...l.attributes, containerTransferId: t.id, fromContainerId: cid };
     delete attrs.containerId; delete attrs.formatId; delete attrs.packaged; delete attrs.containerUseEur;
@@ -179,8 +179,8 @@ export async function containerTransferArrival(tx: Tx, transferId: string, at: D
       const oq = oilQuality(w.reg, a, l.attributes.cls === 'vergine' ? 'vergine' : undefined);
       qScore = oq.q.toFixed(4); lastQ = at; attrs = { ...attrs, analysis: a, cls: oq.cls, mode: 'inox_ordinary' };
     }
-    const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`, [t.world_id, t.company_id, t.target_location_id, l.product_code, l.category_code, l.unit, l.quantity, D(r.value).toDecimalPlaces(4).toString(), qScore, lastQ, l.decay_per_hour, l.produced_at, l.expires_at, l.cultivar_code, l.harvest_season, JSON.stringify(attrs)]);
+    const lot = await one<{ id: string }>(tx, `INSERT INTO inventory_lots(world_id, company_id, location_id, product_code, category_code, unit, quantity, book_value, quality_score, last_quality_at, decay_per_hour, produced_at, expires_at, cultivar_code, harvest_season, attributes, origin_region_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, [t.world_id, t.company_id, t.target_location_id, l.product_code, l.category_code, l.unit, l.quantity, D(r.value).toDecimalPlaces(4).toString(), qScore, lastQ, l.decay_per_hour, l.produced_at, l.expires_at, l.cultivar_code, l.harvest_season, JSON.stringify(attrs),l.origin_region_id]);
     await tx.query(`INSERT INTO stock_movements(world_id, company_id, event_id, lot_id, movement_type, quantity, value, quality_at, created_at) VALUES ($1,$2,$3,$4,'produce',$5,$6,$7,$8)`, [t.world_id, t.company_id, ev, lot.id, l.quantity, r.value.toString(), Math.max(0, Math.min(100, Number(qScore))).toFixed(4), at]);
     await tx.query('INSERT INTO lot_lineage(parent_lot_id, child_lot_id, consumed_quantity, unit) VALUES ($1,$2,$3,$4)', [l.id, lot.id, l.quantity, l.unit]);
     out.push({ lotId: lot.id, qty: l.quantity }); total = total.plus(l.quantity);
@@ -201,6 +201,7 @@ export async function containerTransferArrival(tx: Tx, transferId: string, at: D
     await postEntry(tx, { companyId: t.company_id, eventId: ev, postingKey: 'unload_return', effectiveAt: at, description: 'Travaso a destinazione e trasporto del reso dei contenitori vuoti (capitalizzati)', lines: [{ accountCode: INVENTORY_ACCOUNT, debit: money(extra) }, { accountCode: '1000', credit: money(extra) }] });
     await spreadValue(tx, t.world_id, t.company_id, ev, out, extra, at);
   }
+  if(t.format_id==='PK04')await consolidateMatureStockTx(tx,t.world_id,t.company_id,t.to_site_id,at);
   const back_at = new Date(at.getTime() + t.minutes * MIN);
   await tx.query(`UPDATE ind_container_transfers SET status = 'unloaded', unloaded_at = $2, unload_eur = $3, freight_back_eur = $4, return_arrive_at = $5, result_lot_id = $6 WHERE id = $1`, [t.id, at, money(unload), money(back), back_at, out[0]!.lotId]);
   await scheduleEvent(tx, { worldId: t.world_id, type: 'CONTAINER_TRANSFER_RETURN', ...eventSpec('CONTAINER_TRANSFER_RETURN'), executeAt: back_at, payload: { transferId: t.id }, idempotencyKey: `container-transfer-return:${t.id}` });

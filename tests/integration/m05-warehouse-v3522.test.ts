@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
 import { drainDue, many, maybeOne, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
-import { pkgOrderQuote, transferProcessCost } from '@olive/simulation/v3522';
+import { pkgOrderQuote, transferProcessCost, retailLevels } from '@olive/simulation/v3522';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
@@ -82,8 +82,9 @@ describe('M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIF
     expect(await acct(p.companyId, '2000')).toBeCloseTo(credit, 2);
     await withTx(pool, (tx) => v3522.deliverPackaging(tx, oid, at(now + 1))); // evento riconsegnato: nessun doppio ingresso
     expect((await one<{ n: string }>(pool, `SELECT count(*)::text AS n FROM inventory_lots WHERE company_id = $1 AND product_code = 'PACKAGING'`, [p.companyId])).n).toBe('1');
-    // capacità fisica: 20.000 cartoni = 20 posti su 10 liberi → rifiuto, nulla prenotato
-    const big = await order(p, s, 'carton', 20000);
+    // capacità fisica: 20.000 PK06 = 23 posti su 10 liberi → rifiuto, nulla prenotato
+    expect((await order(p,s,'carton',100)).statusCode).toBe(409);
+    const big = await order(p, s, 'PK06', 20000);
     expect(err(big).error.details?.reason).toBe('NO_WAREHOUSE_SPACE');
     // concorrenza: due ordini da 6 posti su 10 liberi → uno solo
     const both = await Promise.all([order(p, s, 'PK05', 9000), order(p, s, 'PK05', 9000)]);
@@ -97,8 +98,8 @@ describe('M05-S01 — packaging: acquisto, transito, ingresso, posti pallet, FIF
     const bom = (await post(p, `/api/v1/industry/sites/${s}/packaging/bom`, { formatId: 'PK06', netQty: 1500 }, null)).json() as { bom: { units: number; cartons: number; pallets: number }; historicalCost: { bySku: Record<string, { costEur: string; shortUnits: number }>; complete: boolean } };
     const expected = q.totalEur.toNumber() + (q2.totalEur.toNumber() * 300) / 1200;
     expect(Number(bom.historicalCost.bySku.PK06!.costEur)).toBeCloseTo(expected, 2);
-    expect(bom.historicalCost.bySku.carton!.shortUnits).toBe(250);
-    expect(bom.historicalCost.complete).toBe(false);
+    expect(bom.historicalCost.bySku.carton).toBeUndefined();
+    expect(bom.historicalCost.complete).toBe(true);
     inv = (await get(p, `/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv;
     expect(inv.warehouse.occupied).toBe(Math.ceil(2400 / 900) + Math.ceil(9000 / 1500)); // per SKU: residui su posto reale
     await invariants(p.companyId); await stockValueMatches(p.companyId);
@@ -202,5 +203,40 @@ describe('M05-S01 — scadenze, declassamento e scarto (OE-071); isolamento dei 
     const site = await one<{ id: string }>(pool, `SELECT id FROM ind_sites LIMIT 1`);
     await expect(pool.query(`INSERT INTO pkg_orders(world_id, company_id, site_id, sku, units, supplier_tier, total_eur, places, quote, ordered_at, deliver_at, idempotency_key) VALUES ($1,$2,$3,'PK06',1,'regionale',1,0,'{}',now(),now(),'x')`,
       [legacyWorldId, c?.id ?? '00000000-0000-0000-0000-000000000000', site.id])).rejects.toThrow();
+  });
+});
+
+describe('RAC04 — deposito olio e svuotamento fisico', () => {
+  it('affitto 50 m², inox e IM, conto terzi, scarto parziale con riserve intatte', async () => {
+    const p = await player('RAC04'); await capital(p.companyId, '200000.00');
+    const rent = await post(p, '/api/v1/industry/sites/rent', {districtId:'IT-NOCELLARA-01',level:1,siteKind:'oil_depot'});
+    expect(rent.statusCode,rent.body).toBe(201);
+    const s=rent.json().siteId as string;
+    const site=await one<{site_kind:string;intake_policy:string}>(pool,'SELECT site_kind,intake_policy FROM ind_sites WHERE id=$1',[s]);
+    expect(site).toEqual({site_kind:'oil_depot',intake_policy:'oil'});
+    expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'inox',level:1})).statusCode).toBe(201);
+    expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'IM',level:1})).statusCode).toBe(201);
+    expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'FR',level:1})).statusCode).toBe(409);
+    const inv=(await get(p,`/api/v1/warehouse/sites/${s}/inventory`)).json() as Inv;
+    expect(inv.warehouse.capacity).toBe(5);
+    const queue=await get(p,`/api/v1/industry/sites/${s}/queue`);
+    expect(queue.statusCode,queue.body).toBe(200);
+    expect(queue.json().families).toEqual(expect.arrayContaining([expect.objectContaining({family:'FR',outsourced:true})]));
+    const retail=await post(p,'/api/v1/commercial/retail/centers',{siteId:s,level:1,expectedCapexEur:retailLevels(reg)[0]!.capexEur.toFixed(2)});
+    expect(retail.statusCode,retail.body).toBe(201);
+
+    const loc=(await one<{id:string}>(pool,`SELECT st.id FROM storage_locations st JOIN ind_assets a ON a.id=st.asset_ref WHERE a.site_id=$1 AND st.type='inox_tank'`,[s])).id;
+    const analysis={phenols:300,oleic:72,linoleic:9,palmitic:13,fruity:6,bitter:3,pungent:3,acidity:0.2,pv:6,k232:1.8,k270:0.12,deltaK:0.003,defects:0,retentionPhenols:0.9,retentionAroma:0.9,harmony:0.9,oxidation:0.1};
+    const make=(liters:number,bookValueEur:string)=>withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters,bookValueEur,analysis,at:clock.now()}));
+    await make(0.3,'0.90'); await make(1.7,'5.10'); const reserved=await make(10,'30.00');
+    await withTx(pool,tx=>v3522.reserveLot(tx,{worldId,companyId:p.companyId,lotId:reserved,sourceType:'ind_job',sourceId:'00000000-0000-4000-8000-000000000001',quantity:4}));
+    const url=`/api/v1/warehouse/locations/${loc}/empty-oil`;
+    const q=await post(p,url,{}); expect(q.statusCode,q.body).toBe(200);
+    expect(q.json()).toMatchObject({litres:'8',remainingLitres:'4',value:'24.00',count:3});
+    const result=await post(p,url,{expectedToken:q.json().token});expect(result.statusCode,result.body).toBe(200);
+    const left=await one<{qty:string;reserved:string;value:string}>(pool,'SELECT quantity::text qty,reserved_quantity::text reserved,book_value::text value FROM inventory_lots WHERE id=$1',[reserved]);
+    expect([Number(left.qty),Number(left.reserved),Number(left.value)]).toEqual([4,4,12]);
+    expect((await post(p,url,{expectedToken:q.json().token})).statusCode).toBe(409);
+    await invariants(p.companyId); await stockValueMatches(p.companyId);
   });
 });

@@ -408,3 +408,42 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width:380px) {
   .oe-table-wrap--cards tbody tr { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Uliveti: azioni e fase corrente in primo piano. */
+.oe-land-focus { display:grid; gap:12px; }
+.oe-land-panel { background:var(--oe-surface); border:1px solid var(--oe-border); border-radius:var(--oe-radius-card); box-shadow:var(--oe-shadow-card); padding:22px; display:grid; gap:18px; }
+.oe-land-top { display:flex; justify-content:space-between; align-items:start; gap:20px; flex-wrap:wrap; }
+.oe-land-top h2 { margin:5px 0; }
+.oe-land-top p { margin:0; color:var(--oe-muted); }
+.oe-land-eyebrow,.oe-land-phase > span { font-size:.72rem; font-weight:700; letter-spacing:.08em; }
+.oe-land-phase { background:var(--oe-subtle); border:1px solid var(--oe-border); border-radius:10px; padding:12px 16px; display:grid; gap:4px; min-width:200px; }
+.oe-land-phase strong { font-size:1.05rem; }
+.oe-land-period { border-left:3px solid var(--oe-phenology-progress); padding:4px 14px; display:grid; gap:5px; }
+.oe-land-period small { color:var(--oe-muted); }
+.oe-land-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.oe-land-actions .oe-btn { white-space:normal; }
+.oe-land-foot { border-top:1px solid var(--oe-border); padding-top:14px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.oe-land-retry { background:none; border:0; color:inherit; text-decoration:underline; cursor:pointer; }
+@media (max-width:600px) { .oe-land-panel { padding:16px; } .oe-land-phase { width:100%; } .oe-land-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.oe-land-treatments { border:1px solid var(--oe-border); border-radius:10px; padding:12px 14px; }
+.oe-land-treatments summary { font-weight:700; cursor:pointer; }
+.oe-land-treatment-list { display:grid; margin:10px 0; }
+.oe-land-treatment { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-top:1px solid var(--oe-border); }
+.oe-land-treatment > div { display:grid; gap:3px; }
+.oe-land-treatment small { color:var(--oe-muted); }
+.oe-land-treatment-info { text-align:right; }
+@media (max-width:600px) { .oe-land-treatment { flex-wrap:wrap; } .oe-land-treatment-info { text-align:left; } }
+
+/* Cruscotto di produzione per sede. */
+.oe-factory-dashboard { display:grid; gap:14px; padding:16px; border:1px solid var(--oe-border); border-radius:var(--oe-radius-card); background:var(--oe-surface); }
+.oe-factory-dashboard-head,.oe-factory-job-header,.oe-factory-job-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.oe-factory-machine-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:10px; }
+.oe-factory-machine { display:grid; gap:3px; padding:12px; border:1px solid var(--oe-border); border-radius:var(--oe-radius-control); background:var(--oe-subtle); }
+.oe-factory-machine small,.oe-factory-job small { color:var(--oe-muted); }
+.oe-factory-shortcuts { gap:8px; flex-wrap:wrap; }
+.oe-factory-shortcuts .oe-btn { white-space:normal; }
+.oe-factory-job { display:grid; gap:6px; border:1px solid var(--oe-border); border-radius:var(--oe-radius-control); padding:12px; }
+.oe-factory-job p { margin:0; }
+.oe-factory-job progress { width:100%; accent-color:var(--oe-action); }
+.oe-factory-retry { background:none; border:0; color:var(--oe-action); text-decoration:underline; cursor:pointer; }

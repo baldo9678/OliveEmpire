@@ -16,11 +16,11 @@ const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { dateStyle:
 const AG_STATE: Record<string, 'running' | 'completed' | 'locked'> = { active: 'running', notice: 'locked', ended: 'completed' };
 const AG_LABEL: Record<string, string> = { active: 'in servizio', notice: 'in recesso (fine periodo)', ended: 'concluso' };
 
-interface AgType { type: string; fixed_eur_annate: number; commission: number; prospects_annate: number; conversion: number; segment: string; customerTypes: string[]; scope: string; expectedConversion: number; blocked: string | null }
-interface Agent { followupPct?:number; id: string; type: string; homeDistrict: string; category: string | null; status: string; fixedEur: string; commission: number; prospectsAnnata: number; periodNo: number; periodEndsAt: string; endReason: string | null;
+interface AgType { type: string; fixed_eur_annate: number; commission: number; prospects_annate: number; conversion: number; segment: string; customerTypes: string[]; scope: string; expectedConversion: number; blocked: string | null; maxDrums?:number|null }
+interface Agent { maxDrums?:number|null; followupPct?:number; id: string; type: string; homeDistrict: string; category: string | null; status: string; fixedEur: string; commission: number; prospectsAnnata: number; periodNo: number; periodEndsAt: string; endReason: string | null;
   coverage: { districts: string[]; note: string | null }; prospects: Record<string, number>; commissionsEur: string }
 interface AgentsV { active: boolean; industrialActive?:boolean; reputation: number; activeDistricts: string[]; crm: { clients: number; prospects: number; usedClients: number; usedProspects: number; freeClients: number; freeProspects: number }; types: AgType[]; agents: Agent[]; rules: string[] }
-interface HirePv { preview: { fixedEur: string; coverage: { districts: string[]; note: string | null }; prospectsAnnata: number; conversion: number; blocked: string[] } }
+interface HirePv { preview: { fixedEur: string; coverage: { districts: string[]; note: string | null }; prospectsAnnata: number; conversion: number; blocked: string[]; maxDrums?:number|null } }
 
 export function AgentsB09Card() {
   const a = useApi<AgentsV>('/commercial/agents/b09'); const { refresh } = useSession();
@@ -34,17 +34,18 @@ export function AgentsB09Card() {
   const body = () => ({ type: t, homeDistrict: h, category: gdo ? cat : d.industrialActive&&sel?.segment==='horeca_dist'&&industrial?'table':null });
   async function run<T>(f: () => Promise<T>, ok: string) { setBusy(true); setMsg(null); try { await f(); setMsg({ tone: 'info', text: ok }); setPv(null); k.current = `agent-${crypto.randomUUID()}`; a.reload(); void refresh(); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Operazione non riuscita') }); } finally { setBusy(false); } }
   return (
-    <Card title="Agenti in servizio (N11-A)">
+    <Card title="Agenti commerciali">
       <p className="oe-meta">Capienza del CRM: prospect {fmt(d.crm.usedProspects)} di {fmt(d.crm.prospects)} (liberi {fmt(d.crm.freeProspects)}), clienti {fmt(d.crm.usedClients)} di {fmt(d.crm.clients)}. Reputazione {fmt(d.reputation, 1)}.</p>
       {d.agents.length ? <DataTable caption="Agenti" rows={d.agents} rowId={(x) => x.id} columns={[
         { key: 't', header: 'Agente', render: (x) => `${x.type} · ${x.homeDistrict}${x.category ? ` · ${x.category === 'oil' ? 'olio' : 'olive da mensa'}` : ''}` },
         { key: 's', header: 'Stato', render: (x) => <StatusLabel state={AG_STATE[x.status] ?? 'ready'} label={`${AG_LABEL[x.status] ?? x.status}${x.endReason ? ` · ${x.endReason}` : ''}`} /> },
         { key: 'c', header: 'Copertura', render: (x) => `${x.coverage.districts.join(', ') || 'nessun distretto con sede'}${x.coverage.note ? ` — ${x.coverage.note}` : ''}` },
+        { key: 'drums', header: 'Max fusti/ordine', align:'right', render:x=>x.maxDrums?fmt(x.maxDrums):'—' },
         { key: 'p', header: 'Periodo', render: (x) => `n. ${x.periodNo}, fine ${when(x.periodEndsAt)}` },
         { key: 'r', header: 'Prospect (clienti / persi / CRM pieno)', align: 'right', render: (x) => `${fmt(x.prospects.client ?? 0)} / ${fmt(x.prospects.lost ?? 0)} / ${fmt(x.prospects.skipped_crm ?? 0)}` },
         { key: 'm', header: 'Commissioni', align: 'right', render: (x) => <Money value={x.commissionsEur} /> },
         {key:'fu',header:'Follow-up %',render:x=>x.status==='ended'?'—':<select aria-label="Percentuale follow-up" value={x.followupPct??50} disabled={busy} onChange={e=>void run(()=>post(`/commercial/agents/${x.id}/followup`,{pct:Number(e.target.value)}),'Allocazione aggiornata')}>{Array.from(new Set([0,10,20,30,40,50,60,70,80,90,100,x.followupPct??50])).sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n}%</option>)}</select>},
-        { key: 'a', header: 'Azioni', render: (x) => (x.status === 'active' ? <Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void run(() => post(`/commercial/agents/${x.id}/dismiss`, {}), 'Recesso registrato: efficace alla fine del periodo, nessun rimborso del fisso.')}>Recedi</Button> : '—') }]} />
+        { key: 'a', header: 'Azioni', render: (x) => (x.status === 'active' ? <Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void run(() => post(`/commercial/agents/${x.id}/dismiss`, {}), 'Recesso registrato: efficace alla fine del periodo, nessun rimborso del fisso.')}>Recedi</Button> : <Button variant="secondary" {...(busy ? {disabledReason:'Operazione in corso'} : {})} onClick={()=>{if(window.confirm(x.status==='notice'?'Annullare il recesso? Il rinnovo automatico riprenderà alla scadenza.':`Rinnovare lo stesso agente per una nuova annata? Fisso anticipato: ${x.fixedEur} €.`))void run(()=>post(`/commercial/agents/${x.id}/renew`,{expectedPeriodNo:x.periodNo}),'Rapporto rinnovato: stesso agente e storico conservato.');}}>{x.status==='notice'?'Annulla recesso':'Rinnova agente'}</Button>) }]} />
         : <EmptyState title="Nessun agente" kind="no_data" message="Gli agenti operano solo nei distretti con sede attiva." />}
       <div className="oe-row">
         <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Tipo<select aria-label="Tipo di agente" style={{ maxWidth: "100%" }} value={t} onChange={(e) => { setType(e.target.value); setPv(null); }}>{d.types.map((x) => <option key={x.type} value={x.type} disabled={!!x.blocked}>{`${x.type} · ${fmt(x.fixed_eur_annate)} €/annata${x.blocked ? ' (bloccato)' : ''}`}</option>)}</select></label>
@@ -52,11 +53,11 @@ export function AgentsB09Card() {
         {d.industrialActive&&sel?.segment==='horeca_dist'?<label className="oe-field">Pubblico<select value={industrial?'industrial':'mixed'} onChange={e=>{setIndustrial(e.target.value==='industrial');setPv(null);}}><option value="mixed">HoReCa e industriali</option><option value="industrial">Solo grossisti e distributori (fusti e confezionati)</option></select></label>:null}
         {gdo ? <label className="oe-field" style={{ maxWidth: "100%", minWidth: 0 }}>Categoria<select aria-label="Categoria delle gare" style={{ maxWidth: "100%" }} value={cat} onChange={(e) => { setCat(e.target.value as 'oil' | 'table'); setPv(null); }}><option value="oil">Olio</option><option value="table">Olive da mensa</option></select></label> : null}
       </div>
-      {sel ? <p className="oe-meta">{sel.customerTypes.join(', ') || 'esteri'} · commissione {pct(sel.commission)} sull’incassato · {fmt(sel.prospects_annate)} prospect per annata · conversione attesa {pct(sel.expectedConversion)}</p> : null}
+      {sel ? <p className="oe-meta">{(sel.type==='Nazionale'&&cat==='oil'?sel.customerTypes.filter(c=>c!=='Grossista'&&c!=='Distributore'):sel.customerTypes).join(', ') || 'esteri'} · commissione {pct(sel.commission)} sull’incassato · {fmt(sel.prospects_annate)} prospect per annata · conversione attesa {pct(sel.expectedConversion)}{sel.maxDrums && (!gdo||cat==='table')?` · max ${fmt(sel.maxDrums)} fusti per ordine`:''}</p> : null}
       <div><Button variant="secondary" {...(busy ? { disabledReason: 'Operazione in corso' } : !t || !h ? { disabledReason: 'Scegli tipo e distretto' } : {})} onClick={() => void (async () => { setMsg(null); try { setPv(await post<HirePv>('/commercial/agents/hire/preview', body())); } catch (e) { setMsg({ tone: 'warning', text: msgOf(e, 'Anteprima non disponibile') }); } })()}>Anteprima incarico</Button></div>
       {pv ? <>
         <QuoteSummary state="ready" lines={[{ label: 'Fisso addebitato ora (periodo di 168 h)', amount: pv.preview.fixedEur }, { label: 'Prospect nel periodo', quantity: fmt(pv.preview.prospectsAnnata), unit: '' },
-          { label: 'Conversione attesa', quantity: pct(pv.preview.conversion), unit: '' }, { label: 'Distretti coperti', quantity: pv.preview.coverage.districts.join(', ') || '—', unit: '' }]} warnings={pv.preview.blocked} />
+          { label: 'Conversione attesa', quantity: pct(pv.preview.conversion), unit: '' }, { label: 'Distretti coperti', quantity: pv.preview.coverage.districts.join(', ') || '—', unit: '' }, ...(pv.preview.maxDrums?[{label:'Max fusti per ordine',quantity:fmt(pv.preview.maxDrums),unit:'pz'}]:[])]} warnings={pv.preview.blocked} />
         {pv.preview.coverage.note ? <p className="oe-meta">{pv.preview.coverage.note}</p> : null}
         {pv.preview.blocked.length ? <LockedAction label="Assumi agente" kind="resource" reason={pv.preview.blocked.join(' · ')} />
           : <Button {...(busy ? { disabledReason: 'Operazione in corso' } : {})} onClick={() => void run(() => post('/commercial/agents/hire', body(), { 'idempotency-key': k.current }), 'Agente in servizio: fisso addebitato, prospect distribuiti nel periodo.')}>Assumi agente</Button>}

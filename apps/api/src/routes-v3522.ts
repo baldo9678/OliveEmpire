@@ -406,9 +406,9 @@ export function registerV3522Routes(app: FastifyInstance, d: V3522RouteDeps): vo
     const reg = (await world()).reg;
     const prot = await pool.query(`SELECT p.plot_id, p.sku, p.efficacy::text, p.protected_until, p.applied_at FROM agri_protections p JOIN agri_plots a ON a.id = p.plot_id WHERE a.company_id = $1 ORDER BY p.applied_at DESC LIMIT 100`, [companyId]);
     return {
-      status: 'inactive', reason: 'Patologie non attive: rischio regionale, suscettibilità per cultivar, incubazione e associazione evento → prodotto non definiti nelle fonti (parametri mancanti, vedi docs/M03_Fitopatie_Parametri.md). I trattamenti fitosanitari registrano la protezione ma oggi NON hanno effetti sulla produzione.',
-      productionEffect: 'none',
-      events: reg.param<Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>>('agriculture.disease_events').map((e) => ({ ...e, status: 'not_active' })),
+      status: 'active', reason: 'Alpha: mosca, occhio di pavone e lebbra influenzano raccolto e salute. FT01 previene le patologie fungine; FT02 e FT03 riducono la mosca. Protezione temporanea, non curativa.',
+      productionEffect: 'preventive',
+      events: reg.param<Array<{ event: string; annual_probability: number; loss_range: [number, number] | null }>>('agriculture.disease_events').map((e) => ({ ...e, status: ['Mosca olivo','Occhio di pavone','Lebbra'].includes(e.event) ? 'active' : 'not_active' })),
       products: Object.entries(reg.param<Record<string, { eur_kg: number; dose_kg_ha: number; protection_h: number; efficacy: number }>>('agriculture.phytosanitary')).map(([sku, f]) => ({ sku, ...f })),
       protections: prot.rows.map((r) => ({ plotId: r.plot_id, sku: r.sku, efficacy: r.efficacy, protectedUntil: r.protected_until.toISOString(), appliedAt: r.applied_at.toISOString(), active: r.protected_until.getTime() > clock.now().getTime() })),
     };
