@@ -263,15 +263,18 @@ interface BatchPackQuote { rows: Array<{lotId:string;formatId:string;units:numbe
 class PackPreviewRollback extends Error { constructor(readonly quote:BatchPackQuote) { super('preview rollback'); } }
 /** Una autorizzazione, lavori distinti per lotto, nessuna miscelazione implicita. */
 
-function batchCompatible(l:SrcLot,anchor:SrcLot,siteId:string,now:Date,selected:string[]|null) { return l.site_id===siteId && (selected ? l.loc_type==='container' && !!l.container_id && selected.includes(l.id) && l.attributes.formatId===anchor.attributes.formatId && l.expires_at?.getTime()===anchor.expires_at?.getTime() && !l.attributes.blend && !l.attributes.wip : poolablePack(anchor)?poolablePack(l)&&packPoolKey(l)===packPoolKey(anchor):l.location_id===anchor.location_id) && l.product_code===anchor.product_code && l.category_code===anchor.category_code && JSON.stringify(l.attributes.maturity)===JSON.stringify(anchor.attributes.maturity) && l.attributes.calibre===anchor.attributes.calibre && l.unit===anchor.unit && l.cultivar_code===anchor.cultivar_code && l.harvest_season===anchor.harvest_season && l.attributes.method===anchor.attributes.method && l.attributes.product===anchor.attributes.product && l.attributes.cls===anchor.attributes.cls && !!l.attributes.wip===!!anchor.attributes.wip && (!anchor.attributes.blend&&!l.attributes.blend||l.id===anchor.id) && ['inox_tank','mensa_silo','container'].includes(l.loc_type) && !l.maturing && !l.attributes.blocked && (!l.expires_at||l.expires_at>now); }
+// A site-wide oil group schedules distinct jobs: it never blends oil from different tanks.
+function batchOil(l:SrcLot) { return l.product_code === 'OIL' && l.loc_type === 'inox_tank' && !l.attributes.blend && !l.attributes.blocked && !l.attributes.wip; }
+function oilBatchKey(l:SrcLot) { return JSON.stringify([l.site_id,l.product_code,l.category_code,l.unit,l.cultivar_code,l.harvest_season,l.attributes.cls??null]); }
+function batchCompatible(l:SrcLot,anchor:SrcLot,siteId:string,now:Date,selected:string[]|null,crossTank=false) { return l.site_id===siteId && (selected ? l.loc_type==='container' && !!l.container_id && selected.includes(l.id) && l.attributes.formatId===anchor.attributes.formatId && l.expires_at?.getTime()===anchor.expires_at?.getTime() && !l.attributes.blend && !l.attributes.wip : poolablePack(anchor)?poolablePack(l)&&packPoolKey(l)===packPoolKey(anchor):crossTank&&batchOil(anchor)?batchOil(l)&&oilBatchKey(l)===oilBatchKey(anchor):l.location_id===anchor.location_id) && l.product_code===anchor.product_code && l.category_code===anchor.category_code && JSON.stringify(l.attributes.maturity)===JSON.stringify(anchor.attributes.maturity) && l.attributes.calibre===anchor.attributes.calibre && l.unit===anchor.unit && l.cultivar_code===anchor.cultivar_code && l.harvest_season===anchor.harvest_season && l.attributes.method===anchor.attributes.method && l.attributes.product===anchor.attributes.product && l.attributes.cls===anchor.attributes.cls && !!l.attributes.wip===!!anchor.attributes.wip && (!anchor.attributes.blend&&!l.attributes.blend||l.id===anchor.id) && ['inox_tank','mensa_silo','container'].includes(l.loc_type) && !l.maturing && !l.attributes.blocked && (!l.expires_at||l.expires_at>now); }
 
-export async function packBatch(pool:pg.Pool,i:PackInput,commit:boolean,expectedToken?:string, formats?:Array<{formatId:string;units:number}>, containerLotIds?:string[]) {
+export async function packBatch(pool:pg.Pool,i:PackInput,commit:boolean,expectedToken?:string, formats?:Array<{formatId:string;units:number}>, containerLotIds?:string[],crossTank=false) {
  try { return await withTx(pool,async tx=>{
   const r=i.request; const plan=formats ?? [{formatId:r.formatId,units:r.units??0}]; const units=plan.reduce((a,x)=>a+x.units,0);
   if(!r.lotId || !plan.length || plan.length>10 || new Set(plan.map(x=>x.formatId)).size!==plan.length || plan.some(x=>!Number.isInteger(x.units)||x.units<1) || !Number.isInteger(units)||units<1||units>10_000_000) throw new DomainError('VALIDATION_ERROR','Indica lotto e numero intero di confezioni');
   const selected=containerLotIds ? [...new Set(containerLotIds)].sort() : null;
   if(selected && (!selected.includes(r.lotId) || selected.length!==containerLotIds!.length || selected.length>200)) throw new DomainError('VALIDATION_ERROR','Seleziona fino a 200 lotti distinti, compreso il lotto iniziale');
-  const signature=packDigest(selected?[r.siteId,r.lotId,plan,selected]:[r.siteId,r.lotId,plan]);
+  const signature=packDigest(crossTank?[r.siteId,r.lotId,plan,selected,'crossTank']:selected?[r.siteId,r.lotId,plan,selected]:[r.siteId,r.lotId,plan]);
   const prefix=`pack-batch:${packDigest(commit?i.idempotencyKey:randomUUID())}`;
   await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`${i.companyId}:${prefix}`]);
   const prev=await maybeOne<{detail:{batchSignature?:string;batchQuote?:BatchPackQuote;batchJobIds?:string[]}}>(tx,'SELECT detail FROM ind_jobs WHERE company_id=$1 AND idempotency_key=$2',[i.companyId,`${prefix}:0`]);
@@ -281,7 +284,7 @@ export async function packBatch(pool:pg.Pool,i:PackInput,commit:boolean,expected
   if(!anchor||anchor.site_id!==r.siteId||anchor.status!=='available') throw new DomainError('VALIDATION_ERROR','Lotto o formato non valido');
 
   if(selected && (anchor.loc_type!=='container'||!anchor.container_id||anchor.attributes.blend))throw new DomainError('VALIDATION_ERROR','Gruppo ammesso solo per contenitori autonomi non blend');
-  const compatible=(l:SrcLot)=>batchCompatible(l,anchor,r.siteId,i.now,selected)&&(!poolablePack(anchor)||packPoolKey(l)===packPoolKey(anchor));
+  const compatible=(l:SrcLot)=>batchCompatible(l,anchor,r.siteId,i.now,selected,crossTank)&&(!poolablePack(anchor)||packPoolKey(l)===packPoolKey(anchor));
   if(selected) {
     // Strict allowlist: validate every selected lot even if the request consumes only a subset.
     for(const id of selected) {
@@ -296,7 +299,7 @@ export async function packBatch(pool:pg.Pool,i:PackInput,commit:boolean,expected
    const f=packFormat(w.reg,item.formatId); if(!f||f.netto<=0||f.unita_pallet<=0)throw new DomainError('VALIDATION_ERROR','Formato non confezionabile: '+item.formatId);
    let left=item.units;
    // Re-read remaining free stock after each format, including reservations from previous formats.
-   const fresh=await many<SrcLot>(tx,`SELECT ${SRC_COLS} FROM inventory_lots l JOIN storage_locations st ON st.id=l.location_id LEFT JOIN ind_assets a ON a.id=st.asset_ref WHERE l.company_id=$1 AND (${selected?'l.id=ANY($2::uuid[])':poolablePack(anchor)?"l.location_id IN (SELECT location_id FROM ind_silo_tanks WHERE site_id=$2 AND status='mature')":'l.location_id=$2' }) AND l.status='available' AND l.quantity>l.reserved_quantity ORDER BY l.expires_at NULLS LAST,l.produced_at,l.id`,[i.companyId,selected??(poolablePack(anchor)?anchor.site_id:anchor.location_id)]);
+   const fresh=await many<SrcLot>(tx,`SELECT ${SRC_COLS} FROM inventory_lots l JOIN storage_locations st ON st.id=l.location_id LEFT JOIN ind_assets a ON a.id=st.asset_ref WHERE l.company_id=$1 AND (${selected?'l.id=ANY($2::uuid[])':poolablePack(anchor)?"l.location_id IN (SELECT location_id FROM ind_silo_tanks WHERE site_id=$2 AND status='mature')":crossTank&&batchOil(anchor)?"st.type='inox_tank' AND a.site_id=$2":'l.location_id=$2' }) AND l.status='available' AND l.quantity>l.reserved_quantity ORDER BY l.expires_at NULLS LAST,l.produced_at,l.id`,[i.companyId,selected??(poolablePack(anchor)||crossTank&&batchOil(anchor)?anchor.site_id:anchor.location_id)]);
    for(const l of fresh.filter(compatible).sort((a,b)=>a.id===anchor.id?-1:b.id===anchor.id?1:0)) {
    if(left===0)break;
    const free=poolablePack(l)?(await compatiblePackLots(tx,i.companyId,l,i.now,false,true)).reduce((a,x)=>a.plus(D(x.quantity).minus(x.reserved_quantity)),D(0)):D(l.quantity).minus(l.reserved_quantity);
@@ -319,7 +322,7 @@ export async function packBatch(pool:pg.Pool,i:PackInput,commit:boolean,expected
 }
 
 /** MAX verificato per un formato, senza pooling di residui e con gli stessi vincoli del commit. */
-export async function packBatchMax(pool:pg.Pool,i:PackInput,containerLotIds?:string[]) {
+export async function packBatchMax(pool:pg.Pool,i:PackInput,containerLotIds?:string[],crossTank=false) {
   const r=i.request; const w=await loadWorldV3522(pool,i.worldId);
   await siteFor(pool,i.worldId,i.companyId,r.siteId);
   const anchor=r.lotId?await sourceLot(pool,i.companyId,r.lotId,false):null;
@@ -327,15 +330,15 @@ export async function packBatchMax(pool:pg.Pool,i:PackInput,containerLotIds?:str
   if(!anchor||anchor.site_id!==r.siteId||!f||f.netto<=0||f.unita_pallet<=0)throw new DomainError('VALIDATION_ERROR','Lotto o formato non valido');
   const selected=containerLotIds??null;
   if(selected&&(!selected.includes(anchor.id)||new Set(selected).size!==selected.length||selected.length>200))throw new DomainError('VALIDATION_ERROR','Selezione contenitori non valida');
-  const lots=await many<SrcLot>(pool,`SELECT ${SRC_COLS} FROM inventory_lots l JOIN storage_locations st ON st.id=l.location_id LEFT JOIN ind_assets a ON a.id=st.asset_ref WHERE l.company_id=$1 AND (${selected?'l.id=ANY($2::uuid[])':poolablePack(anchor)?"l.location_id IN (SELECT location_id FROM ind_silo_tanks WHERE site_id=$2 AND status='mature')":'l.location_id=$2' }) AND l.status='available' AND l.quantity>l.reserved_quantity ORDER BY l.expires_at NULLS LAST,l.produced_at,l.id`,[i.companyId,selected??(poolablePack(anchor)?anchor.site_id:anchor.location_id)]);
-  const valid=lots.filter(l=>batchCompatible(l,anchor,r.siteId,i.now,selected)&&(!poolablePack(anchor)||packPoolKey(l)===packPoolKey(anchor)));
+  const lots=await many<SrcLot>(pool,`SELECT ${SRC_COLS} FROM inventory_lots l JOIN storage_locations st ON st.id=l.location_id LEFT JOIN ind_assets a ON a.id=st.asset_ref WHERE l.company_id=$1 AND (${selected?'l.id=ANY($2::uuid[])':poolablePack(anchor)?"l.location_id IN (SELECT location_id FROM ind_silo_tanks WHERE site_id=$2 AND status='mature')":crossTank&&batchOil(anchor)?"st.type='inox_tank' AND a.site_id=$2":'l.location_id=$2' }) AND l.status='available' AND l.quantity>l.reserved_quantity ORDER BY l.expires_at NULLS LAST,l.produced_at,l.id`,[i.companyId,selected??(poolablePack(anchor)||crossTank&&batchOil(anchor)?anchor.site_id:anchor.location_id)]);
+  const valid=lots.filter(l=>batchCompatible(l,anchor,r.siteId,i.now,selected,crossTank)&&(!poolablePack(anchor)||packPoolKey(l)===packPoolKey(anchor)));
   const stockLimit=Math.min(10_000_000,poolablePack(anchor)?valid.reduce((n,l)=>n.plus(D(l.quantity).minus(l.reserved_quantity)),D(0)).div(f.netto).floor().toNumber():valid.reduce((n,l)=>n+D(l.quantity).minus(l.reserved_quantity).div(f.netto).floor().toNumber(),0));
   const stock=await pkgLots(pool,r.siteId);
   const available=(sku:string)=>stock.filter(x=>x.sku===sku).reduce((a,x)=>a.plus(D(x.quantity).minus(x.reserved_quantity)),D(0)).floor().toNumber();
   const upper=Math.max(0,Math.min(stockLimit,available(f.id)));
   let reason:string|null=upper<stockLimit?`${f.id}: ${available(f.id)} confezioni libere nella sede, contro ${stockLimit} confezionabili da prodotto`:null;
   const best=await verifiedQuantity(upper,async n=>{
-    try{return await packBatch(pool,{...i,request:{...r,units:n}},false,undefined,[{formatId:r.formatId,units:n}],containerLotIds);}
+    try{return await packBatch(pool,{...i,request:{...r,units:n}},false,undefined,[{formatId:r.formatId,units:n}],containerLotIds,crossTank);}
     catch(e){if(!(e instanceof DomainError)||e.code!=='ACTION_BLOCKED')throw e;reason=e.message;return null;}
   });
   return {maxUnits:best.quantity,stockLimit,preview:best.value,reason};
@@ -432,7 +435,7 @@ export async function packSources(q: Queryable, worldId: string, companyId: stri
   const rows = await many<SrcLot>(q, `SELECT ${SRC_COLS} FROM inventory_lots l JOIN storage_locations st ON st.id = l.location_id LEFT JOIN ind_assets a ON a.id = st.asset_ref
     WHERE l.company_id = $1 AND l.status = 'available' AND l.product_code IN ('OIL','TABLE_OLIVES') AND st.type IN ('inox_tank','mensa_silo','container') AND coalesce(a.site_id, st.site_ref, (SELECT t.site_id FROM ind_silo_tanks t WHERE t.location_id = st.id)) = $2 AND l.quantity > l.reserved_quantity
     ORDER BY l.product_code, l.produced_at, l.id`, [companyId, siteId]);
-  return { lots: rows.filter(l=>!l.attributes.blocked).map((l) => ({ poolKey:poolablePack(l)&&(!l.expires_at||l.expires_at>now)?packPoolKey(l):null,id: l.id, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, unit: l.unit, free: Number(l.quantity) - Number(l.reserved_quantity), location: l.loc_type, locationId:l.location_id, expiresAt:l.expires_at?.toISOString()??null, containerFormat:l.attributes.formatId??null, harvestSeason:l.harvest_season, containerId: l.container_id, blend: !!l.attributes.blend, maturity:l.attributes.maturity??null, calibre:l.attributes.calibre??null,
+  return { lots: rows.filter(l=>!l.attributes.blocked).map((l) => ({ poolKey:(!l.expires_at||l.expires_at>now)?(poolablePack(l)?packPoolKey(l):batchOil(l)?oilBatchKey(l):null):null,id: l.id, product: l.product_code, category: l.category_code, cultivar: l.cultivar_code, unit: l.unit, free: Number(l.quantity) - Number(l.reserved_quantity), location: l.loc_type, locationId:l.location_id, expiresAt:l.expires_at?.toISOString()??null, containerFormat:l.attributes.formatId??null, harvestSeason:l.harvest_season, containerId: l.container_id, blend: !!l.attributes.blend, maturity:l.attributes.maturity??null, calibre:l.attributes.calibre??null,
     method: (l.attributes.method as string | undefined) ?? null, productKind: (l.attributes.product as string | undefined) ?? (l.product_code === 'OIL' ? 'olio' : 'intere'), maturing: l.maturing, wip: !!l.attributes.wip,
     expired: !!l.expires_at && now.getTime() >= l.expires_at.getTime(), cls: (l.attributes.cls as string | undefined) ?? null })) };
 }

@@ -79,11 +79,10 @@ export function calibreGroup(category: string): 'large' | 'medium' | 'small' | n
   return category === 'table_large' ? 'large' : category === 'table_medium' ? 'medium' : category === 'table_small' ? 'small' : null;
 }
 export const levelCostPerInput = (reg: BalanceRegistry, family: 'FR' | 'CR', level: number): number => machineSpec(reg, family).process_eur_per_input![level - 1]!;
-/** Crivellatura: costo CR sul kg realmente crivellato + lavaggio/selezione (pertinente alla mensa). */
+/** Crivellatura: costo della sola calibratrice sui kg realmente crivellati. */
 export function crCost(reg: BalanceRegistry, level: number, kg: DecimalLike) {
   const cr = roundCent(D(kg).times(levelCostPerInput(reg, 'CR', level)));
-  const wash = roundCent(D(kg).times(reg.param<number>('mensa.wash_selection_eur_kg')));
-  return { crEur: cr, washEur: wash, totalEur: cr.plus(wash) };
+  return { crEur: cr, washEur: D(0), totalEur: cr };
 }
 /** Resa massica in olio: `oil_mass_fraction`·estrazione della maturazione, nei limiti `oil_extraction_bounds`; litri con densità. */
 export function oilYield(reg: BalanceRegistry, cultivar: string, maturity: OilMaturity, kg: DecimalLike) {

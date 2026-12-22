@@ -56,6 +56,9 @@ it('OIL03 • macinatina, conto misto, ritiro e brand',async()=>{
  await call('commercial/oil-label',label);
  expect(v3522.oilLabelFactor(await v3522.oilLabel(pool,p.companyId),'A|B|C|IM|PK05')).toBe(1.06);
  expect(v3522.oilLabelFactor(label as any,'A|B|C|CF|PK05')).toBe(1);
+ for(const style of ['signature','estate','family'] as const) for(const format of ['PK05','PK06','PK07']) expect(v3522.oilLabelFactor({...label,style},`A|B|C|IM|${format}`)).toBe(1.06);
+ expect(v3522.oilLabelFactor(null,'A|B|C|IM|PK06')).toBe(1);
+ expect(v3522.oilLabelFactor(label as any,'A|B|C|IM|PK08')).toBe(1);
  await call(u+'machines',{family:'IM',level:1});
  await call('warehouse/sites/'+p.siteId+'/packaging',{sku:'PK06',units:60,supplierTier:'regionale',useSupplierCredit:false});
  const [start]=cultivarHarvestWindows(reg,'Nocellara').oil;

@@ -25,3 +25,8 @@ export * from './alpha-npc';
 export * from './cref';
 export * from './b2b-pipeline';
 export * from './agents-fairs';
+export * from './conferenti-capienza';
+export * from './conferenti-custodia';
+export * from './conferenti-quota';
+export * from './conferenti-offerte';
+export * from './conferenti-offerte-balance';

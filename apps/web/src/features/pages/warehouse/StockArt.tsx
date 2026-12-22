@@ -1,6 +1,9 @@
+import { packagingIllustration } from './stock-presentation';
 import { AlphaArt } from '../../../art/AlphaArt';
 /** Category illustrations, not exact catalogue assets or physical capacity. */
 export function StockArt({product,format,location}: {product:string;format?:string|null;location?:string}) {
+ const pallet=product==='PACKAGING'?packagingIllustration(format):null;
+ if(pallet)return <img loading="lazy" className="oe-stock-art oe-alpha-art" src={'/oe-riviera/'+pallet} alt="" style={{objectFit:'contain'}}/>;
  const container=location==='container'||product==='CONTAINER'||format==='PK04';
  const tank=location==='inox_tank'||location==='mensa_silo';
  const bottle=product==='OIL'||['PK05','PK06','PK07'].includes(format??'');

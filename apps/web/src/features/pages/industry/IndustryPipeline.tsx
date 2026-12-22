@@ -19,7 +19,7 @@ const newKey = (p: string) => `${p}-${crypto.randomUUID()}`;
 const msgOf = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 const seg = (path: string, i: number) => path.split('/').filter(Boolean)[i] ?? '';
 const CAL: Record<string, string> = { large: 'grande', medium: 'medio', small: 'piccolo' };
-const CAT: Record<string, string> = { table_large: 'mensa grandi', table_medium: 'mensa medie', table_small: 'mensa piccole', oil: 'da olio' };
+const CAT: Record<string, string> = { table_large: 'mensa grandi', table_medium: 'mensa medie', table_small: 'mensa piccole', oil: 'da olio', reject: 'scarto non utilizzabile' };
 const cat = (c: string | null) => (c ? CAT[c] ?? c : '');
 const MET: Record<string, string> = { DO: 'Dolcificazione', SV: 'Sivigliana', GR: 'Greca', CA: 'Californiana', SS: 'Sale secco' };
 
@@ -96,11 +96,12 @@ export function ReceptionPage() {
         </div>
       <SiteTabs siteId={d.siteId} active="ricezione" />
       {d.families.some(f=>f.family==="FR"&&f.machines>0)&&<MillDesk siteId={d.siteId} version={d} reload={q.reload}/>}
+      {d.families.some(f=>f.family==="CR"&&f.machines>0)&&<SortingDesk siteId={d.siteId} reload={q.reload}/>}
       <SaturationPanel siteId={d.siteId} />
       <section className="oe-grid oe-grid--kpi">{d.families.map((f) => <KPI key={f.family} label={f.family === 'CR' ? 'Crivellatura' : f.outsourced?'Molitura conto terzi':'Molitura'} value={f.machines||f.outsourced ? { status: 'available', value: `${fmt(f.ratePerRealH, 0)} kg/h reale` } : { status: 'unavailable', reason: 'nessuna macchina installata' }}
         period={`${fmt(f.backlogKg, 0)} kg in coda${f.backlogRealH !== null ? ` · ${fmt(f.backlogRealH, 2)} h` : ''}`} />)}</section>
       <div className="oe-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <p style={{flexBasis:'100%'}} className="oe-meta">Solo olio attiva la molitura conto terzi se hai una cisterna inox operativa e nessun frantoio installato. Costo 0,25 €/kg più eventuale filtro. Sono accettate soltanto olive da olio.</p>
+        <p style={{flexBasis:'100%'}} className="oe-meta">Con Mensa e olio o Solo olio puoi affidare la molitura a un frantoio esterno se hai una cisterna inox operativa e nessun frantoio installato. Costo 0,25 €/kg più eventuale filtro.</p>
         {(['both', 'table', 'oil'] as const).filter(p=>d.siteKind!=='oil_depot'||p==='oil').map((p) => <Button key={p} variant={d.intakePolicy === p ? 'primary' : 'secondary'} onClick={() => void a.run(`/industry/sites/${d.siteId}/intake-policy`, { policy: p }, 'Politica aggiornata', q.reload)}>{p === 'both' ? 'Mensa e olio' : p === 'table' ? 'Solo mensa' : 'Solo olio'}</Button>)}
         <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${d.siteId}/intake-policy`, { policy: d.intakePolicy, oilFilter: !d.oilFilter }, 'Filtro aggiornato', q.reload)}>{d.oilFilter ? 'Disattiva filtro' : 'Attiva filtro integrato'}</Button>
         <Button variant="secondary" onClick={() => void a.run(`/industry/sites/${d.siteId}/queue/resume`, {}, 'Coda riavviata', q.reload)}>Riprova lavori fermi</Button>
@@ -299,6 +300,39 @@ export function TransferDialog({ siteId, lotId, maxQty, tanks, onClose, onDone, 
         {a.msg ? <Banner tone="info">{a.msg}</Banner> : null}
       </div>} />
   );
+}
+
+type SortingChoice={table_large:number;table_medium:number;table_small:number;oil:number};
+type SortingBoard={cultivar:string;blocked:string;offers:Array<{key:string;kg:number;estimatedCostEur:string;until:string}>;jobs:Array<{id:string;status:string;input_grams:string;decision_deadline_at:string;fractions:Array<{category:string;grams:string}>}>};
+function SortingDesk({siteId,reload}:{siteId:string;reload:()=>void}){
+ const path=`/industry/sites/${siteId}/sorting-service`,board=useApi<SortingBoard>(path),session=useSession();
+ const [busy,lock]=useState(false),[error,fail]=useState(''),[jobId,selectJob]=useState('');
+ const [inputs,setInputs]=useState<Record<keyof SortingChoice,string>>({table_large:'0',table_medium:'0',table_small:'0',oil:'0'});
+ const [quote,setQuote]=useState<{totalEur:string;goodsTableEur:string;goodsOilEur:string;freightEur:string}|null>(null);
+ const fields:Array<[keyof SortingChoice,string]>=[['table_large','Mensa grande'],['table_medium','Mensa media'],['table_small','Mensa piccola'],['oil','Da olio']];
+ const selected=board.data?.jobs.find(j=>j.id===jobId&&j.status==='sorted');
+ const maximum=(key:string)=>Number(selected?.fractions.find(f=>f.category===key)?.grams??0)/1000;
+ function selection():SortingChoice{
+  const out={} as SortingChoice;
+  for(const [key] of fields){const n=Number(inputs[key]);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*1000))||Math.abs(n*1000-Math.round(n*1000))>0.00001||n>maximum(key))throw new Error('Inserisci quantità valide, entro le quantità disponibili (massimo 3 decimali).');out[key]=Math.round(n*1000);}
+  if(fields.every(([key])=>out[key]===0))throw new Error('Scegli almeno una frazione da acquistare.');return out;
+ }
+ async function start(o:SortingBoard['offers'][number]){lock(true);fail('');try{await post(path+'/start',{key:o.key,expectedGrams:Math.round(o.kg*1000),expectedCostEur:o.estimatedCostEur},{'Idempotency-Key':'sorting-'+o.key});board.reload();reload();await session.refresh()}catch(e){fail(msgOf(e,'Avvio non riuscito'))}finally{lock(false)}}
+ async function decline(id:string){if(!window.confirm('Restituire tutte le olive al conferente? Il costo di crivellatura già sostenuto rimane.'))return;lock(true);fail('');try{await post(`${path}/${id}/decline`,{}, {'Idempotency-Key':'sorting-decline-'+id});setQuote(null);selectJob('');board.reload();reload();await session.refresh()}catch(e){fail(msgOf(e,'Restituzione non riuscita'))}finally{lock(false)}}
+ async function preview(){lock(true);fail('');setQuote(null);try{const r=await post<{quote:{totalEur:string;goodsTableEur:string;goodsOilEur:string;freightEur:string}}>(`${path}/${jobId}/quote`,{selection:selection()});setQuote(r.quote)}catch(e){fail(msgOf(e,'Preventivo non disponibile'))}finally{lock(false)}}
+ async function buy(){if(!quote)return;lock(true);fail('');try{await post(`${path}/${jobId}/buy`,{selection:selection(),expectedTotalEur:quote.totalEur},{'Idempotency-Key':'sorting-buy-'+jobId});setQuote(null);selectJob('');board.reload();reload();await session.refresh()}catch(e){setQuote(null);fail(msgOf(e,'Acquisto non riuscito'))}finally{lock(false)}}
+ return <Card title="Conferenti · Crivellatura e acquisto"><div className="oe-stack">
+ <p className="oe-meta">Durante la raccolta puoi crivellare le olive dei produttori locali. Dopo la lavorazione scegli quali frazioni acquistare; il resto rimane al conferente. Le offerte sono limitate dalla capienza disponibile e dalla quota NPC.</p>
+ {board.error&&<Banner tone="warning">{board.error.message}</Banner>}{error&&<Banner tone="warning">{error}</Banner>}
+ {board.data&&<><div className="oe-row"><strong>{board.data.cultivar}</strong><Button variant="secondary" onClick={board.reload}>Aggiorna</Button></div>
+ {board.data.blocked&&<p className="oe-meta">{board.data.blocked}</p>}
+ {!board.data.blocked&&board.data.offers.length===0&&<p className="oe-meta">Nessuna offerta disponibile: controlla lo spazio libero nei silos oppure aggiorna più tardi.</p>}
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:12}}>{board.data.offers.map(o=><article key={o.key} className="oe-stack" style={{padding:14,border:'1px solid var(--oe-border)',borderRadius:12}}><strong>{fmt(o.kg,0)} kg da crivellare</strong><span>Costo crivellatura stimato <Money value={o.estimatedCostEur}/></span><span className="oe-meta">Offerta valida fino a {utc(o.until)} · calibri stimati, da verificare dopo la lavorazione.</span><Button {...(busy?{disabledReason:'Operazione in corso'}:{})} onClick={()=>void start(o)}>Avvia crivellatura</Button></article>)}</div>
+ {board.data.jobs.map(j=><div key={j.id} className="oe-stack"><strong>{fmt(Number(j.input_grams)/1000,1)} kg · {j.status==='processing'?'In crivellatura':'Pronte per la scelta'}</strong>{j.status==='sorted'&&<><span className="oe-meta">Scegli entro {utc(j.decision_deadline_at)} · {j.fractions.map(f=>`${cat(f.category)} ${fmt(Number(f.grams)/1000,1)} kg`).join(' · ')}</span><Button variant="secondary" onClick={()=>{selectJob(j.id);setInputs({table_large:'0',table_medium:'0',table_small:'0',oil:'0'});setQuote(null);fail('')}}>Scegli frazioni</Button><Button variant="secondary" {...(busy?{disabledReason:"Operazione in corso"}:{})} onClick={()=>void decline(j.id)}>Restituisci tutte le olive</Button></>}</div>)}
+ {selected&&<div className="oe-stack"><strong>Quanto vuoi acquistare?</strong>{fields.map(([key,label])=><label key={key} className="oe-field">{label} · disponibili {fmt(maximum(key),3)} kg<div className="oe-row"><input className="oe-input" type="number" min="0" max={maximum(key)} step="0.001" value={inputs[key]} onChange={e=>{setInputs({...inputs,[key]:e.target.value});setQuote(null)}}/><Button variant="secondary" onClick={()=>{setInputs({...inputs,[key]:String(maximum(key))});setQuote(null)}}>Max</Button></div></label>)}
+ <Button variant="secondary" {...(busy?{disabledReason:'Operazione in corso'}:{})} onClick={()=>void preview()}>Calcola preventivo</Button>
+ {quote&&<><span>Mensa <Money value={quote.goodsTableEur}/> · Olive da olio <Money value={quote.goodsOilEur}/> · Trasporto <Money value={quote.freightEur}/></span><strong>Totale <Money value={quote.totalEur}/></strong><p className="oe-meta">La disponibilità e la capienza saranno ricontrollate alla conferma. Le olive da olio acquistate saranno avviate alla molitura se la sede è compatibile.</p><Button {...(busy?{disabledReason:'Operazione in corso'}:{})} onClick={()=>void buy()}>Acquista le frazioni scelte</Button></>}</div>}
+ </>}</div></Card>
 }
 
 type MillOffer={economicsVersion?:number;depreciation?:string;quote:string;kg:number;liters:number;returned:number;keep:number;cash:string;fee:string;margin:string;cost:string;shareL:number;buyL:number;price:number;purchase:string;cashDelta:string;reserve:string;hours:number;tariff:number;cls:string;q:number;yieldPct:number};

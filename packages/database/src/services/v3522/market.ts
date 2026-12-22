@@ -240,7 +240,7 @@ async function purchasePlan(q: Queryable, w: WorldV3522, buyerId: string, r: Pur
   // destinazione: sede dell'acquirente
   const dest = /^[0-9a-f-]{36}$/i.test(r.destSiteId) ? await maybeOne<{ id: string; world_id: string; company_id: string; district_id: string; tenure: string; status: string; production_level: number; intake_policy: 'table' | 'oil' | 'both'; oil_filter: boolean; cr: string; fr: string }>(q,
     `SELECT s.id, s.world_id, s.company_id, s.district_id, s.tenure, s.status, s.production_level, s.intake_policy, s.oil_filter,
-      (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status = 'active')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND (a.family='FR' AND a.status='active' OR s.intake_policy='oil' AND a.kind='inox' AND a.status='active' AND NOT EXISTS(SELECT 1 FROM ind_assets b WHERE b.site_id=s.id AND b.family='FR' AND b.status<>'retired')))::text AS fr
+      (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status = 'active')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND (a.family='FR' AND a.status='active' OR s.intake_policy IN ('oil','both') AND a.kind='inox' AND a.status='active' AND NOT EXISTS(SELECT 1 FROM ind_assets b WHERE b.site_id=s.id AND b.family='FR' AND b.status<>'retired')))::text AS fr
      FROM ind_sites s WHERE s.id = $1 ${lock ? 'FOR UPDATE OF s' : ''}`, [r.destSiteId]) : null;
   if (!dest || dest.company_id !== buyerId || dest.status !== 'active') b('DESTINATION', 'Sede di destinazione inesistente, non tua o non attiva');
   // trasporto: unità logistiche effettive
@@ -251,7 +251,7 @@ async function purchasePlan(q: Queryable, w: WorldV3522, buyerId: string, r: Pur
     if (kind === 'fresh') {
       const table = calibreGroup(l.category_code) !== null;
       const ok = table ? dest.intake_policy !== 'oil' && dest.cr !== '0' : l.category_code === 'oil' && dest.intake_policy !== 'table' && dest.fr !== '0';
-      if (!ok) b('DESTINATION', table ? 'Olive da mensa: serve una crivellatrice (CR) attiva e la politica d’ingresso mensa nella sede' : 'Olive da olio: attiva un frantoio oppure scegli Solo olio con cisterna inox per il conto terzi');
+      if (!ok) b('DESTINATION', table ? 'Olive da mensa: serve una crivellatrice (CR) attiva e la politica d’ingresso mensa nella sede' : 'Olive da olio: attiva un frantoio oppure scegli Mensa e olio o Solo olio con cisterna inox per il conto terzi');
       freight = freightQuote(w, { kind: 'fresh', fromDistrict: l.district ?? '', toDistrict: dest.district_id, kg: qty, purpose: 'sale' });
     } else if (kind === 'bulk_container') {
       palletEq = palletEquivalents(w.reg, l.container_format === 'PK08' ? { ibcs: 1 } : { drums: 1 });

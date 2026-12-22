@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadBalance } from '@olive/balance/v3522';
 import { drainDue, many, maybeOne, one, postEntry, v3522, V3522_ENGINE_VERSION, withTx, type Pool } from '@olive/database';
 import { VirtualClock } from '@olive/simulation';
-import { pkgOrderQuote, transferProcessCost, retailLevels } from '@olive/simulation/v3522';
+import { pkgOrderQuote, transferProcessCost, retailLevels, cultivarHarvestWindows } from '@olive/simulation/v3522';
 import { freshDatabase, auth, uniqueEmail } from './helpers';
 
 /**
@@ -239,4 +239,120 @@ describe('RAC04 — deposito olio e svuotamento fisico', () => {
     expect((await post(p,url,{expectedToken:q.json().token})).statusCode).toBe(409);
     await invariants(p.companyId); await stockValueMatches(p.companyId);
   });
+});
+
+describe('Conferenti: lettura capienza reale', () => {
+  it('considera soltanto vasche operative della sede richiesta', async () => {
+    const { leggiCapienzaConferenti } = await import('../../packages/database/src/services/v3522/conferenti-capienza-lettura');
+    const p=await player('Conferenti-capienza'); await capital(p.companyId,'400000.00');
+    const s=await buySite(p);
+    const silo=await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'silo_block',level:1});
+    expect(silo.statusCode,silo.body).toBe(201);
+    const inox=await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'inox',level:1});
+    expect(inox.statusCode,inox.body).toBe(201);
+    const ctx={worldId,companyId:p.companyId,siteId:s,cultivar:'Nocellara',maturity:'green' as const,season:1,tech:'T'};
+    const cap=await leggiCapienzaConferenti(pool,ctx);
+    expect(cap.vasche.length).toBeGreaterThan(0);
+    expect(cap.vasche.every(v=>v.liberaGrammi>0&&v.calibro===null)).toBe(true);
+    expect(cap.inoxLiberiMicrolitri).toBeGreaterThan(0);
+    const first=cap.vasche[0]!;
+    await pool.query(`INSERT INTO ind_space_reservations(location_id,job_id,quantity) VALUES ($1,'00000000-0000-4000-8000-000000000001',100)`,[first.id]);
+    const reserved=await leggiCapienzaConferenti(pool,ctx);
+    expect(reserved.vasche.some(v=>v.id===first.id)).toBe(false); // prenotazione senza sorgente compatibile: prudenza
+    await pool.query(`UPDATE ind_silo_tanks SET status='filling', cultivar='Nocellara',calibre='large',maturity='black' WHERE location_id=$1`,[first.id]);
+    const incompatible=await leggiCapienzaConferenti(pool,ctx);
+    expect(incompatible.vasche.some(v=>v.id===first.id)).toBe(false);
+    await expect(leggiCapienzaConferenti(pool,{...ctx,companyId:'00000000-0000-0000-0000-000000000000'})).rejects.toThrow('Sede non disponibile');
+  });
+});
+
+describe('Conferenti: crivellatura in custodia', () => {
+  it('lavora le olive del conferente senza inserirle nelle scorte aziendali', async () => {
+    const p=await player('Custodia CR');await capital(p.companyId,'400000.00');const s=await buySite(p);
+    const cr=await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'CR',level:1});expect(cr.statusCode,cr.body).toBe(201);
+    const info={weightG:5,health:0.95,water:0.9,methodPenaltyQ:0};
+    const offer=await one<{id:string}>(pool,`INSERT INTO npc_fresh_consignments(world_id,company_id,site_id,district_id,season_no,offer_key,cultivar,maturity,tech,source_info,input_grams,status,created_at,decision_deadline_at) VALUES($1,$2,$3,'IT-NOCELLARA-01',1,'test-custodia','Nocellara','green','T',$4,1000000,'offered',$5,$6) RETURNING id`,[worldId,p.companyId,s,info,clock.now(),new Date(clock.now().getTime()+24*H)]);
+    const req={worldId,companyId:p.companyId,siteId:s,consignmentId:offer.id,now:clock.now()};
+    const before=await one<{n:string}>(pool,`SELECT count(*)::text n FROM inventory_lots WHERE company_id=$1 AND product_code='FRESH_OLIVES'`,[p.companyId]);
+    const a=await v3522.startConferenteSorting(pool,req);expect(a).toMatchObject({created:true,costEur:'25.00'});
+    const replay=await v3522.startConferenteSorting(pool,req);expect(replay).toMatchObject({created:false,jobId:a.jobId});
+    expect(await one<{status:string}>(pool,`SELECT status FROM npc_fresh_consignments WHERE id=$1`,[offer.id])).toEqual({status:'processing'});
+    await goTo(now+1);
+    const c=await one<{status:string}>(pool,`SELECT status FROM npc_fresh_consignments WHERE id=$1`,[offer.id]);expect(c.status).toBe('sorted');
+    const split=await one<{n:string;total:string}>(pool,`SELECT count(*)::text n,sum(sorted_grams)::text total FROM npc_fresh_consignment_fractions WHERE consignment_id=$1`,[offer.id]);
+    expect(split).toEqual({n:'5',total:'1000000'});
+    const after=await one<{n:string}>(pool,`SELECT count(*)::text n FROM inventory_lots WHERE company_id=$1 AND product_code='FRESH_OLIVES'`,[p.companyId]);expect(after).toEqual(before);
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+describe('Conferenti: acquisto dopo crivellatura', () => {
+  it('trasferisce solo le frazioni acquistate, contabilizza e non duplica su ripetizione', async () => {
+    await v3522.enableAlphaMarket(pool,worldId,'m13_v1');
+    const p=await player('Acquisto CR');await capital(p.companyId,'400000.00');const s=await buySite(p);
+    expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'CR',level:1})).statusCode).toBe(201);
+    expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'silo_block',level:1})).statusCode).toBe(201);
+    const info={weightG:5,health:0.95,water:0.9,methodPenaltyQ:0};
+    const offer=await one<{id:string}>(pool,`INSERT INTO npc_fresh_consignments(world_id,company_id,site_id,district_id,season_no,offer_key,cultivar,maturity,tech,source_info,input_grams,status,created_at,decision_deadline_at) VALUES($1,$2,$3,'IT-NOCELLARA-01',1,'test-acquisto','Nocellara','green','T',$4,1000000,'offered',$5,$6) RETURNING id`,[worldId,p.companyId,s,info,clock.now(),new Date(clock.now().getTime()+24*H)]);
+    await v3522.startConferenteSorting(pool,{worldId,companyId:p.companyId,siteId:s,consignmentId:offer.id,now:clock.now()});await goTo(now+1);
+    const f=await one<{g:string}>(pool,`SELECT sorted_grams::text g FROM npc_fresh_consignment_fractions WHERE consignment_id=$1 AND category='table_large'`,[offer.id]);
+    const n=Math.min(100000,Number(f.g));expect(n).toBeGreaterThan(0);
+    const req={worldId,companyId:p.companyId,siteId:s,consignmentId:offer.id,now:clock.now(),selection:{table_large:n,table_medium:0,table_small:0,oil:0},idem:'purchase-test',expectedTotalEur:'0.00'};
+    const initialCash=await acct(p.companyId,'1000');
+    const preview=await v3522.buyConferenteFractions(pool,{...req,preview:true});
+    const quote='quote' in preview ? preview.quote.totalEur : '';
+    expect(quote).toMatch(/^\d+\.\d{2}$/);expect(await acct(p.companyId,'1000')).toBe(initialCash);
+    expect((await one<{status:string}>(pool,`SELECT status FROM npc_fresh_consignments WHERE id=$1`,[offer.id])).status).toBe('sorted');
+    const result=await v3522.buyConferenteFractions(pool,{...req,expectedTotalEur:quote});expect(result.created).toBe(true);
+    const replay=await v3522.buyConferenteFractions(pool,{...req,expectedTotalEur:quote});expect(replay.created).toBe(false);
+    const stock=await one<{q:string}>(pool,`SELECT coalesce(sum(quantity),0)::text q FROM inventory_lots WHERE company_id=$1 AND product_code='FRESH_OLIVES' AND category_code='table_large'`,[p.companyId]);expect(Number(stock.q)).toBe(n/1000);
+    const stats=await one<{b:string;r:string}>(pool,`SELECT sum(bought_grams)::text b,sum(returned_grams)::text r FROM npc_fresh_consignment_fractions WHERE consignment_id=$1`,[offer.id]);expect(Number(stats.b)).toBe(n);expect(Number(stats.r)).toBe(1000000-n);
+    expect((await one<{n:string}>(pool,`SELECT count(*)::text n FROM alpha_npc_trades WHERE company_id=$1 AND side='buy'`,[p.companyId])).n).toBe('1');
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+describe('Conferenti: flusso API durante raccolta', () => {
+ it('offre, crivella e acquista una frazione senza duplicare gli acquisti',async()=>{
+  await v3522.enableAlphaMarket(pool,worldId,'m13_v1');const p=await player('Flusso CR');await capital(p.companyId,'400000.00');const s=await buySite(p);
+  expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'CR',level:1})).statusCode).toBe(201);
+  const url=`/api/v1/industry/sites/${s}/sorting-service`;
+  const outside=await get(p,url);expect(outside.statusCode,outside.body).toBe(200);expect(outside.json().offers).toEqual([]);
+  const win=cultivarHarvestWindows(reg,'Nocellara').table!;await goTo(win[0]+0.1);
+  const noSilo=await get(p,url);expect(noSilo.statusCode,noSilo.body).toBe(200);expect(noSilo.json().offers).toEqual([]);
+  expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'silo_block',level:1})).statusCode).toBe(201);
+  expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'inox',level:1})).statusCode).toBe(201);
+  const board=await get(p,url);expect(board.statusCode,board.body).toBe(200);const offers=board.json().offers as Array<{key:string;kg:number;estimatedCostEur:string}>;expect(offers.length).toBeGreaterThan(0);
+  for(const o of offers)expect(Number(o.estimatedCostEur)).toBeCloseTo(o.kg*0.025,2);
+  const starts=await Promise.all([post(p,url+'/start',{key:offers[0]!.key,expectedGrams:Math.round(offers[0]!.kg*1000),expectedCostEur:offers[0]!.estimatedCostEur}),post(p,url+'/start',{key:offers[0]!.key,expectedGrams:Math.round(offers[0]!.kg*1000),expectedCostEur:offers[0]!.estimatedCostEur})]);
+  expect(starts.map(x=>x.statusCode)).toEqual([200,200]);expect(starts.map(x=>x.json().created).sort()).toEqual([false,true]);
+  await goTo(now+3);
+  const after=await get(p,url);expect(after.statusCode,after.body).toBe(200);const sorted=after.json().jobs.find((j:{status:string})=>j.status==='sorted');expect(sorted).toBeTruthy();expect(after.json().offers).toEqual([]);expect(after.json().blocked).toMatch(/Decidi prima/);
+  const largest=sorted.fractions.find((x:{category:string})=>x.category==='table_large');const grams=Math.min(Number(largest.grams),100000);expect(grams).toBeGreaterThan(0);
+  const oilFraction=sorted.fractions.find((x:{category:string})=>x.category==='oil');const oilGrams=Math.min(Number(oilFraction.grams),100000);expect(oilGrams).toBeGreaterThan(0);
+  const selection={table_large:grams,table_medium:0,table_small:0,oil:oilGrams};const quote=await post(p,`${url}/${sorted.id}/quote`,{selection});expect(quote.statusCode,quote.body).toBe(200);
+  const bad=await post(p,`${url}/${sorted.id}/buy`,{selection,expectedTotalEur:'0.00'},'sorting-bad-key');expect(bad.statusCode,bad.body).toBe(409);
+  const buys=await Promise.all([post(p,`${url}/${sorted.id}/buy`,{selection,expectedTotalEur:quote.json().quote.totalEur},'sorting-buy-key'),post(p,`${url}/${sorted.id}/buy`,{selection,expectedTotalEur:quote.json().quote.totalEur},'sorting-buy-key')]);
+  expect(buys.map(x=>x.statusCode)).toEqual([200,200]);expect(buys.map(x=>x.json().created).sort()).toEqual([false,true]);
+  await goTo(now+3);const oil=await one<{q:string}>(pool,`SELECT coalesce(sum(quantity),0)::text q FROM inventory_lots WHERE company_id=$1 AND product_code='OIL' AND status='available'`,[p.companyId]);expect(Number(oil.q)).toBeGreaterThan(0);
+  await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  const next=await get(p,url);const offer2=next.json().offers[0];expect(offer2).toBeTruthy();
+  expect((await post(p,url+'/start',{key:offer2.key,expectedGrams:Math.round(offer2.kg*1000),expectedCostEur:offer2.estimatedCostEur})).statusCode).toBe(200);
+  await goTo(now+3);const pending=(await get(p,url)).json().jobs.find((j:{status:string})=>j.status==='sorted');expect(pending).toBeTruthy();
+  const decline=await post(p,`${url}/${pending.id}/decline`,{});expect(decline.statusCode,decline.body).toBe(200);
+  const amounts=await one<{b:string;r:string}>(pool,`SELECT sum(bought_grams)::text b,sum(returned_grams)::text r FROM npc_fresh_consignment_fractions WHERE consignment_id=$1`,[pending.id]);expect(Number(amounts.b)).toBe(0);expect(Number(amounts.r)).toBe(Number(pending.input_grams));
+  const nextAgain=await get(p,url);expect(nextAgain.json().blocked).not.toMatch(/Decidi prima/);
+ });
+});
+
+describe('Crivellatura delle olive proprie', () => {
+ it('addebita la sola calibratura sul raccolto proprio',async()=>{
+  const p=await player('Olive proprie CR');await capital(p.companyId,'400000.00');const s=await buySite(p);
+  expect((await post(p,`/api/v1/industry/sites/${s}/machines`,{family:'CR',level:1})).statusCode).toBe(201);
+  expect((await post(p,`/api/v1/industry/sites/${s}/tanks`,{kind:'silo_block',level:1})).statusCode).toBe(201);
+  const lot=await withTx(pool,tx=>v3522.insertFreshLotForTest(tx,{worldId,companyId:p.companyId,districtId:'IT-NOCELLARA-01',cultivar:'Nocellara',category:'table_large',kg:1000,bookValueEur:'500.00',quality:90,health:0.95,maturity:{table:'green',oil:'early'},at:clock.now()}));
+  const delivery=await post(p,'/api/v1/agronomy/harvest/deliveries',{destination:'own_facility',lotIds:[lot]});expect(delivery.statusCode,delivery.body).toBe(200);
+  const j=await one<{cost:string}>(pool,`SELECT cost_eur::text cost FROM ind_jobs WHERE site_id=$1 AND family='CR' ORDER BY seq DESC LIMIT 1`,[s]);expect(j.cost).toBe('25.00');
+  await goTo(now+1);await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+ });
 });

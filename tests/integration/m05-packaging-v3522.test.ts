@@ -440,3 +440,63 @@ describe('Patch 7 D — HoReCa, verifica offerta e autorizzazione della produzio
     expect((await one<{n:string}>(pool,`SELECT count(*)::text AS n FROM ind_jobs WHERE company_id=$1 AND kind='pack'`,[p.companyId])).n).toBe('0');
   },180000);
 });
+
+describe('STOCK OIL: imbottigliamento cumulativo tra cisterne', () => {
+  it('prenota quantità da due cisterne e mantiene distinti i lotti confezionati', async () => {
+    const p = await player('Olio due cisterne'); await capital(p.companyId, '100000.00');
+    const {s, oil} = await oilSite(p, 5, '20.00');
+    expect((await post(p, `/api/v1/industry/sites/${s}/tanks`, {kind:'inox',level:1})).statusCode).toBe(201);
+    const loc = await one<{id:string}>(pool,`SELECT st.id FROM storage_locations st JOIN ind_assets a ON a.id=st.asset_ref WHERE a.site_id=$1 AND st.type='inox_tank' AND st.id <> (SELECT location_id FROM inventory_lots WHERE id=$2)`,[s,oil]);
+    const second = await withTx(pool, tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc.id,cultivar:'Nocellara',liters:5,bookValueEur:'30.00',analysis:ANALYSIS,at:clock.now()}));
+    expect((await order(p,s,'PK06',8)).statusCode).toBe(201); await goTo(now+1.01);
+    const url=`/api/v1/industry/sites/${s}/packaging/batch`;
+    const payload={crossTank:true,lotId:oil,formatId:'PK06',units:8,formats:[{formatId:'PK06',units:8}]};
+    const preview=await post(p,`${url}/preview`,payload,null); expect(preview.statusCode).toBe(200);
+    const quote=(preview.json() as {quote:{token:string;rows:Array<{lotId:string;units:number}>}}).quote;
+    expect(quote.rows.map(x=>x.lotId).sort()).toEqual([oil,second].sort());
+    expect(quote.rows.reduce((n,x)=>n+x.units,0)).toBe(8);
+    const result=await post(p,url,{...payload,expectedToken:quote.token}); expect(result.statusCode).toBe(201);
+    await goTo(now+24);
+    await invariants(p.companyId); await stockValueMatches(p.companyId); expect(await balanced(p.companyId)).toBe('0.00');
+  });
+});
+
+describe('STOCK OIL: accorpamento fisico nella stessa cisterna', () => {
+  it('unisce quantità e costi, ricalcola l’analisi, conserva genealogy ed è idempotente', async () => {
+    const p=await player('Olio stessa cisterna'); await capital(p.companyId,'100000.00');
+    const {s,oil}=await oilSite(p,5,'20.00');
+    const loc=(await one<{location_id:string}>(pool,'SELECT location_id FROM inventory_lots WHERE id=$1',[oil])).location_id;
+    const second=await withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters:3,bookValueEur:'30.00',analysis:{...ANALYSIS,phenols:500,acidity:0.4},at:clock.now()}));
+    const url=`/api/v1/industry/sites/${s}/tanks/${loc}/homogenize`;
+    const responses=await Promise.all([post(p,url,{}),post(p,url,{})]);
+    expect(responses.map(r=>r.statusCode)).toEqual([200,200]);
+    const a=responses.map(r=>r.json() as {changed:boolean;lotId:string;liters:number;sourceCount:number});
+    expect(a.filter(x=>x.changed)).toHaveLength(1);const merged=a.find(x=>x.changed)!;
+    expect(merged).toMatchObject({liters:8,sourceCount:2});
+    const row=await one<{quantity:string;book_value:string;attributes:{analysis:{phenols:number;acidity:number}}}>(pool,'SELECT quantity::text,book_value::text,attributes FROM inventory_lots WHERE id=$1',[merged.lotId]);
+    expect(Number(row.quantity)).toBe(8);expect(Number(row.book_value)).toBe(50);
+    expect(row.attributes.analysis.phenols).toBeCloseTo(375,7);expect(row.attributes.analysis.acidity).toBeCloseTo(0.275,7);
+    const parents=await many<{parent_lot_id:string}> (pool,'SELECT parent_lot_id FROM lot_lineage WHERE child_lot_id=$1',[merged.lotId]);
+    expect(parents.map(x=>x.parent_lot_id).sort()).toEqual([oil,second].sort());
+    await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+    expect((await order(p,s,'PK06',8)).statusCode).toBe(201); await goTo(now+1.01);
+    const path=`/api/v1/industry/sites/${s}/packaging/batch`;
+    const body={crossTank:true,lotId:merged.lotId,formatId:'PK06',units:8,formats:[{formatId:'PK06',units:8}]};
+    const preview=await post(p,path+'/preview',body,null);expect(preview.statusCode).toBe(200);
+    const quote=(preview.json() as {quote:{token:string}}).quote;
+    const commit=await post(p,path,{...body,expectedToken:quote.token});expect(commit.statusCode).toBe(201);
+    await goTo(now+24);await invariants(p.companyId);await stockValueMatches(p.companyId);expect(await balanced(p.companyId)).toBe('0.00');
+  });
+  it('non modifica la cisterna se un lotto è prenotato', async () => {
+    const p=await player('Olio riservato'); await capital(p.companyId,'100000.00');
+    const {s,oil}=await oilSite(p,5,'20.00');
+    const loc=(await one<{location_id:string}>(pool,'SELECT location_id FROM inventory_lots WHERE id=$1',[oil])).location_id;
+    await withTx(pool,tx=>v3522.insertOilLotForTest(tx,{worldId,companyId:p.companyId,locationId:loc,cultivar:'Nocellara',liters:3,bookValueEur:'30.00',analysis:ANALYSIS,at:clock.now()}));
+    await withTx(pool,tx=>v3522.reserveLot(tx,{worldId,companyId:p.companyId,lotId:oil,sourceType:'test',sourceId:key(),quantity:1}));
+    const response=await post(p,`/api/v1/industry/sites/${s}/tanks/${loc}/homogenize`,{});
+    expect(response.statusCode).toBe(409);
+    const rows=await many<{quantity:string}>(pool,"SELECT quantity::text FROM inventory_lots WHERE location_id=$1 AND status='available'",[loc]);
+    expect(rows).toHaveLength(2); expect(rows.reduce((n,x)=>n+Number(x.quantity),0)).toBe(8);
+    await invariants(p.companyId);await stockValueMatches(p.companyId);
+  });
+});

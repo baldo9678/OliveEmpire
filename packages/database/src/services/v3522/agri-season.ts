@@ -317,6 +317,7 @@ export async function irrigationPolicyView(q: Queryable, worldId: string, compan
   return {
     plotId, ha: p.ha, installed: irr?.status === 'installed', installStatus: irr?.status ?? 'none', policy: irr?.policy ?? 'none', budgetEurSeason: irr?.budget_eur_season ?? '0.00',
     policies: Object.entries(reg.param<Record<string, { trigger: number; target: number; quota_share: number }>>('agriculture.irrigation.policy')).map(([k, v]) => ({ key: k, triggerMm: v.trigger, targetMm: v.target, quotaShare: v.quota_share })),
+    irrigationMonths: reg.param<[number,number]>('agriculture.climate.irrigation_months'),
     waterEurM3: reg.param<number>('agriculture.irrigation.water_eur_m3'), operationEurM3: reg.param<number>('agriculture.irrigation.operation_eur_m3'), eurPerMmHa: unit,
     needMm: need, ordinaryQuotaMm: normalQuotaMm(reg, need, seedMeanRainSlots(reg, p.district_id), etShapeSlots(reg)),
     season: s ? { quotaMm: s.quota_mm, irrigationMm: s.irrigation_mm, waterCostEur: s.water_cost_eur, soilWaterMm: s.soil_water_mm } : null,

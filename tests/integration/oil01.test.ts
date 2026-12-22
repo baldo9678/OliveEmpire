@@ -51,7 +51,7 @@ it('OIL01 dal raccolto alla vendita • servizi, costi, prezzo e ritorno', async
  const url='commercial/retail/centers/'+center+'/'
  for(const p of [A,B]){
   await add(p,site(p)+'tanks',{kind:'inox',level:1})
-  await add(p,site(p)+'intake-policy',{policy:'oil',oilFilter:false})
+  await add(p,site(p)+'intake-policy',{policy:p===A?'both':'oil',oilFilter:false})
  }
  await add(B,site(B)+'machines',{family:'MF',level:1,expectedTotalEur:'30000.00'})
  await add(A,site(A)+'machines',{family:'IM',level:1})

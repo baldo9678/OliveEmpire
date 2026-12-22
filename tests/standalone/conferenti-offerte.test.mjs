@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {preparaOffertaConferente as offerta} from '../../packages/simulation/src/v3522/conferenti-offerte.ts';
+import {limitaOffertaAllaCapienza} from '../../packages/simulation/src/v3522/conferenti-capienza.ts';
+const input=()=>({key:'distretto:3:0',oraH:10,finestra:[8,12],lottoGrammi:1000000,capienza:{scelte:{table_large:true,table_medium:true,table_small:false,oil:true},vasche:[{id:'a',liberaGrammi:500000,calibro:null},{id:'b',liberaGrammi:500000,calibro:null}],inoxLiberiMicrolitri:1000000000,resaMicrolitriPerKg:200000},quota:{mensaGrammi:1000000,olioGrammi:1000000,distrettoGrammi:1000000}});
+const services={classifica:kg=>({tableLarge:kg*.3,tableMedium:kg*.2,tableSmall:0,oil:kg*.45,reject:kg*.05}),limita:limitaOffertaAllaCapienza};
+test('la raccolta produce una stima non riservata che conserva la massa',()=>{const r=offerta(input(),services);assert.equal(r.disponibile,true);assert.equal(r.totaleGrammi,1000000);assert.equal(Object.values(r.stimaFrazioniGrammi).reduce((a,b)=>a+b,0),1000000);assert.equal(r.riservato,false);});
+test('fuori finestra nessuna offerta',()=>{assert.equal(offerta({...input(),oraH:12},services).disponibile,false);assert.equal(offerta({...input(),finestra:null},services).disponibile,false)});
+test('il limite del bacino riduce il totale acquistabile',()=>{const x=input();x.quota.distrettoGrammi=475000;const r=offerta(x,services);assert.equal(r.disponibile,true);assert.ok(r.stimaFrazioniGrammi.table_large+r.stimaFrazioniGrammi.table_medium+r.stimaFrazioniGrammi.oil<=475000);assert.equal(r.limitata,true)});
+test('capienza insufficiente e qualità invalida non creano offerte',()=>{const x=input();x.capienza.vasche=[];assert.equal(offerta(x,services).disponibile,false);assert.throws(()=>offerta(input(),{...services,classifica:()=>({tableLarge:100,tableMedium:0,tableSmall:0,oil:0,reject:0})}))});

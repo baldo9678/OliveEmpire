@@ -1,3 +1,4 @@
+import { readableLocation, stockTitle, wholeAvailable } from './stock-presentation';
 import { visualStockKey, physicalVesselKey, physicalStockKey, vesselAmounts } from './stock-overview';
 import { StockOverview } from './StockOverview';
 import { EmptyOilVesselAction } from './EmptyOilVesselAction';
@@ -66,9 +67,11 @@ export function WarehousePage() {
 function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelectSite }: { sites: Array<{ id: string; districtId: string }>; siteId: string; requestedMissing: boolean; requestedLot?: string; onSelectSite: (id: string) => void }) {
   const inv = useApi<Inv>(siteId ? `/warehouse/sites/${siteId}/inventory` : null);
   const [buy, setBuy] = useState(false); const [fill, setFill] = useState<null | { lotId: string; formatId: 'PK04' | 'PK08' }>(null); const [filter, setFilter] = useOperationalFilter('warehouse.product', ''); const [pack, setPack] = useState<string | null>(null); const [ver, setVer] = useState(0);
+  const [crossOil,setCrossOil]=useState(false);
+  const [mixBusy,setMixBusy]=useState<string|null>(null); const [mixMsg,setMixMsg]=useState<string|null>(null);
   const [secondary,setSecondary]=useState<{lotId:string;kg:number;options:Array<{product:string;steps:string[]}>}|null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const [query,setQuery]=useState('');const [showPhysical,setShowPhysical]=useState(true);const [operation,setOperation]=useState('');
+  const [query,setQuery]=useState('');const [showPhysical,setShowPhysical]=useState(false);const [operation,setOperation]=useState('');
   const [compactBusy,setCompactBusy]=useState(false);const [compactMsg,setCompactMsg]=useState<string|null>(null);
   if (!sites.length) return (
     <div className="oe-stack"><div className="oe-page-head"><div><h1>Magazzino</h1><p className="oe-meta">Scorte dell’azienda: depositi agricoli e, dopo l’acquisto di una sede, magazzini industriali.</p></div></div>
@@ -76,12 +79,15 @@ function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelect
       <EmptyState title="Nessuna sede industriale" kind="no_data" message="Olio, semilavorati e confezionati stanno nel magazzino di una sede: acquista o affitta un complesso." cta={{ label: 'Stabilimenti', href: '/stabilimenti/immobili' }} /></div>);
   const d = inv.data?.siteId === siteId ? inv.data : null;
   const focusedLot = d?.lots.find(l => l.id === requestedLot && l.quantity > 0);
-  const rows = (d?.lots ?? []).filter((l) => l.quantity > 0 && l.product !== 'CONTAINER' && (!filter || l.product === filter) && [PRODUCT[l.product]??l.product,l.category,l.cultivar,l.productName,l.formatId,l.harvestSeason,l.location.name,l.id].join(' ').toLocaleLowerCase('it-IT').includes(query.trim().toLocaleLowerCase('it-IT')));
+  const rows = (d?.lots ?? []).filter((l) => l.quantity > 0 && l.product !== 'CONTAINER' && (!filter || l.product === filter) && [stockTitle(l,d?.packagingCatalog?.find(x=>x.sku===(l.formatId??l.category))?.label),PRODUCT[l.product]??l.product,l.category,l.cultivar,l.productName,l.formatId,l.harvestSeason,l.location.name,l.id].join(' ').toLocaleLowerCase('it-IT').includes(query.trim().toLocaleLowerCase('it-IT')));
   const stockGroups=groupRows(rows.filter(l=>l.location.type!=='container'),physicalStockKey);
   const occupiedVessels=groupRows((d?.lots??[]).filter(l=>l.quantity>0&&physicalVesselKey(l)!==null),l=>physicalVesselKey(l)!);
   const drumPools=groupRows((d?.lots??[]).filter(l=>l.drumEligible&&l.available>0&&l.drumSiteKey),l=>l.drumSiteKey!);
   const drumFree=(l:StockLot)=>l.drumSiteKey? (drumPools.get(l.drumSiteKey)??[]).reduce((n,x)=>n+x.available,0):l.available;
   const aggregateGroups=[...groupRows(rows.filter(l=>l.product==='TABLE_OLIVES'&&l.location.type==='mensa_silo'&&!!l.drumSiteKey),l=>l.drumSiteKey!).entries()].map(([key,lots])=>({key,lots,head:availableFirst(lots),free:lots.reduce((n,x)=>n+x.available,0),vessels:new Set(lots.map(l=>l.location.id??l.location.name)).size,total:lots.reduce((n,x)=>n+x.quantity,0),value:lots.reduce((n,x)=>n+Number(x.bookValueEur),0)}));
+  // Raggruppamento di sola consultazione: lotti e qualità rimangono distinti nelle rispettive cisterne.
+  const oilGroups=[...groupRows(rows.filter(l=>l.product==='OIL' && l.location.type==='inox_tank'),l=>JSON.stringify([l.product,l.category,l.cultivar,l.harvestSeason,l.cls,l.unit,l.blend?l.id:null])).entries()].map(([key,lots])=>({key,lots,head:availableFirst(lots),free:lots.reduce((n,x)=>n+x.available,0),total:lots.reduce((n,x)=>n+x.quantity,0),reserved:lots.reduce((n,x)=>n+x.reserved,0),inProcess:lots.reduce((n,x)=>n+x.inProcess,0),vessels:new Set(lots.map(l=>l.location.id??l.location.name)).size}));
+  const mergeOil = async (locationId:string) => { setMixBusy(locationId);setMixMsg(null);try {const result=await post<{changed:boolean;liters:number;sourceCount:number}>(`/industry/sites/${siteId}/tanks/${locationId}/homogenize`,{});setMixMsg(result.changed?`Accorpati ${result.sourceCount} lotti nella cisterna · ${qtyFmt(result.liters,2)} L`:'La cisterna ha già un solo lotto.');inv.reload();setVer(v=>v+1);}catch(e){setMixMsg(msgOf(e,'Accorpamento non riuscito'));}finally{setMixBusy(null);} };
   const maturityLabel=(l:StockLot)=>{const raw=typeof l.maturity==='object'&&l.maturity!==null?String((l.maturity as {table?:unknown}).table??''):String(l.maturity??'');return ({green:'verde',turning:'invaiata',black:'nera'} as Record<string,string>)[raw]??raw;};
   const processNames:Record<string,string>={DO:'Dolce',SV:'Sivigliana',GR:'Greca',SS:'Sale secco',CA:'Californiana'};
   const actionNames:Record<string,string>={schiacciate:'Schiaccia',denocciolate:'Denocciola',condite:'Condisci',marinate:'Marina',ripiene:'Riempi olive',affettate:'Affetta',pate:'Produci paté'};
@@ -126,12 +132,19 @@ function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelect
           {g.head.drumEligible&&g.free+1e-8>=150?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setFill({lotId:g.head.id,formatId:'PK04'});}}>Fusti · {Math.floor((g.free+1e-8)/150)}</Button>:null}
           </div></td></tr>)}</tbody></table></div>{!eligibleGroups.length?<p>Nessun prodotto disponibile per questa operazione.</p>:null}
           </Card>:null}
+        {oilGroups.length>0?<Card title="Olio · giacenze aggregate">
+          <p className="oe-meta">Riepilogo della sede: puoi imbottigliare più cisterne con un’unica autorizzazione. Accorpa i lotti dentro ciascuna cisterna per rappresentare l’olio già miscelato.</p>{mixMsg?<Banner tone="info">{mixMsg}</Banner>:null}
+          <div className="rv-production" style={{overflowX:'auto'}}><table className="oe-table" style={{width:'100%'}}><thead><tr><th>Olio / annata</th><th>Disponibile</th><th>Totale</th><th>Cisterne</th><th>Operazioni</th></tr></thead><tbody>
+          {oilGroups.map(g=><tr key={g.key}><td><strong>{g.head.blend?'Blend':g.head.cultivar??'Cultivar non indicata'} · {String(g.head.cls??g.head.category)}</strong><div className="oe-meta">Annata {g.head.harvestSeason??'—'}</div></td><td><strong>{qtyFmt(g.free,2)} L</strong></td><td>{qtyFmt(g.total,2)} L<div className="oe-meta">Riservati {qtyFmt(g.reserved,2)} · in lavorazione {qtyFmt(g.inProcess,2)} L</div></td><td>{g.vessels}</td><td><div className="oe-stack">{g.free>0&&!g.head.blend?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setCrossOil(true);setPack(g.head.id);}}>Confeziona dal gruppo</Button>:null}<StockDetails label="Scegli cisterna"><div className="oe-stack">{[...groupRows(g.lots,l=>l.location.id??l.location.name).entries()].map(([id,ls])=>{const head=availableFirst(ls);const free=ls.reduce((n,x)=>n+x.available,0);return <div className="oe-row" style={{gap:8,flexWrap:'wrap'}} key={id}><span>{head.location.name} · {qtyFmt(free,2)} L disponibili · {ls.length} lotti</span>{ls.length>1&&head.location.id?<Button variant="secondary" loading={mixBusy===head.location.id} onClick={()=>void mergeOil(head.location.id!)}>Accorpa lotti</Button>:null}{free>0?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setPack(head.id);}}>Confeziona</Button>:null}</div>;})}</div></StockDetails></div></td></tr>)}
+          </tbody></table></div>
+          <p className="oe-meta">I lavori delle diverse cisterne restano distinti. L’accorpamento riguarda soltanto olio già presente nella stessa cisterna e mantiene la genealogia; le scorte impegnate impediscono l’accorpamento.</p>
+        </Card>:null}
         <Button variant="secondary" onClick={()=>setShowPhysical(x=>!x)}>{showPhysical?'Nascondi vasche e cisterne':`Mostra vasche e cisterne (${occupiedVessels.size})`}</Button>
         {rows.some(l=>l.location.type!=='container') ? <>{([true,false] as const).filter(isVessel=>!isVessel||showPhysical).map(isVessel=>{const entries=[...stockGroups.entries()].filter(([,g])=>(physicalVesselKey(g[0]!)!==null)===isVessel);return entries.length?<section className="oe-stack" key={String(isVessel)}><h3>{isVessel?`Vasche e cisterne — vista fisica (${entries.length})`:'Altre giacenze'}</h3><div className="oe-stock-grid" data-testid={isVessel?'physical-stock-grid':'other-stock-grid'}>{entries.map(([physicalKey,physicalRows])=>{
           const vessel=physicalVesselKey(physicalRows[0]!)!==null;
           const products=[...groupRows(physicalRows,stockKey).entries()];
           const renderProduct=([key,group]:[string,StockLot[]],nested=false)=>{
-          const l=availableFirst(group);const qty=group.reduce((n,x)=>n+x.quantity,0);const free=group.reduce((n,x)=>n+x.available,0);
+          const l=availableFirst(group);const catalogLabel=d.packagingCatalog?.find(x=>x.sku===(l.formatId??l.category))?.label;const title=stockTitle(l,catalogLabel);const whole=l.location.type==='site_warehouse'&&l.product!=='PACKAGING'&&l.formatId?wholeAvailable(group):null;const qty=group.reduce((n,x)=>n+x.quantity,0);const free=group.reduce((n,x)=>n+x.available,0);
           const reserved=group.reduce((n,x)=>n+x.reserved,0);const wip=group.reduce((n,x)=>n+x.inProcess,0);
           const value=group.reduce((n,x)=>n+Number(x.bookValueEur),0);
           const quality=qty?group.reduce((n,x)=>n+x.q*x.quantity,0)/qty:0;
@@ -144,17 +157,17 @@ function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelect
             {['TABLE_OLIVES','OIL'].includes(l.product)&&['inox_tank','mensa_silo'].includes(l.location.type)?<Button onClick={e=>{trigger.current=e.currentTarget;setPack(pool.head.id);}}>Confeziona</Button>:null}
           </div>;
           return <div className={nested?"oe-stack":"oe-stock-card"} key={key}>
-            {!nested?<StockArt product={l.product} format={l.formatId} location={l.location.type}/>:null}
-            <h3>{!nested?l.location.name+' · ':''}{PRODUCT[l.product]??l.product} · {l.category}{l.productName?' · '+l.productName:''}</h3>
-            <span>{[l.cultivar,l.formatId,l.harvestSeason!=null?`Annata ${l.harvestSeason}`:null].filter(Boolean).join(' · ')}</span>
-            <strong className="oe-stock-quantity">{qtyFmt(free,2)} {unitLabel(l.unit)} liberi</strong>
-            <span>Totale {qtyFmt(qty,2)} · riservati {qtyFmt(reserved,2)} · in lavorazione {qtyFmt(wip,2)} {unitLabel(l.unit)}</span>
+            {!nested?<StockArt product={l.product} format={l.product==='PACKAGING'?l.category:l.formatId} location={l.location.type}/>:null}
+            <h3>{title}</h3>
+            <span>{[l.cultivar,l.harvestSeason!=null?`Annata ${l.harvestSeason}`:null].filter(Boolean).join(' · ')}</span>
+            <strong className="oe-stock-quantity">{whole!==null?`${fmt(whole,0)} confezioni intere · `:''}{qtyFmt(free,l.unit==='unit'?0:2)} {unitLabel(l.unit)} liberi</strong>
+            <span>Totale {qtyFmt(qty,l.unit==='unit'?0:2)} · riservati {qtyFmt(reserved,l.unit==='unit'?0:2)} · in lavorazione {qtyFmt(wip,l.unit==='unit'?0:2)} {unitLabel(l.unit)}</span>
             {l.product!=='PACKAGING'?<span>Qualità media {fmt(quality,1)} · prima scadenza {utc(expiry)}</span>:null}
             {pools[0]?actions(pools[0]):null}
             {pools.length>1?<StockDetails label={`Altri ${pools.length-1} gruppi compatibili per lavorazione`}>{pools.slice(1).map(actions)}</StockDetails>:null}
             {l.product==='OIL'&&l.location.type==='inox_tank'&&group.some(x=>x.available>=1000)?<Button variant="secondary" onClick={e=>{trigger.current=e.currentTarget;setFill({lotId:group.find(x=>x.available>=1000)!.id,formatId:'PK08'});}}>In IBC</Button>:null}
             
-            <StockDetails label={`${group.length} lotti · valore e dettaglio tecnico`}><p>Costo storico <Money value={value.toFixed(2)}/> · costo medio {fmt(qty?value/qty:0,4)} €/{unitLabel(l.unit)}</p>
+            <StockDetails label={`${group.length} lotti · valore e dettaglio tecnico`}><p>Formato tecnico: {l.formatId??(l.product==='PACKAGING'?l.category:'—')} · Ubicazione: {l.location.name}</p><p>Costo storico <Money value={value.toFixed(2)}/> · costo medio {fmt(qty?value/qty:0,4)} €/{unitLabel(l.unit)}</p>
               <DataTable caption="Lotti originali (FIFO)" rows={group} rowId={x=>x.id} columns={[
                 {key:'id',header:'Lotto',render:x=>x.id.slice(0,8)},
                 {key:'free',header:'Liberi',render:x=>qtyFmt(x.available,2)},
@@ -200,7 +213,7 @@ function WarehouseSite({ sites, siteId, requestedMissing, requestedLot, onSelect
       </>}
       <CentralWarehousePanel version={ver} selectedSiteId={siteId} />
       {buy && siteId ? <PackagingPurchaseDialog siteId={siteId} onClose={() => setBuy(false)} onDone={() => { inv.reload(); setVer(v => v + 1); }} returnFocusRef={trigger} /> : null}
-      {pack && siteId ? <PackagingDialog groupByDefault siteId={siteId} lotId={pack} onClose={() => setPack(null)} onDone={() => { inv.reload(); setVer((v) => v + 1); }} returnFocusRef={trigger} /> : null}
+      {pack && siteId ? <PackagingDialog groupByDefault crossTankOil={crossOil} siteId={siteId} lotId={pack} onClose={() => {setCrossOil(false);setPack(null);}} onDone={() => { inv.reload(); setVer((v) => v + 1); }} returnFocusRef={trigger} /> : null}
       {siteId ? <PackJobsCard siteId={siteId} version={ver} /> : null}
       {siteId && d ? <SiteTransferCard siteId={siteId} sites={sites} lots={d.lots.filter((l) => l.location.type === 'site_warehouse' && !!l.formatId && (l.packUnits ?? 0) > 0 && l.available > 0)} onDone={() => { inv.reload(); setVer(v => v + 1); }} /> : null}
       {secondary&&siteId?<SecondaryDialog siteId={siteId} lotId={secondary.lotId} options={secondary.options} maxKg={secondary.kg} onClose={()=>setSecondary(null)} onDone={()=>{inv.reload();setVer(v=>v+1);}} returnFocusRef={trigger}/>:null}
@@ -267,7 +280,7 @@ function CentralStock({data,onDone}:{data:Central;onDone:()=>void}) {
       ]} /></Card>
       {vessels.size>0?<section className="oe-stack"><h3>Vasche e cisterne occupate</h3><div className="oe-stock-grid">{[...vessels.entries()].map(([key,rows])=>{const first=rows[0]!;return <article className="oe-stock-card" key={key} data-testid="central-physical-vessel"><StockArt product={first.product} format={null} location={first.location.type}/><h3>{first.location.name}</h3><span>{first.siteDistrict}</span>{vesselAmounts(rows).map(a=><div key={a.unit} className="oe-stack" style={{gap:3}}><strong className="oe-stock-quantity">{qtyFmt(a.free,2)} {unitLabel(a.unit)} liberi</strong><span>Totale {qtyFmt(a.total,2)} · riservati {qtyFmt(a.reserved,2)} · in lavorazione {qtyFmt(a.processing,2)} {unitLabel(a.unit)}</span>{a.unavailable>0?<span>Altri non disponibili {qtyFmt(a.unavailable,2)} {unitLabel(a.unit)}</span>:null}</div>)}{first.location.type==='inox_tank'&&first.location.id?<EmptyOilVesselAction id={first.location.id} name={first.location.name} onDone={onDone}/>:null}<Link to={flowHref('/magazzino',first.siteId)}>Gestisci nella sede</Link><StockDetails label="Dettaglio tecnico dei lotti">{rows.map(l=><div key={l.id} className="oe-meta">{l.id.slice(0,8)} · {PRODUCT[l.product]??l.product} · {l.category} · {qtyFmt(l.quantity,2)} {unitLabel(l.unit)}</div>)}</StockDetails></article>})}</div></section>:null}
       {[...sections, { key: 'other', title: 'Altro', rows: other }].filter((g) => g.rows.length).map((g) => (
-        <section key={g.key} className="oe-stack"><h3>{g.title}</h3><div className="oe-stock-grid">{merge(g.rows).map(r=><article className="oe-stock-card" key={r.key}><StockArt product={r.first.product} format={r.first.formatId} location={r.first.location.type}/><strong>{r.first.label??r.first.category} {r.first.cultivar??''}</strong><span>{r.first.siteDistrict} · {r.first.location.name} · {r.ids.length} lotti</span><strong className="oe-stock-quantity">{qtyFmt(r.available,2)} {unitLabel(r.first.unit)} liberi</strong><span>Totale {qtyFmt(r.quantity,2)} · riservati {qtyFmt(r.reserved,2)} · in lavorazione {qtyFmt(r.inProcess,2)}</span><span>Valore storico <Money value={r.value.toFixed(2)}/></span><Link to={flowHref('/magazzino',r.first.siteId,r.ids.length===1?r.ids[0]:undefined)}>{r.ids.length===1?'Apri lotto':'Apri sede'}</Link></article>)}</div><details><summary>Dettaglio tecnico · {g.title}</summary><DataTable caption={g.title} rows={merge(g.rows)} rowId={(r) => r.key} searchValue={(r) => [PRODUCT[r.first.product] ?? r.first.product, r.first.category, r.first.label, r.first.cultivar, r.first.harvestSeason, r.first.formatId, r.first.siteDistrict, ...r.ids].join(" ")} columns={[
+        <section key={g.key} className="oe-stack"><h3>{g.title}</h3><div className="oe-stock-grid">{merge(g.rows).map(r=><article className="oe-stock-card" key={r.key}><StockArt product={r.first.product} format={r.first.product==='PACKAGING'?r.first.category:r.first.formatId} location={r.first.location.type}/><strong>{stockTitle(r.first,r.first.label)}</strong><span>{r.first.siteDistrict} · {readableLocation(r.first.location)} · {r.ids.length} lotti</span><strong className="oe-stock-quantity">{qtyFmt(r.available,2)} {unitLabel(r.first.unit)} liberi</strong><span>Totale {qtyFmt(r.quantity,2)} · riservati {qtyFmt(r.reserved,2)} · in lavorazione {qtyFmt(r.inProcess,2)}</span><span>Valore storico <Money value={r.value.toFixed(2)}/></span><Link to={flowHref('/magazzino',r.first.siteId,r.ids.length===1?r.ids[0]:undefined)}>{r.ids.length===1?'Apri lotto':'Apri sede'}</Link></article>)}</div><details><summary>Dettaglio tecnico · {g.title}</summary><DataTable caption={g.title} rows={merge(g.rows)} rowId={(r) => r.key} searchValue={(r) => [PRODUCT[r.first.product] ?? r.first.product, r.first.category, r.first.label, r.first.cultivar, r.first.harvestSeason, r.first.formatId, r.first.siteDistrict, ...r.ids].join(" ")} columns={[
           { key: 'n', header: 'Merce', render: (r) => `${PRODUCT[r.first.product] ?? r.first.product} · ${r.first.label ?? r.first.category}${r.first.cultivar ? ` · ${r.first.cultivar}` : ''}${r.first.harvestSeason ? ` · annata ${r.first.harvestSeason}` : ''}${r.first.formatId ? ` · ${r.first.formatId}` : ''} (${r.ids.length} lotti)` },
           { key: 's', header: 'Sede', render: (r) => `${r.first.siteDistrict} · ${LOC[r.first.location.type] ?? r.first.location.type}` },
           { key: 'q', header: 'Totale / libero', align: 'right', render: (r) => `${qtyFmt(r.quantity, r.first.unit === 'unit' ? 0 : 2)} / ${qtyFmt(r.available, r.first.unit === 'unit' ? 0 : 2)} ${unitLabel(r.first.unit)}` },
@@ -302,7 +315,7 @@ export function PackagingPurchaseDialog({ siteId, onClose, onDone, returnFocusRe
     <ConfirmDialog open title="Acquisto packaging" object="Preventivo per SKU, quantità, sconto e spazio" confirmLabel="Acquista" cancelLabel="Chiudi" submitting={busy} onConfirm={() => void go()} onCancel={onClose} returnFocusRef={returnFocusRef}
       confirmDisabledReason={!pv ? 'Calcola il preventivo' : pv.blocked.length ? pv.blocked.map((b) => b.message).join('; ') : undefined}
       summary={<div className="oe-stack">
-        <label className="oe-field">Materiale<select value={sku} onChange={(e) => { setSku(e.target.value); reset(); }}>{SKUS.map((s) => <option key={s} value={s}>{catalog.data?.packagingCatalog?.find(x => x.sku === s)?.label ?? s} ({s})</option>)}</select></label>
+        <label className="oe-field">Materiale<select value={sku} onChange={(e) => { setSku(e.target.value); reset(); }}>{SKUS.map((s) => <option key={s} value={s}>{stockTitle({product:'PACKAGING',category:s,formatId:null,location:{type:'site_warehouse',name:''},available:0},catalog.data?.packagingCatalog?.find(x => x.sku === s)?.label)}</option>)}</select></label>
         {selected ? <p className="oe-meta">{selected.baseEur !== null ? `Prezzo base: ${formatDecimal(String(selected.baseEur))} €/pz · ` : ''}{selected.available !== null ? `Disponibili: ${fmt(selected.available, 0)} pz · ` : 'Giacenza fusti/IBC: vedi Contenitori · '}In arrivo: {fmt(selected.incoming, 0)} pz</p> : null}
         <label className="oe-field">Unità<input type="number" min={1} step={1} value={units} onChange={(e) => { setUnits(e.target.value); reset(); }} /></label>
         <label className="oe-field">Fornitore<select value={tier} onChange={(e) => { setTier(e.target.value); reset(); }}>{TIERS.map((t) => <option key={t}>{t}</option>)}</select></label>

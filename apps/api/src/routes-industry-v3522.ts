@@ -41,6 +41,14 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const {companyId}=await d.requireOnboarded(req);
     return v3522.millStart(pool,{worldId,companyId,siteId:z.object({id:Uuid}).parse(req.params).id,now:clock.now(),idem:d.idem(req),...choice.extend({quote:z.string().regex(/^[0-9a-f]{64}$/)}).parse(req.body)});
   });
+  const sortingUrl='/api/v1/industry/sites/:id/sorting-service';
+  const sortingParams=z.object({id:Uuid,consignmentId:Uuid});
+  const selection=z.object({table_large:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),table_medium:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),table_small:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),oil:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)});
+  app.get(sortingUrl,async req=>{const {companyId}=await d.requireOnboarded(req);return v3522.conferenteBoard(pool,{worldId,companyId,siteId:z.object({id:Uuid}).parse(req.params).id,now:clock.now()});});
+  app.post(sortingUrl+'/start',async req=>{const {companyId}=await d.requireOnboarded(req);d.idem(req);const b=z.object({key:z.string().min(1).max(160),expectedGrams:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),expectedCostEur:Money}).parse(req.body);return v3522.acceptConferenteOffer(pool,{worldId,companyId,siteId:z.object({id:Uuid}).parse(req.params).id,now:clock.now(),...b});});
+  app.post(sortingUrl+'/:consignmentId/decline',async req=>{const {companyId}=await d.requireOnboarded(req);d.idem(req);const p=sortingParams.parse(req.params);return v3522.declineConferenteFractions(pool,{worldId,companyId,siteId:p.id,consignmentId:p.consignmentId,now:clock.now()});});
+  app.post(sortingUrl+'/:consignmentId/quote',async req=>{const {companyId}=await d.requireOnboarded(req);const p=sortingParams.parse(req.params),b=z.object({selection}).parse(req.body);return v3522.buyConferenteFractions(pool,{worldId,companyId,siteId:p.id,consignmentId:p.consignmentId,now:clock.now(),selection:b.selection,idem:'preview',expectedTotalEur:'0.00',preview:true});});
+  app.post(sortingUrl+'/:consignmentId/buy',async req=>{const {companyId}=await d.requireOnboarded(req);const p=sortingParams.parse(req.params),b=z.object({selection,expectedTotalEur:Money}).parse(req.body);return v3522.buyConferenteFractions(pool,{worldId,companyId,siteId:p.id,consignmentId:p.consignmentId,now:clock.now(),...b,idem:d.idem(req)});});
   app.post('/api/v1/commercial/oil-label',async req=>{
     const {companyId}=await d.requireOnboarded(req);
     return v3522.saveOilLabel(pool,{worldId,companyId,now:clock.now(),...z.object({name:z.string().trim().min(2).max(48),style:z.enum(['estate','signature','family'])}).parse(req.body)});
@@ -123,6 +131,10 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Lotto');
     return v3522.lotGenealogy(pool, companyId, req.params.id);
   });
+  app.post<{Params:{id:string;locationId:string}}>('/api/v1/industry/sites/:id/tanks/:locationId/homogenize',async req=>{
+    const {companyId}=await d.requireOnboarded(req); uuidOr404(req.params.id,'Sede'); uuidOr404(req.params.locationId,'Cisterna');
+    return v3522.homogenizeOilTank(pool,{worldId,companyId,siteId:req.params.id,locationId:req.params.locationId,now:clock.now()});
+  });
   // M05 (P0-18, 3.5.22.5): confezionamento definitivo IM/CF (Californiana CF→ST) con packaging reale, posti pallet e cassa
   const PackBody = z.object({ formatId: z.string().regex(/^PK\d{2}$/), units: z.number().int().positive().max(10_000_000).optional(), netQty: z.number().positive().max(1e7).optional(), lotId: Uuid.optional() });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/preview', async (req) => {
@@ -130,19 +142,19 @@ export function registerIndustryRoutes(app: FastifyInstance, d: IndustryRouteDep
     const b = PackBody.parse(req.body);
     return v3522.packPreview(pool, worldId, companyId, { siteId: req.params.id, formatId: b.formatId, ...(b.units ? { units: b.units } : {}), ...(b.netQty ? { netQty: b.netQty } : {}), ...(b.lotId ? { lotId: b.lotId } : {}) }, clock.now());
   });
-  const PackBatchBody=PackBody.extend({lotId:Uuid,units:z.number().int().positive().max(10_000_000),expectedToken:z.string().optional(),containerLotIds:z.array(Uuid).min(1).max(200).optional(),formats:z.array(z.object({formatId:z.string().regex(/^PK\d{2}$/),units:z.number().int().positive().max(10_000_000)})).min(1).max(10).optional()});
+  const PackBatchBody=PackBody.extend({crossTank:z.boolean().optional(),lotId:Uuid,units:z.number().int().positive().max(10_000_000),expectedToken:z.string().optional(),containerLotIds:z.array(Uuid).min(1).max(200).optional(),formats:z.array(z.object({formatId:z.string().regex(/^PK\d{2}$/),units:z.number().int().positive().max(10_000_000)})).min(1).max(10).optional()});
   app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch/preview',async req=>{
     const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const b=PackBatchBody.parse(req.body);
-    return v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:'preview',now:clock.now()},false,undefined,b.formats,b.containerLotIds);
+    return v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:'preview',now:clock.now()},false,undefined,b.formats,b.containerLotIds,b.crossTank??false);
   });
   app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch/max',async req=>{
     const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');
-    const b=PackBody.extend({lotId:Uuid,containerLotIds:z.array(Uuid).min(1).max(200).optional()}).parse(req.body);
-    return v3522.packBatchMax(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId},idempotencyKey:'preview',now:clock.now()},b.containerLotIds);
+    const b=PackBody.extend({crossTank:z.boolean().optional(),lotId:Uuid,containerLotIds:z.array(Uuid).min(1).max(200).optional()}).parse(req.body);
+    return v3522.packBatchMax(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId},idempotencyKey:'preview',now:clock.now()},b.containerLotIds,b.crossTank??false);
   });
   app.post<{Params:{id:string}}>('/api/v1/industry/sites/:id/packaging/batch',async(req,reply)=>{
     const {user,companyId}=await d.requireOnboarded(req);uuidOr404(req.params.id,'Sede');const b=PackBatchBody.extend({expectedToken:z.string()}).parse(req.body);
-    return created(reply,await v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:d.idem(req),now:clock.now()},true,b.expectedToken,b.formats,b.containerLotIds));
+    return created(reply,await v3522.packBatch(pool,{worldId,companyId,userId:user.id,request:{siteId:req.params.id,lotId:b.lotId,formatId:b.formatId,units:b.units},idempotencyKey:d.idem(req),now:clock.now()},true,b.expectedToken,b.formats,b.containerLotIds,b.crossTank??false));
   });
   app.post<{ Params: { id: string } }>('/api/v1/industry/sites/:id/packaging/max', async req => {
     const { companyId } = await d.requireOnboarded(req); uuidOr404(req.params.id, 'Sede');

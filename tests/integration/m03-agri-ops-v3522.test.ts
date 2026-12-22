@@ -164,6 +164,11 @@ describe('M03-S03/S05 — mezzi, materiali, trattamenti cumulativi, potatura, ir
     await drainTo(47);
     const pol = await app.inject({ method: 'PUT', url: `/api/v1/agronomy/plots/${a.plotId}/irrigation/policy`, headers: auth(a.token), payload: { policy: 'quality', budgetEurSeason: '20000' } });
     expect(pol.statusCode, pol.body).toBe(200);
+    const view=await app.inject({method:'GET',url:`/api/v1/agronomy/plots/${a.plotId}/irrigation/policy`,headers:auth(a.token)});
+    expect(view.statusCode).toBe(200);
+    const water=view.json() as {ha:string;waterEurM3:number;operationEurM3:number;eurPerMmHa:number;irrigationMonths:number[]};
+    expect(Number(water.ha)).toBe(10); expect(water.irrigationMonths).toEqual(reg.param<number[]>('agriculture.climate.irrigation_months'));
+    expect(water.eurPerMmHa).toBeCloseTo(10*(water.waterEurM3+water.operationEurM3),8);
     await drainTo(95);
     const s = await one<{ rain_mm: string; irrigation_mm: string; overflow_mm: string; et_mm: string; soil_water_mm: string; water_cost_eur: string; slot_done: number; quota_mm: string }>(pool,
       'SELECT rain_mm::text, irrigation_mm::text, overflow_mm::text, et_mm::text, soil_water_mm::text, water_cost_eur::text, slot_done, quota_mm::text FROM agri_plot_seasons WHERE plot_id = $1 AND season_no = 1', [a.plotId]);

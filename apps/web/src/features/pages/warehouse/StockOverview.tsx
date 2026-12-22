@@ -1,3 +1,4 @@
+import { emptyFormatName, readableFormat } from './stock-presentation';
 import {useMemo,useState} from 'react';
 import {DataTable} from '../../../ui/components';
 import {Button,Card} from '../../../ui/primitives';
@@ -23,7 +24,7 @@ export function StockOverview({sites,selectedSiteId}:{sites:readonly OverviewSit
  const overview=useMemo(()=>summarizeStock(currentScope==='all'?sites:sites.filter(s=>s.siteId===currentScope),byCultivar),[sites,currentScope,byCultivar]);
  return <Card title="Riepilogo giacenze" actions={<label className="oe-field" style={{minWidth:0}}>Sede<select value={currentScope} onChange={e=>setScope(e.target.value)}>
   <option value="all">Tutte le sedi</option>
-  {sites.map(s=><option key={s.siteId} value={s.siteId}>{s.districtId}{s.siteId===selectedSiteId?' · sede selezionata':''} · {s.siteId.slice(0,6)}</option>)}
+  {sites.map((s,i)=><option key={s.siteId} value={s.siteId}>{s.districtId} · sede {i+1}{s.siteId===selectedSiteId?' · selezionata':''}</option>)}
  </select></label>}>
   <div className="oe-stack" style={{gap:12}}>
    <div role="group" aria-label="Tipo di riepilogo" className="oe-row" style={{flexWrap:'wrap',gap:6}}>
@@ -49,7 +50,7 @@ export function StockOverview({sites,selectedSiteId}:{sites:readonly OverviewSit
     <p className="oe-meta">Pezzi interi calcolati dalla quantità netta rimasta in ciascun lotto, non dal numero prodotto in origine. Fusti e IBC pieni sono distinti dai contenitori vuoti.</p>
     <DataTable caption="Prodotti per formato" rowId={r=>r.key} rows={overview.formats} mobileCards emptyMessage="Nessun prodotto in fusti, IBC o confezioni." columns={[
      {key:'p',header:'Prodotto',render:r=><strong>{r.label}</strong>,sortValue:r=>r.label},
-     {key:'fmt',header:'Formato',render:r=>r.formatLabel+' · '+r.formatId,sortValue:r=>r.formatId},
+     {key:'fmt',header:'Formato',render:r=>readableFormat(r.formatId,r.formatLabel),sortValue:r=>r.formatId},
      {key:'t',header:'Totale fisico',align:'right',render:r=><>{r.unknownCounts?'—':pcs(r.wholeTotal)}<div className="oe-meta">{mass(r.total,r.unit)}</div></>,sortValue:r=>r.wholeTotal},
      {key:'f',header:'Interi liberi',align:'right',render:r=><><strong>{r.unknownCounts?'—':pcs(r.wholeFree)}</strong><div className="oe-meta">{mass(r.free,r.unit)} liberi</div></>,sortValue:r=>r.wholeFree},
      {key:'r',header:'Impegni e lavorazioni',render:r=><Unavailable row={r} unitCode={r.unit}/>}
@@ -57,7 +58,7 @@ export function StockOverview({sites,selectedSiteId}:{sites:readonly OverviewSit
    </>:<>
     <p className="oe-meta">Disponibilità reale del packaging. I fusti e gli IBC vuoti e puliti sono distinti dai pieni e dai contenitori da recuperare. Gli acquisti in arrivo non sono ancora utilizzabili.</p>
     <DataTable caption="Giacenze materiali di confezionamento" rowId={r=>r.key} rows={overview.packaging} mobileCards emptyMessage="Nessun materiale di confezionamento presente." columns={[
-     {key:'p',header:'Formato',render:r=><strong>{r.label} · {r.key}</strong>,sortValue:r=>r.label},
+     {key:'p',header:'Formato',render:r=><strong>{emptyFormatName(r.key,r.label)}</strong>,sortValue:r=>r.label},
      {key:'f',header:'Disponibili / vuoti puliti',align:'right',render:r=><strong>{pcs(r.free)}</strong>,sortValue:r=>r.free},
      {key:'t',header:'Altre quantità',render:r=>r.isContainer?<div className="oe-stack" style={{gap:2}}><span>Pieni {pcs(r.full)}</span><span>Sporchi / in pulizia {pcs(r.cleaning)}</span>{r.away>0?<span>Altrove / in rientro {pcs(r.away)}</span>:null}</div>:<Unavailable row={r} unitCode="unit"/>},
      {key:'i',header:'In arrivo',align:'right',render:r=>pcs(r.incoming),sortValue:r=>r.incoming}

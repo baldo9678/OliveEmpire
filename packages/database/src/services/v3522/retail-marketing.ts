@@ -81,5 +81,5 @@ export async function saveOilLabel(pool:pg.Pool,i:OilLabel&{companyId:string;wor
 export function oilLabelFactor(label:OilLabel|null|undefined,key:string){
  const [, , ,step,pack]=key.split('|');
  if(!label||step!=='IM')return 1;
- return ({signature:'PK05',estate:'PK06',family:'PK07'}[label.style]===pack)?1.06:1;
+ return ['PK05','PK06','PK07'].includes(pack ?? '') ? 1.06 : 1;
 }

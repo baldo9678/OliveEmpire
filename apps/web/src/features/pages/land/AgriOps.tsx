@@ -274,7 +274,7 @@ export function HarvestDialog({ open, plot, enabled, reason, windows, onClose, o
 }
 
 // ------------------------------------------------------------------------------------------------ OE-047 politica irrigua
-interface PolicyView { installed: boolean; installStatus: string; policy: string; budgetEurSeason: string; policies: Array<{ key: string; triggerMm: number; targetMm: number; quotaShare: number }>; eurPerMmHa: number; needMm: number; ordinaryQuotaMm: number;
+interface PolicyView { ha: string; irrigationMonths: [number,number]; waterEurM3: number; operationEurM3: number; installed: boolean; installStatus: string; policy: string; budgetEurSeason: string; policies: Array<{ key: string; triggerMm: number; targetMm: number; quotaShare: number }>; eurPerMmHa: number; needMm: number; ordinaryQuotaMm: number;
   season: { quotaMm: string | null; irrigationMm: string; waterCostEur: string; soilWaterMm: string } | null; climate: { status: string; reason: string | null; provenance: string | null }; depreciation: { lifeAnnate: number; maintenanceFraction: number } | null }
 export function IrrigationPolicyDialog({ open, plotId, label, onClose, onDone, returnFocusRef }: { open: boolean; plotId: string; label: string; onClose: () => void; onDone: () => void; returnFocusRef: React.RefObject<HTMLElement | null> }) {
   const v = useApi<PolicyView>(open ? `/agronomy/plots/${encodeURIComponent(plotId)}/irrigation/policy` : null);
@@ -283,6 +283,14 @@ export function IrrigationPolicyDialog({ open, plotId, label, onClose, onDone, r
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const d = v.data;
   const pol = policy ?? d?.policy ?? 'none'; const bud = budget ?? d?.budgetEurSeason ?? '0';
+  const selected = d?.policies.find(p => p.key === pol);
+  const ha = Number(d?.ha ?? 0); const spent = Number(d?.season?.waterCostEur ?? 0);
+  const plannedBudget = Number(bud); const validBudget = Number.isFinite(plannedBudget) && plannedBudget >= 0;
+  const unitCost = d ? (d.waterEurM3 + d.operationEurM3) : 0;
+  const budgetLeft = validBudget ? Math.max(0, plannedBudget - spent) : null;
+  const policyNames:Record<string,string> = {none:'Disattivata',saving:'Risparmio',balanced:'Bilanciata',quality:'Qualità'};
+  const display = (x:number,digits=1) => formatDecimal(x.toFixed(digits));
+
   async function save() {
     setBusy(true); setMsg(null);
     try { await request('PUT', `/agronomy/plots/${encodeURIComponent(plotId)}/irrigation/policy`, { policy: pol, budgetEurSeason: bud }); setMsg('Politica salvata.'); v.reload(); onDone(); }
@@ -298,15 +306,27 @@ export function IrrigationPolicyDialog({ open, plotId, label, onClose, onDone, r
           {d ? <>
             {d.climate.status !== 'available' ? <Banner tone="warning" title="Irrigazione automatica non eseguibile">{d.climate.reason}</Banner> : <Banner tone="info" title="Provenienza del clima">{d.climate.provenance}</Banner>}
             <div className="oe-grid oe-grid--2">
-              <Select label="Politica" value={pol} onChange={setPolicy} options={d.policies.map((p) => ({ value: p.key, label: `${p.key} · avvio sotto ${p.triggerMm} mm, obiettivo ${p.targetMm} mm, quota ${Math.round(p.quotaShare * 100)}%` }))} />
-              <FormField label="Budget per annata" value={bud} onChange={setBudget} unit="€" inputMode="decimal" help={`Acqua e funzionamento: € ${formatDecimal(String(d.eurPerMmHa), 2)} per mm·ha`} />
+              <Select label="Come irrigare" value={pol} onChange={setPolicy} options={d.policies.map(p=>({value:p.key,label:policyNames[p.key]??p.key}))} />
+              <FormField label="Tetto di spesa per annata" value={bud} onChange={setBudget} unit="€" inputMode="decimal" help="Massimo autorizzato per acqua e funzionamento; non è una spesa anticipata." />
+            </div>
+            <div className="oe-card oe-stack" style={{gap:8}}><strong>Come funziona la politica scelta</strong>
+              {pol==='none'||!selected||selected.quotaShare<=0 ? <p>Irrigazione automatica disattivata.</p> : <p>Dal mese {d.irrigationMonths[0]} al mese {d.irrigationMonths[1]} dell’annata, il sistema controlla l’acqua nel suolo dopo la pioggia. Se scende sotto <strong>{display(selected.triggerMm,0)} mm</strong>, irriga per avvicinarsi a <strong>{display(selected.targetMm,0)} mm</strong>, entro i limiti giornalieri e le risorse disponibili.</p>}
+              {selected&&selected.quotaShare>0?<p>La politica prevede il {display(selected.quotaShare*100,0)}% della quota base, prima del fattore siccità. La quota effettiva può differire; se già fissata nell’annata, cambiare politica non la ricalcola.</p>:null}
+              <p className="oe-meta">L’acqua effettiva dipende da pioggia, riserva nel suolo, quota disponibile, budget residuo e liquidità o credito utilizzabile. Un budget alto non significa che sarà interamente speso.</p>
             </div>
             <section className="oe-grid oe-grid--kpi">
-              <KPI label="Fabbisogno cultivar" value={{ status: 'available', value: `${d.needMm} mm` }} />
-              <KPI label="Quota ordinaria" value={{ status: 'available', value: `${formatDecimal(d.ordinaryQuotaMm.toFixed(0))} mm` }} period="prima dei fattori di siccità e di politica" />
-              <KPI label="Irrigato nell’annata" value={d.season ? { status: 'available', value: `${formatDecimal(Number(d.season.irrigationMm).toFixed(1))} mm` } : { status: 'unavailable', reason: 'Nessun bilancio idrico nell’annata' }} />
-              <KPI label="Spesa acqua" value={d.season ? { status: 'available', value: <Money value={d.season.waterCostEur} /> } : { status: 'unavailable', reason: 'Nessun bilancio idrico nell’annata' }} />
+              <KPI label="Acqua già usata" value={d.season ? {status:'available',value:`${display(Number(d.season.irrigationMm)*ha*10,0)} m³`} : {status:'unavailable',reason:'Bilancio idrico non disponibile'}} period={d.season?`${display(Number(d.season.irrigationMm),1)} mm sul terreno`:undefined} />
+              <KPI label="Spesa già sostenuta" value={d.season ? {status:'available',value:<Money value={d.season.waterCostEur}/>} : {status:'unavailable',reason:'Bilancio idrico non disponibile'}} period="Acqua e funzionamento" />
+              <KPI label="Budget residuo indicativo" value={budgetLeft!==null&&d.season ? {status:'available',value:<Money value={budgetLeft.toFixed(2)}/>} : {status:'unavailable',reason:'Budget o bilancio non disponibile'}} period="Budget inserito meno spesa già contabilizzata" />
+              <KPI label="Acqua nel suolo" value={d.season ? {status:'available',value:`${display(Number(d.season.soilWaterMm),1)} mm`} : {status:'unavailable',reason:'Bilancio idrico non disponibile'}} />
             </section>
+            <div className="oe-card oe-stack" style={{gap:6}}><strong>Quanto costa e quanta acqua puoi acquistare</strong>
+              <p>Superficie {display(ha,2)} ha · acqua € {display(d.waterEurM3,2)}/m³ + funzionamento € {display(d.operationEurM3,2)}/m³ = <strong>€ {display(unitCost,2)}/m³</strong>.</p>
+              <p>Su questo terreno, 1 mm corrisponde a {display(ha*10,0)} m³ e costa circa € {display(d.eurPerMmHa*ha,2)}.</p>
+              {budgetLeft!==null&&d.season&&unitCost>0&&ha>0&&d.eurPerMmHa>0&&selected&&selected.quotaShare>0?<p>Il budget residuo inserito coprirebbe al massimo <strong>{display(budgetLeft/unitCost,0)} m³</strong> ({display(budgetLeft/(d.eurPerMmHa*ha),1)} mm): è un limite teorico, non una previsione di consumo.</p>:null}
+              <p>Fabbisogno indicativo cultivar {display(d.needMm,0)} mm/annata · quota ordinaria di riferimento {display(d.ordinaryQuotaMm,0)} mm, prima di siccità e politica.</p>
+              <p>Quota effettiva dell’annata: {d.season?.quotaMm!==null&&d.season?.quotaMm!==undefined?`${display(Number(d.season.quotaMm),1)} mm (${display(Number(d.season.quotaMm)*ha*10,0)} m³)`:'non ancora determinata'}.</p>
+            </div>
             {d.depreciation ? <p className="oe-meta">Impianto: ammortamento su {d.depreciation.lifeAnnate} annate, manutenzione {pct(String(d.depreciation.maintenanceFraction), 0)} del costo per annata.</p> : null}
             {msg ? <Banner tone="info">{msg}</Banner> : null}
           </> : null}

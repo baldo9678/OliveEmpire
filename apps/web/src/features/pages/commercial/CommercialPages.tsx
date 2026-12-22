@@ -1,6 +1,6 @@
 import { StockArt } from '../warehouse/StockArt';
 import { economicScenario } from './economic-math';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterBar, KPI, LoadingState, LockedAction, Money, QuoteSummary, StatusLabel } from '../../../ui/components';
 import { Banner, Button, Card } from '../../../ui/primitives';
 import { formatDecimal } from '../../../ui/format';
@@ -328,14 +328,16 @@ function RetailMarketingCard(){
   const {refresh}=useSession();
   const m=useApi<MarketingState>('/commercial/retail-marketing');
   const [name,setName]=useState(''),[style,setStyle]=useState('estate');
-  const formatName:Record<string,string>={signature:'Selezione · 500 ml',estate:'Tenuta · 1 L',family:'Famiglia · 5 L'};
+  const styleName:Record<string,string>={signature:'Firma',estate:'Tenuta',family:'Tradizione'};
+  const initialLabel = useRef(false);
+  useEffect(()=>{if(!m.data||initialLabel.current)return;initialLabel.current=true;if(m.data.label){setName(m.data.label.name);setStyle(m.data.label.style);}},[m.data]);
   const [kind,setKind]=useState('design_packaging'); const [budget,setBudget]=useState('5000');
   const [quote,setQuote]=useState<MarketingQuote|null>(null); const [busy,setBusy]=useState(false);const [message,setMessage]=useState<string|null>(null); const key=useRef('');
   async function preview(){setBusy(true);setMessage(null);setQuote(null);try{const r=await post<{preview:MarketingQuote}>('/commercial/retail-marketing/preview',{kind,budgetEur:Number(budget)});setQuote(r.preview);key.current=`retail-marketing-${crypto.randomUUID()}`;}catch(e){setMessage(msgOf(e,'Preventivo non disponibile'));}finally{setBusy(false);}}
   async function commit(){if(!quote)return;setBusy(true);setMessage(null);try{await post('/commercial/retail-marketing',{kind:quote.kind,budgetEur:Number(budget),expectedSpendEur:quote.spendEur,expectedPointsAfter:quote.pointsAfter},{'Idempotency-Key':key.current});setQuote(null);setMessage('Investimento registrato.');m.reload();await refresh();}catch(e){setMessage(msgOf(e,'Investimento non riuscito'));}finally{setBusy(false);}}
   async function saveLabel(){
     setBusy(true);setMessage(null);
-    try{await post('/commercial/oil-label',{name:name.trim(),style},{'Idempotency-Key':crypto.randomUUID()});setMessage('Etichetta attivata');m.reload();await refresh()}
+    try{await post('/commercial/oil-label',{name:name.trim(),style},{'Idempotency-Key':crypto.randomUUID()});setMessage('Etichetta attivata per tutta la gamma olio');m.reload();await refresh()}
     catch(e){setMessage(msgOf(e,'Etichetta non salvata'))}finally{setBusy(false)}
   }
   if(m.error&&!m.data)return <ErrorState message={m.error.message} onRetry={m.reload}/>;
@@ -345,16 +347,15 @@ function RetailMarketingCard(){
   const designed=data.actions.some(a=>a.kind==="design_packaging"&&a.completed);
   return <Card title="Olio · Marchio ed etichette"><div className="oe-stack">
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:12}}>
-      <div style={{background:style==='family'?'#77402c':style==='signature'?'#1e3228':'#425732',borderRadius:12,padding:22,textAlign:'center',color:'#fff8df'}}>
-       <small style={{letterSpacing:3}}>OLIO DI OLIVA</small>
-       <div style={{fontFamily:'Cinzel,serif',fontSize:24,margin:'18px 0',overflowWrap:'anywhere'}}>{name||data.label?.name||'Il tuo marchio'}</div>
-       <span>{formatName[style]} · Anteprima</span>
+      <div style={{position:'relative',overflow:'hidden',borderRadius:12,alignSelf:'start'}} aria-label="Anteprima illustrativa coordinata della gamma: bottiglia 500 ml, bottiglia 1 litro e latta 5 litri">
+        <img src="/oe-riviera/olio-gamma-etichette.png" alt="Gamma di olio coordinata: due bottiglie e una latta con la stessa etichetta" style={{display:'block',width:'100%',height:'auto'}}/>
+        {[{x:'24.2%',y:'58%',width:'8.2%'},{x:'43.9%',y:'51%',width:'11%'},{x:'71.6%',y:'50%',width:'17%'}].map((p,i)=><div key={i} title={name||data.label?.name||'Il tuo marchio'} style={{position:'absolute',left:p.x,top:p.y,width:p.width,transform:'translate(-50%,-50%)',textAlign:'center',color:style==='family'?'var(--oe-warning)':style==='signature'?'var(--oe-header)':'var(--oe-action)',fontFamily:'Cinzel,serif',fontWeight:700,fontSize:'clamp(7px, 1.1vw, 15px)',lineHeight:1.05,overflowWrap:'anywhere',maxHeight:'14%',overflow:'hidden',pointerEvents:'none'}}>{name||data.label?.name||'Il tuo marchio'}</div>)}
       </div>
       <div className="oe-stack">
-       <strong>{data.label?data.label.name+' · '+formatName[data.label.style]:'Crea l’etichetta della tua linea olio'}</strong>
+       <strong>{data.label?data.label.name+' · '+(styleName[data.label.style]??data.label.style):'Crea l’etichetta della tua linea olio'}</strong>
        <label className="oe-field">Nome in etichetta<input value={name} onChange={e=>setName(e.target.value)} maxLength={48} placeholder="Nome del marchio"/></label>
-       <label className="oe-field">Posizionamento<select value={style} onChange={e=>setStyle(e.target.value)}>{Object.entries(formatName).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-       <p className="oe-meta">+6% al prezzo di riferimento del formato scelto nel punto vendita e online. Una scelta per annata, inclusa nel design. La scelta resta attiva fino alla modifica.</p>
+       <label className="oe-field">Stile della gamma<select value={style} onChange={e=>setStyle(e.target.value)}>{Object.entries(styleName).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+       <p className="oe-meta">+6% al riferimento usato per la domanda retail ed e-commerce di tutta la gamma olio: 500 ml, 1 L e latta 5 L. Il tuo prezzo di vendita non cambia automaticamente. Una scelta per annata; resta attiva fino alla modifica.</p>
        <Button onClick={()=>void saveLabel()} {...(!designed||name.trim().length<2||busy?{disabledReason:!designed?'Investi prima in design etichetta':busy?'Attendi':'Inserisci il nome'}:{})}>Attiva per l’annata</Button>
       </div>
     </div>

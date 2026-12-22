@@ -4,7 +4,7 @@ import { campaignConsolidationKey, operationalGroups } from './operational-group
 import { DomainError } from '@olive/shared';
 import { D, Decimal, toMoneyString } from '@olive/simulation';
 import {
-  machineEffectiveInLevel, machineInBenefit,
+  machineEffectiveInLevel, machineInBenefit, classifyHarvest, ripartisciClassificazioneConferente, alphaPbase, localFreshFreight, preparaOffertaConBalance,
   ACCOUNT, TABLE_METHODS, levelCostPerInput, ageOil, calibreGroup, campaignBlock, campaignQuote, conditionLoss, constructionQuote, crCost, eventSpec, frCost, generateOilLot,
   machineRatePerRealH, machineSpec, machineNominal, machineUsageDepreciation, methodCfg, packFormat, packReference, packagingQuote, oilQuality, oilYield, recipePath, secondaryChain, seasonPosition, stabilityIndex, stQuote, structuralCapacityFactor,
   tableQualityNow, transferProcessCost, unlockedLevels, workHForRealH, jobFitsResidualLife, residualWorkH, type Levels, type OilAnalysis, type TableMaturity,
@@ -46,9 +46,9 @@ const activeSite = (s: SiteRow) => { if (s.status !== 'active') throw blockedErr
 export interface Mach { id: string; family: string; level: number; condition: string; structural_used_h: string; technical_eur: string; in_level: number; rd_in?: number }
 export async function machines(q: Queryable, siteId: string, family: string): Promise<Mach[]> {
   const owned=await many<Mach>(q, `SELECT id, family, level, condition::text, structural_used_h::text, technical_eur::text, in_level, coalesce((SELECT r.level FROM rd_levels r WHERE r.company_id = ind_assets.company_id AND r.area = 'IN'), 0) AS rd_in FROM ind_assets WHERE site_id = $1 AND kind = 'machine' AND family = $2 AND status = 'active' ORDER BY level DESC, acquired_at, id`, [siteId, family]);
-  // Explicit oil-only intake permits a service when there is no installed mill.
+  // An integrated site can also send oil olives to an external mill.
   if(family==='FR' && !owned.length && await maybeOne(q,`SELECT 1 FROM ind_sites s
-    WHERE s.id=$1 AND s.status='active' AND s.intake_policy='oil'
+    WHERE s.id=$1 AND s.status='active' AND s.intake_policy IN ('oil','both')
       AND EXISTS(SELECT 1 FROM ind_assets a WHERE a.site_id=s.id AND a.kind='inox' AND a.status='active')
       AND NOT EXISTS(SELECT 1 FROM ind_assets a WHERE a.site_id=s.id AND a.family='FR' AND a.status<>'retired')`,[siteId])){
     return [{id:'external',family,level:1,condition:'100',structural_used_h:'0',technical_eur:'0',in_level:0}];
@@ -75,7 +75,7 @@ export async function siteFamilyRatePerRealH(q: Queryable, w: WorldV3522, siteId
  */
 export async function siteProcessEstimate(q: Queryable, w: WorldV3522, siteId: string, family: 'FR' | 'CR') {
   const ms = await machines(q, siteId, family); const rate = familyRate(w, ms);
-  const eurPerKg = rate.gt(0) ? ms.reduce((s, m) => s.plus(inDirect(w, m, D(millMode(m)?.cost??levelCostPerInput(w.reg, family, m.level)).times(machRate(w, m).div(rate)))), D(0)).plus(family === 'CR' ? w.reg.param<number>('mensa.wash_selection_eur_kg') : 0) : D(0);
+  const eurPerKg = rate.gt(0) ? ms.reduce((s, m) => s.plus(inDirect(w, m, D(millMode(m)?.cost??levelCostPerInput(w.reg, family, m.level)).times(machRate(w, m).div(rate)))), D(0)) : D(0);
   const queue = await one<{ kg: string; blocked: string; reasons: string[] | null }>(q, `SELECT coalesce(sum(quantity),0)::text AS kg, count(*) FILTER (WHERE blocked_reason IS NOT NULL)::text AS blocked, array_agg(DISTINCT blocked_reason) FILTER (WHERE blocked_reason IS NOT NULL) AS reasons
     FROM ind_jobs WHERE site_id = $1 AND family = $2 AND status IN ('queued','running','blocked')`, [siteId, family]);
   return { ratePerRealH: rate, eurPerKg, queueKg: D(queue.kg), blockedJobs: Number(queue.blocked), blockedReasons: queue.reasons ?? [] };
@@ -329,7 +329,7 @@ export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: s
   const rate = familyRate(w, ms);
   const share = (m: Mach) => machRate(w, m).div(rate);
   let cost: Decimal;
-  if (family === 'CR') cost = ms.reduce((s, m) => { const c = crCost(w.reg, m.level, kg.times(share(m))); return s.plus(inDirect(w, m, c.crEur)).plus(c.washEur); }, D(0));
+  if (family === 'CR') cost = ms.reduce((s, m) => { const c = crCost(w.reg, m.level, kg.times(share(m))); return s.plus(inDirect(w, m, c.crEur)); }, D(0));
   else {
     const l = await one<FreshLot>(tx, `SELECT ${FRESH_COLS} FROM inventory_lots WHERE id = $1`, [j.input_lot_id]);
     const liters = oilYield(w.reg, l.cultivar_code, l.attributes.maturity!.oil, kg).liters;
@@ -355,7 +355,7 @@ export async function pumpQueue(tx: Tx, w: WorldV3522, siteId: string, family: s
 }
 /** Completamento CR/FR: consumo dell'input riservato, output nelle capienze prenotate, costi capitalizzati, genealogia, usura. */
 export async function completeIndustryJob(tx: Tx, jobId: string, at: Date): Promise<boolean> {
-  const j = await maybeOne<{ id: string; world_id: string; company_id: string; site_id: string; kind: string; family: string; input_lot_id: string; quantity: string; status: string; start_at: Date; end_at: Date; cost_eur: string; detail: { machines?: string[]; realH?: number; contract?: MillDeal; secondary?: SecondaryDetail } }>(tx,
+  const j = await maybeOne<{ id: string; world_id: string; company_id: string; site_id: string; kind: string; family: string; input_lot_id: string; quantity: string; status: string; start_at: Date; end_at: Date; cost_eur: string; detail: { machines?: string[]; realH?: number; contract?: MillDeal; secondary?: SecondaryDetail; sortingContract?: {consignmentId:string} } }>(tx,
     `SELECT id, world_id, company_id, site_id, kind, family, input_lot_id, quantity::text, status, start_at, end_at, cost_eur::text, detail FROM ind_jobs WHERE id = $1 FOR UPDATE`, [jobId]);
   if (j?.kind === 'secondary' && j.status === 'queued') {
     if (at < j.start_at) return false;
@@ -372,12 +372,13 @@ export async function completeIndustryJob(tx: Tx, jobId: string, at: Date): Prom
   const millCondition = ms.length ? ms.reduce((s, m) => s + (Number(m.condition) / 100) * structuralCapacityFactor(w.reg, usedFraction(w, m)).toNumber(), 0) / ms.length : 1;
   const workH = await chargeWork(tx, w, ms, D(j.detail.realH ?? 0), at);
   if(j.detail.contract)return settleMill(tx,w,j,j.detail.contract,workH,at);
+  if(j.detail.sortingContract)return settleConferenteSorting(tx,w,j,j.detail.sortingContract.consignmentId,workH,at);
   const l = await one<FreshLot>(tx, `SELECT ${FRESH_COLS} FROM inventory_lots WHERE id = $1`, [j.input_lot_id]);
   const ev = `ind-job:${j.id}`;
   await lockOwnCash(tx, j.company_id);
   if (D(j.cost_eur).gt(0)) {
     await consumeCashReservation(tx, j.company_id, 'ind_job', j.id, j.cost_eur);
-    await postEntry(tx, { companyId: j.company_id, eventId: ev, postingKey: 'process', effectiveAt: at, description: j.kind === 'cr' ? 'Crivellatura, lavaggio e selezione (capitalizzati)' : 'Molitura (capitalizzata nel lotto d’olio)',
+    await postEntry(tx, { companyId: j.company_id, eventId: ev, postingKey: 'process', effectiveAt: at, description: j.kind === 'cr' ? 'Crivellatura e selezione (capitalizzati)' : 'Molitura (capitalizzata nel lotto d’olio)',
       lines: [{ accountCode: INVENTORY_ACCOUNT, debit: j.cost_eur }, { accountCode: ACCOUNT.CASH, credit: j.cost_eur }] });
   }
   const consumed = await consumeReservedLot(tx, { companyId: j.company_id, lotId: l.id, sourceType: 'ind_job', sourceId: j.id, quantity: j.quantity, eventId: ev, at });
@@ -465,7 +466,7 @@ export async function queueView(q: Queryable, worldId: string, companyId: string
 registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoio proprio', module: 'M04',
   availability: async (q, companyId, districtId, lot) => {
     const sites = await many<SiteRow & { cr: string; fr: string }>(q, `SELECT s.id, s.world_id, s.company_id, s.district_id, s.tenure, s.status, s.production_level, s.intake_policy, s.oil_filter,
-        (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status <> 'retired')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND (a.family='FR' AND a.status<>'retired' OR s.intake_policy='oil' AND a.kind='inox' AND a.status='active'))::text AS fr
+        (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND a.family = 'CR' AND a.status <> 'retired')::text AS cr, (SELECT count(*) FROM ind_assets a WHERE a.site_id = s.id AND (a.family='FR' AND a.status<>'retired' OR s.intake_policy IN ('oil','both') AND a.kind='inox' AND a.status='active'))::text AS fr
       FROM ind_sites s WHERE s.company_id = $1 AND s.status = 'active' ORDER BY s.is_hq DESC, s.acquired_at, s.id`, [companyId]);
     if (!sites.length) return { status: 'unavailable', reason: 'Nessuno stabilimento attivo: acquista, affitta o costruisci una sede (OE-016)' };
     const local = sites.filter((s) => s.district_id === districtId);
@@ -473,7 +474,7 @@ registerFreshDestination({ key: 'own_facility', label: 'Sede integrata o frantoi
     const cat = lot?.category;
     const eligible = local.filter((s) => !lot?.excludeSiteIds?.includes(s.id) && (!lot?.preferredSiteId || lot.preferredSiteId===s.id) && (cat ? routeOf(s, cat) === 'cr' ? s.cr !== '0' : routeOf(s, cat) === 'fr' ? s.fr !== '0' : false : s.cr !== '0' || s.fr !== '0'));
     for (const fit of eligible) {const locationId=await intakeLocation(q,fit);if(locationId)return {status:'available',reason:null,locationId,siteId:fit.id};}
-    return { status: 'unavailable', reason: cat && calibreGroup(cat) ? 'Serve una crivellatrice (CR) nella sede e la politica d’ingresso mensa' : 'Attiva un frantoio oppure scegli Solo olio con cisterna inox per il conto terzi' };
+    return { status: 'unavailable', reason: cat && calibreGroup(cat) ? 'Serve una crivellatrice (CR) nella sede e la politica d’ingresso mensa' : 'Attiva un frantoio oppure scegli Mensa e olio o Solo olio con cisterna inox per il conto terzi' };
   },
   onDelivered: async (tx, lotId, at, av) => {
     const s = await one<SiteRow>(tx, 'SELECT id, world_id, company_id, district_id, tenure, status, production_level, site_kind, intake_policy, oil_filter FROM ind_sites WHERE id = $1', [av.siteId]);
@@ -549,7 +550,7 @@ export async function previewCampaign(q: Queryable, worldId: string, companyId: 
   const p = await campaignPlan(q, w, s, r, now);
   return { tanks: p.chosen.map((c) => ({ locationId: c.t.location_id, ord: c.t.ord, kg: c.kg.toNumber() })), availableTanks: p.available, maturity: p.maturity, blocked: p.blocked,
     quote: p.quote ? { kg: p.quote.kg.toNumber(), outputKg: p.quote.outputKg.toNumber(), wasteKg: p.quote.wasteKg.toNumber(), costEur: money(p.quote.costEur), durationH: p.quote.durationH, readyAt: new Date(now.getTime() + p.quote.durationH * H_MS).toISOString(), expiryMonth: p.quote.expiryMonth } : null,
-    notes: r.method === 'CA' ? ['Californiana: prodotto WIP non commerciabile prima di CF→ST (OE-065).'] : [] };
+    notes: ['Il costo del trattamento comprende gli eventuali lavaggi previsti dal metodo.', ...(r.method === 'CA' ? ['Californiana: prodotto WIP non commerciabile prima di CF→ST (OE-065).'] : [])] };
 }
 /** Un'unica autorizzazione per N vasche compatibili: lotti riservati, cassa prenotata, flag di campagna dell'annata. */
 export async function startCampaign(pool: pg.Pool, i: { worldId: string; companyId: string; userId: string; request: CampaignRequest; idempotencyKey: string; now: Date; expectedCostEur?: string }) {
@@ -1370,4 +1371,230 @@ async function settleMill(tx:Tx,w:WorldV3522,j:{id:string;world_id:string;compan
  await tx.query("UPDATE ind_jobs SET status='completed',cost_eur=$4,work_h=$2,detail=detail||$3::jsonb WHERE id=$1",[j.id,work.toFixed(4),{outputs,contract:modern?c:serviceTerms(c)},money(operating)]);
  await pumpQueue(tx,w,j.site_id,'FR',at);
  return true;
+}
+
+/**
+ * Crivellatura di olive non ancora acquistate: la riga di custodia non è inventario aziendale.
+ * Solo per offerte già registrate dal servizio; nessuna rotta pubblica può fornire direttamente i dati di origine.
+ */
+type SourceSorting={weightG:number;health:number;water:number;methodPenaltyQ:number};
+type ConsignmentSorting={id:string;world_id:string;company_id:string;site_id:string;district_id:string;season_no:number;cultivar:string;input_grams:string;status:string;decision_deadline_at:Date;source_info:SourceSorting;processing_job_id:string|null};
+function sortingResult(w:WorldV3522,c:ConsignmentSorting){
+ const g=Number(c.input_grams),x=c.source_info;
+ if(!Number.isSafeInteger(g)||g<=0||!x||!Number.isFinite(x.weightG)||x.weightG<=0||![x.health,x.water].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||!Number.isFinite(x.methodPenaltyQ)||x.methodPenaltyQ<0)throw new DomainError('VALIDATION_ERROR','Dati conferimento non validi');
+ const split=classifyHarvest(w.reg,{kg:g/1000,cultivar:c.cultivar,weightG:x.weightG,h:x.health,ws:x.water,methodPenaltyQ:x.methodPenaltyQ,destination:'table'});
+ return ripartisciClassificazioneConferente(g,split);
+}
+type SortingStartInput={worldId:string;companyId:string;siteId:string;consignmentId:string;now:Date};
+export async function startConferenteSorting(pool:pg.Pool,i:SortingStartInput){
+ return withTx(pool,tx=>startConferenteSortingTx(tx,i));
+}
+async function startConferenteSortingTx(tx:Tx,i:SortingStartInput){
+  const s=await site(tx,i.worldId,i.companyId,i.siteId,true);activeSite(s);
+  if(s.intake_policy==='oil')throw blockedError('POLICY','La sede non accetta olive da mensa');
+  const c=await maybeOne<ConsignmentSorting>(tx,`SELECT id,world_id,company_id,site_id,district_id,season_no,cultivar,input_grams::text,status,decision_deadline_at,source_info,processing_job_id FROM npc_fresh_consignments WHERE id=$1 AND site_id=$2 AND company_id=$3 AND world_id=$4 FOR UPDATE`,[i.consignmentId,i.siteId,i.companyId,i.worldId]);
+  if(!c)throw new DomainError('NOT_FOUND','Conferimento inesistente');
+  if(c.status==='processing'&&c.processing_job_id)return {created:false,jobId:c.processing_job_id};
+  if(c.status!=='offered'||c.decision_deadline_at<=i.now)throw blockedError('EXPIRED','Offerta non disponibile');
+  if(c.district_id!==s.district_id)throw blockedError('DISTRICT','Conferimento non locale');
+  const w=await loadWorldV3522(tx,i.worldId);
+  if(seasonPosition(w.clock,w.epoch,i.now).season!==c.season_no)throw blockedError('SEASON','Annata del conferimento non valida');
+  sortingResult(w,c); // valida prima di prenotare cassa o occupare la macchina
+  const active=await maybeOne(tx,`SELECT 1 FROM ind_jobs WHERE site_id=$1 AND family='CR' AND status IN ('queued','running')`,[s.id]);
+  if(active)throw blockedError('BUSY','Crivellatrice occupata: attendi la coda');
+  const ms=await machines(tx,s.id,'CR'),rate=familyRate(w,ms),kg=D(c.input_grams).div(1000);
+  if(rate.lte(0))throw blockedError('NO_MACHINE','Serve una crivellatrice propria attiva');
+  const realH=kg.div(rate);
+  if(!ms.every(m=>jobFitsResidualLife(w.reg,w.clock,{family:'CR',level:m.level,usedH:m.structural_used_h},realH)))throw blockedError('END_OF_LIFE','Vita residua della crivellatrice insufficiente');
+  const end=new Date(i.now.getTime()+Math.ceil(realH.toNumber()*H_MS));
+  if(end>=c.decision_deadline_at)throw blockedError('EXPIRED','Tempo insufficiente per concludere prima della scadenza');
+  const cost=ms.reduce((total,m)=>{const x=crCost(w.reg,m.level,kg.times(machRate(w,m).div(rate)));return total.plus(inDirect(w,m,x.crEur))},D(0)).toDecimalPlaces(2);
+  const available=await lockOwnCash(tx,i.companyId);
+  if(available.lt(cost))throw new DomainError('INSUFFICIENT_FUNDS',`Liquidità insufficiente per la crivellatura (${money(cost)} €)`);
+  const j=await one<{id:string}>(tx,`INSERT INTO ind_jobs(world_id,company_id,site_id,kind,family,quantity,status,queued_at,start_at,end_at,cost_eur,detail,idempotency_key)
+   VALUES($1,$2,$3,'cr','CR',$4,'running',$5,$5,$6,$7,$8,$9) RETURNING id`,[i.worldId,i.companyId,s.id,kg.toString(),i.now,end,money(cost),{sortingContract:{consignmentId:c.id},machines:ms.map(m=>m.id),realH:realH.toNumber(),cultivar:c.cultivar,category:'Conferente esterno'},'npc-sort:'+c.id]);
+  if(cost.gt(0)){const res=await reserveCashV3522(tx,{worldId:i.worldId,companyId:i.companyId,sourceType:'ind_job',sourceId:j.id,amount:money(cost)});await tx.query('UPDATE ind_jobs SET cash_reservation_id=$2 WHERE id=$1',[j.id,res]);}
+  await tx.query(`UPDATE npc_fresh_consignments SET status='processing',processing_job_id=$2,version=version+1 WHERE id=$1`,[c.id,j.id]);
+  await scheduleEvent(tx,{worldId:i.worldId,companyId:i.companyId,type:'IND_JOB_COMPLETE',...eventSpec('IND_JOB_COMPLETE'),executeAt:end,payload:{jobId:j.id},idempotencyKey:'ind-job:'+j.id});
+  return {created:true,jobId:j.id,end,costEur:money(cost)};
+}
+async function settleConferenteSorting(tx:Tx,w:WorldV3522,j:{id:string;world_id:string;company_id:string;site_id:string;cost_eur:string},consignmentId:string,work:Decimal,at:Date){
+ const c=await maybeOne<ConsignmentSorting>(tx,`SELECT id,world_id,company_id,site_id,district_id,season_no,cultivar,input_grams::text,status,decision_deadline_at,source_info,processing_job_id FROM npc_fresh_consignments WHERE id=$1 AND company_id=$2 AND world_id=$3 AND site_id=$4 FOR UPDATE`,[consignmentId,j.company_id,j.world_id,j.site_id]);
+ if(!c||c.status!=='processing'||c.processing_job_id!==j.id)throw new Error('Custodia non coerente con la crivellatura');
+ const split=sortingResult(w,c);
+ await lockOwnCash(tx,j.company_id);
+ if(D(j.cost_eur).gt(0)){
+  await consumeCashReservation(tx,j.company_id,'ind_job',j.id,j.cost_eur);
+  await postEntry(tx,{companyId:j.company_id,eventId:'ind-job:'+j.id,postingKey:'npc-sorting-cost',effectiveAt:at,description:'Crivellatura olive del conferente',lines:[{accountCode:'5100',debit:j.cost_eur},{accountCode:'1000',credit:j.cost_eur}]});
+ }
+ for(const [category,grams] of Object.entries(split))await tx.query(`INSERT INTO npc_fresh_consignment_fractions(consignment_id,category,sorted_grams) VALUES($1,$2,$3)`,[c.id,category,grams]);
+ await tx.query(`UPDATE npc_fresh_consignments SET status='sorted',version=version+1 WHERE id=$1`,[c.id]);
+ await tx.query(`UPDATE ind_jobs SET status='completed',work_h=$2,detail=detail||$3::jsonb WHERE id=$1`,[j.id,work.toFixed(4),{sortingResult:split}]);
+ await pumpQueue(tx,w,j.site_id,'CR',at);
+ return true;
+}
+
+import { alphaMarketParams, compatibleCapacityKg, kgEqOfTrade, npcPotentialKg } from './alpha-npc';
+import { supplyState, supplyPrice, consumeSupply } from './alpha-npc-supply';
+
+type SortingSelection={table_large:number;table_medium:number;table_small:number;oil:number};
+type PurchaseConsignment=ConsignmentSorting&{maturity:TableMaturity;tech:string|null;created_at:Date;purchase_key:string|null;purchase_result:Record<string,unknown>|null};
+class ConferenteQuote extends Error {constructor(readonly quote:{totalEur:string;goodsTableEur:string;goodsOilEur:string;freightEur:string}){super('quote')}}
+/** Acquisto atomico dopo CR. Le frazioni non selezionate restano al conferente. */
+export async function buyConferenteFractions(pool:pg.Pool,i:{worldId:string;companyId:string;siteId:string;consignmentId:string;now:Date;selection:SortingSelection;idem:string;expectedTotalEur:string;preview?:boolean}){
+ const cats=['table_large','table_medium','table_small','oil'] as const;
+ if(!i.idem||i.idem.length>120||!/^\d+\.\d{2}$/.test(i.expectedTotalEur)||cats.some(k=>!Number.isSafeInteger(i.selection[k])||i.selection[k]<0))throw new DomainError('VALIDATION_ERROR','Scelta o preventivo non validi');
+ const tableG=cats.slice(0,3).reduce((a,k)=>a+BigInt(i.selection[k]),0n),oilG=BigInt(i.selection.oil),totalG=tableG+oilG;
+ if(totalG===0n||totalG>BigInt(Number.MAX_SAFE_INTEGER))throw new DomainError('VALIDATION_ERROR','Seleziona una quantità valida');
+ try{return await withTx(pool,async tx=>{
+  const s=await site(tx,i.worldId,i.companyId,i.siteId,true);activeSite(s);
+  const c=await maybeOne<PurchaseConsignment>(tx,`SELECT id,world_id,company_id,site_id,district_id,season_no,cultivar,maturity,tech,created_at,input_grams::text,status,decision_deadline_at,source_info,processing_job_id,purchase_key,purchase_result FROM npc_fresh_consignments WHERE id=$1 AND site_id=$2 AND company_id=$3 AND world_id=$4 FOR UPDATE`,[i.consignmentId,s.id,i.companyId,i.worldId]);
+  if(!c)throw new DomainError('NOT_FOUND','Conferimento inesistente');
+  if(c.status==='closed'&&c.purchase_key===i.idem){
+   const previous=c.purchase_result?.selection as SortingSelection|undefined;
+   if(!previous||cats.some(k=>previous[k]!==i.selection[k]))throw new DomainError('IDEMPOTENCY_KEY_REUSED','Richiesta già usata con quantità diverse');
+   return {created:false,...c.purchase_result};
+  }
+  if(c.status!=='sorted'||c.decision_deadline_at<=i.now)throw blockedError('EXPIRED','Conferimento non acquistabile');
+  if(tableG>0n&&s.intake_policy==='oil'||oilG>0n&&s.intake_policy==='table')throw blockedError('POLICY','Politica di ingresso incompatibile con la selezione');
+  const fractions=await many<{category:string;sorted_grams:string;bought_grams:string;returned_grams:string}>(tx,`SELECT category,sorted_grams::text,bought_grams::text,returned_grams::text FROM npc_fresh_consignment_fractions WHERE consignment_id=$1 FOR UPDATE`,[c.id]);
+  if(fractions.length!==5||cats.some(k=>{const f=fractions.find(x=>x.category===k);return !f||BigInt(i.selection[k])>BigInt(f.sorted_grams)-BigInt(f.bought_grams)-BigInt(f.returned_grams)}))throw blockedError('NO_STOCK','Quantità non disponibile');
+  const w=await loadWorldV3522(tx,i.worldId),params=await alphaMarketParams(tx,i.worldId),season=seasonPosition(w.clock,w.epoch,i.now).season;
+  if(season!==c.season_no||s.district_id!==c.district_id)throw blockedError('SEASON','Annata o distretto non validi');
+  const kgT=Number(tableG)/1000,kgO=Number(oilG)/1000,key={companyId:i.companyId,districtId:c.district_id,season};
+  const opts={k:Number(params.k),kgEq:1,capKg:()=>npcPotentialKg(tx,w,params,c.district_id,season),kgEqOf:kgEqOfTrade(w),lock:true};
+  const st=await supplyState(tx,w,{...key,product:'fresh_table'},{...opts,capacityUnits:(await compatibleCapacityKg(tx,w,i.companyId,c.district_id,'fresh_table')).toNumber()});
+  const so=await supplyState(tx,w,{...key,product:'fresh_oil'},{...opts,capacityUnits:(await compatibleCapacityKg(tx,w,i.companyId,c.district_id,'fresh_oil')).toNumber()});
+  if(kgT>st.individualLeft+1e-9||kgO>so.individualLeft+1e-9||kgT+kgO>Math.min(st.districtLeft,so.districtLeft)+1e-9)throw blockedError('NPC_OFFER_EXHAUSTED','Bacino NPC insufficiente per le frazioni selezionate');
+  const q=w.reg.param<number>('market.fresh_reference_Q');const pT=kgT>0?alphaPbase(w.reg,'fresh_table',c.cultivar,q):null;const pO=kgO>0?alphaPbase(w.reg,'fresh_oil',c.cultivar,q):null;
+  if(kgT>0&&!pT||kgO>0&&!pO)throw blockedError('NO_REFERENCE_PRICE','Prezzo di riferimento non disponibile');
+  const goodsT=pT?supplyPrice(w.reg,'fresh_table',pT,st,kgT).toDecimalPlaces(2):D(0),goodsO=pO?supplyPrice(w.reg,'fresh_oil',pO,so,kgO).toDecimalPlaces(2):D(0);
+  const freight=localFreshFreight(w.reg,Number(totalG)/1000).eur.toDecimalPlaces(2),total=goodsT.plus(goodsO).plus(freight).toDecimalPlaces(2);
+  if(i.preview)throw new ConferenteQuote({totalEur:money(total),goodsTableEur:money(goodsT),goodsOilEur:money(goodsO),freightEur:money(freight)});
+  if(money(total)!==i.expectedTotalEur)throw blockedError('QUOTE_CHANGED',`Preventivo cambiato: ${money(total)} €`);
+  await coverWithRevolving(tx,{companyId:i.companyId,use:'olive_oil_purchase',amountEur:total,ref:'npc-consignment:'+c.id,at:i.now});
+  if((await lockOwnCash(tx,i.companyId)).lt(total))throw new DomainError('INSUFFICIENT_FUNDS',`Servono ${money(total)} €`);
+  const ev='npc-consignment-buy:'+c.id;
+  await postEntry(tx,{companyId:i.companyId,eventId:ev,postingKey:'purchase',effectiveAt:i.now,description:'Acquisto olive crivellate dal conferente',lines:[{accountCode:INVENTORY_ACCOUNT,debit:money(total)},{accountCode:'1000',credit:money(total)}]});
+  const maturity=harvestMaturity(w.reg,seasonPosition(w.clock,w.epoch,c.created_at).elapsedH.toNumber(),c.cultivar),x=c.source_info;
+  const classification=classifyHarvest(w.reg,{kg:Number(c.input_grams)/1000,cultivar:c.cultivar,weightG:x.weightG,h:x.health,ws:x.water,methodPenaltyQ:x.methodPenaltyQ,destination:'table'});
+  const decay=w.reg.param<number>('agriculture.harvest.fresh_decay_real_h'),outputs:string[]=[];
+  let tableAllocated=D(0),freightAllocated=D(0),doneT=0n,doneAll=0n;
+  for(const category of cats){
+   const grams=BigInt(i.selection[category]);if(grams===0n)continue;const kg=D(grams.toString()).div(1000),isOil=category==='oil';
+   doneAll+=grams;const nextFreight=freight.times(doneAll.toString()).div(totalG.toString()).toDecimalPlaces(2);const freightPart=nextFreight.minus(freightAllocated);freightAllocated=nextFreight;
+   let goods:Decimal;if(isOil)goods=goodsO;else {doneT+=grams;const next=goodsT.times(doneT.toString()).div(tableG.toString()).toDecimalPlaces(2);goods=next.minus(tableAllocated);tableAllocated=next;}
+   const val=goods.plus(freightPart),qual=isOil?classification.qOil:classification.qTable;
+   if(qual===null)throw blockedError('NO_QUALITY','La cultivar non produce olive da mensa');
+   const attributes={origin:'npc_purchase',alphaNpc:true,health:x.health,tech:c.tech,maturity:{table:c.maturity,oil:maturity.oil},status:'delivered',consignmentId:c.id};
+   let firstLot='';
+   if(isOil){
+    const loc=await one<{id:string}>(tx,`SELECT id FROM storage_locations WHERE company_id=$1 AND type='intake_queue' AND name=$2`,[i.companyId,`Coda ${s.id}`]);
+    const lot=await one<{id:string}>(tx,`INSERT INTO inventory_lots(world_id,company_id,location_id,product_code,category_code,unit,quantity,book_value,quality_score,last_quality_at,decay_per_hour,produced_at,cultivar_code,harvest_season,attributes) VALUES($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,[i.worldId,i.companyId,loc.id,category,kg.toString(),val.toFixed(4),qual.toFixed(4),c.created_at,decay,c.created_at,c.cultivar,season,attributes]);
+    firstLot=lot.id;
+    await tx.query(`INSERT INTO stock_movements(world_id,company_id,event_id,lot_id,movement_type,quantity,value,quality_at,created_at) VALUES($1,$2,$3,$4,'purchase',$5,$6,$7,$8)`,[i.worldId,i.companyId,ev,lot.id,kg.toString(),val.toFixed(4),qual.toFixed(4),i.now]);
+    await enqueueFreshLot(tx,w,s,lot.id,i.now);
+   }else{
+    const job=await one<{id:string}>(tx,`INSERT INTO ind_jobs(world_id,company_id,site_id,kind,family,quantity,status,queued_at,start_at,end_at,cost_eur,detail,idempotency_key) VALUES($1,$2,$3,'cr','CR',$4,'completed',$5,$5,$5,0,$6,$7) RETURNING id`,[i.worldId,i.companyId,s.id,kg.toString(),i.now,{cultivar:c.cultivar,category,alreadySorted:true,consignmentId:c.id},`npc-sorted:${c.id}:${category}`]);
+    await scrapSmallOliveSilosTx(tx,w.id,i.companyId,s.id,i.now);
+    const plan=await assignTanks(tx,s.id,job.id,kg,{cultivar:c.cultivar,calibre:calibreGroup(category)!,maturity:c.maturity,harvestSeason:season,tech:c.tech??undefined},season);
+    let assigned=D(0);
+    for(let n=0;n<plan.length;n++){
+     const part=plan[n]!,v=n===plan.length-1?val.minus(assigned):val.times(part.kg).div(kg).toDecimalPlaces(4);assigned=assigned.plus(v);
+     const lot=await one<{id:string}>(tx,`INSERT INTO inventory_lots(world_id,company_id,location_id,product_code,category_code,unit,quantity,book_value,quality_score,last_quality_at,decay_per_hour,produced_at,cultivar_code,harvest_season,attributes) VALUES($1,$2,$3,'FRESH_OLIVES',$4,'kg',$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,[i.worldId,i.companyId,part.loc,category,part.kg.toString(),v.toFixed(4),qual.toFixed(4),c.created_at,decay,c.created_at,c.cultivar,season,{...attributes,status:'in_silo',calibre:calibreGroup(category),sortedAt:i.now.toISOString()}]);
+     firstLot ||= lot.id;outputs.push(lot.id);
+     await tx.query(`INSERT INTO stock_movements(world_id,company_id,event_id,lot_id,movement_type,quantity,value,quality_at,created_at) VALUES($1,$2,$3,$4,'purchase',$5,$6,$7,$8)`,[i.worldId,i.companyId,ev,lot.id,part.kg.toString(),v.toFixed(4),qual.toFixed(4),i.now]);
+    }
+    await tx.query(`UPDATE ind_space_reservations SET state='consumed' WHERE job_id=$1 AND state='active'`,[job.id]);
+   }
+   if(isOil)outputs.push(firstLot);
+   const price=isOil?pO!:pT!;
+   await tx.query(`INSERT INTO alpha_npc_trades(world_id,company_id,side,product,district_id,season_no,cultivar,lot_id,quantity,unit,pbase_eur,goods_eur,freight_eur,idempotency_key,created_at) VALUES($1,$2,'buy',$3,$4,$5,$6,$7,$8,'kg',$9,$10,$11,$12,$13)`,[i.worldId,i.companyId,isOil?'fresh_oil':'fresh_table',c.district_id,season,c.cultivar,firstLot,kg.toFixed(3),price.toFixed(6),money(goods),money(freightPart),`consignment:${c.id}:${category}`,i.now]);
+   await tx.query(`UPDATE npc_fresh_consignment_fractions SET bought_grams=$3,returned_grams=sorted_grams-$3 WHERE consignment_id=$1 AND category=$2`,[c.id,category,grams.toString()]);
+  }
+  await tx.query(`UPDATE npc_fresh_consignment_fractions SET returned_grams=sorted_grams WHERE consignment_id=$1 AND bought_grams=0`,[c.id]);
+  if(kgT>0)await consumeSupply(tx,w,{...key,product:'fresh_table'},st,kgT,c.cultivar,i.now);
+  if(kgO>0)await consumeSupply(tx,w,{...key,product:'fresh_oil'},so,kgO,c.cultivar,i.now);
+  const result={selection:i.selection,totalEur:money(total),outputs};
+  await tx.query(`UPDATE npc_fresh_consignments SET status='closed',closed_at=$2,version=version+1,purchase_key=$3,purchase_result=$4 WHERE id=$1`,[c.id,i.now,i.idem,result]);
+  return {created:true,...result};
+ });}catch(e){if(e instanceof ConferenteQuote)return {created:false,quote:e.quote};throw e;}
+}
+
+import { leggiCapienzaConferenti } from './conferenti-capienza-lettura';
+
+type SortingBoardInput={worldId:string;companyId:string;siteId:string;now:Date};
+class SortingBoardPreview extends Error {constructor(readonly value:Awaited<ReturnType<typeof sortingBoardTx>>){super('preview')}}
+async function sortingBoardTx(tx:Tx,i:SortingBoardInput){
+ const s=await site(tx,i.worldId,i.companyId,i.siteId);activeSite(s);
+ const w=await loadWorldV3522(tx,i.worldId),params=await alphaMarketParams(tx,i.worldId),sp=seasonPosition(w.clock,w.epoch,i.now);
+ const district=w.reg.param<Array<{district_id:string;cultivar:string}>>('land.districts').find(x=>x.district_id===s.district_id);
+ if(!district)throw new DomainError('NOT_FOUND','Distretto inesistente');
+ const cultivar=district.cultivar,win=cultivarHarvestWindows(w.reg,cultivar).table,h=sp.elapsedH.toNumber();
+ const jobs=await many<{id:string;status:string;input_grams:string;decision_deadline_at:Date;processing_job_id:string|null;fractions:Array<{category:string;grams:string}>}>(tx,`SELECT c.id,c.status,c.input_grams::text,c.decision_deadline_at,c.processing_job_id,
+  coalesce((SELECT json_agg(json_build_object('category',f.category,'grams',f.sorted_grams::text) ORDER BY f.category) FROM npc_fresh_consignment_fractions f WHERE f.consignment_id=c.id),'[]'::json) fractions
+  FROM npc_fresh_consignments c WHERE c.world_id=$1 AND c.company_id=$2 AND c.site_id=$3 AND c.status IN ('processing','sorted') ORDER BY c.created_at DESC`,[i.worldId,i.companyId,s.id]);
+ const ms=await machines(tx,s.id,'CR'),rate=familyRate(w,ms);
+ const busy=await maybeOne(tx,`SELECT 1 FROM ind_jobs WHERE site_id=$1 AND family='CR' AND status IN ('queued','running')`,[s.id]);
+ const blocked=s.intake_policy==='oil'?'La sede non accetta olive da mensa':!rate.gt(0)?'Serve una crivellatrice propria attiva':!win?'Questa cultivar non è da mensa':h<win[0]||h>=win[1]?'Offerte disponibili durante la raccolta locale':jobs.some(j=>j.status==='sorted'&&j.decision_deadline_at>i.now)?'Decidi prima cosa acquistare dal conferimento già crivellato':busy?'Crivellatrice occupata':'';
+ const offers:Array<{key:string;kg:number;estimatedCostEur:string;until:string;source:SourceSorting;maturity:TableMaturity;deadline:Date}>=[];
+ if(!blocked&&win){
+  const slot=Math.floor((h-win[0])/6), until=new Date(sp.startsAt.getTime()+Math.min(win[1],win[0]+(slot+1)*6)*H_MS);
+  const deadline=new Date(sp.startsAt.getTime()+w.reg.param<number>('clock.season_real_h')*H_MS);
+  const maturity=harvestMaturity(w.reg,h,cultivar).table;
+  const capacity=await leggiCapienzaConferenti(tx,{worldId:i.worldId,companyId:i.companyId,siteId:s.id,cultivar,maturity,season:sp.season,tech:'T'});
+  const opts={k:Number(params.k),kgEq:1,capKg:()=>npcPotentialKg(tx,w,params,s.district_id,sp.season),kgEqOf:kgEqOfTrade(w),lock:false};
+  const quota=await supplyState(tx,w,{companyId:i.companyId,districtId:s.district_id,season:sp.season,product:'fresh_table'},{...opts,capacityUnits:(await compatibleCapacityKg(tx,w,i.companyId,s.district_id,'fresh_table')).toNumber()});
+  const grams=(n:number)=>Math.max(0,Math.floor(Math.min(Number.MAX_SAFE_INTEGER,n*1000)));
+  const used=await many<{offer_key:string}>(tx,`SELECT offer_key FROM npc_fresh_consignments WHERE world_id=$1 AND company_id=$2 AND district_id=$3 AND season_no=$4`,[i.worldId,i.companyId,s.district_id,sp.season]);
+  for(const [idx,factor] of [0.35,1,2.4].entries()){
+   const key=`${s.district_id}:${sp.season}:${slot}:${idx}`;if(used.some(x=>x.offer_key===key))continue;
+   const seed=millHash('sha256').update(w.id+key).digest();
+   const source:SourceSorting={weightG:w.reg.param<number>(`cultivars.${cultivar}.fruit_ref_g`),health:0.82+seed[1]!/1500,water:1,methodPenaltyQ:0};
+   const input=Math.max(1,Math.floor(Math.min(60000,rate.toNumber()*factor)*1000));
+   const q=preparaOffertaConBalance(w.reg,{key,cultivar,oraH:h,lottoGrammi:input,weightG:source.weightG,health:source.health,water:source.water,methodPenaltyQ:source.methodPenaltyQ,
+    capienza:{scelte:{table_large:true,table_medium:true,table_small:true,oil:false},vasche:capacity.vasche,inoxLiberiMicrolitri:capacity.inoxLiberiMicrolitri,resaMicrolitriPerKg:0},
+    quota:{mensaGrammi:grams(quota.individualLeft),olioGrammi:0,distrettoGrammi:grams(quota.districtLeft)}});
+   if(!q.disponibile||q.totaleGrammi<1000)continue;
+   const kg=D(q.totaleGrammi).div(1000),realH=kg.div(rate);
+   if(!ms.every(m=>jobFitsResidualLife(w.reg,w.clock,{family:'CR',level:m.level,usedH:m.structural_used_h},realH)))continue;
+   if(i.now.getTime()+Math.ceil(realH.toNumber()*H_MS)>=deadline.getTime())continue;
+   const cost=ms.reduce((total,m)=>{const a=crCost(w.reg,m.level,kg.times(machRate(w,m).div(rate)));return total.plus(inDirect(w,m,a.crEur))},D(0));
+   offers.push({key,kg:kg.toNumber(),estimatedCostEur:money(cost),until:until.toISOString(),source,maturity,deadline});
+  }
+ }
+ return {siteId:s.id,cultivar,blocked,offers,jobs};
+}
+export async function conferenteBoard(pool:pg.Pool,i:SortingBoardInput){
+ try{return await withTx(pool,async tx=>{throw new SortingBoardPreview(await sortingBoardTx(tx,i))},{retries:0});}
+ catch(e){if(e instanceof SortingBoardPreview){const b=e.value;return {...b,offers:b.offers.map(({key,kg,estimatedCostEur,until})=>({key,kg,estimatedCostEur,until}))}}throw e;}
+}
+export async function acceptConferenteOffer(pool:pg.Pool,i:SortingBoardInput&{key:string;expectedGrams:number;expectedCostEur:string}){
+ return withTx(pool,async tx=>{
+  await site(tx,i.worldId,i.companyId,i.siteId,true);
+  const existing=await maybeOne<{id:string;status:string;processing_job_id:string|null;input_grams:string;cost:string|null}>(tx,`SELECT c.id,c.status,c.processing_job_id,c.input_grams::text,(SELECT cost_eur::text FROM ind_jobs WHERE id=c.processing_job_id) cost FROM npc_fresh_consignments c WHERE c.company_id=$1 AND c.site_id=$2 AND c.world_id=$3 AND c.offer_key=$4 FOR UPDATE OF c`,[i.companyId,i.siteId,i.worldId,i.key]);
+  if(existing){if(Number(existing.input_grams)!==i.expectedGrams||existing.cost!==i.expectedCostEur)throw blockedError('QUOTE_CHANGED','Offerta già avviata con condizioni diverse');if(existing.status==='processing'&&existing.processing_job_id)return {created:false,jobId:existing.processing_job_id};throw blockedError('ALREADY_USED','Offerta già utilizzata');}
+  const b=await sortingBoardTx(tx,i),offer=b.offers.find(x=>x.key===i.key);
+  if(!offer)throw blockedError('QUOTE_CHANGED',b.blocked||'Offerta non più disponibile: aggiorna');
+  if(Math.round(offer.kg*1000)!==i.expectedGrams||offer.estimatedCostEur!==i.expectedCostEur)throw blockedError('QUOTE_CHANGED','Quantità o costo cambiati: aggiorna e conferma la nuova offerta');
+  const sp=seasonPosition((await loadWorldV3522(tx,i.worldId)).clock,(await loadWorldV3522(tx,i.worldId)).epoch,i.now);
+  const s=await site(tx,i.worldId,i.companyId,i.siteId);
+  const c=await one<{id:string}>(tx,`INSERT INTO npc_fresh_consignments(world_id,company_id,site_id,district_id,season_no,offer_key,cultivar,maturity,tech,source_info,input_grams,status,created_at,decision_deadline_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,'T',$9,$10,'offered',$11,$12) RETURNING id`,[i.worldId,i.companyId,i.siteId,s.district_id,sp.season,offer.key,b.cultivar,offer.maturity,offer.source,Math.round(offer.kg*1000),i.now,offer.deadline]);
+  return startConferenteSortingTx(tx,{...i,consignmentId:c.id});
+ });
+}
+
+/** Restituisce tutte le frazioni non acquistate senza modificare le scorte aziendali. */
+export async function declineConferenteFractions(pool:pg.Pool,i:{worldId:string;companyId:string;siteId:string;consignmentId:string;now:Date}){
+ return withTx(pool,async tx=>{
+  await site(tx,i.worldId,i.companyId,i.siteId,true);
+  const c=await maybeOne<{status:string;purchase_key:string|null}>(tx,`SELECT status,purchase_key FROM npc_fresh_consignments WHERE id=$1 AND site_id=$2 AND company_id=$3 AND world_id=$4 FOR UPDATE`,[i.consignmentId,i.siteId,i.companyId,i.worldId]);
+  if(!c)throw new DomainError('NOT_FOUND','Conferimento inesistente');
+  if(c.status==='closed'&&c.purchase_key==='declined')return {created:false};
+  if(c.status!=='sorted')throw blockedError('NOT_READY','Nessuna frazione da restituire');
+  await tx.query(`UPDATE npc_fresh_consignment_fractions SET returned_grams=sorted_grams-bought_grams WHERE consignment_id=$1`,[i.consignmentId]);
+  await tx.query(`UPDATE npc_fresh_consignments SET status='closed',closed_at=$2,version=version+1,purchase_key='declined' WHERE id=$1`,[i.consignmentId,i.now]);
+  return {created:true};
+ });
 }

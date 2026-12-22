@@ -28,9 +28,14 @@ describe('M04-S05 crivellatura, maturazione, campagne, secondarie', () => {
     expect(harvestMaturity(reg, 110)).toEqual({ table: 'turning', oil: 'optimal' });
     expect(harvestMaturity(reg, 150)).toEqual({ table: 'black', oil: 'late' });
   });
-  it('crivellatura: costo CR per livello sul kg crivellato + lavaggio/selezione 0,06 €/kg', () => {
+  it('crivellatura: solo costo della calibratrice, senza lavaggio', () => {
     const c = crCost(reg, 1, 10000);
-    expect([n(c.crEur), n(c.washEur), n(c.totalEur)]).toEqual([250, 600, 850]);
+    expect([n(c.crEur), n(c.washEur), n(c.totalEur)]).toEqual([250, 0, 250]);
+  });
+  it('il costo del trattamento resta quello del Balance senza addebiti aggiuntivi per lavaggio', () => {
+    for (const [method, expected] of [['DO', 240], ['SV', 300], ['GR', 230], ['CA', 340], ['SS', 270]] as const) {
+      expect(n(campaignQuote(reg, method, 1000).costEur)).toBe(expected);
+    }
   });
   it('compatibilità cultivar/metodo/maturazione dal registro', () => {
     expect(campaignBlock(reg, { method: 'GR', cultivar: 'Nocellara', maturity: 'turning' })).toBeNull();
