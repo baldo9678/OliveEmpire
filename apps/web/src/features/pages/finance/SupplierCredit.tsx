@@ -8,13 +8,17 @@ import { ApiError, post } from '../../api';
 import { useApi, useSession } from '../../session';
 
 /** P0-13 (Balance 3.5.22.6): credito fornitori. Valori, massimale e scadenze arrivano dal server; il client non calcola. */
-export interface SupplierPayment { cashEur: string; creditEur: string; creditStatus: 'ok' | 'blocked' | 'pending'; creditReason: string | null; advance: string | null; balanceDay: string | null; creditAvailableEur: string | null }
+export interface SupplierPayment { cashEur: string; creditEur: string; creditStatus: 'ok' | 'blocked' | 'pending' | 'disabled'; creditReason: string | null; advance: string | null; balanceDay: string | null; creditAvailableEur: string | null }
 
 const DAY: Record<string, string> = { Monday: 'lunedì', Tuesday: 'martedì', Wednesday: 'mercoledì', Thursday: 'giovedì', Friday: 'venerdì', Saturday: 'sabato', Sunday: 'domenica' };
 
 /** Ripartizione liquidità/credito nei preventivi d'acquisto (OE-068, OE-052), con scelta di non usare il credito. */
 export function SupplierPaymentSummary({ payment, useCredit, onUseCredit }: { payment: SupplierPayment | null | undefined; useCredit: boolean; onUseCredit: (v: boolean) => void }) {
   if (!payment) return null;
+  // Pagamento dilazionato eliminato (decisione del proprietario): solo liquidità, nessuna scelta da mostrare.
+  if (payment.creditStatus === 'disabled') return (
+    <QuoteSummary state="ready" lines={[{ label: 'In liquidità (prenotata ora, pagata alla consegna)', amount: payment.cashEur }]} warnings={[]} />
+  );
   const day = payment.balanceDay ? DAY[payment.balanceDay] ?? payment.balanceDay : null;
   const warnings = [
     payment.creditReason,

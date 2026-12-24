@@ -18,7 +18,7 @@
 import { DomainError } from '@olive/shared';
 import { D, toMoneyString, type Decimal } from '@olive/simulation';
 import {
-  amortizationPlan, capCommitted, earlyRepaymentQuote, eventSpec, loanQuote, purposeProduct, quoteApprovable, restructuringPlan,
+  amortizationPlan, capCommitted, defaultFinancingDuration, earlyRepaymentQuote, eventSpec, loanQuote, maxFinanceablePrincipal, purposeProduct, quoteApprovable, restructuringPlan,
   type CollateralInput, type CollateralKind, type CreditContext, type LoanQuote,
 } from '@olive/simulation/v3522';
 import { many, maybeOne, one, type Queryable, type Tx } from '../../db';
@@ -27,6 +27,7 @@ import { postEntry } from '../ledger';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
 import { annualDebtService, averageOperatingCashFlow, creditEquityBase, creditRulesActive, creditStateBlocks, currentRating, refreshCreditStatus, startupContractualFlows } from './credit';
+import { commercialV11C } from './commercial-policy';
 import { cfoDiscountPp, m09s02Active } from './management';
 import { consumeCashReservation, releaseCashReservation, reserveCashV3522 } from './reservations';
 
@@ -69,19 +70,34 @@ export async function creditContext(q: Queryable, w: WorldV3522, companyId: stri
   return { rating: rating.cls, ratingDynamic: active, prudentialEquityEur: await creditEquityBase(q, w, companyId), committedEur: (await bankExposure(q, companyId)).committed,
     availableCashEur: availableCash, averageOperatingCashFlow: ocf.averageEur, existingServiceEur: active ? await annualDebtService(q, w, companyId, at) : D(0),
     collateral: p.collateral, assetLifeAnnate: p.assetLifeAnnate, stateBlocks: active ? await creditStateBlocks(q, w, companyId, at) : [],
-    cfoDiscountPp: await cfoDiscountPp(q, w, companyId), startup: startup ? { contractualNetFlowsEur: startup.eur, detail: startup.detail } : null, assetLifeNote: p.assetLifeNote ?? null };
+    cfoDiscountPp: await cfoDiscountPp(q, w, companyId), startup: startup ? { contractualNetFlowsEur: startup.eur, detail: startup.detail } : null, assetLifeNote: p.assetLifeNote ?? null,
+    startupDscrWaiver: commercialV11C(w) };
 }
-async function quoteFor(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal): Promise<LoanQuote> {
+async function contextFor(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, at: Date, availableCash: Decimal) {
   const price = D(p.assetPriceEur);
   // escutibilità (M09-S01): il bene (o il terreno del rinnovo) non deve essere in vendita all'asta
   const onSale = !!(await maybeOne(q, `SELECT 1 FROM mkt_auctions WHERE asset_id::text = $1 AND status = 'active'`, [p.collateral.assetRef]));
   const col: CollateralInput = { ...p.collateral, priceEur: price, alreadyEncumbered: await encumbered(q, p.collateral.kind, p.collateral.componentRef), onSale };
-  return loanQuote(w.reg, { purpose: p.purpose, assetPriceEur: price, requestedEur: D(f.principalEur), durationAnnate: f.annate }, await creditContext(q, w, companyId, at, availableCash, { collateral: col, assetLifeAnnate: p.assetLifeAnnate, assetLifeNote: p.assetLifeNote ?? null }));
+  return creditContext(q, w, companyId, at, availableCash, { collateral: col, assetLifeAnnate: p.assetLifeAnnate, assetLifeNote: p.assetLifeNote ?? null });
+}
+async function quoteFor(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal): Promise<LoanQuote> {
+  return loanQuote(w.reg, { purpose: p.purpose, assetPriceEur: D(p.assetPriceEur), requestedEur: D(f.principalEur), durationAnnate: f.annate }, await contextFor(q, w, companyId, p, at, availableCash));
+}
+/**
+ * Offerta predefinita all'acquisto (decisione del proprietario, 24/12/2026): durata più lunga ammessa e importo massimo
+ * finanziabile secondo le regole del credito. Con `f` assente il preventivo parte da qui; il giocatore può ridurre o togliere.
+ */
+export async function financingDefaults(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, at: Date, availableCash: Decimal, annate?: number): Promise<{ principalEur: string; annate: number }> {
+  const n = annate ?? defaultFinancingDuration(w.reg, p.purpose, p.assetLifeAnnate);
+  const max = maxFinanceablePrincipal(w.reg, { purpose: p.purpose, assetPriceEur: D(p.assetPriceEur), durationAnnate: n }, await contextFor(q, w, companyId, p, at, availableCash));
+  return { principalEur: toMoneyString(max), annate: n };
 }
 /** Preventivo del finanziamento di un acquisto (nessuna scrittura). */
-export async function financingQuote(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, f: FinancingRequest, at: Date, availableCash: Decimal) {
+export async function financingQuote(q: Queryable, w: WorldV3522, companyId: string, p: FinancedPurchase, req: Partial<FinancingRequest>, at: Date, availableCash: Decimal) {
+  const def = await financingDefaults(q, w, companyId, p, at, availableCash, req.annate);
+  const f: FinancingRequest = { principalEur: req.principalEur ?? def.principalEur, annate: req.annate ?? def.annate };
   const quote = await quoteFor(q, w, companyId, p, f, at, availableCash);
-  return { ...quote, approvable: quoteApprovable(quote), plan: quote.rate !== null && quoteApprovable(quote) ? amortizationPlan(D(f.principalEur), quote.rate, f.annate, at, w.reg.param<number>('clock.season_real_h')) : null };
+  return { ...quote, maxFinanceableEur: def.principalEur, defaultAnnate: defaultFinancingDuration(w.reg, p.purpose, p.assetLifeAnnate), approvable: quoteApprovable(quote), plan: quote.rate !== null && quoteApprovable(quote) ? amortizationPlan(D(f.principalEur), quote.rate, f.annate, at, w.reg.param<number>('clock.season_real_h')) : null };
 }
 function refusal(quote: LoanQuote): DomainError {
   const reasons = [...quote.blocks.map((b) => b.reason), ...quote.checks.filter((c) => c.ok !== true).map((c) => `${c.label}: ${c.detail}`)];

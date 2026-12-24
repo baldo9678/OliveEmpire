@@ -79,11 +79,12 @@ export function registerFinanceRoutes(app: FastifyInstance, d: IndustryRouteDeps
     z.object({ kind: z.literal('upgrade'), assetId: Id }),
     z.object({ kind: z.literal('renewal'), plotId: Id }),
   ]);
-  const FinQuote = z.object({ target: Target, principalEur: Money, annate: z.number().int().min(1).max(40) });
+  // importo e durata facoltativi: senza, il preventivo parte dall'offerta predefinita (massimo finanziabile, durata più lunga ammessa)
+  const FinQuote = z.object({ target: Target, principalEur: Money.optional(), annate: z.number().int().min(1).max(40).optional() });
   app.post('/api/v1/finance/financing/quote', async (req) => {
     const { companyId } = await d.requireOnboarded(req);
     const b = FinQuote.parse(req.body);
-    return v3522.purchaseFinancingQuote(pool, worldId, companyId, b.target, { principalEur: b.principalEur, annate: b.annate }, clock.now());
+    return v3522.purchaseFinancingQuote(pool, worldId, companyId, b.target, { ...(b.principalEur !== undefined ? { principalEur: b.principalEur } : {}), ...(b.annate !== undefined ? { annate: b.annate } : {}) }, clock.now());
   });
   app.post('/api/v1/finance/loans', async (req) => { await d.requireOnboarded(req); return v3522.creditConfirmationBlocked('loan'); });
   app.post('/api/v1/finance/revolving', async (req) => { await d.requireOnboarded(req); return v3522.creditConfirmationBlocked('revolving'); });

@@ -10,6 +10,7 @@ import { postEntry } from '../ledger';
 import { writeOutbox } from '../outbox';
 import { scheduleEvent } from '../scheduler';
 import { loadWorldV3522, type WorldV3522 } from './context';
+import { commercialV11C } from './commercial-policy';
 import { creditEquityBase, creditRulesActive, refreshCreditStatus } from './credit';
 
 /**
@@ -125,19 +126,24 @@ export async function supplierCreditState(q: Queryable, w: WorldV3522, companyId
 /** Ripartizione liquidità/credito per un ordine (preventivo). `useCredit=false` → tutto in liquidità. */
 export async function supplierPaymentPlan(q: Queryable, w: WorldV3522, companyId: string, total: Decimal, useCredit = true) {
   const st = await supplierCreditState(q, w, companyId);
-  if (!useCredit || st.status !== 'ok') return { state: st, creditEur: D(0), cashEur: total, dueAt: null as Date | null };
+  // Decisione del proprietario (24/12/2026): niente più pagamenti dilazionati sui nuovi ordini. I debiti già aperti e gli impegni
+  // già prenotati si saldano come prima (`settleSupplierPayable`, `INVOICE_DUE`); qui si decide solo il nuovo utilizzo.
+  if (supplierTradeCreditDisabled(w)) return { state: st, creditEur: D(0), cashEur: total, dueAt: null as Date | null, disabled: true };
+  if (!useCredit || st.status !== 'ok') return { state: st, creditEur: D(0), cashEur: total, dueAt: null as Date | null, disabled: false };
   const s = supplierPaymentSplit(total, st.advance, st.availableEur);
-  return { state: st, creditEur: s.creditEur, cashEur: s.cashEur, dueAt: null as Date | null };
+  return { state: st, creditEur: s.creditEur, cashEur: s.cashEur, dueAt: null as Date | null, disabled: false };
 }
+/** Nuovo credito fornitori disattivato (stesso snapshot/scenario delle patch commerciali 11C: partite sandbox in corso). */
+export const supplierTradeCreditDisabled = (w: WorldV3522): boolean => commercialV11C(w);
 
 /** Ripartizione per i preventivi (OE-068, OE-052): liquidità prenotata all'ordine e pagata alla consegna, credito saldato al giorno di saldo. */
 export function paymentDto(plan: Awaited<ReturnType<typeof supplierPaymentPlan>>) {
   const st = plan.state;
   return {
     cashEur: money(plan.cashEur), creditEur: money(plan.creditEur),
-    creditStatus: st.status, creditReason: st.reason,
-    advance: st.status === 'pending' ? null : st.advance, balanceDay: st.status === 'pending' ? null : st.balanceDay,
-    creditAvailableEur: st.status === 'pending' ? null : st.availableEur,
+    creditStatus: plan.disabled ? 'disabled' as const : st.status, creditReason: plan.disabled ? null : st.reason,
+    advance: plan.disabled || st.status === 'pending' ? null : st.advance, balanceDay: plan.disabled || st.status === 'pending' ? null : st.balanceDay,
+    creditAvailableEur: plan.disabled || st.status === 'pending' ? null : st.availableEur,
   };
 }
 

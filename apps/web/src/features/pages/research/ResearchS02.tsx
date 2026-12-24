@@ -197,7 +197,7 @@ export function ProgressionPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ fido revolving
-interface RevStatus { active: boolean; terms: { startupBridge?:boolean; rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
+interface RevStatus { active: boolean; terms: { rate: number | null; upperBoundEur: string; equityTermEur: string; revenueTermEur: string; capTermEur: string; dscrTermEur: string | null; blocks: Block[] };
   revolving: { grantedEur: string; usedEur: string; availableEur: string; rate: number; interestDueEur: string; reviewAt: string; increaseBlocked: boolean } | null;
   moves: Array<{ kind: string; use: string | null; amountEur: string; at: string }>; eligibleUses: string[]; excludedUses: string[]; unclassified: string[];
   saturation: { active: false; reason: string } | { active: true; threshold: number; blockAfterAnnate: number; planAfterAnnate: number; current: number | null; lastReview: number | null; streak: number; increaseBlocked: boolean; planRequired: boolean; planNote: string | null; planLoanId: string | null; planSince: string | null; reviews: Array<{ seasonNo: number; saturation: number | null; saturated: boolean; streak: number }> } }
@@ -218,7 +218,6 @@ export function RevolvingCard() {
         <KPI label="Disponibile" value={{ status: 'available', value: <Money value={r.availableEur} /> }} scope="Solo usi ammessi" />
         <KPI label="Interessi dovuti" value={{ status: 'available', value: <Money value={r.interestDueEur} /> }} scope={`revisione ${formatDateTimeUtc(r.reviewAt)}`} />
       </div> : <EmptyState title="Fido non concesso" message={`Massimo concedibile ${d.terms.upperBoundEur} €`} />}
-      {d.terms.startupBridge ? <Banner tone="info">Fido ponte iniziale: fino al 10% del patrimonio prudenziale, massimo 10.000 €, entro il cap bancario.</Banner> : null}
       {d.terms.blocks.length ? d.terms.blocks.map((b) => <LockedAction key={b.code} label="Concessione del fido" kind="resource" reason={b.reason} />)
         : <div className="oe-row"><label>Importo concesso (€) <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={d.terms.upperBoundEur} /></label>
           <Button variant="secondary" onClick={()=>setAmount(d.terms.upperBoundEur)}>Usa massimo</Button>

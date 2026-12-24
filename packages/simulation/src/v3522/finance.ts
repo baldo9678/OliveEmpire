@@ -221,6 +221,8 @@ export interface CreditContext {
   cfoDiscountPp?: number;
   /** 3.5.22.11 (MIG-DISC-34): azienda senza annate chiuse → procedura startup sui flussi contrattuali netti documentati. */
   startup?: { contractualNetFlowsEur: Decimal; detail: string } | null;
+  /** Decisione del proprietario (24/12/2026): senza annate chiuse e senza flussi contrattuali netti il DSCR non è valutabile e non blocca; restano cap startup, LTV e garanzia. */
+  startupDscrWaiver?: boolean;
   /** 3.5.22.11 (MIG-DISC-35): spiegazione della vita finanziabile delle macchine a ore. */
   assetLifeNote?: string | null;
 }
@@ -260,7 +262,12 @@ export function loanQuote(reg: BalanceRegistry, i: { purpose: string; assetPrice
   const inst = rate !== null && n > 0 && Number.isInteger(n) ? frenchInstallment(i.requestedEur, rate, n) : null;
   const dscrMin = reg.param<Record<string, number | null>>('finance.dscr')[rating] ?? null;
   const ds0 = c.ratingDynamic ? prospectiveDscr({ averageOperatingCashFlow: startup ? startup.contractualNetFlowsEur : c.averageOperatingCashFlow, existingServiceEur: c.existingServiceEur, newServiceEur: inst ?? D(0), minDscr: dscrMin }) : null;
-  const ds = ds0 && startup && !ds0.ok && startup.contractualNetFlowsEur.lte(0) ? { ...ds0, code: 'STARTUP_NO_CONTRACT_FLOWS', reason: 'Procedura startup: nessun flusso contrattuale netto documentato per l’annata successiva (vendite ipotetiche, merce invenduta e clienti non acquisiti esclusi)' } : ds0;
+  const noFlows = !!(ds0 && startup && !ds0.ok && startup.contractualNetFlowsEur.lte(0));
+  const ds = noFlows
+    ? (c.startupDscrWaiver
+      ? { ...ds0!, ok: true, code: 'STARTUP_DSCR_WAIVED', reason: 'Non applicabile: nessuna annata chiusa e nessun flusso contrattuale netto documentato (startup). Restano cap startup, LTV, durata e garanzia.' }
+      : { ...ds0!, code: 'STARTUP_NO_CONTRACT_FLOWS', reason: 'Procedura startup: nessun flusso contrattuale netto documentato per l’annata successiva (vendite ipotetiche, merce invenduta e clienti non acquisiti esclusi)' })
+    : ds0;
   const col = c.ratingDynamic && c.collateral ? collateralCheck(c.collateral, ltv, i.requestedEur) : null;
   const checks: Check[] = [
     { key: 'ltv', label: 'Importo entro LTV', ok: i.requestedEur.gt(0) && i.requestedEur.lte(ltvMaxEur), detail: `massimo ${ltvMaxEur.toFixed(2)} € (LTV ${Math.round(ltv * 100)}%)` },
@@ -286,6 +293,25 @@ export function loanQuote(reg: BalanceRegistry, i: { purpose: string; assetPrice
 }
 /** Approvabile: nessun blocco e tutte le verifiche positive (una verifica non decidibile non approva). */
 export function quoteApprovable(q: LoanQuote): boolean { return q.blocks.length === 0 && q.checks.every((k) => k.ok === true); }
+/**
+ * Importo massimo finanziabile per l'acquisto (offerta predefinita): il più alto capitale per cui tutte le verifiche del
+ * credito, tranne la quota propria, sono positive e non ci sono blocchi. Ricerca binaria al centesimo sulle stesse regole di
+ * `loanQuote` (nessuna formula duplicata; le verifiche sono monotone nell'importo). 0 se nemmeno 0,01 € è approvabile.
+ */
+export function maxFinanceablePrincipal(reg: BalanceRegistry, i: { purpose: string; assetPriceEur: Decimal; durationAnnate: number }, c: CreditContext): Decimal {
+  const ok = (p: Decimal) => { const q = loanQuote(reg, { ...i, requestedEur: p }, c); return q.blocks.length === 0 && q.checks.filter((k) => k.key !== 'own_share').every((k) => k.ok === true); };
+  const cent = D('0.01');
+  if (i.assetPriceEur.lt(cent) || !ok(cent)) return D(0);
+  if (ok(i.assetPriceEur)) return i.assetPriceEur.toDecimalPlaces(2, 1);
+  let lo = 1; let hi = i.assetPriceEur.times(100).floor().toNumber(); // in centesimi: ok(lo) vero, ok(hi) falso
+  while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (ok(D(mid).div(100))) lo = mid; else hi = mid; }
+  return D(lo).div(100);
+}
+/** Durata predefinita: la più lunga ammessa dal prodotto e dalla vita utile residua (rata più bassa), mai sotto il minimo. */
+export function defaultFinancingDuration(reg: BalanceRegistry, purpose: string, assetLifeAnnate: number | null): number {
+  const range = reg.param<Record<string, [number, number]>>('finance.duration_annate')[purpose]!;
+  return Math.max(range[0], assetLifeAnnate === null ? range[1] : Math.min(range[1], assetLifeAnnate));
+}
 
 /**
  * Termini del fido revolving (Master §13): min(quota del patrimonio prudenziale, quota del fatturato medio delle ultime
@@ -293,7 +319,7 @@ export function quoteApprovable(q: LoanQuote): boolean { return q.blocks.length 
  * Concessione e utilizzo restano non attivabili finché non sono definiti i costi operativi ammessi al draw automatico e
  * la soglia di saturazione (MIG-DISC-31).
  */
-export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; closedAnnateRevenue: Decimal[]; committedEur: Decimal; rating?: string; averageOperatingCashFlow?: Decimal | null; existingServiceEur?: Decimal; dynamic?: boolean; usesApproved?: boolean; startupContractFlowsEur?: Decimal | null; grantedEur?: Decimal }) {
+export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; closedAnnateRevenue: Decimal[]; committedEur: Decimal; rating?: string; averageOperatingCashFlow?: Decimal | null; existingServiceEur?: Decimal; dynamic?: boolean; usesApproved?: boolean; startupContractFlowsEur?: Decimal | null; grantedEur?: Decimal; startupDscrWaiver?: boolean }) {
   const rating = i.rating ?? reg.param<string>('finance.rating_start');
   const rolling = reg.param<number>('finance.rolling_annate');
   const last = i.closedAnnateRevenue.slice(-rolling);
@@ -312,7 +338,7 @@ export function revolvingTerms(reg: BalanceRegistry, i: { equityEur: Decimal; cl
   const terms = [equityTerm, revenueTerm, capTerm, ...(dscrTerm ? [dscrTerm] : [])];
   const computable = Decimal_min(terms);
   const blocks: CreditBlock[] = [
-    ...(i.dynamic ? (dscrTerm === null ? [{ code: 'DSCR_NO_HISTORY', reason: 'Limite DSCR non calcolabile: nessuna annata chiusa con flussi documentati né flussi contrattuali netti positivi' }] : []) : [{ code: 'P0-21', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico' }]),
+    ...(i.dynamic ? (dscrTerm === null && !i.startupDscrWaiver ? [{ code: 'DSCR_NO_HISTORY', reason: 'Limite DSCR non calcolabile: nessuna annata chiusa con flussi documentati né flussi contrattuali netti positivi' }] : []) : [{ code: 'P0-21', reason: 'Snapshot del mondo anteriore alla 3.5.22.10: rating statico' }]),
     ...(i.usesApproved ? [] : [{ code: 'MIG-DISC-31', reason: 'Concessione e utilizzo del fido non attivabili: costi operativi ammessi al draw automatico e soglia di saturazione non definiti dal Master' }]),
     ...(rate === null ? [{ code: 'RATE_UNDEFINED', reason: `Nessun tasso del fido per la classe ${rating}` }] : []),
   ];

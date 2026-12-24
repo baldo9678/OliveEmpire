@@ -58,16 +58,13 @@ export async function revolvingTermsFor(q: Queryable, w: WorldV3522, companyId: 
   const ocf = dyn && !early ? (await averageOperatingCashFlow(q, w, companyId)).averageEur : null;
   const flows = dyn && s11 && ocf === null ? (await startupContractualFlows(q, w, companyId, at)).eur : null;
   const service = dyn ? await annualDebtService(q, w, companyId, at) : D(0);
+  // Senza annate chiuse e senza flussi contrattuali il DSCR non è valutabile: non blocca (decisione 24/12/2026). Il limite resta il
+  // minimo tra quota del patrimonio, limite startup di fatturato e margine del cap globale, tutti dal Balance: nessun valore fisso.
   const t = revolvingTerms(w.reg, { equityEur: equity, closedAnnateRevenue: early ? [] : revenue, committedEur: (await bankExposure(q, companyId)).committed,
     rating: (await currentRating(q, w, companyId)).cls, dynamic: dyn, averageOperatingCashFlow: ocf, existingServiceEur: service,
-    usesApproved: s11, startupContractFlowsEur: flows, grantedEur: cur ? D(cur.granted_eur) : D(0) });
+    usesApproved: s11, startupContractFlowsEur: flows, grantedEur: cur ? D(cur.granted_eur) : D(0), startupDscrWaiver: early && dyn });
   const states = dyn ? await creditStateBlocks(q, w, companyId, at) : [];
-  // Small operating bridge before the first sales; never override a known negative DSCR, risk blocks or the global cap.
-  const starter = early && dyn && s11 && t.rate !== null && t.blocks.some(b => b.code === 'DSCR_NO_HISTORY') && service.eq(0);
-  const starterLimit = starter ? [D(10000), equity.times('0.10'), D(t.upperBoundEur)].reduce((a,b)=>a.lt(b)?a:b) : D(0);
-  const bridge = starter && starterLimit.gt(0);
-  return { ...t, upperBoundEur: bridge ? money(starterLimit.toDecimalPlaces(2,1)) : t.upperBoundEur,
-    startupBridge: bridge, blocks: [...t.blocks.filter(b => !(bridge && b.code === 'DSCR_NO_HISTORY')), ...states], current: cur };
+  return { ...t, blocks: [...t.blocks, ...states], current: cur };
 }
 /** Interessi maturati sull'utilizzato dal `accrued_to` a `at` (5750 / 2150 come interesse dovuto). */
 async function accrue(tx: Tx, w: WorldV3522, r: Rev, at: Date): Promise<Rev> {

@@ -28,7 +28,7 @@ const NEW = 'preventivo';
 const asset = (kind: FinancedPurchase['collateral']['kind'], assetRef: string, o: Partial<FinancedPurchase['collateral']> = {}): FinancedPurchase['collateral'] =>
   ({ kind, assetRef, componentRef: NEW, owned: true, starterConcession: false, onRentedProperty: false, bookValueEur: null, ...o });
 
-export async function purchaseFinancingQuote(q: Queryable, worldId: string, companyId: string, t: FinancingTarget, f: FinancingRequest, now: Date) {
+export async function purchaseFinancingQuote(q: Queryable, worldId: string, companyId: string, t: FinancingTarget, f: Partial<FinancingRequest>, now: Date) {
   const w = await loadWorldV3522(q, worldId);
   let p: FinancedPurchase;
   if (t.kind === 'land') {
